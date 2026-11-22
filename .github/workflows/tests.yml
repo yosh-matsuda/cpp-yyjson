@@ -125,6 +125,15 @@ jobs:
         cmake --build ${{ github.workspace }}/build --config Release
         ctest --test-dir ${{ github.workspace }}/build -C Release --output-on-failure --timeout 900
 
+    - name: Check the code generator acceptance controls
+      if: matrix.compiler.name == 'GCC 15'
+      env:
+        CXX: ${{ matrix.compiler.cxx }}
+      run: |
+        python3 -m venv build/acceptance-venv
+        build/acceptance-venv/bin/pip install -r test/codegen/acceptance/requirements.txt
+        build/acceptance-venv/bin/python -m unittest discover -v -s test/codegen/acceptance
+
     - name: Upload compiler crash reports
       if: failure()
       uses: actions/upload-artifact@v4

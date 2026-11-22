@@ -1,0 +1,103 @@
+#include "model.hpp"
+
+#include <cpp_yyjson_schema.hpp>
+#include <iostream>
+#include <string_view>
+
+using T = acceptance::Root;
+
+int main(int argc, char** argv)
+{
+    if (argc != 3) return 1;
+    const auto op = std::string_view(argv[1]);
+    const auto arg = std::string_view(argv[2]);
+    if (op == "schema-read")
+    {
+        std::cout << yyjson::json_schema<T>().write();
+        return 0;
+    }
+    if (op == "schema-write")
+    {
+#ifdef LEGACY
+        std::cout << yyjson::json_schema<T>({.direction = yyjson::schema_direction::write}).write();
+#else
+        std::cout << yyjson::json_schema<T>(yyjson::write_direction).write();
+#endif
+        return 0;
+    }
+    auto write = [](const T& value) {
+#ifdef LEGACY
+        std::cout << yyjson::write(value);
+#else
+        std::cout << yyjson::write(value, yyjson::with_validation);
+#endif
+    };
+    if (op == "roundtrip")
+    {
+        // A failed setup read must not count as a write rejection.
+        std::optional<T> value;
+        try
+        {
+            value.emplace(yyjson::read<T>(arg));
+        }
+        catch (const yyjson::bad_cast&)
+        {
+            return 11;
+        }
+        try
+        {
+            write(*value);
+        }
+        catch (const yyjson::bad_cast&)
+        {
+            return 10;
+        }
+        return 0;
+    }
+    try
+    {
+        if (op == "read")
+            (void)yyjson::read<T>(arg);
+        else if (op == "strict")
+            (void)yyjson::read<T>(arg, yyjson::strict);
+        else if (op == "cast")
+            (void)yyjson::read(arg).cast<T>();
+#ifdef LIMIT
+        else if (op == "field")
+            std::cout << yyjson::write(yyjson::read<T>(arg).limit);
+#endif
+        else if (op == "write")
+        {
+            auto value = T();
+#ifdef LIMIT
+            if (arg == "negative")
+                value.limit = -1;
+            else if (arg == "three")
+                value.limit = 3;
+            else if (!arg.empty())
+                return 1;
+#elif defined(PRESENCE) || defined(NESTED)
+#ifdef NESTED
+            auto& fields = value.inner;
+#else
+            auto& fields = value;
+#endif
+            fields.n = 5;
+            if (arg == "null")
+                fields.patch.emplace();
+            else if (arg == "value")
+                fields.patch.emplace(2);
+            else if (!arg.empty())
+                return 1;
+#endif
+            write(value);
+        }
+        else
+            return 1;
+    }
+    catch (const yyjson::bad_cast&)
+    {
+        return 10;
+    }
+    return 0;
+}
