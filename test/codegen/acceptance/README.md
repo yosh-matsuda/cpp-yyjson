@@ -41,6 +41,10 @@ Each output line gives one JSON record for one case and model. A failed operatio
 
 The candidate reads JSON Schema 2020-12 object schemas, local object references and root `anyOf` or `oneOf` unions of objects. Properties can hold strings, booleans, signed 64-bit integers or objects. The cases cover integer bounds, dependent keys, unknown keys, nullable fields, recursion and string formats. Unsupported property types, external references and unsupported keywords on generated types stop generation. The CLI does not yet accept OpenAPI input.
 
+In a `oneOf` with multiple alternatives, optional fields distinguish a missing member from an explicit default. Omitting an explicit default could change how many alternatives match the output. The read model reports `metadata-loss` when it keeps an optional field absent instead of supplying its default.
+
+The CLI emits only reachable object definitions. In unused definitions, it checks the shape of the keywords it supports. It does not validate the whole document against the JSON Schema meta-schema.
+
 The runner compares diagnostic records of the form `document#pointer: warning [class] [operation]: message`. Promotion must report an `error` for each diagnostic in the selected class. All other diagnostics must remain warnings. The tests do not match the message text.
 
 ## Reproduce the legacy observations

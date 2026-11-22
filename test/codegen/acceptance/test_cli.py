@@ -42,3 +42,53 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("<stdin>#" + pointer + ":", result.stderr)
                 self.assertEqual(result.stdout, "")
+
+    def test_fragment_delimiter_and_duplicate_alternatives(self):
+        definitions = {"A": obj({"x": {"type": "boolean"}})}
+        for schema, pointer in [
+            ({"$defs": definitions, "$ref": "%23/$defs/A"}, "/$ref"),
+            ({"$defs": definitions, "oneOf": [{"$ref": "#/$defs/A"}, {"$ref": "#/%24defs/%41"}]}, "/oneOf/1"),
+        ]:
+            with self.subTest(pointer=pointer):
+                result = self.invoke(schema)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("<stdin>#" + pointer, result.stderr)
+                self.assertEqual(result.stdout, "")
+        self.assertEqual(self.invoke({"$defs": definitions, "$ref": "#/%24defs/%41"}).returncode, 0)
+
+    def test_unused_definitions(self):
+        valid = self.invoke({**obj({}), "$defs": {"Unused": False, "UnusedArray": {"type": "array"}}})
+        self.assertEqual(valid.returncode, 0, valid.stderr)
+        invalid = self.invoke({**obj({}), "$defs": {"Bad": {"type": "integer", "minimum": "1"}}})
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn("<stdin>#/$defs/Bad/minimum", invalid.stderr)
+        self.assertEqual(invalid.stdout, "")
+
+    def test_invalid_and_unrepresentable_defaults(self):
+        for prop, invalid in [
+            ({"type": "string", "default": 123}, True),
+            ({"type": "boolean", "default": None}, True),
+            ({"type": ["boolean", "null"], "default": None}, False),
+            ({"type": "integer", "default": 1.5}, True),
+            ({"type": "integer", "default": 2**64}, False),
+            ({"type": "integer", "minimum": -2, "default": -(2**64)}, True),
+            ({"type": "integer", "maximum": 0, "default": 2**64}, True),
+            ({"type": "integer", "minimum": 0, "default": 2**64}, False),
+        ]:
+            with self.subTest(prop=prop):
+                result = self.invoke(obj({"x": prop}), "--warnings-as-errors=schema-quality")
+                self.assertEqual(result.returncode, int(invalid), result.stderr)
+                self.assertEqual(has_diagnostic(result.stderr, "<stdin>", "/properties/x/default",
+                                                "schema-quality", "schema", "error"), invalid)
+
+    def test_integer_default_exponents(self):
+        for number, invalid in [("1.20e1", False), ("1e-99999999999999999999", True),
+                                ("1e99999999999999999999", False), ("-1e99999999999999999999", True),
+                                ("0e-99999999999999999999", False)]:
+            with self.subTest(number=number):
+                text = '{"type":"object","properties":{"x":{"type":"integer","minimum":0,"default":' + number + '}}}'
+                result = subprocess.run([self.exe, "-", "--warnings-as-errors=schema-quality"], input=text,
+                                        text=True, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, int(invalid), result.stderr)
+                self.assertEqual(has_diagnostic(result.stderr, "<stdin>", "/properties/x/default",
+                                                "schema-quality", "schema", "error"), invalid)

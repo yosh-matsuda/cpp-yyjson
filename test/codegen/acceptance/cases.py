@@ -99,6 +99,20 @@ def cases(*, legacy=False):
 
 
 def generator_cases():
+    a = obj({"a": {"type": "boolean", "default": False}})
+    b = obj({"b": {"type": "boolean"}})
+    yield schema_case("oneOf-default", {"oneOf": [a, b]},
+                      [({}, False), ({"a": False}, True), ({"a": True}, True), ({"b": False}, True)],
+                      probe="UNION_DEFAULT", preserve=True, presence_defaults=("/oneOf/0/properties/a/default",),
+                      writes=[("", REJECT), ("false", {"a": False})])
+    inner = {"$ref": "#/$defs/Inner"}
+    schema = {"$defs": {"Inner": a, "Outer": obj({"child": inner}, "child")},
+              "oneOf": [{"$ref": "#/$defs/Outer"}, obj({"child": b}, "child")]}
+    yield schema_case("oneOf-nested-ref-default", schema,
+                      [({"child": {}}, False), ({"child": {"a": False}}, True), ({"child": {"b": True}}, True)],
+                      probe="NESTED_UNION_DEFAULT", preserve=True,
+                      presence_defaults=("/$defs/Inner/properties/a/default",),
+                      writes=[("", REJECT), ("false", {"child": {"a": False}})])
     bound = 9007199254740993
     yield schema_case("integer-bound", obj({"n": {"type": "integer", "minimum": bound, "maximum": bound}}, "n"),
                       [({"n": n}, n == bound) for n in (bound - 1, bound, bound + 1)], probe="BOUND",

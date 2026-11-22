@@ -97,6 +97,10 @@ int main(int argc, char** argv)
             base.n = arg == "overlap" ? 1 : -1;
 #elif defined(ROLE)
             if (arg == "id") value.id = 8;
+#elif defined(UNION_DEFAULT)
+            if (arg == "false") std::get<0>(value).a = false;
+#elif defined(NESTED_UNION_DEFAULT)
+            if (arg == "false") std::get<0>(value).child.a = false;
 #elif defined(RECURSIVE)
             if (arg == "child") value.next.emplace()->class_2 = true;
 #elif defined(BOUND)
