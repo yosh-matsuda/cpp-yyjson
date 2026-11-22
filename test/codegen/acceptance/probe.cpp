@@ -89,6 +89,16 @@ int main(int argc, char** argv)
                 fields.patch.emplace(2);
             else if (!arg.empty())
                 return 1;
+#elif defined(UNION_ASSIGN)
+            if (arg == "overlap")
+                value.emplace<1>().n = 1;
+            else if (arg == "unique")
+                value.emplace<0>().n = -1;
+            else
+                return 1;
+#elif defined(DEPENDENT)
+            if (arg == "missing" || arg == "both") value.enabled = false;
+            if (arg == "both") value.x_y = 3;
 #endif
             write(value);
         }

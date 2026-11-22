@@ -15,6 +15,7 @@ endif()
 option(CPPYYJSON_BUILD_TEST "Build ${PROJECT_NAME} tests"
        ${CPPYYJSON_IS_TOPLEVEL_PROJECT})
 option(CPPYYJSON_BUILD_BENCH "Build ${PROJECT_NAME} tests and benchmarks" OFF)
+option(CPPYYJSON_BUILD_CODEGEN "Build the JSON Schema to C++ generator" OFF)
 option(CPPYYJSON_USE_BUNDLED_YYJSON "Build with the bundled SIMD yyjson" ON)
 
 # Benchmarks are meant to measure the fastest available backend.
@@ -326,6 +327,10 @@ if(CPPYYJSON_IS_TOPLEVEL_PROJECT)
                   ${PROJECT_SOURCE_DIR}/include/field_reflection.hpp
             DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
   endif()
+endif()
+
+if(CPPYYJSON_BUILD_CODEGEN)
+  add_subdirectory(tools/codegen)
 endif()
 
 # test and benchmark

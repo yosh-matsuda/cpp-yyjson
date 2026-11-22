@@ -14,6 +14,8 @@ class Case:
     probe: str = ""
     role: str = ""
     warnings: tuple = ()
+    assert_formats: bool = False
+    preserve: bool = False
 
 
 REJECT = object()
@@ -83,3 +85,34 @@ def cases():
                    writes=[("", {})], role=role,
                    warnings=((pointer, "accepts-invalid", "read:" + role),
                              (pointer, "output-unchecked", "write:" + role)))
+
+
+def generator_cases():
+    bound = 9007199254740993
+    yield schema_case("integer-bound", obj({"n": {"type": "integer", "minimum": bound, "maximum": bound}}, "n"),
+                      [({"n": n}, n == bound) for n in (bound - 1, bound, bound + 1)])
+    for keyword in ("anyOf", "oneOf"):
+        broad = obj({"n": {"type": "integer"}}, "n")
+        narrow = obj({"n": {"type": "integer", "minimum": 0}}, "n")
+        schema = {"$defs": {"Broad": broad, "Narrow": narrow},
+                  keyword: [{"$ref": "#/$defs/Broad"}, {"$ref": "#/$defs/Narrow"}]}
+        yield schema_case(keyword + "-refs", schema, [({"n": 1}, keyword == "anyOf"), ({"n": -1}, True)],
+                          probe="UNION_ASSIGN", writes=[("overlap", {"n": 1} if keyword == "anyOf" else REJECT),
+                                                        ("unique", {"n": -1})])
+    present = obj({"enabled": {"type": "boolean", "default": False}, "x-y": {"type": "integer"}})
+    present["dependentRequired"] = {"enabled": ["x-y"]}
+    yield schema_case("dependent-default", present, [({}, True), ({"enabled": False}, False),
+                                                      ({"enabled": False, "x-y": 3}, True)], preserve=True,
+                      probe="DEPENDENT", writes=[("", {}), ("missing", REJECT), ("both", {"enabled": False, "x-y": 3})])
+    ref = {"$ref": "#/$defs/a~1b"}
+    node = obj({"class": {"type": "boolean"}, "class-": {"type": "string"}, "next": ref}, "class")
+    yield schema_case("recursive-ref", {"$defs": {"a/b": node}, **ref},
+                      [({"class": False, "class-": "x", "next": {"class": True}}, True),
+                       ({"class": True, "next": {}}, False), ({"class": True, "next": None}, False)], preserve=True)
+    yield schema_case("open", {"type": "object", "properties": {"extra": {"type": "boolean"}}},
+                      [({"extra": True, "other": [None, 42]}, True), ({"extra": None}, False)], preserve=True)
+    for assertion in (False, True):
+        yield schema_case("ipv4-assertion" if assertion else "ipv4-annotation",
+                          obj({"ip": {"type": "string", "format": "ipv4"}}, "ip"),
+                          [({"ip": "192.0.2.1"}, True), ({"ip": "not an address"}, not assertion)],
+                          assert_formats=assertion)

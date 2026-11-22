@@ -125,14 +125,24 @@ jobs:
         cmake --build ${{ github.workspace }}/build --config Release
         ctest --test-dir ${{ github.workspace }}/build -C Release --output-on-failure --timeout 900
 
-    - name: Check the code generator acceptance controls
-      if: matrix.compiler.name == 'GCC 15'
+    - name: Check generated JSON Schema models
+      if: matrix.compiler.name == 'GCC 15' || matrix.compiler.name == 'GCC 16 (C++26 reflection)'
       env:
         CXX: ${{ matrix.compiler.cxx }}
       run: |
+        cmake -B build -DCPPYYJSON_BUILD_CODEGEN=ON
+        cmake --build build --config Debug --target cpp_yyjson_codegen
         python3 -m venv build/acceptance-venv
         build/acceptance-venv/bin/pip install -r test/codegen/acceptance/requirements.txt
-        build/acceptance-venv/bin/python -m unittest discover -v -s test/codegen/acceptance
+        flags=()
+        if [[ "$CXX" == g++-16 ]]; then
+          flags+=(--cpp26)
+        else
+          CPPYYJSON_TEST_GENERATOR=build/tools/codegen/Debug/cpp-yyjson-codegen \
+            build/acceptance-venv/bin/python -m unittest discover -v -s test/codegen/acceptance
+        fi
+        build/acceptance-venv/bin/python test/codegen/acceptance/run.py --json-schema "${flags[@]}" \
+          --generator build/tools/codegen/Debug/cpp-yyjson-codegen --library build/Debug/libcpp_yyjson.a
 
     - name: Upload compiler crash reports
       if: failure()

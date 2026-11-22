@@ -13,7 +13,7 @@ from jsonschema.exceptions import SchemaError
 from referencing import Registry
 from referencing.exceptions import Unresolvable
 
-from cases import REJECT, cases
+from cases import REJECT, cases, generator_cases
 
 
 HERE = Path(__file__).resolve().parent
@@ -25,13 +25,14 @@ def dump(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
-def validator(schema):
+def validator(schema, assert_formats=False):
     Draft202012Validator.check_schema(schema)
-    return Draft202012Validator(schema, registry=Registry())
+    return Draft202012Validator(schema, registry=Registry(),
+                                format_checker=Draft202012Validator.FORMAT_CHECKER if assert_formats else None)
 
 
 def source_checks(case):
-    common = validator(case.oracle)
+    common = validator(case.oracle, case.assert_formats)
     for data, valid in case.samples:
         if common.is_valid(data) != valid:
             raise ValueError(f"{case.name}: source oracle disagrees for {data}")
@@ -125,7 +126,7 @@ def exercise(case, model, exe, report):
             continue
         schema = result["value"]
         try:
-            regenerated = validator(schema)
+            regenerated = validator(schema, case.assert_formats)
             for data, valid in case.samples:
                 if regenerated.is_valid(data) != valid and not legacy:
                     errors.append(f"{op} {dump(data)}")
@@ -151,7 +152,7 @@ def exercise(case, model, exe, report):
             if roles:
                 result["valid_for"] = {role: schema.is_valid(data) for role, schema in roles.items()}
         if valid:
-            preserve = model != "write" and (case.name in ("presence", "nested") or case.role)
+            preserve = model != "write" and (case.name in ("presence", "nested") or case.role or case.preserve)
             result = check("roundtrip", arg, None if model == "write" else "accept", data if preserve else REJECT)
             check_output("roundtrip " + arg, result)
     if case.probe == "LIMIT" and model != "write":
@@ -163,8 +164,9 @@ def exercise(case, model, exe, report):
     return warnings, errors
 
 
-def build_probe(cxx, include, library, directory, defines):
-    return command([cxx, "-std=c++20", "-O0", "-I", directory, "-I", include, *defines,
+def build_probe(cxx, include, library, directory, defines, cpp26=False):
+    flags = ["-std=c++26", "-freflection"] if cpp26 else ["-std=c++20"]
+    return command([cxx, *flags, "-O0", "-I", directory, "-I", include, *defines,
                     HERE / "probe.cpp", library, "-o", directory / "probe"], directory)
 
 
@@ -179,6 +181,10 @@ def run_case(args, case, model, directory):
     cli += ["--input=openapi"] if "openapi" in case.document else ["--root-name", "Root"]
     if model in ("read", "write"):
         cli.append("--model=" + model)
+    if args.cpp26:
+        cli.append("--cpp26")
+    if case.assert_formats:
+        cli.append("--formats=assertion")
     gen = command(cli, directory)
     stderr = gen.stderr.strip()
     if legacy and stderr.startswith("cpp-yyjson-codegen: unknown option --input=openapi\nusage:"):
@@ -192,7 +198,7 @@ def run_case(args, case, model, directory):
     defines = ["-DLEGACY"] if legacy else []
     if case.probe:
         defines.append("-D" + case.probe)
-    p = build_probe(args.cxx, args.include, args.library, directory, defines)
+    p = build_probe(args.cxx, args.include, args.library, directory, defines, args.cpp26)
     if p.returncode:
         report["compile_error"] = p.stderr
         return report, ["compile"]
@@ -228,15 +234,24 @@ def main():
     parser.add_argument("--include", type=Path, default=ROOT / "include")
     parser.add_argument("--cxx", default=os.environ.get("CXX", "c++"))
     parser.add_argument("--legacy", action="store_true", help=f"Record observations from {LEGACY}")
-    parser.add_argument("--case", choices=[c.name for c in cases()], action="append")
+    parser.add_argument("--case", choices=[c.name for c in (*cases(), *generator_cases())], action="append")
+    parser.add_argument("--json-schema", action="store_true", help="Run the JSON Schema cases only")
+    parser.add_argument("--cpp26", action="store_true", help="Test C++26 annotations with a reflection-enabled GCC")
     parser.add_argument("--work-dir", type=Path, default=ROOT / "build")
     args = parser.parse_args()
+    selected = list(cases())
+    if not args.legacy:
+        selected.extend(generator_cases())
+    if args.json_schema:
+        selected = [case for case in selected if "openapi" not in case.document]
+    if args.case and not set(args.case) <= {case.name for case in selected}:
+        parser.error("requested case is not in the selected suite")
     for name in ("generator", "library", "include", "work_dir"):
         setattr(args, name, getattr(args, name).resolve())
     args.work_dir.mkdir(exist_ok=True, parents=True)
     failures = 0
     with tempfile.TemporaryDirectory(dir=args.work_dir) as tmp:
-        for case in cases():
+        for case in selected:
             if args.case and case.name not in args.case:
                 continue
             models = ("read", "write", "default") if case.name == "limit" else ("read", "write")

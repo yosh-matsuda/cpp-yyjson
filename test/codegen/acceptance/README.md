@@ -26,12 +26,20 @@ build/acceptance-venv/bin/python -m unittest discover -v -s test/codegen/accepta
 
 ## Test a generator
 
-Pass the candidate executable to `run.py`. Each line of output is a JSON record for one case and model. A failed operation gives a nonzero exit status. To run all cases, omit `--case limit`.
+Enable `CPPYYJSON_BUILD_CODEGEN` to build the candidate CLI. The option defaults to `OFF`. The following commands use the build directory and Python environment from the controls:
 
 ```sh
+cmake -S . -B build -DCPPYYJSON_BUILD_CODEGEN=ON
+cmake --build build --config Debug --target cpp_yyjson_codegen
+export CPPYYJSON_TEST_GENERATOR="$PWD/build/tools/codegen/Debug/cpp-yyjson-codegen"
+build/acceptance-venv/bin/python -m unittest discover -v -s test/codegen/acceptance -p test_cli.py
 build/acceptance-venv/bin/python test/codegen/acceptance/run.py \
-    --generator /path/to/cpp-yyjson-codegen --library build/Debug/libcpp_yyjson.a --case limit
+    --generator "$CPPYYJSON_TEST_GENERATOR" --library build/Debug/libcpp_yyjson.a --json-schema
 ```
+
+Each output line gives one JSON record for one case and model. A failed operation gives a nonzero exit status. To run only the sentinel case, add `--case limit`. To test C++26 annotations with a reflection-enabled GCC, add `--cpp26 --cxx g++-16`.
+
+The candidate reads JSON Schema 2020-12 object schemas, local object references and root `anyOf` or `oneOf` unions of objects. Properties can hold strings, booleans, signed 64-bit integers or objects. The cases cover integer bounds, dependent keys, unknown keys, nullable fields, recursion and string formats. Unsupported property types, external references and unsupported keywords on generated types stop generation. The CLI does not yet accept OpenAPI input.
 
 `has_diagnostic` isolates the CLI message format. It matches one record of the form `document#pointer: warning [class] [operation]: message`. Promotion must report an `error` for the selected class. The tests do not match the message text.
 
