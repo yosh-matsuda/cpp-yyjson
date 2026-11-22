@@ -5,20 +5,33 @@ def token(name):
     return name.replace("~", "~0").replace("/", "~1")
 
 
+def pointed(root, path):
+    node = root
+    for key in path[1:].split("/"):
+        node = node[int(key)] if isinstance(node, list) else node[key.replace("~1", "/").replace("~0", "~")]
+    return node
+
+
 def resolve(node, root, path):
     seen = set()
+    annotations = {}
     while isinstance(node, dict) and "$ref" in node:
-        if set(node) - {"$ref", "$schema", "$defs"}:
+        if set(node) - {"$ref", "$schema", "$defs", "readOnly", "writeOnly", "default"}:
             raise ValueError(f"{path}: unsupported sibling of $ref")
+        for key in ("default", "readOnly", "writeOnly"):
+            if key in node:
+                if key in annotations and json.dumps(annotations[key]) != json.dumps(node[key]):
+                    raise ValueError(f"{path}: conflicting {key} annotations")
+                annotations[key] = node[key]
         ref = node["$ref"]
         if not ref.startswith("#/") or ref in seen:
             raise ValueError(f"{path}: unsupported or cyclic reference {ref}")
         seen.add(ref)
-        node = root
         path = ref[1:]
-        for key in path[1:].split("/"):
-            node = node[key.replace("~1", "/").replace("~0", "~")]
-    return node, path
+        node = pointed(root, path)
+    if any(key in node and json.dumps(node[key]) != json.dumps(v) for key, v in annotations.items()):
+        raise ValueError(f"{path}: conflicting annotations on reference target")
+    return node, path, annotations
 
 
 def compare_schema(case, generated, model, operation, validator):
@@ -29,16 +42,19 @@ def compare_schema(case, generated, model, operation, validator):
     errors = []
 
     def visit(left, right, path, required=False):
-        left, path = resolve(left, source, path)
-        right, _ = resolve(right, generated, "")
-        pair = (id(left), id(right), required)
+        left, path, left_annotations = resolve(left, source, path)
+        property_path = path
+        if root_path:
+            path = resolve_openapi_path(case.document, path)
+        right, _, right_annotations = resolve(right, generated, "")
+        pair = (id(left), id(right), required, json.dumps(left_annotations), json.dumps(right_annotations))
         if pair in visited:
             return
         visited.add(pair)
         if not isinstance(left, dict) or not isinstance(right, dict):
             raise ValueError(f"{path}: expected a schema object")
-        a = dict(left)
-        b = dict(right)
+        a = {**left, **left_annotations}
+        b = {**right, **right_annotations}
         for node in (a, b):
             node.pop("$defs", None)
             node.pop("$schema", None)
@@ -54,7 +70,9 @@ def compare_schema(case, generated, model, operation, validator):
             for k, limit in (("minimum", -(2**63)), ("maximum", 2**63 - 1)):
                 if k not in a and b.get(k) == limit:
                     b.pop(k)
-                    warnings.add((path + "/type", "rejects-valid", "read"))
+                    exclusive = "exclusiveMinimum" if k == "minimum" else "exclusiveMaximum"
+                    if exclusive not in a:
+                        warnings.add((path + "/type", "rejects-valid", "read"))
 
         if "default" in a:
             default_path = path + "/default"
@@ -80,7 +98,8 @@ def compare_schema(case, generated, model, operation, validator):
 
         for key in ("readOnly", "writeOnly"):
             if key in a and key not in b:
-                warnings.add((path + "/" + key, "metadata-loss", operation))
+                location = property_path if root_path and key in pointed(case.document, property_path) else path
+                warnings.add((location + "/" + key, "metadata-loss", operation))
                 a.pop(key)
         props, actual = a.pop("properties", {}), b.pop("properties", {})
         if props.keys() != actual.keys():
@@ -96,11 +115,25 @@ def compare_schema(case, generated, model, operation, validator):
             for i, (alt, other) in enumerate(zip(alts, others)):
                 location = f"{path}/{keyword}/{i}"
                 if root_path and path == root_path:
-                    ref = case.document["components"]["schemas"]["Root"][keyword][i]["$ref"]
-                    location = ref[1:]
+                    ref = case.document["components"]["schemas"]["Root"][keyword][i].get("$ref")
+                    if ref:
+                        location = ref[1:]
                 visit(alt, other, location)
         if json.dumps(a, sort_keys=True) != json.dumps(b, sort_keys=True):
             errors.append(f"{path}: expected keywords {a}, got {b}")
 
     visit(source, generated, root_path)
     return warnings, errors
+
+
+def resolve_openapi_path(document, path):
+    seen = set()
+    while True:
+        schema = pointed(document, path)
+        if "$ref" not in schema:
+            return path
+        ref = schema["$ref"]
+        if not ref.startswith("#/") or ref in seen:
+            raise ValueError(f"{path}: unsupported or cyclic reference {ref}")
+        seen.add(ref)
+        path = ref[1:]

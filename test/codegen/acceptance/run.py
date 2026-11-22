@@ -153,8 +153,10 @@ def exercise(case, model, exe, report):
             preserve = model != "write" and (case.name in ("presence", "nested") or case.role or case.preserve)
             result = check("roundtrip", arg, None if model == "write" else "accept", data if preserve else REJECT)
             check_output("roundtrip " + arg, result)
-    if case.probe == "LIMIT" and model != "write":
+    if case.probe in ("LIMIT", "REF_DEFAULT", "REF_NULLABLE") and model != "write":
         check("field", "{}", expected=case.oracle["properties"]["limit"]["default"])
+    if case.probe == "REF_ABSENT" and model != "write":
+        check("field", "{}", expected=None)
     if model in ("write", "legacy"):
         for setup, output in case.writes:
             checked = check("write", setup, "reject" if output is REJECT else "accept", output)

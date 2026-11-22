@@ -39,6 +39,14 @@ class Fixtures(unittest.TestCase):
             self.assertEqual(warnings, {("/components/schemas/Root/properties/id/" + case.name,
                                          "metadata-loss", "schema-read")})
 
+    def test_annotations_beside_a_generated_reference(self):
+        case = next(c for c in cases() if c.name == "readOnly")
+        generated = {**case.oracle, "$defs": {"Id": {"type": "integer"}},
+                     "properties": {"id": {"$ref": "#/$defs/Id", "readOnly": True}}}
+        self.assertEqual(compare_schema(case, generated, "read", "schema-read", validator), (set(), []))
+        generated["properties"]["id"]["readOnly"] = False
+        self.assertTrue(compare_schema(case, generated, "read", "schema-read", validator)[1])
+
     def test_selective_promotion(self):
         expected = {("/s", "metadata-loss", "read"), ("/s", "schema-quality", "schema")}
         first = "d#/s: error [metadata-loss] [read]: message"

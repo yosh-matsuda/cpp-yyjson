@@ -7,6 +7,7 @@ namespace
 {
     constexpr std::string_view usage =
         "Usage: cpp-yyjson-codegen <schema.json|-> [options]\n"
+        "  --input=json-schema|openapi  Select the JSON input format (default: json-schema)\n"
         "  --model=read|write       Select the model (default: read)\n"
         "  --namespace <ns>         Set the C++ namespace\n"
         "  --root-name <name>       Set the root type name\n"
@@ -42,6 +43,8 @@ int main(int argc, char** argv)
             if (++i == argc || !*argv[i]) return fail(std::string(arg) + " needs a value");
             (arg == "--namespace" ? opts.ns : arg == "--root-name" ? opts.root : output) = argv[i];
         }
+        else if (arg == "--input=openapi" || arg == "--input=json-schema")
+            opts.openapi = arg == "--input=openapi";
         else if (arg == "--model=read" || arg == "--model=write")
             opts.writing = arg == "--model=write";
         else if (arg == "--cpp26")
@@ -73,6 +76,7 @@ int main(int argc, char** argv)
             return fail("more than one schema is given");
     }
     if (input.empty()) return fail(usage);
+    if (opts.openapi && !opts.root.empty()) return fail("--root-name cannot be used with --input=openapi");
     std::ifstream file;
     if (input != "-")
     {
@@ -116,6 +120,9 @@ int main(int argc, char** argv)
     catch (const yyjson::read_error& e)
     {
         std::cerr << source << ": " << e.what() << '\n';
+        if (opts.openapi)
+            std::cerr << "OpenAPI input must be JSON. Convert YAML to JSON with a YAML 1.2 parser first "
+                         "(see docs/json-schema.md).\n";
         return 1;
     }
 }

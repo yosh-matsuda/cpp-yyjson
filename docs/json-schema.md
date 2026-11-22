@@ -22,6 +22,43 @@ This page describes:
 *   [Metadata](#metadata), and [declared schemas](#declared-schemas) for what the library cannot derive
 *   [Variants](#variants), [casters](#casters) and [`yyjson::matches<T>`](#yyjsonmatchest)
 *   [OpenAPI and schema collections](#openapi-and-schema-collections), the [options](#options), the [formats](#formats), the [limits](#limits) and the [errors](#errors)
+*   How to [generate C++ types from OpenAPI](#generating-types-from-openapi) with the optional CLI
+
+## Generating types from OpenAPI
+
+Build the CLI with `CPPYYJSON_BUILD_CODEGEN=ON`. Use `--input=openapi` for an OpenAPI 3.0 or 3.1 JSON document:
+
+```sh
+cpp-yyjson-codegen api.json --input=openapi --namespace api --model=read -o api.hpp
+```
+
+Each entry in `components/schemas` gives one named type. The CLI generates no HTTP code and no document root. Do not pass `--root-name`. Components can refer to each other with `#/components/schemas/Name`. The CLI rejects external references and unsupported constraints. It does not validate paths or operations. A constrained scalar component has a transparent struct with one field.
+
+The default `--model=read` reads incoming JSON. For values that your application constructs, use `--model=write` and `yyjson::write(value, yyjson::with_validation)`. Neither model selects an HTTP role. In 3.0, a common model permits omission of a required `readOnly` or `writeOnly` property. The diagnostic names the role that needs the key. In 3.1, the generator preserves the access annotation and the `required` list. A discriminator does not change which objects satisfy `anyOf` or `oneOf`. The regenerated schemas omit the discriminator hint.
+
+In 3.0, `nullable: true` extends only an explicit `type` in the same schema. An `enum` still applies to `null`. A 3.0 reference ignores siblings of `$ref`. In 3.1, the CLI rejects sibling constraints it cannot represent.
+
+### YAML input
+
+The CLI accepts JSON only. For YAML, use a separate YAML 1.2 parser, such as Python's `ruamel.yaml`. For example, save this document as `api.yaml`:
+
+```yaml
+openapi: 3.0.3
+info: {title: Switch, version: '1'}
+paths: {}
+components:
+  schemas:
+    Mode: {type: string, enum: [on, off, 2026-01-01]}
+```
+
+Convert the example, then generate the header:
+
+```sh
+python3 tools/codegen/yaml_to_json.py < api.yaml > api.json
+cpp-yyjson-codegen api.json --input=openapi --namespace api -o api.hpp
+```
+
+Run the conversion from the source tree. The example preserves `on`, `off` and the unquoted date as strings. The converter uses Python `float` for fractional numbers. Neither the CLI nor the C++ library needs the YAML parser.
 
 ## Generating a schema
 

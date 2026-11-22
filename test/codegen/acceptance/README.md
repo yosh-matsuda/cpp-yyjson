@@ -34,16 +34,16 @@ cmake --build build --config Debug --target cpp_yyjson_codegen
 export CPPYYJSON_TEST_GENERATOR="$PWD/build/tools/codegen/Debug/cpp-yyjson-codegen"
 build/acceptance-venv/bin/python -m unittest discover -v -s test/codegen/acceptance -p test_cli.py
 build/acceptance-venv/bin/python test/codegen/acceptance/run.py \
-    --generator "$CPPYYJSON_TEST_GENERATOR" --library build/Debug/libcpp_yyjson.a --json-schema
+    --generator "$CPPYYJSON_TEST_GENERATOR" --library build/Debug/libcpp_yyjson.a
 ```
 
 Each output line gives one JSON record for one case and model. A failed operation gives a nonzero exit status. To run only the sentinel case, add `--case limit`. To test C++26 annotations with a reflection-enabled GCC, add `--cpp26 --cxx g++-16`.
 
-The candidate reads JSON Schema 2020-12 object schemas, local object references and root `anyOf` or `oneOf` unions of objects. Properties can hold strings, booleans, signed 64-bit integers or objects. The cases cover integer bounds, dependent keys, unknown keys, nullable fields, recursion and string formats. Unsupported property types, external references and unsupported keywords on generated types stop generation. The CLI does not yet accept OpenAPI input.
+The candidate reads JSON Schema 2020-12 object schemas, local object references and root `anyOf` or `oneOf` unions of objects. Properties can hold strings, booleans, signed 64-bit integers or objects. The cases cover integer bounds, dependent keys, unknown keys, nullable fields, recursion and string formats. Unsupported property types, external references and unsupported keywords on generated types stop generation. The [OpenAPI input examples](../../../docs/json-schema.md#generating-types-from-openapi) cover both dialects. Add `--json-schema` to run only the JSON Schema cases.
 
 In a `oneOf` with multiple alternatives, optional fields distinguish a missing member from an explicit default. Omitting an explicit default could change how many alternatives match the output. The read model reports `metadata-loss` when it keeps an optional field absent instead of supplying its default.
 
-The CLI emits only reachable object definitions. In unused definitions, it checks the shape of the keywords it supports. It does not validate the whole document against the JSON Schema meta-schema.
+For JSON Schema input, the CLI emits only reachable object definitions. In unused definitions, it checks the shape of the keywords it supports. It does not validate the whole document against the JSON Schema meta-schema.
 
 The runner compares diagnostic records of the form `document#pointer: warning [class] [operation]: message`. Promotion must report an `error` for each diagnostic in the selected class. All other diagnostics must remain warnings. The tests do not match the message text.
 

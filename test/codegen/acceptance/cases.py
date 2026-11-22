@@ -84,7 +84,9 @@ def cases(*, legacy=False):
         union = {keyword: [{"$ref": ref} for ref in refs.values()],
                  "discriminator": {"propertyName": "tag", "mapping": refs}}
         doc = openapi("3.1.0", {"Base": base, "Sub": sub, "Root": union})
-        yield Case(keyword + "-discriminator", doc, oracle, samples, **options)
+        warnings = () if legacy else tuple(("/components/schemas/Root/discriminator", "metadata-loss", op)
+                                           for op in ("schema-read", "schema-write"))
+        yield Case(keyword + "-discriminator", doc, oracle, samples, warnings=warnings, **options)
 
     for annotation, role in (("readOnly", "response"), ("writeOnly", "request")):
         schema = obj({"id": {**integer, annotation: True}}, "id")
@@ -99,8 +101,67 @@ def cases(*, legacy=False):
 
 
 def generator_cases():
+    mode = {"type": ["string", "null"], "enum": ["on", "off"]}
+    bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
+    oracle = obj({"mode": mode, "n": bounds}, "n")
+    for version in ("3.0.3", "3.1.1"):
+        source = (obj({"mode": {"type": "string", "nullable": True, "enum": ["on", "off"]},
+                       "n": {"type": "integer", "minimum": -2, "maximum": 2,
+                             "exclusiveMinimum": True, "exclusiveMaximum": True}}, "n")
+                  if version == "3.0.3" else oracle)
+        yield Case("bounds-" + version, openapi(version, {"Root": source}), oracle,
+                   [({"n": n}, -2 < n < 2) for n in range(-2, 3)] +
+                   [({"n": 0, "mode": x}, x in ("on", "off")) for x in (None, "on", "off", "no")],
+                   probe="DIALECT_BOUNDS", preserve=True,
+                   writes=[("zero", {"n": 0}), ("low", REJECT), ("high", REJECT), ("null", REJECT),
+                           ("on", {"n": 0, "mode": "on"})])
+    null = obj({"nothing": {"type": "null"}, "flag": {"type": ["boolean", "null"]}})
+    yield Case("openapi-null", openapi("3.1.1", {"Root": null}), null,
+               [({}, True), ({"nothing": None}, True), ({"nothing": False}, False),
+                ({"flag": None}, True), ({"flag": True}, True)], preserve=True,
+               probe="NULL_ONLY", writes=[("", {}), ("null", {"nothing": None})])
+    scalar = {"type": "string", "enum": ["on", "off"]}
+    ref = {"$ref": "#/components/schemas/Mode"}
+    for version in ("3.0.3", "3.1.1"):
+        field = {**ref, "nullable": True, "enum": ["off"]} if version == "3.0.3" else ref
+        schemas = {"Root": obj({"mode": field}, "mode"), "Mode": {"$ref": "#/components/schemas/State"},
+                   "State": scalar, "Unused": obj({})}
+        yield Case("scalar-ref-" + version, openapi(version, schemas), obj({"mode": scalar}, "mode"),
+                   [({}, False), ({"mode": None}, False), ({"mode": "on"}, True), ({"mode": "bad"}, False)],
+                   probe="SCALAR_REF", writes=[("on", {"mode": "on"}), ("bad", REJECT)])
+    ref = {"$ref": "#/components/schemas/Alias"}
+    pointer = "/components/schemas/Limit/default"
+    standalone = tuple((pointer, "metadata-loss", op) for op in ("schema-read", "schema-write"))
+    for label, default in (("valid", 3), ("sentinel", -1), ("unrepresentable", "bad"), ("presence", 3),
+                           ("nullable", None)):
+        limit = {"type": "integer", "minimum": 0, "maximum": 10, "default": default}
+        oracle = obj({"limit": limit})
+        root = obj({"limit": ref})
+        writes = [("", {}), ("negative", REJECT), ("three", {"limit": 3})]
+        presence = label == "presence"
+        if presence:
+            root, oracle = ({"oneOf": [s, obj({})]} for s in (root, oracle))
+            writes[0] = ("", REJECT)
+        samples = [({}, not presence), ({"limit": 3}, True), ({"limit": -1}, False)]
+        if label == "nullable":
+            limit["type"] = ["integer", "null"]
+            samples.append(({"limit": None}, True))
+            writes.append(("null", {"limit": None}))
+        schemas = {"Root": root, "Alias": {"$ref": "#/components/schemas/Limit"}, "Limit": limit}
+        probe = {"presence": "REF_UNION", "unrepresentable": "REF_ABSENT", "nullable": "REF_NULLABLE"}.get(label, "REF_DEFAULT")
+        yield Case("openapi-default-" + label, openapi("3.1.1", schemas), oracle, samples,
+                   probe=probe, writes=writes, warnings=standalone, presence_defaults=(pointer,) if presence else ())
+    directional = obj({"id": {"type": "boolean", "readOnly": True}}, "id")
+    yield Case("openapi31-readOnly", openapi("3.1.1", {"Root": directional}), directional,
+               [({}, False), ({"id": False}, True)], probe="ROLE", writes=[("", {"id": False})])
     a = obj({"a": {"type": "boolean", "default": False}})
     b = obj({"b": {"type": "boolean"}})
+    alternatives = [{"$ref": "#/components/schemas/A"}, {"$ref": "#/components/schemas/B"}]
+    schemas = {"A": a, "B": b, "Root": {"oneOf": alternatives}}
+    yield Case("openapi-shared-default", openapi("3.1.1", schemas), {"oneOf": [a, b]},
+               [({}, False), ({"a": False}, True), ({"b": False}, True)], probe="UNION_DEFAULT", preserve=True,
+               presence_defaults=("/components/schemas/A/properties/a/default",),
+               writes=[("", REJECT), ("false", {"a": False})])
     yield schema_case("oneOf-default", {"oneOf": [a, b]},
                       [({}, False), ({"a": False}, True), ({"a": True}, True), ({"b": False}, True)],
                       probe="UNION_DEFAULT", preserve=True, presence_defaults=("/oneOf/0/properties/a/default",),

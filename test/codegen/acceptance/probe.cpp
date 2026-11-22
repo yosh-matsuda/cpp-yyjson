@@ -62,7 +62,7 @@ int main(int argc, char** argv)
             (void)yyjson::read<T>(arg, yyjson::strict);
         else if (op == "cast")
             (void)yyjson::read(arg).cast<T>();
-#ifdef LIMIT
+#if defined(LIMIT) || defined(REF_DEFAULT) || defined(REF_ABSENT) || defined(REF_NULLABLE)
         else if (op == "field")
             std::cout << yyjson::write(yyjson::read<T>(arg).limit);
 #endif
@@ -76,6 +76,17 @@ int main(int argc, char** argv)
                 value.limit = 3;
             else if (!arg.empty())
                 return 1;
+#elif defined(REF_DEFAULT) || defined(REF_ABSENT) || defined(REF_UNION) || defined(REF_NULLABLE)
+#ifdef REF_UNION
+            auto& field = std::get<0>(value).limit;
+#else
+            auto& field = value.limit;
+#endif
+            if (arg == "negative") field = acceptance::Limit{-1};
+            if (arg == "three") field = acceptance::Limit{3};
+#ifdef REF_NULLABLE
+            if (arg == "null") field = acceptance::Limit{};
+#endif
 #elif defined(PRESENCE) || defined(NESTED)
 #ifdef NESTED
             auto& fields = value.inner;
@@ -97,6 +108,14 @@ int main(int argc, char** argv)
             base.n = arg == "overlap" ? 1 : -1;
 #elif defined(ROLE)
             if (arg == "id") value.id = 8;
+#elif defined(DIALECT_BOUNDS)
+            value.n = arg == "low" ? -2 : arg == "high" ? 2 : 0;
+            if (arg == "null") value.mode.emplace();
+            if (arg == "on") value.mode.emplace("on");
+#elif defined(NULL_ONLY)
+            if (arg == "null") value.nothing.emplace(nullptr);
+#elif defined(SCALAR_REF)
+            value.mode.value = arg;
 #elif defined(UNION_DEFAULT)
             if (arg == "false") std::get<0>(value).a = false;
 #elif defined(NESTED_UNION_DEFAULT)

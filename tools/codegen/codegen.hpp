@@ -12,7 +12,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include "names.hpp"
+#include "schema_input.hpp"
 
 namespace cpp_yyjson_codegen
 {
@@ -22,6 +22,7 @@ namespace cpp_yyjson_codegen
         bool writing = false;
         bool cpp26 = false;
         bool assert_formats = false;
+        bool openapi = false;
     };
 
     struct diagnostic
@@ -35,44 +36,9 @@ namespace cpp_yyjson_codegen
         std::vector<diagnostic> warnings;
     };
 
-    struct schema_error : std::runtime_error
-    {
-        schema_error(const std::string& path, const std::string& message) : std::runtime_error(path + ": " + message) {}
-    };
-
     namespace detail
     {
-        using value = yyjson::reader::const_value_ref;
         using settings = std::vector<std::string>;
-
-        struct object
-        {
-            std::string path;
-            std::map<std::string, value, std::less<>> members;
-
-            object(value v, std::string location) : path(std::move(location))
-            {
-                const auto o = v.as_object();
-                if (!o) throw schema_error(path, "expected an object");
-                for (const auto& [key, val] : *o)
-                {
-                    std::string name{std::string_view(key)};
-                    if (!members.emplace(name, val).second) throw schema_error(at(name), "duplicate key");
-                }
-            }
-
-            std::string at(std::string_view key) const { return path + "/" + pointer_token(key); }
-            const value* get(std::string_view key) const
-            {
-                const auto it = members.find(key);
-                return it == members.end() ? nullptr : &it->second;
-            }
-            void allow(std::initializer_list<std::string_view> keys) const
-            {
-                for (const auto& [k, v] : members)
-                    if (std::ranges::find(keys, k) == keys.end()) throw schema_error(at(k), "unsupported keyword");
-            }
-        };
 
         inline std::string join(const settings& items, std::string_view separator = ", ")
         {
@@ -159,6 +125,8 @@ namespace cpp_yyjson_codegen
             std::string declarations, specializations;
             std::vector<diagnostic> warnings;
             bool one_of_presence = false;
+            dialect language = dialect::json_schema;
+            std::set<std::string> presence_objects;
 
             struct target
             {
@@ -170,6 +138,7 @@ namespace cpp_yyjson_codegen
                     active,
                     done
                 } state = fresh;
+                std::optional<std::string> default_member_init{};
             };
             std::map<std::string, target> targets;
             std::string forwards;
@@ -216,9 +185,8 @@ namespace cpp_yyjson_codegen
                                        "> = ::yyjson::annotate(\n    " + join(annotations, ",\n    ") + ");\n\n";
             }
 
-            std::string reference(const object& s, bool required, unsigned depth)
+            target& resolve(const object& s)
             {
-                s.allow({"$ref"});
                 const auto ref = s.get("$ref")->as_string();
                 if (!ref) throw schema_error(s.at("$ref"), "expected a reference string");
                 if (!ref->starts_with('#')) throw schema_error(s.at("$ref"), "expected a same-document fragment");
@@ -241,33 +209,78 @@ namespace cpp_yyjson_codegen
                 }
                 const auto it = targets.find(fragment);
                 if (it == targets.end())
-                    throw schema_error(s.at("$ref"), "expected # or a local $defs object reference");
-                auto& t = it->second;
+                    throw schema_error(s.at("$ref"), opts.openapi ? "expected a local components/schemas reference"
+                                                                  : "expected # or a local $defs object reference");
+                return it->second;
+            }
+
+            static bool plain_object(const object& s)
+            {
+                return !s.nullable && s.get("type") && s.get("type")->as_string() == "object";
+            }
+
+            std::string reference(const object& s, bool required, unsigned depth)
+            {
+                s.allow({"$ref"});
+                auto& t = resolve(s);
                 if (t.state == target::active)
                 {
-                    if (required) throw schema_error(s.at("$ref"), "a required recursive reference is not supported");
+                    if (required || !plain_object(t.schema))
+                        throw schema_error(s.at("$ref"), "unsupported recursive reference");
                     return "::yyjson::indirect<" + qualified(t.name) + ">";
                 }
-                if (t.state == target::fresh) named_object(t, depth + 1);
+                if (t.state == target::fresh) named_type(t, depth + 1);
                 return qualified(t.name);
             }
 
-            field property(const object& s, const std::string& hint, bool required, bool keep_presence, unsigned depth)
+            const target& concrete_target(const object& ref)
+            {
+                auto* t = &resolve(ref);
+                while (t->schema.get("$ref")) t = &resolve(t->schema);
+                return *t;
+            }
+
+            void set_presence(field& f, const object& s, bool required, bool keep_presence,
+                              const std::optional<std::string>& init, bool valid)
+            {
+                if (required)
+                {
+                    f.annotations.emplace_back("::yyjson::required");
+                    if (init && valid) f.init = *init;
+                }
+                else if (init && !opts.writing && !keep_presence)
+                {
+                    f.init = *init;
+                    f.annotations.emplace_back("::yyjson::default_");
+                }
+                else
+                    f.type = "::std::optional<" + f.type + ">";
+
+                if (s.get("default") && !required && !opts.writing)
+                {
+                    if (!init)
+                        warn(s.at("default"), "metadata-loss", "read", "the field cannot hold this default");
+                    else if (keep_presence)
+                        warn(s.at("default"), "metadata-loss", "read", "a missing key must remain absent");
+                }
+            }
+
+            field property(const object& s, const std::string& hint, bool required, bool keep_presence, unsigned depth,
+                           std::optional<std::string>* default_member_init = nullptr)
             {
                 field f;
                 if (s.get("$ref"))
                 {
                     f.type = reference(s, required, depth);
-                    if (required)
-                        f.annotations.emplace_back("::yyjson::required");
-                    else
-                        f.type = "::std::optional<" + f.type + ">";
+                    const auto& t = concrete_target(s);
+                    set_presence(f, t.schema, required, keep_presence, required ? std::nullopt : t.default_member_init,
+                                 true);
                     return f;
                 }
                 const auto* type = s.get("type");
                 if (!type) throw schema_error(s.path, "expected a property with a type");
                 auto kind = type->as_string();
-                bool nullable = false;
+                bool nullable = s.nullable;
                 if (const auto a = type->as_array(); a && a->size() == 2)
                 {
                     const auto first = (*a)[0].as_string(), second = (*a)[1].as_string();
@@ -293,44 +306,69 @@ namespace cpp_yyjson_codegen
                     metadata(s, f.annotations);
                     if (kind == "integer")
                     {
-                        s.allow({"type", "default", "minimum", "maximum", "title", "description"});
+                        s.allow({"type", "default", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
+                                 "title", "description"});
                         f.type = "::std::int64_t";
                         const auto n = d ? integer(*d) : parsed_integer{};
                         valid = !d || n.kind != parsed_integer::noninteger;
                         if (n.kind == parsed_integer::fits) init = int_literal(n.number);
-                        std::optional<std::int64_t> lower;
+                        auto low = std::numeric_limits<std::int64_t>::min();
+                        auto high = std::numeric_limits<std::int64_t>::max();
+                        bool bounded = true;
                         for (const auto key : {std::string_view("minimum"), std::string_view("maximum")})
-                            if (const auto* bound = s.get(key))
+                        {
+                            const bool lower = key == "minimum";
+                            const auto ex = lower ? "exclusiveMinimum" : "exclusiveMaximum";
+                            const auto* bound = s.get(key);
+                            bool exclusive = false;
+                            auto location = s.at(key);
+                            if (const auto* v = s.get(ex))
                             {
-                                const auto parsed = integer(*bound);
-                                if (parsed.kind != parsed_integer::fits)
-                                    throw schema_error(s.at(key), "expected a signed 64-bit integer bound");
-                                const auto b = parsed.number;
-                                if (key == "minimum")
+                                if (language == dialect::openapi30)
                                 {
-                                    lower = b;
-                                    if (n.kind == parsed_integer::below ||
-                                        (n.kind == parsed_integer::fits && n.number < b))
-                                        valid = false;
+                                    if (!v->is_bool() || !bound)
+                                        throw schema_error(s.at(ex), "expected a boolean with a matching bound");
+                                    exclusive = v->is_true();
                                 }
                                 else
                                 {
-                                    if (lower && *lower > b)
-                                        throw schema_error(s.at(key), "the maximum is below the minimum");
-                                    if (n.kind == parsed_integer::above ||
-                                        (n.kind == parsed_integer::fits && n.number > b))
-                                        valid = false;
+                                    if (bound) throw schema_error(s.at(ex), "combined bounds are not supported");
+                                    exclusive = true;
+                                    bound = v;
+                                    location = s.at(ex);
                                 }
-                                f.annotations.push_back("::yyjson::" + std::string(key) + "(" + int_literal(b) + ")");
                             }
-                        if (!s.get("minimum") || !s.get("maximum"))
+                            if (!bound)
+                            {
+                                bounded = false;
+                                continue;
+                            }
+                            const auto parsed = integer(*bound);
+                            if (parsed.kind != parsed_integer::fits)
+                                throw schema_error(location, "expected a signed 64-bit integer bound");
+                            const auto b = parsed.number;
+                            if (exclusive && b == (lower ? std::numeric_limits<std::int64_t>::max()
+                                                         : std::numeric_limits<std::int64_t>::min()))
+                                throw schema_error(location, "no representable integer satisfies this bound");
+                            if (lower)
+                                low = b + exclusive;
+                            else
+                                high = b - exclusive;
+                            if (low > high) throw schema_error(location, "empty integer interval");
+                            if (n.kind == (lower ? parsed_integer::below : parsed_integer::above) ||
+                                (n.kind == parsed_integer::fits && (n.number < low || n.number > high)))
+                                valid = false;
+                            f.annotations.push_back(std::string("::yyjson::") + (exclusive ? "exclusive_" : "") +
+                                                    std::string(key) + "(" + int_literal(b) + ")");
+                        }
+                        if (!bounded)
                             warn(s.at("type"), "rejects-valid", "read", "integer values must fit in std::int64_t");
                     }
                     else
                     {
                         if (kind == "string")
                         {
-                            s.allow({"type", "default", "title", "description", "format"});
+                            s.allow({"type", "default", "title", "description", "format", "enum"});
                             f.type = "::std::string";
                             valid = !d || d->is_string();
                             if (d && d->is_string()) init = literal(*d->as_string(), "::std::string");
@@ -357,6 +395,13 @@ namespace cpp_yyjson_codegen
                             valid = !d || d->is_bool();
                             if (d && d->is_bool()) init = d->is_true() ? "true" : "false";
                         }
+                        else if (kind == "null")
+                        {
+                            s.allow({"type", "default", "title", "description"});
+                            f.type = "::std::nullptr_t";
+                            valid = !d || d->is_null();
+                            if (d && valid) init = "nullptr";
+                        }
                         else
                             throw schema_error(s.at("type"), "unsupported property type");
                     }
@@ -370,26 +415,31 @@ namespace cpp_yyjson_codegen
                         valid = true;
                     }
                 }
-                if (required)
+                if (const auto* e = s.get("enum"))
                 {
-                    f.annotations.emplace_back("::yyjson::required");
-                    if (init && valid) f.init = *init;
+                    const auto list = e->as_array();
+                    if (!list || list->empty()) throw schema_error(s.at("enum"), "expected a nonempty array");
+                    if (s.get("format")) throw schema_error(s.at("enum"), "enum with format is not supported");
+                    settings values;
+                    std::set<std::string> seen;
+                    bool contains_default = false;
+                    for (const auto& item : *list)
+                    {
+                        if (item.is_null() && nullable)
+                            values.emplace_back("nullptr");
+                        else if (const auto str = item.as_string(); str && str->find('\0') == str->npos)
+                            values.push_back(literal(*str));
+                        else
+                            throw schema_error(s.at("enum"), "expected strings or a null allowed by the type");
+                        if (!seen.insert(values.back()).second) throw schema_error(s.at("enum"), "duplicate value");
+                        contains_default |= d && ((d->is_null() && item.is_null()) ||
+                                                  (d->is_string() && d->as_string() == item.as_string()));
+                    }
+                    f.annotations.push_back("::yyjson::enum_(" + join(values) + ")");
+                    valid &= !d || contains_default;
                 }
-                else if (init && !opts.writing && !keep_presence)
-                {
-                    f.init = *init;
-                    f.annotations.emplace_back("::yyjson::default_");
-                }
-                else
-                    f.type = "::std::optional<" + f.type + ">";
-
-                if (d && !required && !opts.writing)
-                {
-                    if (!init)
-                        warn(s.at("default"), "metadata-loss", "read", "the field cannot hold this default");
-                    else if (keep_presence)
-                        warn(s.at("default"), "metadata-loss", "read", "a missing key must remain absent");
-                }
+                if (default_member_init && init) *default_member_init = f.type + "{" + *init + "}";
+                set_presence(f, s, required, keep_presence, init, valid);
                 if (d && !valid)
                     warn(s.at("default"), "schema-quality", "schema", "the default does not satisfy its constraints");
                 if (d && (required || !init || !valid || opts.writing || keep_presence))
@@ -398,39 +448,74 @@ namespace cpp_yyjson_codegen
                 return f;
             }
 
-            void named_object(target& t, unsigned depth)
+            void named_type(target& t, unsigned depth)
             {
-                if (!t.schema.get("type") || t.schema.get("type")->as_string() != "object")
-                    throw schema_error(t.schema.path, "expected an object schema");
-                forwards += "struct " + t.name + ";\n";
+                if (depth > 100) throw schema_error(t.schema.path, "schema nesting exceeds 100 levels");
                 t.state = target::active;
-                structure(t.schema, t.name, depth);
+                if (plain_object(t.schema))
+                {
+                    forwards += "struct " + t.name + ";\n";
+                    structure(t.schema, t.name, depth);
+                }
+                else if (!opts.openapi)
+                    throw schema_error(t.schema.path, "expected an object schema");
+                else if (t.schema.get("$ref"))
+                    declarations += "using " + t.name + " = " + reference(t.schema, true, depth) + ";\n\n";
+                else if (t.schema.get("oneOf") || t.schema.get("anyOf"))
+                    union_type(t.schema, t.name, t.schema.get("oneOf") ? "oneOf" : "anyOf", depth);
+                else
+                {
+                    auto f = property(t.schema, t.name + "_value", true, false, depth, &t.default_member_init);
+                    std::erase(f.annotations, "::yyjson::required");
+                    f.name = t.name == "value" ? "value_2" : "value";
+                    emit(t.name, {"::yyjson::transparent"}, {f});
+                }
                 t.state = target::done;
             }
 
-            void union_type(const object& s, const std::string& name, const std::string& keyword)
+            void union_type(object s, const std::string& name, const std::string& keyword, unsigned depth)
             {
+                if (opts.openapi && s.get("discriminator"))
+                {
+                    const object disc(*s.get("discriminator"), s.at("discriminator"));
+                    disc.allow({"propertyName", "mapping"});
+                    if (!disc.get("propertyName") || !disc.get("propertyName")->is_string())
+                        throw schema_error(disc.at("propertyName"), "expected a string");
+                    if (const auto* m = disc.get("mapping"))
+                        for (const auto& [key, val] : object(*m, disc.at("mapping")).members)
+                            if (!val.is_string())
+                                throw schema_error(disc.at("mapping") + "/" + pointer_token(key), "expected a string");
+                    for (const auto op : {"schema-read", "schema-write"})
+                        warn(disc.path, "metadata-loss", op, "the regenerated schema omits the discriminator hint");
+                    s.members.erase("discriminator");
+                }
                 s.allow({keyword});
                 const auto list = s.get(keyword)->as_array();
                 if (!list || list->empty()) throw schema_error(s.at(keyword), "expected a nonempty array");
                 settings alts;
                 std::set<std::string> seen_types;
-                one_of_presence = keyword == "oneOf" && list->size() > 1;
+                one_of_presence = !opts.openapi && keyword == "oneOf" && list->size() > 1;
                 for (const auto& v : *list)
                 {
                     const auto index = std::to_string(alts.size());
-                    const auto alt = object(v, s.at(keyword) + "/" + index);
+                    const auto alt = schema_at(v, s.at(keyword) + "/" + index, language);
+                    std::string identity;
                     if (alt.get("$ref"))
-                        alts.push_back(reference(alt, true, 0));
+                    {
+                        alts.push_back(reference(alt, true, depth));
+                        const auto& t = concrete_target(alt);
+                        if (!plain_object(t.schema)) throw schema_error(alt.path, "expected an object alternative");
+                        identity = qualified(t.name);
+                    }
                     else
                     {
-                        if (!alt.get("type") || alt.get("type")->as_string() != "object")
-                            throw schema_error(alt.path, "expected an object alternative");
+                        if (!plain_object(alt)) throw schema_error(alt.path, "expected an object alternative");
                         const auto type = unique_name(name + "_" + index, names, opts.ns.empty());
-                        structure(alt, type, 1);
+                        structure(alt, type, depth + 1);
                         alts.push_back(qualified(type));
+                        identity = alts.back();
                     }
-                    if (keyword == "oneOf" && !seen_types.insert(alts.back()).second)
+                    if (keyword == "oneOf" && !seen_types.insert(identity).second)
                         throw schema_error(alt.path, "oneOf cannot use the same object type twice");
                 }
                 declarations += "using " + name +
@@ -494,8 +579,40 @@ namespace cpp_yyjson_codegen
                     for (const auto& [key, val] : properties.members)
                     {
                         const auto member = unique_name(key, used);
-                        auto f = property(object(val, properties.at(key)), name + "_" + member, required.erase(key) > 0,
-                                          presence.erase(key) > 0 || one_of_presence, depth);
+                        auto prop = schema_at(val, properties.at(key), language);
+                        bool needed = required.erase(key) > 0;
+                        bool keep = presence.erase(key) > 0 || one_of_presence || presence_objects.contains(s.path);
+                        settings access;
+                        if (opts.openapi)
+                            for (const auto k : {std::string_view("readOnly"), std::string_view("writeOnly")})
+                                if (const auto* v = prop.get(k))
+                                {
+                                    if (!v->is_bool()) throw schema_error(prop.at(k), "expected a boolean");
+                                    if (v->is_true())
+                                    {
+                                        if (!access.empty() && language == dialect::openapi30)
+                                            throw schema_error(prop.at(k), "a property cannot have both access modes");
+                                        const bool read_only = k == "readOnly";
+                                        access.push_back(read_only ? "::yyjson::read_only" : "::yyjson::write_only");
+                                        if (needed && language == dialect::openapi30)
+                                        {
+                                            const std::string role = read_only ? "response" : "request";
+                                            warn(prop.at(k), "accepts-invalid", "read:" + role,
+                                                 "the common model accepts the missing required property");
+                                            warn(prop.at(k), "output-unchecked", "write:" + role,
+                                                 "the common model can omit the required property");
+                                            needed = false;
+                                            keep = true;
+                                        }
+                                    }
+                                    else
+                                        for (const auto op : {"schema-read", "schema-write"})
+                                            warn(prop.at(k), "metadata-loss", op,
+                                                 "the regenerated schema omits the explicit false annotation");
+                                    prop.members.erase(std::string(k));
+                                }
+                        auto f = property(prop, name + "_" + member, needed, keep, depth);
+                        f.annotations.insert(f.annotations.end(), access.begin(), access.end());
                         if (member != key) f.annotations.push_back("::yyjson::rename(" + literal(key) + ")");
                         f.name = member;
                         fields.push_back(std::move(f));
@@ -578,33 +695,16 @@ namespace cpp_yyjson_codegen
                 }
             }
 
-        public:
-            explicit generator(const options& opts) : opts(opts) {}
-
-            result run(value schema)
+            void json_schema(object root)
             {
-                auto root = object(schema, "#");
                 if (root.get("openapi") && root.get("info") &&
                     (root.get("paths") || root.get("components") || root.get("webhooks")))
-                    throw schema_error("#", "OpenAPI documents require --input=openapi (not supported yet)");
+                    throw schema_error("#", "OpenAPI documents require --input=openapi");
                 if (const auto* d = root.get("$schema"))
                 {
                     if (d->as_string() != "https://json-schema.org/draft/2020-12/schema")
                         throw schema_error("#/$schema", "expected JSON Schema 2020-12");
                     root.members.erase("$schema");
-                }
-                bool global = true;
-                if (!opts.ns.empty())
-                {
-                    auto rest = std::string_view(opts.ns);
-                    for (;;)
-                    {
-                        const auto sep = rest.find("::");
-                        if (!identifier(rest.substr(0, sep), global)) throw schema_error("#", "invalid C++ namespace");
-                        if (sep == rest.npos) break;
-                        rest.remove_prefix(sep + 2);
-                        global = false;
-                    }
                 }
                 auto name = opts.root;
                 if (name.empty())
@@ -628,12 +728,79 @@ namespace cpp_yyjson_codegen
                     root.members.erase("$defs");
                 }
                 if (root.get("anyOf") || root.get("oneOf"))
-                    union_type(root, name, root.get("oneOf") ? "oneOf" : "anyOf");
+                    union_type(root, name, root.get("oneOf") ? "oneOf" : "anyOf", 0);
                 else if (root.get("$ref"))
                     declarations += "using " + name + " = " + reference(root, true, 0) + ";\n\n";
                 else
-                    named_object(targets.emplace("#", target{std::move(root), name}).first->second, 0);
+                    named_type(targets.emplace("#", target{std::move(root), name}).first->second, 0);
+            }
 
+            void mark_presence(const object& s, unsigned depth)
+            {
+                if (!presence_objects.insert(s.path).second) return;
+                if (depth > 100) throw schema_error(s.path, "schema nesting exceeds 100 levels");
+                if (s.get("$ref"))
+                    mark_presence(resolve(s).schema, depth + 1);
+                else if (const auto* props = s.get("properties"))
+                {
+                    const object fields(*props, s.at("properties"));
+                    for (const auto& [key, v] : fields.members)
+                        mark_presence(schema_at(v, fields.at(key), language), depth + 1);
+                }
+                for (const auto key : {"oneOf", "anyOf"})
+                    if (const auto* v = s.get(key))
+                    {
+                        const auto list = v->as_array();
+                        if (!list) throw schema_error(s.at(key), "expected an array");
+                        std::size_t i = 0;
+                        for (const auto& alt : *list)
+                            mark_presence(schema_at(alt, s.at(key) + "/" + std::to_string(i++), language), depth + 1);
+                    }
+            }
+
+            void openapi(const object& doc)
+            {
+                language = openapi_version(doc);
+                if (!doc.get("components")) throw schema_error(doc.at("components"), "expected components/schemas");
+                const object components(*doc.get("components"), doc.at("components"));
+                if (!components.get("schemas")) throw schema_error(components.at("schemas"), "expected a schema map");
+                const object schemas(*components.get("schemas"), components.at("schemas"));
+                for (const auto& [key, v] : schemas.members)
+                {
+                    const auto path = schemas.at(key);
+                    targets.emplace(path,
+                                    target{schema_at(v, path, language), unique_name(key, names, opts.ns.empty())});
+                }
+                for (const auto& [_, t] : targets)
+                    if (const auto* list = t.schema.get("oneOf");
+                        list && list->as_array() && list->as_array()->size() > 1)
+                        mark_presence(t.schema, 0);
+                for (auto& [_, t] : targets)
+                    if (t.state == target::fresh) named_type(t, 0);
+            }
+
+        public:
+            explicit generator(const options& opts) : opts(opts) {}
+
+            result run(value schema)
+            {
+                if (!opts.ns.empty())
+                {
+                    auto rest = std::string_view(opts.ns);
+                    bool global = true;
+                    for (;;)
+                    {
+                        const auto sep = rest.find("::");
+                        if (!identifier(rest.substr(0, sep), global)) throw schema_error("#", "invalid C++ namespace");
+                        if (sep == rest.npos) break;
+                        rest.remove_prefix(sep + 2);
+                        global = false;
+                    }
+                }
+                if (opts.openapi)
+                    openapi(object(schema, "#"));
+                else
+                    json_schema(object(schema, "#"));
                 std::string header =
                     "#pragma once\n#include <cstdint>\n#include <map>\n#include <optional>\n#include <string>\n"
                     "#include <string_view>\n#include <cpp_yyjson.hpp>\n\n";
