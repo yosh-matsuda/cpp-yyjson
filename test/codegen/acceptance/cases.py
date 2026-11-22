@@ -16,6 +16,7 @@ class Case:
     warnings: tuple = ()
     assert_formats: bool = False
     preserve: bool = False
+    presence_defaults: tuple = ()
 
 
 REJECT = object()
@@ -38,19 +39,23 @@ def openapi(version, schemas):
             "paths": {}, "components": {"schemas": schemas}}
 
 
-def cases():
+def cases(*, legacy=False):
     integer = {"type": "integer"}
     presence = obj({"n": {**integer, "default": 5}, "quota": integer,
                     "patch": {"type": ["integer", "null"]}}, "n")
     samples = [({}, False), ({"n": 5, "quota": None}, False), ({"n": 5}, True),
                ({"n": 5, "patch": None}, True), ({"n": 5, "patch": 2}, True)]
+    if not legacy:
+        samples += [({"n": 5, "quota": 0}, True), ({"n": 5, "quota": "x"}, False), ({"n": 5, "extra": 1}, False)]
+    writes = [("", {"n": 5}), ("null", {"n": 5, "patch": None}), ("value", {"n": 5, "patch": 2})]
+    if not legacy:
+        writes.append(("zero", {"n": 5, "quota": 0}))
     yield schema_case("presence", presence, samples, probe="PRESENCE",
-                      writes=[("", {"n": 5}), ("null", {"n": 5, "patch": None}),
-                              ("value", {"n": 5, "patch": 2})])
+                      writes=writes)
     yield schema_case("nested", obj({"inner": presence}, "inner"),
-                      [({"inner": value}, valid) for value, valid in samples], probe="NESTED",
-                      writes=[("", {"inner": {"n": 5}}), ("null", {"inner": {"n": 5, "patch": None}}),
-                              ("value", {"inner": {"n": 5, "patch": 2}})])
+                      [({"inner": value}, valid) for value, valid in samples] +
+                      ([] if legacy else [({}, False), ({"inner": None}, False), ({"inner": {"n": 5}, "extra": 1}, False)]),
+                      probe="NESTED", writes=[(setup, {"inner": output}) for setup, output in writes])
 
     limit = {**integer, "minimum": 0, "default": -1}
     yield schema_case("limit", obj({"limit": limit}),
@@ -60,7 +65,9 @@ def cases():
                       [({}, True), ({"limit": 3}, True), ({"limit": -1}, False)],
                       probe="LIMIT", writes=[("", {}), ("three", {"limit": 3}), ("negative", REJECT)])
     yield schema_case("required-limit", obj({"limit": limit}, "limit"),
-                      [({}, False), ({"limit": -1}, False), ({"limit": 3}, True)])
+                      [({}, False), ({"limit": -1}, False), ({"limit": 3}, True)],
+                      probe="" if legacy else "REQUIRED_LIMIT",
+                      writes=[] if legacy else [("negative", REJECT), ("three", {"limit": 3})])
 
     # Both alternatives accept tag "base" with a nonnegative n. Only Base accepts a negative n.
     base = obj({"tag": {"type": "string"}, "n": integer}, "tag", "n")
@@ -69,20 +76,24 @@ def cases():
         samples = [({"tag": "base", "n": 1}, keyword == "anyOf"),
                    ({"tag": "sub", "n": -1}, True), ({"tag": "base"}, False)]
         oracle = {keyword: [base, sub]}
-        yield schema_case(keyword, oracle, samples)
+        options = {} if legacy else dict(probe="TAG_UNION", writes=[
+            ("overlap", {"tag": "base", "n": 1} if keyword == "anyOf" else REJECT),
+            ("unique", {"tag": "sub", "n": -1})])
+        yield schema_case(keyword, oracle, samples, **options)
         refs = {tag: f"#/components/schemas/{tag.title()}" for tag in ("base", "sub")}
         union = {keyword: [{"$ref": ref} for ref in refs.values()],
                  "discriminator": {"propertyName": "tag", "mapping": refs}}
         doc = openapi("3.1.0", {"Base": base, "Sub": sub, "Root": union})
-        yield Case(keyword + "-discriminator", doc, oracle, samples)
+        yield Case(keyword + "-discriminator", doc, oracle, samples, **options)
 
     for annotation, role in (("readOnly", "response"), ("writeOnly", "request")):
-        common = obj({"id": integer})
         schema = obj({"id": {**integer, annotation: True}}, "id")
+        common = obj(schema["properties"])
         pointer = "/components/schemas/Root/properties/id/" + annotation
         yield Case(annotation, openapi("3.0.3", {"Root": schema}), common,
                    [({}, True), ({"id": 8}, True), ({"id": None}, False)],
-                   writes=[("", {})], role=role,
+                   writes=[("", {})] if legacy else [("", {}), ("id", {"id": 8})], role=role,
+                   probe="" if legacy else "ROLE",
                    warnings=((pointer, "accepts-invalid", "read:" + role),
                              (pointer, "output-unchecked", "write:" + role)))
 
@@ -90,7 +101,8 @@ def cases():
 def generator_cases():
     bound = 9007199254740993
     yield schema_case("integer-bound", obj({"n": {"type": "integer", "minimum": bound, "maximum": bound}}, "n"),
-                      [({"n": n}, n == bound) for n in (bound - 1, bound, bound + 1)])
+                      [({"n": n}, n == bound) for n in (bound - 1, bound, bound + 1)], probe="BOUND",
+                      writes=[("bound", {"n": bound}), ("below", REJECT)])
     for keyword in ("anyOf", "oneOf"):
         broad = obj({"n": {"type": "integer"}}, "n")
         narrow = obj({"n": {"type": "integer", "minimum": 0}}, "n")
@@ -103,16 +115,20 @@ def generator_cases():
     present["dependentRequired"] = {"enabled": ["x-y"]}
     yield schema_case("dependent-default", present, [({}, True), ({"enabled": False}, False),
                                                       ({"enabled": False, "x-y": 3}, True)], preserve=True,
+                      presence_defaults=("/properties/enabled/default",),
                       probe="DEPENDENT", writes=[("", {}), ("missing", REJECT), ("both", {"enabled": False, "x-y": 3})])
     ref = {"$ref": "#/$defs/a~1b"}
     node = obj({"class": {"type": "boolean"}, "class-": {"type": "string"}, "next": ref}, "class")
     yield schema_case("recursive-ref", {"$defs": {"a/b": node}, **ref},
                       [({"class": False, "class-": "x", "next": {"class": True}}, True),
-                       ({"class": True, "next": {}}, False), ({"class": True, "next": None}, False)], preserve=True)
+                       ({"class": True, "next": {}}, False), ({"class": True, "next": None}, False)], preserve=True,
+                      probe="RECURSIVE", writes=[("", {"class": False}), ("child", {"class": False, "next": {"class": True}})])
     yield schema_case("open", {"type": "object", "properties": {"extra": {"type": "boolean"}}},
-                      [({"extra": True, "other": [None, 42]}, True), ({"extra": None}, False)], preserve=True)
+                      [({"extra": True, "other": [None, 42]}, True), ({"extra": None}, False)], preserve=True,
+                      probe="OPEN_OBJECT", writes=[("known", {"extra": False})])
     for assertion in (False, True):
         yield schema_case("ipv4-assertion" if assertion else "ipv4-annotation",
                           obj({"ip": {"type": "string", "format": "ipv4"}}, "ip"),
                           [({"ip": "192.0.2.1"}, True), ({"ip": "not an address"}, not assertion)],
-                          assert_formats=assertion)
+                          assert_formats=assertion, probe="ADDRESS",
+                          writes=[("valid", {"ip": "192.0.2.1"}), ("invalid", REJECT if assertion else {"ip": "bad"})])

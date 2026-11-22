@@ -69,7 +69,7 @@ int main(int argc, char** argv)
         else if (op == "write")
         {
             auto value = T();
-#ifdef LIMIT
+#if defined(LIMIT) || defined(REQUIRED_LIMIT)
             if (arg == "negative")
                 value.limit = -1;
             else if (arg == "three")
@@ -87,8 +87,24 @@ int main(int argc, char** argv)
                 fields.patch.emplace();
             else if (arg == "value")
                 fields.patch.emplace(2);
+            else if (arg == "zero")
+                fields.quota = 0;
             else if (!arg.empty())
                 return 1;
+#elif defined(TAG_UNION)
+            auto& base = value.emplace<0>();
+            base.tag = arg == "overlap" ? "base" : "sub";
+            base.n = arg == "overlap" ? 1 : -1;
+#elif defined(ROLE)
+            if (arg == "id") value.id = 8;
+#elif defined(RECURSIVE)
+            if (arg == "child") value.next.emplace()->class_2 = true;
+#elif defined(BOUND)
+            value.n = arg == "bound" ? 9007199254740993LL : 9007199254740992LL;
+#elif defined(OPEN_OBJECT)
+            value.extra = false;
+#elif defined(ADDRESS)
+            value.ip = arg == "valid" ? "192.0.2.1" : "bad";
 #elif defined(UNION_ASSIGN)
             if (arg == "overlap")
                 value.emplace<1>().n = 1;

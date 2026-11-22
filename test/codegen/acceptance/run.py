@@ -14,6 +14,7 @@ from referencing import Registry
 from referencing.exceptions import Unresolvable
 
 from cases import REJECT, cases, generator_cases
+from schema_oracle import compare_schema
 
 
 HERE = Path(__file__).resolve().parent
@@ -75,18 +76,22 @@ def observe(exe, op, arg):
     return {"status": "accept", "value": json.loads(p.stdout)}
 
 
-def property_schema(schema, name):
-    node = schema
+def diagnostic_errors(stderr, document, expected, promoted=None):
     seen = set()
-    while "$ref" in node:
-        ref = node["$ref"]
-        if not ref.startswith("#/") or ref in seen:
-            raise ValueError(f"unexpected schema reference: {ref}")
-        seen.add(ref)
-        node = schema
-        for token in ref[2:].split("/"):
-            node = node[token.replace("~1", "/").replace("~0", "~")]
-    return node["properties"][name]
+    errors = []
+    for line in stderr.splitlines():
+        match = re.fullmatch(re.escape(document) + r"#(.*?): (warning|error) \[([^]]+)\] \[([^]]+)\](?:[: ].*)?", line)
+        if not match:
+            errors.append("unexpected diagnostic: " + line)
+            continue
+        path, severity, category, operation = match.groups()
+        key = path, category, operation
+        if severity != ("error" if category == promoted else "warning"):
+            errors.append("wrong severity: " + line)
+        seen.add(key)
+    if seen != expected:
+        errors.append(f"diagnostics: missing {sorted(expected - seen)}, unexpected {sorted(seen - expected)}")
+    return errors
 
 
 def exercise(case, model, exe, report):
@@ -105,7 +110,7 @@ def exercise(case, model, exe, report):
             errors.append(key + ": probe error")
         checks[key] = result
         if not legacy and ((status is not None and result["status"] != status) or
-                           (expected is not REJECT and result.get("value", REJECT) != expected)):
+                           (expected is not REJECT and ("value" not in result or dump(result["value"]) != dump(expected)))):
             errors.append(key)
         return result
 
@@ -130,19 +135,12 @@ def exercise(case, model, exe, report):
             for data, valid in case.samples:
                 if regenerated.is_valid(data) != valid and not legacy:
                     errors.append(f"{op} {dump(data)}")
-        except (SchemaError, Unresolvable) as e:
+            if not legacy:
+                lost, mismatches = compare_schema(case, schema, model, op, validator)
+                warnings.update(lost)
+                errors.extend(f"{op}: {msg}" for msg in mismatches)
+        except (SchemaError, Unresolvable, KeyError, TypeError, ValueError) as e:
             errors.append(f"{op}: validator error: {e}")
-            continue
-        if not legacy and case.name == "limit":
-            try:
-                prop = property_schema(schema, "limit")
-            except (KeyError, ValueError, TypeError) as e:
-                errors.append(f"{op}: cannot locate limit metadata: {e}")
-                continue
-            if "default" not in prop:
-                warnings.add(("/properties/limit/default", "metadata-loss", op))
-            elif model != "write" or prop["default"] != -1:
-                errors.append(f"{op}: incorrect default for limit")
 
     for data, valid in case.samples:
         arg = dump(data)
@@ -205,23 +203,16 @@ def run_case(args, case, model, directory):
 
     warnings, errors = exercise(case, model, directory / "probe", report)
     if not legacy:
-        for pointer, category, op in sorted(warnings):
-            if not has_diagnostic(gen.stderr, document, pointer, category, op):
-                errors.append(f"missing diagnostic: {pointer} {category} {op}")
-        for category in sorted({w[1] for w in warnings}):
+        errors.extend(diagnostic_errors(gen.stderr, document, warnings))
+        categories = {w[1] for w in warnings}
+        unrelated = {"rejects-valid", "accepts-invalid", "schema-quality", "metadata-loss", "output-unchecked"} - categories
+        for category in sorted(categories | set(sorted(unrelated)[:1])):
             promoted = command([*cli, "--warnings-as-errors=" + category], directory)
             report.setdefault("promotion", {})[category] = {
                 "exit": promoted.returncode, "stderr": promoted.stderr.strip()}
-            if promoted.returncode <= 0 or not any(
-                has_diagnostic(promoted.stderr, document, ptr, cls, op, "error")
-                for ptr, cls, op in warnings if cls == category
-            ):
+            errors.extend(diagnostic_errors(promoted.stderr, document, warnings, promoted=category))
+            if (promoted.returncode > 0) != (category in categories) or promoted.returncode < 0:
                 errors.append("warning promotion: " + category)
-        if case.role:
-            unrelated = command([*cli, "--warnings-as-errors=rejects-valid"], directory)
-            report["promotion"]["rejects-valid"] = {"exit": unrelated.returncode, "stderr": unrelated.stderr.strip()}
-            if unrelated.returncode:
-                errors.append("unrelated warning promotion: rejects-valid")
     else:
         report["validated_write"] = "unavailable; write and roundtrip use plain write"
     return report, errors
@@ -239,7 +230,7 @@ def main():
     parser.add_argument("--cpp26", action="store_true", help="Test C++26 annotations with a reflection-enabled GCC")
     parser.add_argument("--work-dir", type=Path, default=ROOT / "build")
     args = parser.parse_args()
-    selected = list(cases())
+    selected = list(cases(legacy=args.legacy))
     if not args.legacy:
         selected.extend(generator_cases())
     if args.json_schema:

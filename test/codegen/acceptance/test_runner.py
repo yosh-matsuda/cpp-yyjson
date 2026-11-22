@@ -5,15 +5,63 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from cases import cases
-from run import HERE, ROOT, build_probe, exercise, has_diagnostic, observe, source_checks
+from cases import cases, generator_cases
+from run import HERE, ROOT, build_probe, diagnostic_errors, exercise, has_diagnostic, observe, source_checks, validator
+from schema_oracle import compare_schema
 
 
 class Fixtures(unittest.TestCase):
     def test_source_oracles(self):
-        for case in cases():
+        for case in (*cases(), *generator_cases()):
             with self.subTest(case=case.name):
                 source_checks(case)
+                self.assertTrue(case.writes)
+
+    def test_extra_constraint_between_samples(self):
+        case = next(c for c in generator_cases() if c.name == "open")
+        generated = {**case.oracle, "maxProperties": 2}
+        self.assertTrue(all(validator(generated).is_valid(v) == ok for v, ok in case.samples))
+        self.assertTrue(compare_schema(case, generated, "read", "schema-read", validator)[1])
+
+    def test_sentinel_is_not_schema_metadata(self):
+        case = next(c for c in cases() if c.name == "limit")
+        for op in ("schema-read", "schema-write"):
+            self.assertTrue(compare_schema(case, case.oracle, "read", op, validator)[1])
+            self.assertFalse(compare_schema(case, case.oracle, "write", op, validator)[1])
+
+    def test_directional_metadata(self):
+        for case in (c for c in cases() if c.role):
+            preserved = compare_schema(case, case.oracle, "write", "schema-write", validator)
+            self.assertEqual(preserved, (set(), []))
+            lost = {**case.oracle, "properties": {"id": {"type": "integer"}}}
+            warnings, errors = compare_schema(case, lost, "read", "schema-read", validator)
+            self.assertEqual(errors, [])
+            self.assertEqual(warnings, {("/components/schemas/Root/properties/id/" + case.name,
+                                         "metadata-loss", "schema-read")})
+
+    def test_selective_promotion(self):
+        expected = {("/s", "metadata-loss", "read"), ("/s", "schema-quality", "schema")}
+        first = "d#/s: error [metadata-loss] [read]: message"
+        second = "d#/s: warning [schema-quality] [schema]: message"
+        self.assertFalse(diagnostic_errors(first + "\n" + second, "d", expected, "metadata-loss"))
+        self.assertTrue(diagnostic_errors(first + "\n" + second.replace("warning", "error"),
+                                          "d", expected, "metadata-loss"))
+        self.assertTrue(diagnostic_errors(first, "d", expected, "metadata-loss"))
+
+    def test_bad_union_writer(self):
+        case = next(c for c in cases() if c.name == "oneOf")
+
+        def faulty_writer(exe, op, arg):
+            if op.startswith("schema-"):
+                return {"status": "accept", "value": case.oracle}
+            if op == "write":
+                return {"status": "accept", "value": {"tag": "base", "n": 1}}
+            return {"status": "reject"}
+
+        with patch("run.observe", side_effect=faulty_writer):
+            _, errors = exercise(case, "write", None, {})
+        self.assertIn("write overlap", errors)
+        self.assertIn("write unique", errors)
 
     def test_diagnostic_identity(self):
         fields = ("api.json", "/properties/id/readOnly", "accepts-invalid", "read:response")
@@ -53,8 +101,10 @@ class Controls(unittest.TestCase):
             with self.subTest(model=model):
                 warnings, errors = exercise(self.case, model, exe, {})
                 self.assertEqual(errors, [])
-                self.assertEqual(warnings, {("/properties/limit/default", "metadata-loss", op)
-                                            for op in ("schema-read", "schema-write")})
+                self.assertEqual(warnings, {("/properties/limit/default", "metadata-loss", "schema-read"),
+                                            ("/properties/limit/default", "metadata-loss", "schema-write"),
+                                            ("/properties/limit/default", "schema-quality", "schema"),
+                                            ("/properties/limit/type", "rejects-valid", "read")})
 
     def test_exchanged_models(self):
         for model, wrong, failure in (("read", "write", "field {}"), ("write", "read", "write negative")):

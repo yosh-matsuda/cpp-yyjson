@@ -6,9 +6,9 @@
 | --- | --- |
 | Read (also the default) | Check ordinary read, strict read and DOM cast separately. Inspect the default in the C++ field. Distinguish an absent nullable key from an explicit `null` after a round trip. |
 | Write | Construct a fresh C++ object. Assign fields before a validated write. An explicit value equal to a valid default must appear in the output. A value outside the constraint must fail validation. |
-| Both | Generate the read and write schemas separately. Check each schema against the example inputs, and check validated output against the source constraints. |
+| Both | Generate the read and write schemas separately. Follow local references and compare the schema constraints, including constraints that no example input exercises. Check validated output against the source constraints. |
 
-A failed setup read has its own status. It cannot satisfy a test for a rejected write. For the write model, reads are observations, not requirements. For the OpenAPI examples, the report also gives request and response validity separately. A validator error fails the run.
+A failed setup read has its own status. It cannot satisfy a test for a rejected write. For the write model, reads and round trips are observations. The runner checks values that the program constructs without a read. For the OpenAPI examples, the report also gives request and response validity separately. A validator error fails the run.
 
 ## Run the controls
 
@@ -41,7 +41,7 @@ Each output line gives one JSON record for one case and model. A failed operatio
 
 The candidate reads JSON Schema 2020-12 object schemas, local object references and root `anyOf` or `oneOf` unions of objects. Properties can hold strings, booleans, signed 64-bit integers or objects. The cases cover integer bounds, dependent keys, unknown keys, nullable fields, recursion and string formats. Unsupported property types, external references and unsupported keywords on generated types stop generation. The CLI does not yet accept OpenAPI input.
 
-`has_diagnostic` isolates the CLI message format. It matches one record of the form `document#pointer: warning [class] [operation]: message`. Promotion must report an `error` for the selected class. The tests do not match the message text.
+The runner compares diagnostic records of the form `document#pointer: warning [class] [operation]: message`. Promotion must report an `error` for each diagnostic in the selected class. All other diagnostics must remain warnings. The tests do not match the message text.
 
 ## Reproduce the legacy observations
 

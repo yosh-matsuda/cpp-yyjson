@@ -6,9 +6,9 @@ namespace acceptance
     struct Root
     {
 #ifdef WRITE_CONTROL
-        std::optional<int> limit;
+        std::optional<std::int64_t> limit;
 #else
-        int limit = -1;
+        std::int64_t limit = -1;
 #endif
     };
 }  // namespace acceptance
