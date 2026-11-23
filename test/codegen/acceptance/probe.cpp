@@ -3,8 +3,22 @@
 #include <cpp_yyjson_schema.hpp>
 #include <iostream>
 #include <string_view>
+#include <tuple>
+#include <type_traits>
 
 using T = acceptance::Root;
+
+template <typename F>
+std::string text(const F& f)
+{
+    if constexpr (requires { f.has_value(); })
+        return f.value_or("?");
+    else
+        return f;
+}
+
+template <typename F>
+using member_t = typename std::remove_cvref_t<F>::value_type;
 
 int main(int argc, char** argv)
 {
@@ -65,6 +79,20 @@ int main(int argc, char** argv)
 #if defined(LIMIT) || defined(REF_DEFAULT) || defined(REF_ABSENT) || defined(REF_NULLABLE)
         else if (op == "field")
             std::cout << yyjson::write(yyjson::read<T>(arg).limit);
+#endif
+#if defined(OBJECT_REF) || defined(TSD) || defined(TYPEWIZ)
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+#if defined(OBJECT_REF)
+            std::cout << yyjson::write(std::tuple{v.may.has_value(), v.may ? text(v.may->tag) : "-", text(v.must.tag)});
+#elif defined(TSD)
+            std::cout << yyjson::write(v.installed);
+#else
+            std::cout << yyjson::write(std::tuple{v.instrument.has_value(),
+                                                  v.instrument && v.instrument->instrumentImplicitThis == true});
+#endif
+        }
 #endif
         else if (op == "write")
         {
@@ -162,6 +190,66 @@ int main(int argc, char** argv)
 #elif defined(DEPENDENT)
             if (arg == "missing" || arg == "both") value.enabled = false;
             if (arg == "both") value.x_y = 3;
+#elif defined(OBJECT_INLINE)
+            using Child = decltype(T::child);
+            static_assert(!std::is_same_v<Child, member_t<decltype(T::other)>>);
+            static_assert(!std::is_same_v<decltype(Child::grand), member_t<decltype(T::child_grand)>>);
+            static_assert(std::is_same_v<decltype(decltype(Child::grand)::s), std::string>);
+            if (arg == "n") value.child.n = 1;
+            if (arg == "extra")
+            {
+                value.child.grand.s = "a";
+                value.child.grand.extra.emplace("x", yyjson::value{1, yyjson::object{{"y", nullptr}}});
+                value.extra.emplace("z", yyjson::object{{"k", yyjson::array{nullptr}}});
+            }
+#elif defined(OBJECT_REF)
+            using Box = decltype(T::must);
+            static_assert(std::is_same_v<Box, acceptance::Box>);
+            static_assert(std::is_same_v<Box, member_t<decltype(T::may)>>);
+            static_assert(std::is_same_v<Box, member_t<decltype(T::enc)>>);
+            static_assert(std::is_same_v<Box, decltype(member_t<decltype(T::left)>::box)>);
+            static_assert(std::is_same_v<Box, member_t<decltype(member_t<decltype(T::right)>::box)>>);
+            if (!arg.empty()) value.must.size = 1;
+            if (arg == "may") value.may.emplace().size = 2;
+            if (arg == "tag") value.must.tag = "t";
+            if (arg == "left") value.left.emplace().box.size = 3;
+#elif defined(OBJECT_EXTERNAL)
+            static_assert(!std::is_same_v<decltype(T::pa), member_t<decltype(T::pb)>>);
+            static_assert(std::is_same_v<decltype(T::t1), decltype(T::t2)>);
+            static_assert(std::is_same_v<decltype(decltype(T::pa)::x), std::string>);
+            static_assert(std::is_same_v<decltype(member_t<decltype(T::pb)>::x), std::int64_t>);
+            if (arg == "b") value.pb.emplace().x = 5;
+            if (arg == "y") value.pa.y = true;
+            if (arg == "thing") value.t2.emplace().z = "a";
+#elif defined(TRIM)
+            static_assert(std::is_same_v<decltype(decltype(T::description)::translate), std::string>);
+            if (arg == "color") value.description.color = "red";
+#elif defined(SOLUTION)
+            if (arg == "empty") value.solution.emplace();
+            if (arg == "projects") value.solution.emplace().projects = std::vector<std::string>{"a"};
+#elif defined(TSD)
+            if (arg == "empty") value.installed.emplace();
+            if (arg == "installed")
+                value.installed.emplace().extra.emplace("node/node.d.ts", yyjson::object{{"commit", "x"}});
+#elif defined(TYPEWIZ)
+            if (arg == "common") value.common.emplace();
+            if (arg == "instrument") value.instrument.emplace().instrumentImplicitThis = false;
+#elif defined(COFFEELINT)
+#define SAME_BASE(m) static_assert(std::is_same_v<member_t<decltype(T::m)>, acceptance::base>);
+            SAME_BASE(arrow_spacing) SAME_BASE(braces_spacing) SAME_BASE(camel_case_classes)
+            SAME_BASE(coffeescript_error) SAME_BASE(colon_assignment_spacing) SAME_BASE(cyclomatic_complexity)
+            SAME_BASE(duplicate_key) SAME_BASE(empty_constructor_needs_parens) SAME_BASE(ensure_comprehensions)
+            SAME_BASE(eol_last) SAME_BASE(indentation) SAME_BASE(line_endings) SAME_BASE(max_line_length)
+            SAME_BASE(missing_fat_arrows) SAME_BASE(newlines_after_classes) SAME_BASE(no_backticks)
+            SAME_BASE(no_debugger) SAME_BASE(no_empty_functions) SAME_BASE(no_empty_param_list)
+            SAME_BASE(no_implicit_braces) SAME_BASE(no_implicit_parens) SAME_BASE(no_interpolation_in_single_quotes)
+            SAME_BASE(no_nested_string_interpolation) SAME_BASE(no_plusplus) SAME_BASE(no_private_function_fat_arrows)
+            SAME_BASE(no_stand_alone_at) SAME_BASE(no_tabs) SAME_BASE(no_this) SAME_BASE(no_throwing_strings)
+            SAME_BASE(no_trailing_semicolons) SAME_BASE(no_trailing_whitespace) SAME_BASE(no_unnecessary_double_quotes)
+            SAME_BASE(no_unnecessary_fat_arrows) SAME_BASE(non_empty_constructor_needs_parens)
+            SAME_BASE(prefer_english_operator) SAME_BASE(space_operators) SAME_BASE(spacing_after_comma)
+            SAME_BASE(transform_messes_up_line_numbers)
+            if (!arg.empty()) value.no_tabs.emplace().level = arg == "bad" ? "bad" : "warn";
 #endif
             write(value);
         }

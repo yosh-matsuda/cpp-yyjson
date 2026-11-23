@@ -1,3 +1,4 @@
+from dataclasses import replace
 import os
 from pathlib import Path
 import shutil
@@ -5,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from cases import cases, generator_cases
+from cases import DIALECT, cases, generator_cases, obj
 from run import HERE, ROOT, build_probe, diagnostic_errors, exercise, has_diagnostic, observe, source_checks, validator
 from schema_oracle import compare_schema
 
@@ -46,6 +47,30 @@ class Fixtures(unittest.TestCase):
         self.assertEqual(compare_schema(case, generated, "read", "schema-read", validator), (set(), []))
         generated["properties"]["id"]["readOnly"] = False
         self.assertTrue(compare_schema(case, generated, "read", "schema-read", validator)[1])
+
+    def test_draft7_reference_context(self):
+        case = next(c for c in generator_cases() if c.name == "draft7-object-external")
+
+        def generated(a, b, y="boolean", shared=False, required=("pa",)):
+            def point(x):
+                return {"type": "object", "additionalProperties": False, "required": ["x"],
+                        "properties": {"x": {"type": x}, "y": {"type": y}}}
+            thing = {**obj({"z": {"type": "string"}}), "required": []}
+            refs = {"pa": "A", "pb": "A" if shared else "B", "t1": "T", "t2": "T"}
+            return {"$schema": DIALECT, "$defs": {"A": point(a), "B": point(b), "T": thing},
+                    **obj({key: {"$ref": "#/$defs/" + name} for key, name in refs.items()}, *required)}
+
+        compare = lambda schema, c=case: compare_schema(c, schema, "read", "schema-read", validator)
+        self.assertEqual(compare(generated("string", "integer")), (set(), []))
+        for wrong in (generated("string", "integer", y="integer"), generated("integer", "string"),
+                      generated("string", "string", shared=True)):
+            with self.subTest(wrong=wrong):
+                self.assertTrue(compare(wrong)[1])
+        # With equal presence, only the resource context tells the two uses of one dict apart.
+        optional = replace(case, oracle={k: v for k, v in case.oracle.items() if k != "required"})
+        self.assertEqual(compare(generated("string", "integer", required=()), optional), (set(), []))
+        for kind in ("string", "integer"):
+            self.assertTrue(compare(generated(kind, kind, shared=True, required=()), optional)[1])
 
     def test_selective_promotion(self):
         expected = {("/s", "metadata-loss", "read"), ("/s", "schema-quality", "schema")}

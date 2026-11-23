@@ -15,23 +15,42 @@ def pointed(root, path):
     return node
 
 
-def resolve(node, root, path, resources=None):
+def draft7_index(root, resources):
+    # Map each retrieval URI and each declared $id to (document name, resource root).
+    index = {}
+    if "$id" in root:
+        index[urldefrag(root["$id"])[0]] = ("", root)
+    for uri, (name, schema) in (resources or {}).items():
+        index[uri] = (name, schema)
+        if "$id" in schema:
+            index[urldefrag(schema["$id"])[0]] = (name, schema)
+    return index
+
+
+def entry_context(root):
+    return root, "", urldefrag(root.get("$id", ""))[0]
+
+
+def resolve(node, root, path, resources=None, context=None):
+    """Follow the $ref chain of node, which lies in context (owner, document, base)."""
     seen = set()
     annotations = {}
-    owner, document, base = root, "", urldefrag(root.get("$id", ""))[0]
+    owner, document, base = context or entry_context(root)
     while isinstance(node, dict) and "$ref" in node:
         if root.get("$schema") in (DRAFT7, DRAFT7 + "#"):
             uri, fragment = urldefrag(node["$ref"])
-            if uri and (target := urljoin(base, uri)) != base:
-                if not resources or target not in resources:
+            if uri:
+                target = urljoin(base, uri)
+                index = draft7_index(root, resources)
+                if target not in index:
                     raise ValueError(f"{path}: unknown draft-07 resource {target}")
-                document, owner = resources[target]
-                base = owner.get("$id", target)
+                document, owner = index[target]
+                base = urldefrag(owner.get("$id", target))[0]
             pointer = unquote(fragment, errors="strict")
             path = document + "#" + pointer if document else pointer
-            if not pointer.startswith("/") or path in seen:
+            if not pointer.startswith("/") or (base, document, pointer) in seen:
                 raise ValueError(f"{path}: unsupported or cyclic draft-07 reference")
-            seen.add(path)
+            seen.add((base, document, pointer))
             node = pointed(owner, pointer)
             continue
         if set(node) - {"$ref", "$schema", "$defs", "readOnly", "writeOnly", "default"}:
@@ -49,7 +68,7 @@ def resolve(node, root, path, resources=None):
         node = pointed(root, path)
     if any(key in node and json.dumps(node[key]) != json.dumps(v) for key, v in annotations.items()):
         raise ValueError(f"{path}: conflicting annotations on reference target")
-    return node, path, annotations
+    return node, path, annotations, (owner, document, base)
 
 
 def compare_schema(case, generated, model, operation, validator):
@@ -59,13 +78,14 @@ def compare_schema(case, generated, model, operation, validator):
     warnings = set()
     errors = []
 
-    def visit(left, right, path, required=False):
-        left, path, left_annotations = resolve(left, source, path, case.resources)
+    def visit(left, right, path, required=False, context=None):
+        left, path, left_annotations, context = resolve(left, source, path, case.resources, context)
         property_path = path
         if root_path:
             path = resolve_openapi_path(case.document, path)
-        right, _, right_annotations = resolve(right, generated, "")
-        pair = (id(left), id(right), required, json.dumps(left_annotations), json.dumps(right_annotations))
+        right, _, right_annotations, _ = resolve(right, generated, "")
+        pair = (id(left), context[1], context[2], id(right), required, json.dumps(left_annotations),
+                json.dumps(right_annotations))
         if pair in visited:
             return
         visited.add(pair)
@@ -84,6 +104,8 @@ def compare_schema(case, generated, model, operation, validator):
             for key in ("type", "required"):
                 if isinstance(node.get(key), list):
                     node[key] = sorted(node[key])
+            if node.get("required") == []:
+                del node["required"]
             if node.get("additionalProperties", True) in ({}, True):
                 node.pop("additionalProperties", None)
             if "dependentRequired" in node:
@@ -130,8 +152,8 @@ def compare_schema(case, generated, model, operation, validator):
         props, actual = a.pop("properties", {}), b.pop("properties", {})
         if props.keys() != actual.keys():
             errors.append(path + "/properties: different keys")
-        for key in props.keys() & actual.keys():
-            visit(props[key], actual[key], path + "/properties/" + token(key), key in a.get("required", []))
+        for key in sorted(props.keys() & actual.keys()):
+            visit(props[key], actual[key], path + "/properties/" + token(key), key in a.get("required", []), context)
         for keyword in ("anyOf", "oneOf"):
             if keyword not in a and keyword not in b:
                 continue
@@ -144,7 +166,7 @@ def compare_schema(case, generated, model, operation, validator):
                     ref = case.document["components"]["schemas"]["Root"][keyword][i].get("$ref")
                     if ref:
                         location = ref[1:]
-                visit(alt, other, location)
+                visit(alt, other, location, context=context)
         if json.dumps(a, sort_keys=True) != json.dumps(b, sort_keys=True):
             errors.append(f"{path}: expected keywords {a}, got {b}")
 

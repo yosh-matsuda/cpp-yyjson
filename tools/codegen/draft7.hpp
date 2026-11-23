@@ -15,11 +15,23 @@ namespace cpp_yyjson_codegen::detail
 
     class draft7_registry
     {
+    public:
         struct resource
         {
             std::string document, base;
-            std::map<std::string, value> definitions;
+            std::map<std::string, std::pair<std::string, value>> definitions;
         };
+
+        // A property schema after its references, with the resource that encloses it. A named definition is
+        // empty for an inline schema.
+        struct resolved
+        {
+            object schema;
+            const resource* owner;
+            std::string definition, name;
+        };
+
+    private:
         std::map<std::string, resource> resources;
         std::map<std::string, const resource*> names;
         const resource* entry;
@@ -57,7 +69,7 @@ namespace cpp_yyjson_codegen::detail
                 {
                     if (!node.is_object() && !node.is_bool())
                         throw schema_error(defs.at(name), "expected a schema object or a boolean");
-                    item.definitions.emplace(defs.at(name).pointer, node);
+                    item.definitions.emplace(defs.at(name).pointer, std::pair{name, node});
                 }
             }
             return &item;
@@ -120,9 +132,11 @@ namespace cpp_yyjson_codegen::detail
             }
         }
 
-        object property(object field, bool assert_formats) const
+        const resource* root() const { return entry; }
+
+        resolved property(object field, bool assert_formats, const resource* current) const
         {
-            const resource* current = entry;
+            std::string definition, name;
             std::set<std::pair<std::string, std::string>> seen;
             while (const auto* ref = field.get("$ref"))
             {
@@ -150,12 +164,17 @@ namespace cpp_yyjson_codegen::detail
                     throw schema_error(site, "cyclic draft-07 property reference");
                 if (seen.size() > 100) throw schema_error(site, "reference chain exceeds 100 levels");
                 const location target{current->document, pointer};
-                if (!it->second.is_object()) throw schema_error(target, "expected a draft-07 property schema object");
-                field = object(it->second, target);
+                if (!it->second.second.is_object())
+                    throw schema_error(target, "expected a draft-07 property schema object");
+                field = object(it->second.second, target);
+                definition = pointer;
+                name = it->second.first;
             }
             const auto* type = field.get("type");
+            if (!type && field.get("properties")) throw schema_error(field.path, "expected a draft-07 property type");
+            if (type && !type->is_string()) throw schema_error(field.at("type"), "expected one draft-07 type name");
             const auto kind = type ? type->as_string() : std::nullopt;
-            if (kind == "array") return field;
+            if (kind == "array" || kind == "object") return {std::move(field), current, definition, name};
             field.allow({"type", "title", "description", "default", "enum", "examples", "format", "minimum", "maximum",
                          "exclusiveMinimum", "exclusiveMaximum"});
             if (kind != "string" && kind != "boolean" && kind != "integer" && kind != "null")
@@ -168,7 +187,7 @@ namespace cpp_yyjson_codegen::detail
                 if (!fmt->as_string() || !formats.contains(*fmt->as_string()))
                     throw schema_error(field.at("format"), "unsupported asserted draft-07 format");
             }
-            return field;
+            return {std::move(field), current, definition, name};
         }
     };
 }  // namespace cpp_yyjson_codegen::detail

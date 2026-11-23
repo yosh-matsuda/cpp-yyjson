@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <charconv>
 #include <cpp_yyjson.hpp>
 #include <cstdint>
@@ -143,6 +144,10 @@ namespace cpp_yyjson_codegen
                 std::optional<std::string> default_member_init{};
             };
             std::map<location, target> targets;
+            // A shared draft-07 object definition maps to its struct name, and to its property height once complete.
+            std::map<std::pair<const draft7_registry::resource*, std::string>,
+                     std::pair<std::string, std::optional<unsigned>>>
+                draft7_objects;
             std::string forwards;
             bool uses_vector = false;
 
@@ -560,12 +565,53 @@ namespace cpp_yyjson_codegen
                 return f;
             }
 
-            void structure(const object& s, const std::string& name, unsigned depth,
-                           const draft7_registry* draft7 = nullptr)
+            field draft7_object(const draft7_registry& draft7, const draft7_registry::resolved& prop,
+                                const location& site, const std::string& hint, bool required, unsigned depth,
+                                unsigned& height)
             {
+                if (prop.schema.get("default"))
+                    throw schema_error(prop.schema.at("default"), "object defaults are not supported");
+                field f;
+                if (prop.definition.empty())
+                {
+                    f.type = unique_name(hint, names, opts.ns.empty());
+                    height = structure(prop.schema, f.type, depth + 1, &draft7, prop.owner);
+                }
+                else
+                {
+                    const auto key = std::pair{prop.owner, prop.definition};
+                    if (const auto it = draft7_objects.find(key); it != draft7_objects.end())
+                    {
+                        if (!it->second.second) throw schema_error(site, "unsupported recursive reference");
+                        height = *it->second.second;
+                        if (depth + 1 + height > 100) throw schema_error(site, "schema nesting exceeds 100 levels");
+                        f.type = it->second.first;
+                    }
+                    else
+                    {
+                        f.type = unique_name(prop.name, names, opts.ns.empty());
+                        draft7_objects.emplace(key, std::pair{f.type, std::optional<unsigned>{}});
+                        height = structure(prop.schema, f.type, depth + 1, &draft7, prop.owner);
+                        draft7_objects[key].second = height;
+                    }
+                }
+                f.type = qualified(f.type);
+                set_presence(f, prop.schema, required, false, std::nullopt, true);
+                return f;
+            }
+
+            // Returns the number of property levels below a draft-07 struct.
+            unsigned structure(const object& s, const std::string& name, unsigned depth,
+                               const draft7_registry* draft7 = nullptr,
+                               const draft7_registry::resource* owner = nullptr)
+            {
+                unsigned height = 0;
                 if (depth > 100) throw schema_error(s.path, "schema nesting exceeds 100 levels");
-                s.allow({"type", "properties", "required", "additionalProperties", "title", "description",
-                         "dependentRequired"});
+                if (draft7)
+                    s.allow({"type", "properties", "required", "additionalProperties", "title", "description"});
+                else
+                    s.allow({"type", "properties", "required", "additionalProperties", "title", "description",
+                             "dependentRequired"});
                 bool open = true;
                 if (const auto* ap = s.get("additionalProperties"))
                 {
@@ -618,8 +664,25 @@ namespace cpp_yyjson_codegen
                     {
                         const auto member = unique_name(key, used);
                         auto prop = schema_at(val, properties.at(key), language);
-                        if (draft7) prop = draft7->property(std::move(prop), opts.assert_formats);
                         bool needed = required.erase(key) > 0;
+                        if (draft7)
+                        {
+                            if (depth >= 100) throw schema_error(prop.path, "schema nesting exceeds 100 levels");
+                            const auto site = prop.get("$ref") ? prop.at("$ref") : prop.path;
+                            auto target = draft7->property(std::move(prop), opts.assert_formats, owner);
+                            const auto kind = target.schema.get("type")->as_string();
+                            unsigned below = 0;
+                            auto f = kind == "array"    ? string_array(target.schema, needed)
+                                     : kind == "object" ? draft7_object(*draft7, target, site, name + "_" + member,
+                                                                        needed, depth, below)
+                                                        : property(target.schema, name + "_" + member, needed,
+                                                                   false, depth);
+                            height = std::max(height, below + 1);
+                            if (member != key) f.annotations.push_back("::yyjson::rename(" + literal(key) + ")");
+                            f.name = member;
+                            fields.push_back(std::move(f));
+                            continue;
+                        }
                         bool keep = presence.erase(key) > 0 || presence_objects.contains(s.path);
                         settings access;
                         if (opts.openapi)
@@ -650,9 +713,7 @@ namespace cpp_yyjson_codegen
                                                  "the regenerated schema omits the explicit false annotation");
                                     prop.members.erase(std::string(k));
                                 }
-                        auto f = draft7 && prop.get("type")->as_string() == "array"
-                                     ? string_array(prop, needed)
-                                     : property(prop, name + "_" + member, needed, keep, depth);
+                        auto f = property(prop, name + "_" + member, needed, keep, depth);
                         f.annotations.insert(f.annotations.end(), access.begin(), access.end());
                         if (member != key) f.annotations.push_back("::yyjson::rename(" + literal(key) + ")");
                         f.name = member;
@@ -671,6 +732,7 @@ namespace cpp_yyjson_codegen
                 if (!opts.cpp26 && fields.size() > 100)
                     throw schema_error(s.path, "more than 100 fields require C++26 reflection");
                 emit(name, annotations, fields);
+                return height;
             }
 
             static void check_unused_schema(const object& schema, unsigned depth)
@@ -751,7 +813,7 @@ namespace cpp_yyjson_codegen
                 }
                 root.members.erase("definitions");
                 forwards += "struct " + name + ";\n";
-                structure(root, name, 0, &resource);
+                structure(root, name, 0, &resource, resource.root());
             }
 
             void json_schema(object root)

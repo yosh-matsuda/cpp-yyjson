@@ -172,11 +172,14 @@ def exercise(case, model, exe, report):
             result = check("roundtrip", arg, None if model == "write" else "accept", data if preserve else REJECT)
             check_output("roundtrip " + arg, result)
     if case.probe in ("LIMIT", "REF_DEFAULT", "REF_NULLABLE") and model != "write":
-        limit, _, annotations = resolve(case.oracle["properties"]["limit"], case.oracle, "/properties/limit",
+        limit, _, annotations, _ = resolve(case.oracle["properties"]["limit"], case.oracle, "/properties/limit",
                                         case.resources)
         check("field", "{}", expected={**limit, **annotations}["default"])
     if case.probe == "REF_ABSENT" and model != "write":
         check("field", "{}", expected=None)
+    if model != "write":
+        for data, output in case.fields:
+            check("field", dump(data), expected=output)
     if model in ("write", "legacy"):
         for setup, output in case.writes:
             checked = check("write", setup, "reject" if output is REJECT else "accept", output)

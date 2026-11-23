@@ -20,6 +20,7 @@ class Case:
     presence_defaults: tuple = ()
     source_bytes: bytes | None = None
     resources: dict = field(default_factory=dict)
+    fields: list = field(default_factory=list)  # (JSON input, probe output) for the read model
 
 
 REJECT = object()
@@ -155,6 +156,7 @@ def generator_cases():
                 ({"entrypoint": None}, False), ({"extra": 1}, False)],
                writes=[("", {}), ("service", {"entrypoint": "service"}), ("bad", REJECT)],
                probe="ENTRYPOINT", preserve=True)
+    yield from draft7_object_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -264,3 +266,85 @@ def generator_cases():
     yield schema_case("draft7-ipv4-assertion", {"$schema": DRAFT7, **obj({"ip": {"type": "string", "format": "ipv4"}}, "ip")},
                       [({"ip": "192.0.2.1"}, True), ({"ip": "bad"}, False)], assert_formats=True, probe="ADDRESS",
                       writes=[("valid", {"ip": "192.0.2.1"}), ("invalid", REJECT)])
+
+
+def draft7_object_cases():
+    # Inline objects at three levels: an open root, a closed child, and an open grandchild.
+    grand = {"type": "object", "properties": {"s": {"type": "string"}}, "required": ["s"]}
+    child = {"type": "object", "additionalProperties": False, "required": ["grand"],
+             "properties": {"grand": grand, "n": {"type": "integer"}}}
+    same_name = obj({"leaf": {"type": "boolean"}})
+    schema = {"$schema": DRAFT7, "type": "object", "definitions": {"Root_child": obj({"q": {"type": "boolean"}})},
+              "properties": {"child": child, "child_grand": same_name,
+                             "other": {"$ref": "#/definitions/Root_child"}}, "required": ["child"]}
+    minimal = {"child": {"grand": {"s": ""}}}
+    unknown = {"x": [1, {"y": None}]}
+    yield Case("draft7-object-inline", schema, schema,
+               [({}, False), ({"child": None}, False), ({"child": 1}, False), ({"child": {}}, False),
+                ({"child": {"grand": {}}}, False), (minimal, True), ({"child": {"grand": None}}, False),
+                ({"child": {"grand": {"s": ""}, "x": 1}}, False),
+                ({"child": {"grand": {"s": "", **unknown}, "n": 2}}, True),
+                ({**minimal, "other": {"q": True}}, True), ({**minimal, "other": {"leaf": True}}, False),
+                ({**minimal, "child_grand": {"leaf": False}}, True), ({**minimal, "child_grand": {"q": True}}, False),
+                ({**minimal, "z": {"k": [None]}}, True)],
+               writes=[("", minimal), ("n", {"child": {"grand": {"s": ""}, "n": 1}}),
+                       ("extra", {"child": {"grand": {"s": "a", **unknown}}, "z": {"k": [None]}})],
+               probe="OBJECT_INLINE", preserve=True)
+
+    # A shared definition: aliases, encoded pointers, and ignored siblings of $ref reach one struct.
+    box = {"type": "object", "title": "Boxed value", "description": "A box", "additionalProperties": False,
+           "properties": {"size": {"type": "integer", "minimum": 1}, "tag": {"type": "string", "default": "t"}},
+           "required": ["size"]}
+    ignored = {"default": {"size": 2}, "required": ["zzz"], "additionalProperties": True,
+               "description": "ignored", "type": "string"}
+    schema = {"$schema": DRAFT7, "definitions": {
+        "Box": box, "Alias": {"$ref": "#/definitions/Box", "description": "ignored"},
+        "a b": {"$ref": "#/definitions/Box"},
+        "Left": obj({"box": {"$ref": "#/definitions/Box"}}, "box"),
+        "Right": obj({"box": {"$ref": "#/definitions/Alias"}})},
+        **obj({"must": {"$ref": "#/definitions/Box"}, "may": {"$ref": "#/definitions/Alias", **ignored},
+               "enc": {"$ref": "#/definitions/a%20b"}, "left": {"$ref": "#/definitions/Left"},
+               "right": {"$ref": "#/definitions/Right"}}, "must")}
+    one = {"must": {"size": 1}}
+    yield Case("draft7-object-ref", schema, schema,
+               [({}, False), (one, True), ({"must": {"size": 0}}, False), ({"must": {}}, False),
+                ({"must": {"size": 1, "x": 1}}, False), ({**one, "may": None}, False),
+                ({**one, "may": {"size": 2, "tag": "u"}}, True), ({**one, "may": {"size": 1}}, True),
+                ({**one, "may": "s"}, False), ({**one, "enc": {}}, False), ({**one, "zzz": 1}, False),
+                ({**one, "left": {"box": {"size": 3}}, "right": {}}, True), ({**one, "left": {}}, False),
+                ({**one, "right": {"box": {"size": 0}}}, False)],
+               writes=[("", REJECT), ("valid", one), ("may", {**one, "may": {"size": 2}}),
+                       ("tag", {"must": {"size": 1, "tag": "t"}}),
+                       ("left", {**one, "left": {"box": {"size": 3}}})],
+               fields=[(one, [False, "-", "t"]), ({**one, "may": {"size": 3}}, [True, "t", "t"]),
+                       ({**one, "may": {"size": 3, "tag": "u"}}, [True, "u", "t"])],
+               probe="OBJECT_REF")
+
+    # One file under two retrieval URIs gives two types. A canonical $id and its alias give one type.
+    shapes = {"$schema": DRAFT7, "definitions": {
+        "Point": {"type": "object", "additionalProperties": False, "required": ["x"], "properties": {
+            "x": {"$ref": "leaf.json#/definitions/V"}, "y": {"$ref": "#/definitions/Y"}}},
+        "Y": {"type": "boolean"}}}
+    a, b = "https://example.test/a/", "https://example.test/b/"
+    canonical = "https://example.test/canon/thing.json"
+    alias = "https://example.test/c/alias.json"
+    resources = {
+        a + "shapes.json": ("shapes.json", shapes), b + "shapes.json": ("shapes.json", shapes),
+        a + "leaf.json": ("leaf-a.json", {"$schema": DRAFT7, "definitions": {"V": {"type": "string"}}}),
+        b + "leaf.json": ("leaf-b.json", {"$schema": DRAFT7, "definitions": {"V": {"type": "integer"}}}),
+        alias: ("thing.json", {"$schema": DRAFT7, "$id": canonical,
+                               "definitions": {"Thing": obj({"z": {"type": "string"}})}})}
+    point = "shapes.json#/definitions/Point"
+    schema = {"$schema": DRAFT7, "definitions": {"Y": {"type": "integer"}},
+              **obj({"pa": {"$ref": a + point}, "pb": {"$ref": b + point},
+                     "t1": {"$ref": alias + "#/definitions/Thing"},
+                     "t2": {"$ref": canonical + "#/definitions/Thing"}}, "pa")}
+    pa = {"pa": {"x": "s"}}
+    yield Case("draft7-object-external", schema, schema,
+               [(pa, True), ({"pa": {"x": 1}}, False), ({**pa, "pb": {"x": 1}}, True),
+                ({**pa, "pb": {"x": "s"}}, False), ({"pa": {"x": "s", "y": True}}, True),
+                ({"pa": {"x": "s", "y": 1}}, False), ({**pa, "t1": {"z": "a"}, "t2": {"z": "b"}}, True),
+                ({**pa, "t1": {"z": 1}}, False), ({**pa, "t2": {"q": "a"}}, False)],
+               writes=[("", {"pa": {"x": ""}}), ("b", {"pa": {"x": ""}, "pb": {"x": 5}}),
+                       ("y", {"pa": {"x": "", "y": True}}), ("thing", {"pa": {"x": ""}, "t2": {"z": "a"}})],
+               probe="OBJECT_EXTERNAL", preserve=True, resources=resources)

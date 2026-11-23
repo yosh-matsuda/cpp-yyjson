@@ -293,6 +293,100 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertIn("<stdin>#" + pointer + ":", result.stderr)
                 self.assertEqual(result.stdout, "")
 
+    def test_draft7_object_boundaries(self):
+        box = {"type": "object", "properties": {"n": {"type": "integer"}}}
+        for properties, definitions, pointer in [
+            ({"x": {"type": "object", "default": {}}}, {}, "/properties/x/default"),
+            ({"x": {"$ref": "#/definitions/D"}}, {"D": {**box, "default": {}}}, "/definitions/D/default"),
+            ({"x": {**box, "dependentRequired": {"n": ["n"]}}}, {}, "/properties/x/dependentRequired"),
+            ({"x": {**box, "dependencies": {}}}, {}, "/properties/x/dependencies"),
+            ({"x": {**box, "definitions": {}}}, {}, "/properties/x/definitions"),
+            ({"x": {**box, "$id": "urn:nested"}}, {}, "/properties/x/$id"),
+            ({"x": {**box, "minProperties": 1}}, {}, "/properties/x/minProperties"),
+            ({"x": {**box, "additionalProperties": {"type": "string"}}}, {}, "/properties/x/additionalProperties"),
+            ({"x": {**box, "required": ["m"]}}, {}, "/properties/x/required"),
+            ({"x": {"properties": {}}}, {}, "/properties/x"),
+            ({"x": {**box, "type": ["object", "null"]}}, {}, "/properties/x/type"),
+            ({"x": {"$ref": "#/definitions/D/properties/n"}}, {"D": box}, "/properties/x/$ref"),
+            ({"x": {"$ref": "#/definitions/D"}}, {"D": {"type": "object", "properties": {
+                "next": {"$ref": "#/definitions/D"}}}}, "/definitions/D/properties/next/$ref"),
+            ({"x": {"$ref": "#/definitions/A"}}, {
+                "A": {"type": "object", "properties": {"b": {"$ref": "#/definitions/B"}}},
+                "B": {"type": "object", "properties": {"a": {"$ref": "#/definitions/A"}}, "required": ["a"]}},
+             "/definitions/B/properties/a/$ref"),
+            ({"x": {**box, "properties": {"y": {"type": "object", "properties": {"z": {"$ref": "#"}}}}}}, {},
+             "/properties/x/properties/y/properties/z/$ref"),
+        ]:
+            with self.subTest(properties=properties, definitions=definitions):
+                schema = {"$schema": DRAFT7, "definitions": definitions, **obj(properties)}
+                result = self.invoke(schema)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + pointer + ":", result.stderr)
+                self.assertEqual(result.stdout, "")
+
+        def nest(levels):
+            node = {"type": "string"}
+            for _ in range(levels):
+                node = {"type": "object", "properties": {"x": node}}
+            return {"$schema": DRAFT7, **node}
+        self.assertEqual(self.invoke(nest(100)).returncode, 0)
+        deep = self.invoke(nest(101))
+        self.assertEqual(deep.returncode, 1)
+        self.assertIn("schema nesting exceeds 100 levels", deep.stderr)
+        chain = {f"D{i}": {"type": "object", "properties": {"x": {"$ref": f"#/definitions/D{i + 1}"}}}
+                 for i in range(101)}
+        chain["D101"] = {"type": "object"}
+        result = self.invoke({"$schema": DRAFT7, "definitions": chain, **obj({"x": {"$ref": "#/definitions/D0"}})})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("schema nesting exceeds 100 levels", result.stderr)
+
+        # A struct reused deeper than its first use must still fit the limit, whatever the key order.
+        sub = {"type": "object", "properties": {"s": {"type": "string"}}}
+        for levels, code in ((98, 0), (99, 1)):
+            deep = {"$ref": "#/definitions/Sub"}
+            for _ in range(levels):
+                deep = {"type": "object", "properties": {"x": deep}}
+            for shallow in ("a", "z"):
+                with self.subTest(levels=levels, shallow=shallow):
+                    result = self.invoke({"$schema": DRAFT7, "definitions": {"Sub": sub},
+                                          **obj({shallow: {"$ref": "#/definitions/Sub"}, "b": deep})})
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    if code: self.assertIn("schema nesting exceeds 100 levels", result.stderr)
+        steps = {"D0": sub, **{f"D{i}": {"type": "object", "properties": {"x": {"$ref": f"#/definitions/D{i - 1}"}}}
+                               for i in range(1, 201)}}
+        result = self.invoke({"$schema": DRAFT7, "definitions": steps,
+                              **obj({f"p{k}": {"$ref": f"#/definitions/D{k * 50}"} for k in range(1, 5)})})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("schema nesting exceeds 100 levels", result.stderr)
+
+        # References in sibling fields do not form one chain, even past 100 of them.
+        refs = {f"r{i}": {"$ref": "#/definitions/D"} for i in range(60)}
+        inner = {"type": "object", "properties": {f"s{i}": {"$ref": "#/definitions/D"} for i in range(60)}}
+        result = self.invoke({"$schema": DRAFT7, "definitions": {"D": box}, **obj({**refs, "inner": inner})})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("struct D\n"), 1)
+
+    def test_draft7_object_resource_locations(self):
+        with self.temporary_directory() as directory:
+            work = Path(directory).resolve()
+            resource = work / "shapes.json"
+            uri = "https://example.test/shapes.json"
+            for definitions, pointer in [
+                ({"D": {"type": "object", "default": {}}}, "/definitions/D/default"),
+                ({"D": {"type": "object", "properties": {"y": {"$ref": "#/definitions/E"}}},
+                  "E": {"type": "object", "properties": {"z": {"$ref": "#/definitions/D"}}, "required": ["z"]}},
+                 "/definitions/E/properties/z/$ref"),
+                ({"D": {"type": "object", "properties": {"y": {"$ref": "#/definitions/missing"}}}},
+                 "/definitions/D/properties/y/$ref"),
+            ]:
+                with self.subTest(definitions=definitions):
+                    resource.write_text(json.dumps({"$schema": DRAFT7, "definitions": definitions}))
+                    result = self.invoke({"$schema": DRAFT7, **obj({"x": {"$ref": uri + "#/definitions/D"}})},
+                                         "--resource", uri, resource)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(str(resource) + "#" + pointer + ":", result.stderr)
+                    self.assertEqual(result.stdout, "")
+
     def test_string_array_boundaries(self):
         array = {"type": "array", "items": {"type": "string"}}
         for extra, pointer in [
