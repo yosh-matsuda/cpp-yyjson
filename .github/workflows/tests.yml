@@ -162,9 +162,22 @@ jobs:
         persist-credentials: false
         sparse-checkout-cone-mode: false
         sparse-checkout: |
+          /src/schemas/json/coffeelint.json
           /src/schemas/json/ethereum-erc721.json
+          /src/schemas/json/minecraft-particle.json
+          /src/schemas/json/minecraft-trim-pattern.json
           /src/schemas/json/partial-fastapi.json
+          /src/schemas/json/solution-filter.json
+          /src/schemas/json/tsd.json
+          /src/schemas/json/typewiz.json
+          /src/schemas/json/vsls.json
+          /src/test/coffeelint/coffeelint-test.json
+          /src/test/coffeelint/issue-4523.json
           /src/test/ethereum-erc721/ethereum-erc721.json
+          /src/test/minecraft-particle/default.json
+          /src/test/minecraft-trim-pattern/default.json
+          /src/test/solution-filter/test1.json
+          /src/test/tsd/example.json
 
     - name: Check generated models and the installed generator
       if: matrix.compiler.name == 'GCC 15' || matrix.compiler.name == 'GCC 16 (C++26 reflection)'

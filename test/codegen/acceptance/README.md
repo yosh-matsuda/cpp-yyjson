@@ -41,7 +41,7 @@ Each output line gives one JSON record for one case and model. A failed operatio
 
 The candidate reads JSON Schema 2020-12 object schemas, object references and root `anyOf` or `oneOf` unions of objects. Properties can hold strings, booleans, signed 64-bit integers or objects. The cases cover integer bounds, dependent keys, unknown keys, nullable fields, recursion and string formats. Unsupported property types, remote references and unsupported keywords on generated types stop generation. The [OpenAPI input examples](../../../docs/json-schema.md#generating-types-from-openapi) cover both dialects. Add `--json-schema` to run only the JSON Schema cases.
 
-The [draft-07 cases](../../../docs/json-schema.md#draft-07-input) cover annotations, local scalar references, ignored `$ref` siblings and defaults. To also test two original SchemaStore documents, pass the pinned source tree:
+The [draft-07 cases](../../../docs/json-schema.md#draft-07-input) cover annotations, local scalar references, ignored `$ref` siblings and defaults. To also test the original SchemaStore documents that `store_cases.py` pins, pass the pinned source tree:
 
 ```sh
 build/acceptance-venv/bin/python test/codegen/acceptance/run.py \
@@ -49,7 +49,7 @@ build/acceptance-venv/bin/python test/codegen/acceptance/run.py \
     --store /path/to/schemastore --case ethereum-erc721 --case partial-fastapi
 ```
 
-The runner checks the hashes of both documents and the upstream ERC721 example. It passes the original document bytes to the CLI. It checks the source with a draft-07 validator and the regenerated schemas with a 2020-12 validator.
+The runner checks the hashes of the documents and of their upstream examples. It passes the original document bytes to the CLI. It checks the source with a draft-07 validator and the regenerated schemas with a 2020-12 validator.
 
 Run `python3 test/codegen/installed/run.py build --check-off` to test a relocated installation. The consumer generates a header, compiles it, changes a transitive reference and builds again. The test compares CLI and CMake diagnostics and checks the library-only installation.
 
