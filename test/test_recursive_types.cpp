@@ -1,3 +1,7 @@
+#include <version>
+#ifdef __cpp_lib_flat_map
+#include <flat_map>
+#endif
 #include "test_common.hpp"
 #include "test_validation.hpp"
 
@@ -387,6 +391,44 @@ struct TrUnionMap
 };
 template <>
 inline constexpr auto yyjson::annotations<TrUnionMap> = yyjson::annotate(yyjson::transparent);
+#ifdef __cpp_lib_flat_map
+// the elements of a flat map are pairs that no template argument of the map names
+struct TrFlatMap
+{
+    std::flat_map<std::string, yyjson::indirect<TrFlatMap>> value;
+    bool operator==(const TrFlatMap&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<TrFlatMap> = yyjson::annotate(yyjson::transparent);
+struct TrFlatOuter;
+struct TrFlatInner
+{
+    yyjson::indirect<TrFlatOuter> value;
+    bool operator==(const TrFlatInner&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<TrFlatInner> = yyjson::annotate(yyjson::transparent);
+struct TrFlatOuter
+{
+    std::flat_map<std::string, TrFlatInner> value;
+    bool operator==(const TrFlatOuter&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<TrFlatOuter> = yyjson::annotate(yyjson::transparent);
+#endif
+// a pair is not writable when its key cannot be written alone, even when its value is recursive
+class AmbiguousKey
+{
+public:
+    AmbiguousKey() {}
+    operator std::string() const;
+    operator std::string_view() const;
+};
+struct RecChildren
+{
+    std::vector<RecChildren> children;
+};
+static_assert(!yyjson::writable<std::map<std::string, std::pair<AmbiguousKey, RecChildren>>>);
 // the alternatives of `yyjson::one_of_variant` hold the struct again, told apart by their keys or not at all
 struct OneExpr;
 struct OneAdd
@@ -687,6 +729,10 @@ TEST(Reader, RecursiveTransparent)
     expect_recursive<TrUnion>(R"("abc")");
     expect_recursive<TrUnion>("1");
     expect_recursive<TrUnionMap>(R"({"a":"x","b":{"c":null,"d":{}}})", R"({"a":"x","b":{"d":{}}})");
+#ifdef __cpp_lib_flat_map
+    expect_recursive<TrFlatMap>(R"({"a":{"b":{}},"c":{}})");
+    expect_recursive<TrFlatOuter>(R"({"a":{"b":{}},"c":{}})");
+#endif
     // a string longer than the alternative allows reads into no alternative at any level
     EXPECT_THROW((void)yyjson::read<TrUnion>(R"("abcd")"), yyjson::bad_cast);
     EXPECT_THROW((void)yyjson::read(R"("abcd")").cast<TrUnion>(), yyjson::bad_cast);

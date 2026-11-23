@@ -15953,9 +15953,11 @@ namespace yyjson
                     doc.create_object(std::forward<T>(t), copy_string);
                 };
 
+            // In the order that the writer dispatches in.  A map is then not also checked as an array of its
+            // elements, whose check can depend on itself when the map holds its own type.
             template <typename T>
             concept create_value_callable =
-                create_primitive_callable<T> || create_array_callable<T> || create_object_callable<T>;
+                create_primitive_callable<T> || create_object_callable<T> || create_array_callable<T>;
 
             template <typename T, std::size_t... Is>
             consteval bool directly_create_reflected_object_impl(std::index_sequence<Is...>)
