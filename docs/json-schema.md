@@ -23,6 +23,7 @@ This page describes:
 *   [Variants](#variants), [casters](#casters) and [`yyjson::matches<T>`](#yyjsonmatchest)
 *   [OpenAPI and schema collections](#openapi-and-schema-collections), the [options](#options), the [formats](#formats), the [limits](#limits) and the [errors](#errors)
 *   How to [generate C++ types from OpenAPI](#generating-types-from-openapi) with the optional CLI
+*   How to [generate a header at build time](#generating-a-header-with-cmake) from an installed package
 
 ## Generating types from OpenAPI
 
@@ -32,7 +33,7 @@ Build the CLI with `CPPYYJSON_BUILD_CODEGEN=ON`. Use `--input=openapi` for an Op
 cpp-yyjson-codegen api.json --input=openapi --namespace api --model=read -o api.hpp
 ```
 
-Each entry in `components/schemas` gives one named type. The CLI generates no HTTP code and no document root. Do not pass `--root-name`. Components can refer to each other with `#/components/schemas/Name`. The CLI rejects external references and unsupported constraints. It does not validate paths or operations. A constrained scalar component has a transparent struct with one field.
+Each entry in `components/schemas` gives one named type. The CLI generates no HTTP code and no document root. Do not pass `--root-name`. Components can refer to each other with `#/components/schemas/Name`. The CLI rejects unsupported constraints. It does not validate paths or operations. A constrained scalar component has a transparent struct with one field.
 
 The default `--model=read` reads incoming JSON. For values that your application constructs, use `--model=write` and `yyjson::write(value, yyjson::with_validation)`. Neither model selects an HTTP role. In 3.0, a common model permits omission of a required `readOnly` or `writeOnly` property. The diagnostic names the role that needs the key. In 3.1, the generator preserves the access annotation and the `required` list. A discriminator does not change which objects satisfy `anyOf` or `oneOf`. The regenerated schemas omit the discriminator hint.
 
@@ -59,6 +60,51 @@ cpp-yyjson-codegen api.json --input=openapi --namespace api -o api.hpp
 ```
 
 Run the conversion from the source tree. The example preserves `on`, `off` and the unquoted date as strings. The converter uses Python `float` for fractional numbers. Neither the CLI nor the C++ library needs the YAML parser.
+
+## Generating a header with CMake
+
+The default installation contains the library only. To install the CLI with it, build cpp-yyjson with `CPPYYJSON_BUILD_CODEGEN=ON`:
+
+```sh
+cmake -S . -B build -DCPPYYJSON_BUILD_CODEGEN=ON -DCPPYYJSON_BUILD_TEST=OFF
+cmake --build build --config Release
+cmake --install build --config Release --prefix /path/to/prefix
+```
+
+In the consumer, set `CMAKE_PREFIX_PATH` to the installation prefix. Call `cpp_yyjson_generate()` in the directory that defines the target:
+
+```cmake
+cmake_minimum_required(VERSION 3.21)
+project(example LANGUAGES CXX)
+find_package(cpp_yyjson CONFIG REQUIRED)
+add_executable(example main.cpp)
+target_link_libraries(example PRIVATE cpp_yyjson::cpp_yyjson)
+cpp_yyjson_generate(example schema.json OUTPUT generated/model.hpp
+                    NAMESPACE api ROOT_NAME Message MODEL write)
+```
+
+The function adds the header and its include directory to `example`. Use `#include "model.hpp"` in `main.cpp`. Relative input paths start in the current source directory. Relative output paths start in the current binary directory. Without `OUTPUT`, the header name is the input name up to its first dot, followed by `.hpp`.
+
+| CMake argument | CLI equivalent or effect |
+| --- | --- |
+| `MODEL read` or `MODEL write` | `--model=read` (default) or `--model=write` |
+| `INPUT json-schema` or `INPUT openapi` | `--input=json-schema` (default) or `--input=openapi` |
+| `NAMESPACE ns`, `ROOT_NAME name` | `--namespace ns`, `--root-name name` |
+| `CPP26`, `FORMATS assertion` | `--cpp26`, `--formats=assertion` |
+| `WARNINGS_AS_ERRORS` | `--warnings-as-errors` |
+| `WARNINGS_AS_ERRORS metadata-loss rejects-valid` | `--warnings-as-errors=metadata-loss,rejects-valid` |
+| `PRIVATE` (default), `PUBLIC`, `INTERFACE` | Visibility of the generated include directory |
+| `DEPENDS file...` | Additional build dependencies |
+
+Warning promotion applies only to generation. A promoted warning stops the build and leaves the existing header unchanged. `yyjson::strict` controls a read at run time.
+
+The function invokes the same executable as the CLI. It needs CMake 3.21 or later with Ninja, Makefiles, Visual Studio or Xcode. The library alone keeps its existing CMake requirements. When cross-compiling, set `CPPYYJSON_CODEGEN_EXECUTABLE` to a matching CLI built for the host.
+
+### References to other files
+
+A relative `$ref` starts in the directory of the referring document. For example, `../common/types.json#/$defs/Item` selects a definition in a JSON Schema file. `models.json#/components/schemas/Item` selects an OpenAPI component of the same dialect. A relative filename without a fragment selects the schema at the file root. The CLI loads referenced files as JSON and does not fetch URLs. It does not resolve anchors, use `$id` to change the base URI, or resolve external references from standard input.
+
+The CMake function tracks transitive references. Editing a referenced file regenerates the header on the next build. Avoid `#` and `$` in filenames for the CMake function: CMake can drop their depfile escapes. A JSON Pointer fragment such as `#/$defs/Item` does not form part of the filename. For another build system, `--depfile model.d -o model.hpp` writes a Make-style dependency rule.
 
 ## Generating a schema
 

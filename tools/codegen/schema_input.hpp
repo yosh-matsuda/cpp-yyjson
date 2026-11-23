@@ -7,9 +7,20 @@
 
 namespace cpp_yyjson_codegen
 {
+    struct location
+    {
+        std::string document, pointer;
+        auto operator<=>(const location&) const = default;
+        location operator+(const std::string& suffix) const { return {document, pointer + suffix}; }
+        std::string text() const { return document + "#" + pointer; }
+    };
+
     struct schema_error : std::runtime_error
     {
-        schema_error(const std::string& path, const std::string& message) : std::runtime_error(path + ": " + message) {}
+        schema_error(const location& path, const std::string& message)
+            : std::runtime_error(path.text() + ": " + message)
+        {
+        }
     };
 
     namespace detail
@@ -18,11 +29,11 @@ namespace cpp_yyjson_codegen
 
         struct object
         {
-            std::string path;
+            location path;
             std::map<std::string, value, std::less<>> members;
             bool nullable = false;
 
-            object(value v, std::string location) : path(std::move(location))
+            object(value v, location where) : path(std::move(where))
             {
                 const auto o = v.as_object();
                 if (!o) throw schema_error(path, "expected an object");
@@ -33,7 +44,7 @@ namespace cpp_yyjson_codegen
                 }
             }
 
-            std::string at(std::string_view key) const { return path + "/" + pointer_token(key); }
+            location at(std::string_view key) const { return path + ("/" + pointer_token(key)); }
             const value* get(std::string_view key) const
             {
                 const auto it = members.find(key);
@@ -77,7 +88,7 @@ namespace cpp_yyjson_codegen
             return dialect::openapi30;
         }
 
-        inline object schema_at(value v, const std::string& path, dialect language)
+        inline object schema_at(value v, const location& path, dialect language)
         {
             object s(v, path);
             if (language == dialect::openapi30)

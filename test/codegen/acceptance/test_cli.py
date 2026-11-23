@@ -15,13 +15,16 @@ class GeneratorCLI(unittest.TestCase):
     def setUp(self):
         self.exe = Path(os.environ["CPPYYJSON_TEST_GENERATOR"]).resolve(strict=True)
 
+    def temporary_directory(self):
+        return tempfile.TemporaryDirectory(dir=os.environ.get("CPPYYJSON_TEST_WORK_DIR"))
+
     def invoke(self, schema, *args):
         return subprocess.run([self.exe, "-", *args], input=json.dumps(schema), capture_output=True,
                               text=True, timeout=30)
 
     def test_promoted_warning_preserves_header(self):
         schema = obj({"limit": {"type": "integer", "minimum": 0, "default": -1}})
-        with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
+        with self.temporary_directory() as directory:
             header = Path(directory) / "model.hpp"
             header.write_bytes(b"existing header\n")
             result = self.invoke(schema, "-o", header, "--warnings-as-errors=metadata-loss")
@@ -56,6 +59,92 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertIn("<stdin>#" + pointer, result.stderr)
                 self.assertEqual(result.stdout, "")
         self.assertEqual(self.invoke({"$defs": definitions, "$ref": "#/%24defs/%41"}).returncode, 0)
+
+    def test_external_identity_and_dialect(self):
+        with self.temporary_directory() as directory:
+            work = Path(directory).resolve()
+            root, leaf = work / "root.json", work / "leaf.json"
+            leaf.write_text(json.dumps({"$defs": {"A": obj({}), "Unused": {"unsupported": True}}}))
+            (work / "sub").mkdir()
+
+            def invoke(schema, *options):
+                root.write_text(json.dumps(schema))
+                return subprocess.run([self.exe, "root.json", *options], cwd=work, text=True,
+                                      capture_output=True, timeout=30)
+
+            ref = {"$ref": "leaf.json#/$defs/A"}
+            self.assertEqual(invoke(ref).returncode, 0)
+            spellings = ["./leaf.json", "sub/../leaf.json"]
+            if os.name == "posix":
+                (work / "link.json").symlink_to(leaf)
+                spellings.append("link.json")
+            for name in spellings:
+                schemas = [ref, {"$ref": name + "#/$defs/A"}]
+                result = invoke({"oneOf": schemas})
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("root.json#/oneOf/1: oneOf cannot use the same object type twice", result.stderr)
+            for uri in ("https://example.invalid/x", "file:///x", "/x", "//x", "x%2fy", "a%00b", "x?y"):
+                result = invoke({"$ref": uri})
+                self.assertEqual(result.returncode, 1, uri)
+                self.assertIn("root.json#/$ref:", result.stderr)
+            for invalid in ({"$id": "https://example.invalid/"}, {"$schema": "unknown"}):
+                leaf.write_text(json.dumps({**invalid, "$defs": {"A": obj({})}}))
+                result = invoke(ref)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(str(leaf) + "#/" + next(iter(invalid)) + ":", result.stderr)
+            leaf.write_text(json.dumps(openapi("3.0.3", {"A": obj({})})))
+            result = invoke(openapi("3.1.1", {"Root": {"$ref": "leaf.json#/components/schemas/A"}}), "--input=openapi")
+            self.assertIn(str(leaf) + "#/openapi:", result.stderr)
+
+    def test_external_union_preserves_presence_before_emission(self):
+        with self.temporary_directory() as directory:
+            work = Path(directory).resolve()
+            obj_default = obj({"x": {"type": "boolean", "default": False}})
+            docs = {"A": {"$ref": "a.json#/$defs/Same"}, "B": {"$ref": "b.json#/$defs/Same"},
+                    "Late": {"$ref": "union.json"}}
+            (work / "api.json").write_text(json.dumps(openapi("3.1.1", docs)))
+            for name in ("a", "b"):
+                (work / (name + ".json")).write_text(json.dumps({"$defs": {"Same": obj_default}}))
+            (work / "union.json").write_text(json.dumps({"oneOf": [docs["B"], obj({})]}))
+            result = subprocess.run([self.exe, "api.json", "--input=openapi"], cwd=work, text=True,
+                                    capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(has_diagnostic(result.stderr, str(work / "b.json"), "/$defs/Same/properties/x/default",
+                                           "metadata-loss", "read"))
+            self.assertNotIn(str(work / "a.json"), result.stderr)
+
+    def test_depfile_special_characters(self):
+        with self.temporary_directory() as directory:
+            work = Path(directory).resolve()
+            (work / "a#$ b.json").write_text(json.dumps(obj({})))
+            (work / "root.json").write_text(json.dumps({"$ref": "a%23$%20b.json"}))
+            args = [self.exe, "root.json", "-o", "model.hpp", "--depfile", "model.d"]
+            subprocess.run(args, cwd=work, capture_output=True, check=True, timeout=30)
+            self.assertIn(r"a\#$$\ b.json", (work / "model.d").read_text())
+            result = subprocess.run([*args, "--cmake-stamp", "model.stamp"], cwd=work,
+                                    text=True, capture_output=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("CMake cannot track", result.stderr)
+
+    @unittest.skipUnless(os.name == "posix", "requires unprivileged symbolic links")
+    def test_entry_symlink_uses_physical_schema_directory(self):
+        with self.temporary_directory() as directory:
+            work = Path(directory).resolve()
+            schemas = work / "schemas"
+            schemas.mkdir()
+            (schemas / "root.json").write_text(json.dumps({"$ref": "leaf.json"}))
+            (schemas / "leaf.json").write_text(json.dumps(obj({"ok": {"type": "boolean"}})))
+            (work / "leaf.json").write_text("false")
+            (work / "entry.json").symlink_to(schemas / "root.json")
+            args = [self.exe, "entry.json", "-o", "out.hpp", "--depfile", "out.d"]
+            subprocess.run(args, cwd=work, capture_output=True, check=True, timeout=30)
+            depfile = (work / "out.d").read_text()
+            for path in (work / "entry.json", schemas / "root.json", schemas / "leaf.json"):
+                self.assertIn(path.as_posix().replace(" ", "\\ "), depfile)
+            (schemas / "root.json").write_text(json.dumps({"$ref": "missing.json"}))
+            failed = subprocess.run(args, cwd=work, text=True, capture_output=True, timeout=30)
+            self.assertEqual(failed.returncode, 1)
+            self.assertIn("entry.json#/$ref:", failed.stderr)
 
     def test_unused_definitions(self):
         valid = self.invoke({**obj({}), "$defs": {"Unused": False, "UnusedArray": {"type": "array"}}})

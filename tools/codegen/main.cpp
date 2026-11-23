@@ -2,6 +2,7 @@
 #include <iostream>
 #include <iterator>
 #include "codegen.hpp"
+#include "output.hpp"
 
 namespace
 {
@@ -15,7 +16,9 @@ namespace
         "  --formats=assertion      Check built-in string formats when reading and validating\n"
         "  --warnings-as-errors[=class,...]\n"
         "                           Fail generation on the selected warnings\n"
-        "  -o, --output <header>    Write a file instead of standard output\n";
+        "  -o, --output <header>    Write a file instead of standard output\n"
+        "  --depfile <path>         Write the header's input dependencies (requires -o)\n"
+        "  --cmake-stamp <path>     Target of a CMake stamp dependency rule (requires --depfile)\n";
 
     int fail(std::string_view message)
     {
@@ -27,7 +30,7 @@ namespace
 int main(int argc, char** argv)
 {
     cpp_yyjson_codegen::options opts;
-    std::string input, output;
+    std::string input, output, depfile, stamp;
     bool promote_all = false;
     std::set<std::string_view> promoted;
     for (int i = 1; i < argc; ++i)
@@ -38,10 +41,18 @@ int main(int argc, char** argv)
             std::cout << usage;
             return 0;
         }
-        if (arg == "--namespace" || arg == "--root-name" || arg == "-o" || arg == "--output")
+        if (arg == "--cmake-stamp")
+        {
+            if (++i == argc || !*argv[i]) return fail("--cmake-stamp needs a value");
+            stamp = argv[i];
+        }
+        else if (arg == "--namespace" || arg == "--root-name" || arg == "-o" || arg == "--output" || arg == "--depfile")
         {
             if (++i == argc || !*argv[i]) return fail(std::string(arg) + " needs a value");
-            (arg == "--namespace" ? opts.ns : arg == "--root-name" ? opts.root : output) = argv[i];
+            (arg == "--namespace"   ? opts.ns
+             : arg == "--root-name" ? opts.root
+             : arg == "--depfile"   ? depfile
+                                    : output) = argv[i];
         }
         else if (arg == "--input=openapi" || arg == "--input=json-schema")
             opts.openapi = arg == "--input=openapi";
@@ -76,6 +87,8 @@ int main(int argc, char** argv)
             return fail("more than one schema is given");
     }
     if (input.empty()) return fail(usage);
+    if (!depfile.empty() && output.empty()) return fail("--depfile needs -o");
+    if (!stamp.empty() && depfile.empty()) return fail("--cmake-stamp needs --depfile");
     if (opts.openapi && !opts.root.empty()) return fail("--root-name cannot be used with --input=openapi");
     std::ifstream file;
     if (input != "-")
@@ -90,13 +103,15 @@ int main(int argc, char** argv)
     try
     {
         const auto doc = yyjson::read(text, yyjson::ReadFlag::NumberAsRaw);
-        const auto r = cpp_yyjson_codegen::detail::generator(opts).run(doc);
+        using namespace cpp_yyjson_codegen::detail;
+        documents sources(input);
+        const auto r = generator(opts, sources).run(doc);
         bool failed = false;
         for (const auto& w : r.warnings)
         {
             const auto error = promote_all || promoted.contains(w.category);
-            std::cerr << source << w.pointer << (error ? ": error [" : ": warning [") << w.category << "] ["
-                      << w.operation << "]: " << w.message << '\n';
+            std::cerr << w.path.text() << (error ? ": error [" : ": warning [") << w.category << "] [" << w.operation
+                      << "]: " << w.message << '\n';
             failed |= error;
         }
         if (failed) return 1;
@@ -106,15 +121,28 @@ int main(int argc, char** argv)
         }
         else
         {
-            std::ofstream out(output, std::ios::binary);
-            out << r.header;
-            out.close();
-            if (!out) return fail("cannot write " + output);
+            const auto header_path = fs::weakly_canonical(fs::absolute(output));
+            const auto dep_path = depfile.empty() ? fs::path{} : fs::weakly_canonical(fs::absolute(depfile));
+            if (header_path == dep_path) return fail("header and depfile must be different files");
+            for (const auto& dependency : sources.dependencies())
+            {
+                const auto p = fs::canonical(dependency);
+                if (header_path == p || dep_path == p) return fail("output would replace an input schema");
+            }
+            pending_file header(output);
+            header.write(r.header);
+            if (!depfile.empty())
+            {
+                pending_file deps(depfile);
+                deps.write(dependency_rule(stamp.empty() ? output : stamp, sources.dependencies(), !stamp.empty()));
+                deps.publish();
+            }
+            header.publish();
         }
     }
     catch (const cpp_yyjson_codegen::schema_error& e)
     {
-        std::cerr << source << e.what() << '\n';
+        std::cerr << e.what() << '\n';
         return 1;
     }
     catch (const yyjson::read_error& e)
@@ -124,5 +152,9 @@ int main(int argc, char** argv)
             std::cerr << "OpenAPI input must be JSON. Convert YAML to JSON with a YAML 1.2 parser first "
                          "(see docs/json-schema.md).\n";
         return 1;
+    }
+    catch (const std::runtime_error& e)
+    {
+        return fail(e.what());
     }
 }

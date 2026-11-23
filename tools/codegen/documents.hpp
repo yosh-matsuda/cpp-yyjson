@@ -1,0 +1,138 @@
+#pragma once
+
+#include <charconv>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include "schema_input.hpp"
+
+namespace cpp_yyjson_codegen::detail
+{
+    namespace fs = std::filesystem;
+
+    inline std::string decode_ref(std::string_view text, const location& site, bool file)
+    {
+        std::string decoded;
+        for (std::size_t i = 0; i < text.size(); ++i)
+        {
+            auto c = text[i];
+            if (c == '%')
+            {
+                unsigned byte;
+                const auto hex = text.substr(i + 1, 2);
+                const auto end = hex.data() + hex.size();
+                const auto parsed = std::from_chars(hex.data(), end, byte, 16);
+                if (hex.size() != 2 || parsed.ec != std::errc() || parsed.ptr != end)
+                    throw schema_error(site, "invalid percent escape");
+                c = static_cast<char>(byte);
+                if (file && c == '/') throw schema_error(site, "encoded path separator in reference");
+                i += 2;
+            }
+            if (file && (static_cast<unsigned char>(c) < 32 || c == '\\' || c == ':'))
+                throw schema_error(site, "expected a relative file reference");
+            decoded += c;
+        }
+        return decoded;
+    }
+
+    class documents
+    {
+        std::map<fs::path, std::string> identities;
+        std::map<std::string, yyjson::reader::value> external;
+        std::set<fs::path> inputs;
+        const std::string entry_name;
+        fs::path entry_file;
+
+    public:
+        documents(const std::string& input) : entry_name(input == "-" ? "<stdin>" : input)
+        {
+            if (input != "-")
+            {
+                entry_file = fs::canonical(input);
+                identities.emplace(entry_file, entry_name);
+                inputs.insert(entry_file);
+                inputs.emplace(fs::absolute(input));
+            }
+        }
+
+        location entry() const { return {entry_name, ""}; }
+        const auto& dependencies() const { return inputs; }
+
+        location resolve(const object& schema)
+        {
+            const auto site = schema.at("$ref");
+            const auto ref = schema.get("$ref")->as_string();
+            if (!ref) throw schema_error(site, "expected a reference string");
+            const auto hash = ref->find('#');
+            const auto file = ref->substr(0, hash);
+            auto pointer = hash == ref->npos ? "" : decode_ref(ref->substr(hash + 1), site, false);
+            if (!pointer.empty() && pointer.front() != '/')
+                throw schema_error(site, "expected a JSON Pointer fragment");
+            if (file.empty()) return {schema.path.document, pointer};
+            if (entry_file.empty()) throw schema_error(site, "external references require a named input file");
+            if (file.front() == '/' || file.find('?') != file.npos)
+                throw schema_error(site, "expected a relative file reference without a query");
+            const auto decoded = decode_ref(file, site, true);
+            const auto base = schema.path.document == entry_name ? entry_file : fs::path(schema.path.document);
+            const auto path = base.parent_path() / std::u8string(decoded.begin(), decoded.end());
+            std::error_code ec;
+            const auto id = fs::canonical(path, ec);
+            if (ec) throw schema_error(site, "cannot resolve " + path.generic_string() + ": " + ec.message());
+            inputs.insert(path);
+            inputs.insert(id);
+            if (const auto it = identities.find(id); it != identities.end()) return {it->second, pointer};
+            const auto name = id.string();
+            std::ifstream in(path, std::ios::binary);
+            if (!in) throw schema_error(site, "cannot open " + name);
+            const std::string text(std::istreambuf_iterator<char>(in), {});
+            if (in.bad()) throw schema_error(site, "cannot read " + name);
+            try
+            {
+                external.emplace(name, yyjson::read(text, yyjson::ReadFlag::NumberAsRaw));
+            }
+            catch (const yyjson::read_error& e)
+            {
+                throw schema_error({name, ""}, e.what());
+            }
+            identities.emplace(id, name);
+            return {name, pointer};
+        }
+
+        std::pair<object, std::string> select(const location& where, dialect language, const location& site) const
+        {
+            auto root = object(external.at(where.document), {where.document, ""});
+            if (root.get("$id")) throw schema_error(root.at("$id"), "reference rebasing with $id is not supported");
+            const bool api = root.get("openapi") && root.get("info") &&
+                             (root.get("components") || root.get("paths") || root.get("webhooks"));
+            if (api && openapi_version(root) != language)
+                throw schema_error(root.at("openapi"), "external document uses a different dialect");
+            if (!api && root.get("$schema"))
+            {
+                if (language == dialect::openapi30 ||
+                    (language == dialect::json_schema &&
+                     root.get("$schema")->as_string() != "https://json-schema.org/draft/2020-12/schema"))
+                    throw schema_error(root.at("$schema"), "unsupported schema dialect");
+                check_dialect(root, "$schema");
+            }
+            if (where.pointer.empty() && !api)
+            {
+                auto s = schema_at(external.at(where.document), where, language);
+                if (language != dialect::openapi30)
+                {
+                    s.members.erase("$schema");
+                    s.members.erase("$defs");
+                }
+                return {std::move(s), fs::path(where.document).stem().string()};
+            }
+            if (api && root.get("components")) root = object(*root.get("components"), root.at("components"));
+            const auto key = api ? "schemas" : "$defs";
+            if ((api || language != dialect::openapi30) && root.get(key))
+            {
+                const object definitions(*root.get(key), root.at(key));
+                for (const auto& [name, val] : definitions.members)
+                    if (definitions.at(name) == where) return {schema_at(val, where, language), name};
+            }
+            throw schema_error(site, "unsupported or unresolved reference to " + where.text());
+        }
+    };
+}  // namespace cpp_yyjson_codegen::detail

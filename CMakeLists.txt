@@ -315,6 +315,7 @@ if(CPPYYJSON_IS_TOPLEVEL_PROJECT)
   # install config files
   install(FILES "${PROJECT_BINARY_DIR}/${PROJECT_NAME}Config.cmake"
                 "${PROJECT_BINARY_DIR}/${PROJECT_NAME}ConfigVersion.cmake"
+                "${PROJECT_SOURCE_DIR}/cmake/cpp_yyjson_codegen.cmake"
           DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME})
 
   # install header files
@@ -329,6 +330,7 @@ if(CPPYYJSON_IS_TOPLEVEL_PROJECT)
   endif()
 endif()
 
+include(cmake/cpp_yyjson_codegen.cmake)
 if(CPPYYJSON_BUILD_CODEGEN)
   add_subdirectory(tools/codegen)
 endif()

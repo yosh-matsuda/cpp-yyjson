@@ -28,6 +28,33 @@ env:
   CTEST_PARALLEL_LEVEL: 4
 
 jobs:
+  installed-codegen:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - { os: windows-2022, generator: "Visual Studio 17 2022" }
+        - { os: macos-15, generator: "Xcode" }
+    runs-on: ${{ matrix.os }}
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - uses: ilammy/msvc-dev-cmd@v1
+      if: runner.os == 'Windows'
+    - name: Build and exercise the distributed generator
+      shell: bash
+      run: |
+        cmake -S . -B build -G "Ninja Multi-Config" -DCPPYYJSON_BUILD_TEST=OFF -DCPPYYJSON_BUILD_CODEGEN=ON
+        cmake --build build --config Debug
+        python -m pip install -r test/codegen/acceptance/requirements.txt
+        exe=build/tools/codegen/Debug/cpp-yyjson-codegen
+        if [[ "$RUNNER_OS" == Windows ]]; then exe="$exe.exe"; fi
+        CPPYYJSON_TEST_GENERATOR="$exe" python -m unittest discover -s test/codegen/acceptance -p test_cli.py
+        python test/codegen/installed/run.py build --generator 'Ninja Multi-Config'
+        python test/codegen/installed/run.py build --generator '${{ matrix.generator }}' --visibility PUBLIC
+
   windows-build:
     strategy:
       fail-fast: false
@@ -125,7 +152,7 @@ jobs:
         cmake --build ${{ github.workspace }}/build --config Release
         ctest --test-dir ${{ github.workspace }}/build -C Release --output-on-failure --timeout 900
 
-    - name: Check generated JSON Schema models
+    - name: Check generated models and the installed generator
       if: matrix.compiler.name == 'GCC 15' || matrix.compiler.name == 'GCC 16 (C++26 reflection)'
       env:
         CXX: ${{ matrix.compiler.cxx }}
@@ -140,6 +167,10 @@ jobs:
         else
           CPPYYJSON_TEST_GENERATOR=build/tools/codegen/Debug/cpp-yyjson-codegen \
             build/acceptance-venv/bin/python -m unittest discover -v -s test/codegen/acceptance
+          python3 test/codegen/installed/run.py build --check-off
+          python3 test/codegen/installed/run.py build --generator 'Unix Makefiles'
+          python3 test/codegen/installed/run.py build --visibility PUBLIC
+          python3 test/codegen/installed/run.py build --visibility INTERFACE
         fi
         build/acceptance-venv/bin/python test/codegen/acceptance/run.py "${flags[@]}" \
           --generator build/tools/codegen/Debug/cpp-yyjson-codegen --library build/Debug/libcpp_yyjson.a

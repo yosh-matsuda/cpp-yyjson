@@ -39,7 +39,9 @@ build/acceptance-venv/bin/python test/codegen/acceptance/run.py \
 
 Each output line gives one JSON record for one case and model. A failed operation gives a nonzero exit status. To run only the sentinel case, add `--case limit`. To test C++26 annotations with a reflection-enabled GCC, add `--cpp26 --cxx g++-16`.
 
-The candidate reads JSON Schema 2020-12 object schemas, local object references and root `anyOf` or `oneOf` unions of objects. Properties can hold strings, booleans, signed 64-bit integers or objects. The cases cover integer bounds, dependent keys, unknown keys, nullable fields, recursion and string formats. Unsupported property types, external references and unsupported keywords on generated types stop generation. The [OpenAPI input examples](../../../docs/json-schema.md#generating-types-from-openapi) cover both dialects. Add `--json-schema` to run only the JSON Schema cases.
+The candidate reads JSON Schema 2020-12 object schemas, object references and root `anyOf` or `oneOf` unions of objects. Properties can hold strings, booleans, signed 64-bit integers or objects. The cases cover integer bounds, dependent keys, unknown keys, nullable fields, recursion and string formats. Unsupported property types, remote references and unsupported keywords on generated types stop generation. The [OpenAPI input examples](../../../docs/json-schema.md#generating-types-from-openapi) cover both dialects. Add `--json-schema` to run only the JSON Schema cases.
+
+Run `python3 test/codegen/installed/run.py build --check-off` to test a relocated installation. The consumer generates a header, compiles it, changes a transitive reference and builds again. The test compares CLI and CMake diagnostics and checks the library-only installation.
 
 In a `oneOf` with multiple alternatives, optional fields distinguish a missing member from an explicit default. Omitting an explicit default could change how many alternatives match the output. The read model reports `metadata-loss` when it keeps an optional field absent instead of supplying its default.
 

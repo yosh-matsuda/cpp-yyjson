@@ -12,7 +12,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include "schema_input.hpp"
+#include "documents.hpp"
 
 namespace cpp_yyjson_codegen
 {
@@ -27,7 +27,8 @@ namespace cpp_yyjson_codegen
 
     struct diagnostic
     {
-        std::string pointer, category, operation, message;
+        location path;
+        std::string category, operation, message;
     };
 
     struct result
@@ -121,12 +122,12 @@ namespace cpp_yyjson_codegen
         class generator
         {
             const options& opts;
+            documents& sources;
             std::set<std::string> names;
             std::string declarations, specializations;
             std::vector<diagnostic> warnings;
-            bool one_of_presence = false;
             dialect language = dialect::json_schema;
-            std::set<std::string> presence_objects;
+            std::set<location> visited, presence_objects;
 
             struct target
             {
@@ -140,7 +141,7 @@ namespace cpp_yyjson_codegen
                 } state = fresh;
                 std::optional<std::string> default_member_init{};
             };
-            std::map<std::string, target> targets;
+            std::map<location, target> targets;
             std::string forwards;
 
             std::string qualified(const std::string& name) const
@@ -148,7 +149,7 @@ namespace cpp_yyjson_codegen
                 return (opts.ns.empty() ? "::" : "::" + opts.ns + "::") + name;
             }
 
-            void warn(const std::string& path, std::string category, std::string operation, std::string message)
+            void warn(const location& path, std::string category, std::string operation, std::string message)
             {
                 warnings.push_back({path, std::move(category), std::move(operation), std::move(message)});
             }
@@ -187,31 +188,14 @@ namespace cpp_yyjson_codegen
 
             target& resolve(const object& s)
             {
-                const auto ref = s.get("$ref")->as_string();
-                if (!ref) throw schema_error(s.at("$ref"), "expected a reference string");
-                if (!ref->starts_with('#')) throw schema_error(s.at("$ref"), "expected a same-document fragment");
-                std::string fragment = "#";
-                for (std::size_t i = 1; i < ref->size(); ++i)
-                {
-                    if ((*ref)[i] != '%')
-                    {
-                        fragment += (*ref)[i];
-                        continue;
-                    }
-                    unsigned byte;
-                    const auto hex = ref->substr(i + 1, 2);
-                    const auto end = hex.data() + hex.size();
-                    const auto parsed = std::from_chars(hex.data(), end, byte, 16);
-                    if (hex.size() != 2 || parsed.ec != std::errc() || parsed.ptr != end)
-                        throw schema_error(s.at("$ref"), "invalid percent escape");
-                    fragment += static_cast<char>(byte);
-                    i += 2;
-                }
-                const auto it = targets.find(fragment);
-                if (it == targets.end())
+                const auto path = sources.resolve(s);
+                if (const auto it = targets.find(path); it != targets.end()) return it->second;
+                if (path.document == sources.entry().document)
                     throw schema_error(s.at("$ref"), opts.openapi ? "expected a local components/schemas reference"
                                                                   : "expected # or a local $defs object reference");
-                return it->second;
+                auto [schema, hint] = sources.select(path, language, s.at("$ref"));
+                return targets.emplace(path, target{std::move(schema), unique_name(hint, names, opts.ns.empty())})
+                    .first->second;
             }
 
             static bool plain_object(const object& s)
@@ -457,7 +441,9 @@ namespace cpp_yyjson_codegen
                     forwards += "struct " + t.name + ";\n";
                     structure(t.schema, t.name, depth);
                 }
-                else if (!opts.openapi)
+                else if (!opts.openapi && t.schema.path.document == sources.entry().document &&
+                         (t.schema.path != sources.entry() ||
+                          (!t.schema.get("$ref") && !t.schema.get("oneOf") && !t.schema.get("anyOf"))))
                     throw schema_error(t.schema.path, "expected an object schema");
                 else if (t.schema.get("$ref"))
                     declarations += "using " + t.name + " = " + reference(t.schema, true, depth) + ";\n\n";
@@ -494,7 +480,6 @@ namespace cpp_yyjson_codegen
                 if (!list || list->empty()) throw schema_error(s.at(keyword), "expected a nonempty array");
                 settings alts;
                 std::set<std::string> seen_types;
-                one_of_presence = !opts.openapi && keyword == "oneOf" && list->size() > 1;
                 for (const auto& v : *list)
                 {
                     const auto index = std::to_string(alts.size());
@@ -581,7 +566,7 @@ namespace cpp_yyjson_codegen
                         const auto member = unique_name(key, used);
                         auto prop = schema_at(val, properties.at(key), language);
                         bool needed = required.erase(key) > 0;
-                        bool keep = presence.erase(key) > 0 || one_of_presence || presence_objects.contains(s.path);
+                        bool keep = presence.erase(key) > 0 || presence_objects.contains(s.path);
                         settings access;
                         if (opts.openapi)
                             for (const auto k : {std::string_view("readOnly"), std::string_view("writeOnly")})
@@ -635,10 +620,10 @@ namespace cpp_yyjson_codegen
             static void check_unused_schema(const object& schema, unsigned depth)
             {
                 if (depth > 100) throw schema_error(schema.path, "schema nesting exceeds 100 levels");
-                auto child = [&](value v, const std::string& path) {
+                auto child = [&](value v, const location& path) {
                     if (!v.is_bool()) check_unused_schema(object(v, path), depth + 1);
                 };
-                auto string_list = [](value v, const std::string& path, auto accepts) {
+                auto string_list = [](value v, const location& path, auto accepts) {
                     const auto list = v.as_array();
                     if (!list) throw schema_error(path, "expected an array");
                     std::set<std::string_view> seen;
@@ -699,11 +684,11 @@ namespace cpp_yyjson_codegen
             {
                 if (root.get("openapi") && root.get("info") &&
                     (root.get("paths") || root.get("components") || root.get("webhooks")))
-                    throw schema_error("#", "OpenAPI documents require --input=openapi");
+                    throw schema_error(root.path, "OpenAPI documents require --input=openapi");
                 if (const auto* d = root.get("$schema"))
                 {
                     if (d->as_string() != "https://json-schema.org/draft/2020-12/schema")
-                        throw schema_error("#/$schema", "expected JSON Schema 2020-12");
+                        throw schema_error(root.at("$schema"), "expected JSON Schema 2020-12");
                     root.members.erase("$schema");
                 }
                 auto name = opts.root;
@@ -714,11 +699,11 @@ namespace cpp_yyjson_codegen
                         unique_name(title && title->is_string() ? *title->as_string() : "Root", names, opts.ns.empty());
                 }
                 else if (!identifier(name, opts.ns.empty()))
-                    throw schema_error("#", "invalid C++ root name");
+                    throw schema_error(root.path, "invalid C++ root name");
                 names.insert(name);
                 if (const auto* defs = root.get("$defs"))
                 {
-                    const object definitions(*defs, "#/$defs");
+                    const object definitions(*defs, root.at("$defs"));
                     for (const auto& [key, val] : definitions.members)
                     {
                         if (val.is_bool()) continue;
@@ -727,25 +712,24 @@ namespace cpp_yyjson_codegen
                     }
                     root.members.erase("$defs");
                 }
-                if (root.get("anyOf") || root.get("oneOf"))
-                    union_type(root, name, root.get("oneOf") ? "oneOf" : "anyOf", 0);
-                else if (root.get("$ref"))
-                    declarations += "using " + name + " = " + reference(root, true, 0) + ";\n\n";
-                else
-                    named_type(targets.emplace("#", target{std::move(root), name}).first->second, 0);
+                auto& t = targets.emplace(sources.entry(), target{std::move(root), name}).first->second;
+                discover(t.schema, false, 0);
+                named_type(t, 0);
             }
 
-            void mark_presence(const object& s, unsigned depth)
+            void discover(const object& s, bool keep, unsigned depth)
             {
-                if (!presence_objects.insert(s.path).second) return;
+                if (const auto* one = s.get("oneOf"); one && one->as_array() && one->as_array()->size() > 1)
+                    keep = true;
+                if (!(keep ? presence_objects : visited).insert(s.path).second) return;
                 if (depth > 100) throw schema_error(s.path, "schema nesting exceeds 100 levels");
                 if (s.get("$ref"))
-                    mark_presence(resolve(s).schema, depth + 1);
+                    discover(resolve(s).schema, keep, depth + 1);
                 else if (const auto* props = s.get("properties"))
                 {
                     const object fields(*props, s.at("properties"));
                     for (const auto& [key, v] : fields.members)
-                        mark_presence(schema_at(v, fields.at(key), language), depth + 1);
+                        discover(schema_at(v, fields.at(key), language), keep, depth + 1);
                 }
                 for (const auto key : {"oneOf", "anyOf"})
                     if (const auto* v = s.get(key))
@@ -754,7 +738,7 @@ namespace cpp_yyjson_codegen
                         if (!list) throw schema_error(s.at(key), "expected an array");
                         std::size_t i = 0;
                         for (const auto& alt : *list)
-                            mark_presence(schema_at(alt, s.at(key) + "/" + std::to_string(i++), language), depth + 1);
+                            discover(schema_at(alt, s.at(key) + "/" + std::to_string(i++), language), keep, depth + 1);
                     }
             }
 
@@ -765,22 +749,21 @@ namespace cpp_yyjson_codegen
                 const object components(*doc.get("components"), doc.at("components"));
                 if (!components.get("schemas")) throw schema_error(components.at("schemas"), "expected a schema map");
                 const object schemas(*components.get("schemas"), components.at("schemas"));
+                std::vector<target*> entries;
                 for (const auto& [key, v] : schemas.members)
                 {
                     const auto path = schemas.at(key);
-                    targets.emplace(path,
-                                    target{schema_at(v, path, language), unique_name(key, names, opts.ns.empty())});
+                    auto it = targets.emplace(
+                        path, target{schema_at(v, path, language), unique_name(key, names, opts.ns.empty())});
+                    entries.push_back(&it.first->second);
                 }
-                for (const auto& [_, t] : targets)
-                    if (const auto* list = t.schema.get("oneOf");
-                        list && list->as_array() && list->as_array()->size() > 1)
-                        mark_presence(t.schema, 0);
-                for (auto& [_, t] : targets)
-                    if (t.state == target::fresh) named_type(t, 0);
+                for (auto* t : entries) discover(t->schema, false, 0);
+                for (auto* t : entries)
+                    if (t->state == target::fresh) named_type(*t, 0);
             }
 
         public:
-            explicit generator(const options& opts) : opts(opts) {}
+            generator(const options& opts, documents& sources) : opts(opts), sources(sources) {}
 
             result run(value schema)
             {
@@ -791,16 +774,17 @@ namespace cpp_yyjson_codegen
                     for (;;)
                     {
                         const auto sep = rest.find("::");
-                        if (!identifier(rest.substr(0, sep), global)) throw schema_error("#", "invalid C++ namespace");
+                        if (!identifier(rest.substr(0, sep), global))
+                            throw schema_error(sources.entry(), "invalid C++ namespace");
                         if (sep == rest.npos) break;
                         rest.remove_prefix(sep + 2);
                         global = false;
                     }
                 }
                 if (opts.openapi)
-                    openapi(object(schema, "#"));
+                    openapi(object(schema, sources.entry()));
                 else
-                    json_schema(object(schema, "#"));
+                    json_schema(object(schema, sources.entry()));
                 std::string header =
                     "#pragma once\n#include <cstdint>\n#include <map>\n#include <optional>\n#include <string>\n"
                     "#include <string_view>\n#include <cpp_yyjson.hpp>\n\n";
