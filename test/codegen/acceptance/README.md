@@ -73,3 +73,18 @@ The release corpus uses these revisions. The local acceptance tests do not downl
 | --- | --- | --- |
 | [JSON Schema Test Suite](https://github.com/json-schema-org/JSON-Schema-Test-Suite) | `e2a68a15cd490750fd6b95e604e4054d7d978d1f` | 2020-12, 2019-09, draft-07 and draft-06 |
 | [SchemaStore](https://github.com/SchemaStore/schemastore) | `526b7d5314d1aa566262277accf6681b4eb3bf9a` | Compilation of generated headers |
+
+## Inventory the release corpus
+
+Extract both revisions from Git archives to preserve the original bytes. For a Git checkout, disable line-ending conversion before checkout (`core.autocrlf=false`). Pass both roots to this command. Choose an output directory that does not exist:
+
+```sh
+python3 test/codegen/acceptance/corpus.py --generator "$CPPYYJSON_TEST_GENERATOR" \
+    --suite /path/to/JSON-Schema-Test-Suite --store /path/to/schemastore --out build/corpus
+```
+
+The runner checks the input trees against pinned content hashes. It tests both models on every compatible group in the required validation suite. Each object schema without a dialect declaration receives the group's target dialect. A boolean schema cannot declare its dialect. Only the default dialect runs for that schema. Format assertion groups use `--formats=assertion`. The runner lists excluded optional and proposal files in `summary.json`. It sends suite schemas on standard input and supplies no external resources.
+
+For SchemaStore, the runner uses the original files and their relative references. `generation.jsonl` records each input, model, outcome and diagnostic. The runner normalizes header line endings to LF before hashing. The `headers` directory stores each distinct output by its SHA-256 digest. A refusal with a schema diagnostic gets a separate count. It does not count as a successful generation. Inspect each refusal against the supported input contract. A timeout or an unexpected failure gives the inventory command a nonzero exit status.
+
+This inventory measures generation only. It does not compile headers, check input or output validity, or compare the legacy generator.
