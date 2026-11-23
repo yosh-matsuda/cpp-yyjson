@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from cases import obj, openapi
+from cases import DRAFT7, obj, openapi
 from run import ROOT, has_diagnostic
 
 
@@ -59,6 +59,74 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertIn("<stdin>#" + pointer, result.stderr)
                 self.assertEqual(result.stdout, "")
         self.assertEqual(self.invoke({"$defs": definitions, "$ref": "#/%24defs/%41"}).returncode, 0)
+
+    def test_draft7_subset_stops_before_ref_resolution(self):
+        for node, pointer in [
+            ({"$ref": "missing.json", "maxProperties": 0}, "/$ref"),
+            ({"definitions": {}}, "/definitions"), ({"$defs": {}}, "/$defs"),
+            ({"dependentRequired": {"x": ["y"]}}, "/dependentRequired"),
+            ({"dependencies": {}}, "/dependencies"), ({"$id": "relative"}, "/$id"),
+            ({"$id": "urn:id#anchor"}, "/$id"), ({"$id": 3}, "/$id"),
+            (obj({"a/b": {"$ref": "missing.json", "type": "string"}}), "/properties/a~1b/$ref"),
+            (obj({"x": {"type": "string", "$id": "urn:nested"}}), "/properties/x/$id"),
+            (obj({"x": {"type": "string", "$schema": DRAFT7}}), "/properties/x/$schema"),
+            (obj({"x": {"type": "string", "format": "uuid"}}), "/properties/x/format"),
+            (obj({"x": {"type": "string", "examples": "x"}}), "/properties/x/examples"),
+        ]:
+            with self.subTest(node=node):
+                result = self.invoke({"$schema": DRAFT7, "type": "object", **node}, "--formats=assertion")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("<stdin>#" + pointer + ":", result.stderr)
+                self.assertNotIn("standard input", result.stderr)
+                self.assertEqual(result.stdout, "")
+        self.assertIn("#/jsonSchemaDialect:", self.invoke(
+            {**openapi("3.1.1", {}), "jsonSchemaDialect": DRAFT7}, "--input=openapi").stderr)
+        with self.temporary_directory() as directory:
+            header = Path(directory) / "model.hpp"
+            header.write_bytes(b"existing header\n")
+            result = self.invoke({"$schema": DRAFT7, "$id": "urn:test#", **obj({})},
+                                 "-o", header, "--warnings-as-errors=metadata-loss")
+            self.assertEqual(result.returncode, 1)
+            for op in ("schema-read", "schema-write"):
+                self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/$id", "metadata-loss", op, "error"))
+            self.assertEqual(header.read_bytes(), b"existing header\n")
+
+    def test_string_examples_match_the_input_dialect(self):
+        examples = {"type": "string", "examples": []}
+        schema = obj({"x": examples})
+        for doc, options in [(schema, []), (openapi("3.1.1", {"Root": schema}), ["--input=openapi"])]:
+            result = self.invoke(doc, *options)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("::yyjson::schema_extend(", result.stdout)
+        api30 = self.invoke(openapi("3.0.3", {"Root": schema}), "--input=openapi")
+        self.assertEqual(api30.returncode, 1)
+        self.assertIn("#/components/schemas/Root/properties/x/examples:", api30.stderr)
+        mixed = self.invoke(obj({"x": {"type": "string", "examples": ["a", None]}}))
+        self.assertEqual(mixed.returncode, 1)
+        self.assertIn("#/properties/x/examples/1:", mixed.stderr)
+
+    def test_draft7_dialect_specific_formats_are_annotation_only(self):
+        for fmt, default in [("email", "test(comment)@example.org"), ("hostname", "3.example")]:
+            with self.subTest(fmt=fmt):
+                schema = {"$schema": DRAFT7, **obj({"x": {"type": "string", "format": fmt, "default": default}})}
+                plain = self.invoke(schema)
+                self.assertEqual(plain.returncode, 0, plain.stderr)
+                self.assertEqual(plain.stderr, "")
+                self.assertIn(f'::yyjson::format("{fmt}")', plain.stdout)
+                asserted = self.invoke(schema, "--formats=assertion")
+                self.assertEqual(asserted.returncode, 1)
+                self.assertIn("<stdin>#/properties/x/format:", asserted.stderr)
+                self.assertNotIn("/default:", asserted.stderr)
+                self.assertEqual(asserted.stdout, "")
+
+    def test_draft7_type_diagnostic_points_into_source(self):
+        for schema, pointer in [({}, ""), (obj({"a\nb": {}}), "/properties/a\nb"),
+                                ({"type": "array"}, "/type"), (obj({"x": {"type": "array"}}), "/properties/x/type")]:
+            with self.subTest(schema=schema):
+                result = self.invoke({"$schema": DRAFT7, **schema})
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("<stdin>#" + pointer + ":", result.stderr)
+                self.assertEqual(result.stdout, "")
 
     def test_external_identity_and_dialect(self):
         with self.temporary_directory() as directory:

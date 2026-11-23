@@ -23,6 +23,7 @@ This page describes:
 *   [Variants](#variants), [casters](#casters) and [`yyjson::matches<T>`](#yyjsonmatchest)
 *   [OpenAPI and schema collections](#openapi-and-schema-collections), the [options](#options), the [formats](#formats), the [limits](#limits) and the [errors](#errors)
 *   How to [generate C++ types from OpenAPI](#generating-types-from-openapi) with the optional CLI
+*   Which [draft-07 schemas the CLI accepts](#draft-07-input)
 *   How to [generate a header at build time](#generating-a-header-with-cmake) from an installed package
 
 ## Generating types from OpenAPI
@@ -60,6 +61,22 @@ cpp-yyjson-codegen api.json --input=openapi --namespace api -o api.hpp
 ```
 
 Run the conversion from the source tree. The example preserves `on`, `off` and the unquoted date as strings. The converter uses Python `float` for fractional numbers. Neither the CLI nor the C++ library needs the YAML parser.
+
+### Draft-07 input
+
+For JSON Schema input, the CLI defaults to 2020-12. To select draft-07, declare `"$schema": "http://json-schema.org/draft-07/schema#"` at the root. The final `#` is optional. For example:
+
+```sh
+cpp-yyjson-codegen metadata.json --root-name Metadata --model=write -o metadata.hpp
+```
+
+In draft-07, the root must have `type: object`. Properties can have a single type: `string`, `integer`, `boolean` or `null`. The CLI accepts `required`, boolean `additionalProperties`, titles, descriptions and scalar defaults. It supports signed 64-bit integer bounds and string enums within the same limits as its 2020-12 input. Nested objects, references, definitions and other unsupported keywords stop generation.
+
+By default, the CLI preserves a string `format` as an annotation. In draft-07, `--formats=assertion` supports `date-time`, `date`, `time`, `ipv4`, `ipv6`, `uri`, `uri-reference`, `uri-template`, `json-pointer` and `relative-json-pointer`. Other formats stop generation in assertion mode. In particular, draft-07 and 2020-12 cite different rules for `email` and `hostname`.
+
+Only the draft-07 root can have an `$id`. It must be an absolute URI with no fragment or an empty fragment. The generated type describes a new 2020-12 schema. It omits the original `$id` and reports `metadata-loss` for both schema directions.
+
+For string properties, JSON Schema and OpenAPI 3.1 input can include an `examples` array of strings. Both schema directions preserve the array, even if a string does not satisfy the property's constraints. Examples do not change which values the type accepts. The CLI rejects other example value types and does not accept `examples` in an OpenAPI 3.0 Schema Object.
 
 ## Generating a header with CMake
 

@@ -352,7 +352,25 @@ namespace cpp_yyjson_codegen
                     {
                         if (kind == "string")
                         {
-                            s.allow({"type", "default", "title", "description", "format", "enum"});
+                            s.allow({"type", "default", "title", "description", "format", "enum", "examples"});
+                            if (const auto* examples = s.get("examples"))
+                            {
+                                if (language == dialect::openapi30)
+                                    throw schema_error(s.at("examples"), "not an OpenAPI 3.0 keyword");
+                                const auto list = examples->as_array();
+                                if (!list) throw schema_error(s.at("examples"), "expected an array");
+                                std::size_t i = 0;
+                                for (const auto item : *list)
+                                {
+                                    if (!item.is_string())
+                                        throw schema_error(s.at("examples") + "/" + std::to_string(i),
+                                                           "only string examples are supported");
+                                    ++i;
+                                }
+                                auto extension = std::string("{\"examples\":");
+                                extension += examples->write();
+                                f.annotations.push_back("::yyjson::schema_extend(" + literal(extension + "}") + ")");
+                            }
                             f.type = "::std::string";
                             valid = !d || d->is_string();
                             if (d && d->is_string()) init = literal(*d->as_string(), "::std::string");
@@ -680,6 +698,48 @@ namespace cpp_yyjson_codegen
                 }
             }
 
+            void prepare_draft7(object& root)
+            {
+                root.allow({"$schema", "$id", "type", "properties", "required", "additionalProperties", "title",
+                            "description"});
+                if (!plain_object(root))
+                    throw schema_error(root.get("type") ? root.at("type") : root.path,
+                                       "expected a draft-07 object schema");
+                if (const auto* id = root.get("$id"))
+                {
+                    const auto text = id->as_string();
+                    if (!text || !yyjson::detail::formats::uri(*text) ||
+                        (text->find('#') != text->npos && text->find('#') + 1 != text->size()))
+                        throw schema_error(root.at("$id"), "expected an absolute URI without a nonempty fragment");
+                    for (const auto op : {"schema-read", "schema-write"})
+                        warn(root.at("$id"), "metadata-loss", op, "the regenerated schema omits the draft-07 URI");
+                    root.members.erase("$id");
+                }
+                if (const auto* props = root.get("properties"))
+                {
+                    const object fields(*props, root.at("properties"));
+                    for (const auto& [key, val] : fields.members)
+                    {
+                        const object field(val, fields.at(key));
+                        field.allow({"type", "title", "description", "default", "enum", "examples", "format", "minimum",
+                                     "maximum", "exclusiveMinimum", "exclusiveMaximum"});
+                        const auto* type = field.get("type");
+                        const auto kind = type ? type->as_string() : std::nullopt;
+                        if (kind != "string" && kind != "boolean" && kind != "integer" && kind != "null")
+                            throw schema_error(type ? field.at("type") : field.path,
+                                               "expected a scalar draft-07 property type");
+                        if (const auto* fmt = field.get("format"); opts.assert_formats && fmt)
+                        {
+                            static const auto formats = split_names(
+                                "date-time date time ipv4 ipv6 uri uri-reference "
+                                "uri-template json-pointer relative-json-pointer");
+                            if (!fmt->as_string() || !formats.contains(*fmt->as_string()))
+                                throw schema_error(field.at("format"), "unsupported asserted draft-07 format");
+                        }
+                    }
+                }
+            }
+
             void json_schema(object root)
             {
                 if (root.get("openapi") && root.get("info") &&
@@ -687,8 +747,12 @@ namespace cpp_yyjson_codegen
                     throw schema_error(root.path, "OpenAPI documents require --input=openapi");
                 if (const auto* d = root.get("$schema"))
                 {
-                    if (d->as_string() != "https://json-schema.org/draft/2020-12/schema")
-                        throw schema_error(root.at("$schema"), "expected JSON Schema 2020-12");
+                    const auto dialect_uri = d->as_string();
+                    if (dialect_uri == "http://json-schema.org/draft-07/schema#" ||
+                        dialect_uri == "http://json-schema.org/draft-07/schema")
+                        prepare_draft7(root);
+                    else if (dialect_uri != "https://json-schema.org/draft/2020-12/schema")
+                        throw schema_error(root.at("$schema"), "expected JSON Schema 2020-12 or draft-07");
                     root.members.erase("$schema");
                 }
                 auto name = opts.root;

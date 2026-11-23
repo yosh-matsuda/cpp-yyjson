@@ -126,6 +126,24 @@ int main(int argc, char** argv)
             value.n = arg == "bound" ? 9007199254740993LL : 9007199254740992LL;
 #elif defined(OPEN_OBJECT)
             value.extra = false;
+#elif defined(ERC721)
+            if (arg == "name") value.name = "asset";
+            if (arg == "extra") value.extra.emplace("extra", 1);
+            if (arg == "collision")
+            {
+                value.extra.emplace("name", 12);
+                try
+                {
+                    write(value);
+                }
+                catch (const std::invalid_argument&)
+                {
+                    return 10;
+                }
+                return 0;
+            }
+#elif defined(ENTRYPOINT)
+            if (!arg.empty()) value.entrypoint = arg;
 #elif defined(ADDRESS)
             value.ip = arg == "valid" ? "192.0.2.1" : "bad";
 #elif defined(UNION_ASSIGN)

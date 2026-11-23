@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 
 
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
+DRAFT7 = "http://json-schema.org/draft-07/schema"
 
 
 @dataclass
@@ -17,6 +18,7 @@ class Case:
     assert_formats: bool = False
     preserve: bool = False
     presence_defaults: tuple = ()
+    source_bytes: bytes | None = None
 
 
 REJECT = object()
@@ -101,6 +103,13 @@ def cases(*, legacy=False):
 
 
 def generator_cases():
+    schema = {"$schema": DRAFT7, "$id": "urn:test:service", **obj({
+        "entrypoint": {"type": "string", "enum": ["service"], "examples": ["service", "not in enum"]}})}
+    yield Case("draft7-annotations", schema, schema,
+               [({}, True), ({"entrypoint": "service"}, True), ({"entrypoint": "not in enum"}, False),
+                ({"entrypoint": None}, False), ({"extra": 1}, False)],
+               writes=[("", {}), ("service", {"entrypoint": "service"}), ("bad", REJECT)],
+               probe="ENTRYPOINT", preserve=True)
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -207,3 +216,6 @@ def generator_cases():
                           [({"ip": "192.0.2.1"}, True), ({"ip": "not an address"}, not assertion)],
                           assert_formats=assertion, probe="ADDRESS",
                           writes=[("valid", {"ip": "192.0.2.1"}), ("invalid", REJECT if assertion else {"ip": "bad"})])
+    yield schema_case("draft7-ipv4-assertion", {"$schema": DRAFT7, **obj({"ip": {"type": "string", "format": "ipv4"}}, "ip")},
+                      [({"ip": "192.0.2.1"}, True), ({"ip": "bad"}, False)], assert_formats=True, probe="ADDRESS",
+                      writes=[("valid", {"ip": "192.0.2.1"}), ("invalid", REJECT)])

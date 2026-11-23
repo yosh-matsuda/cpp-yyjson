@@ -1,5 +1,7 @@
 import json
 
+from cases import DRAFT7
+
 
 def token(name):
     return name.replace("~", "~0").replace("/", "~1")
@@ -55,6 +57,9 @@ def compare_schema(case, generated, model, operation, validator):
             raise ValueError(f"{path}: expected a schema object")
         a = {**left, **left_annotations}
         b = {**right, **right_annotations}
+        if path == "" and a.get("$schema") in (DRAFT7, DRAFT7 + "#") and "$id" in a:
+            warnings.add(("/$id", "metadata-loss", operation))
+            del a["$id"]
         for node in (a, b):
             node.pop("$defs", None)
             node.pop("$schema", None)

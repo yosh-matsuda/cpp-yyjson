@@ -8,13 +8,14 @@ import subprocess
 import sys
 import tempfile
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft7Validator, Draft202012Validator
 from jsonschema.exceptions import SchemaError
 from referencing import Registry
 from referencing.exceptions import Unresolvable
 
-from cases import REJECT, cases, generator_cases
+from cases import DIALECT, DRAFT7, REJECT, cases, generator_cases
 from schema_oracle import compare_schema
+from store_cases import store_cases
 
 
 HERE = Path(__file__).resolve().parent
@@ -26,14 +27,15 @@ def dump(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
-def validator(schema, assert_formats=False):
-    Draft202012Validator.check_schema(schema)
-    return Draft202012Validator(schema, registry=Registry(),
-                                format_checker=Draft202012Validator.FORMAT_CHECKER if assert_formats else None)
+def validator(schema, assert_formats=False, cls=Draft202012Validator):
+    cls.check_schema(schema)
+    return cls(schema, registry=Registry(), format_checker=cls.FORMAT_CHECKER if assert_formats else None)
 
 
 def source_checks(case):
-    common = validator(case.oracle, case.assert_formats)
+    dialect = case.oracle.get("$schema", DIALECT)
+    cls = {DIALECT: Draft202012Validator, DRAFT7: Draft7Validator, DRAFT7 + "#": Draft7Validator}[dialect]
+    common = validator(case.oracle, case.assert_formats, cls)
     for data, valid in case.samples:
         if common.is_valid(data) != valid:
             raise ValueError(f"{case.name}: source oracle disagrees for {data}")
@@ -131,12 +133,15 @@ def exercise(case, model, exe, report):
             continue
         schema = result["value"]
         try:
+            if not legacy and schema.get("$schema") != DIALECT:
+                errors.append(f"{op}: expected a JSON Schema 2020-12 document")
             regenerated = validator(schema, case.assert_formats)
             for data, valid in case.samples:
                 if regenerated.is_valid(data) != valid and not legacy:
                     errors.append(f"{op} {dump(data)}")
             if not legacy:
-                lost, mismatches = compare_schema(case, schema, model, op, validator)
+                lost, mismatches = compare_schema(case, schema, model, op,
+                                                  lambda s, formats=False: validator(s, formats, type(common)))
                 warnings.update(lost)
                 errors.extend(f"{op}: {msg}" for msg in mismatches)
         except (SchemaError, Unresolvable, KeyError, TypeError, ValueError) as e:
@@ -173,9 +178,9 @@ def build_probe(cxx, include, library, directory, defines, cpp26=False):
 def run_case(args, case, model, directory):
     directory.mkdir()
     document = case.name + ".json"
-    text = dump(case.document)
-    (directory / document).write_text(text, encoding="utf-8")
-    report = {"case": case.name, "model": model, "input_sha256": hashlib.sha256(text.encode()).hexdigest()}
+    data = case.source_bytes if case.source_bytes is not None else dump(case.document).encode()
+    (directory / document).write_bytes(data)
+    report = {"case": case.name, "model": model, "input_sha256": hashlib.sha256(data).hexdigest()}
     legacy = model == "legacy"
     cli = [args.generator, document, "--namespace", "acceptance"]
     cli += ["--input=openapi"] if "openapi" in case.document else ["--root-name", "Root"]
@@ -227,7 +232,8 @@ def main():
     parser.add_argument("--include", type=Path, default=ROOT / "include")
     parser.add_argument("--cxx", default=os.environ.get("CXX", "c++"))
     parser.add_argument("--legacy", action="store_true", help=f"Record observations from {LEGACY}")
-    parser.add_argument("--case", choices=[c.name for c in (*cases(), *generator_cases())], action="append")
+    parser.add_argument("--case", action="append")
+    parser.add_argument("--store", type=Path, help="Add acceptance cases from the pinned SchemaStore source tree")
     parser.add_argument("--json-schema", action="store_true", help="Run the JSON Schema cases only")
     parser.add_argument("--cpp26", action="store_true", help="Test C++26 annotations with a reflection-enabled GCC")
     parser.add_argument("--work-dir", type=Path, default=ROOT / "build")
@@ -235,6 +241,10 @@ def main():
     selected = list(cases(legacy=args.legacy))
     if not args.legacy:
         selected.extend(generator_cases())
+    if args.store:
+        if args.legacy:
+            parser.error("--store requires the candidate generator")
+        selected.extend(store_cases(args.store))
     if args.json_schema:
         selected = [case for case in selected if "openapi" not in case.document]
     if args.case and not set(args.case) <= {case.name for case in selected}:

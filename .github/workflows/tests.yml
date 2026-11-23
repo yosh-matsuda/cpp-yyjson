@@ -152,6 +152,20 @@ jobs:
         cmake --build ${{ github.workspace }}/build --config Release
         ctest --test-dir ${{ github.workspace }}/build -C Release --output-on-failure --timeout 900
 
+    - name: Get the pinned SchemaStore acceptance inputs
+      if: matrix.compiler.name == 'GCC 15' || matrix.compiler.name == 'GCC 16 (C++26 reflection)'
+      uses: actions/checkout@v4
+      with:
+        repository: SchemaStore/schemastore
+        ref: 526b7d5314d1aa566262277accf6681b4eb3bf9a
+        path: build/schemastore
+        persist-credentials: false
+        sparse-checkout-cone-mode: false
+        sparse-checkout: |
+          /src/schemas/json/ethereum-erc721.json
+          /src/schemas/json/partial-fastapi.json
+          /src/test/ethereum-erc721/ethereum-erc721.json
+
     - name: Check generated models and the installed generator
       if: matrix.compiler.name == 'GCC 15' || matrix.compiler.name == 'GCC 16 (C++26 reflection)'
       env:
@@ -172,7 +186,7 @@ jobs:
           python3 test/codegen/installed/run.py build --visibility PUBLIC
           python3 test/codegen/installed/run.py build --visibility INTERFACE
         fi
-        build/acceptance-venv/bin/python test/codegen/acceptance/run.py "${flags[@]}" \
+        build/acceptance-venv/bin/python test/codegen/acceptance/run.py "${flags[@]}" --store build/schemastore \
           --generator build/tools/codegen/Debug/cpp-yyjson-codegen --library build/Debug/libcpp_yyjson.a
 
     - name: Upload compiler crash reports
