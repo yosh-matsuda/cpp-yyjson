@@ -6,8 +6,14 @@ import sys
 import tempfile
 import unittest
 
-from cases import DRAFT7, obj, openapi
+from cases import DIALECT, DRAFT7, obj, openapi
 from run import ROOT, has_diagnostic
+
+
+def wrap(levels, leaf):
+    for _ in range(levels):
+        leaf = {"type": "object", "properties": {"x": leaf}}
+    return leaf
 
 
 @unittest.skipUnless(os.environ.get("CPPYYJSON_TEST_GENERATOR"), "set CPPYYJSON_TEST_GENERATOR to test the CLI")
@@ -496,7 +502,8 @@ class GeneratorCLI(unittest.TestCase):
             self.assertIn("entry.json#/$ref:", failed.stderr)
 
     def test_unused_definitions(self):
-        valid = self.invoke({**obj({}), "$defs": {"Unused": False, "UnusedArray": {"type": "array"}}})
+        valid = self.invoke({**obj({}), "$defs": {"Unused": False, "UnusedArray": {"type": "array"},
+                                                  "UnusedRef": {"$ref": "no-file.json"}}})
         self.assertEqual(valid.returncode, 0, valid.stderr)
         invalid = self.invoke({**obj({}), "$defs": {"Bad": {"type": "integer", "minimum": "1"}}})
         self.assertNotEqual(invalid.returncode, 0)
@@ -550,6 +557,137 @@ class GeneratorCLI(unittest.TestCase):
                               text=True, capture_output=True, timeout=30)
         self.assertNotEqual(yaml.returncode, 0)
         self.assertIn("Convert YAML to JSON", yaml.stderr)
+
+    def expect_nesting(self, document, code, location=None, *args):
+        text = document if isinstance(document, str) else json.dumps(document)
+        result = subprocess.run([self.exe, "-", *args], input=text, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, code, result.stderr)
+        if code:
+            self.assertIn(location + ": schema nesting exceeds 100 levels", result.stderr)
+
+    def test_nesting_counts_every_use_of_a_definition(self):
+        sub = {"type": "object", "properties": {"s": {"type": "string"}}}
+        x = "/properties/x"
+
+        def ref(name):
+            return {"$ref": "#/$defs/" + name}
+
+        def schema(definitions, root):
+            return {"$schema": DIALECT, "$defs": definitions, **root}
+
+        for levels, code in ((97, 0), (98, 1)):
+            for shallow in ("a", "z"):
+                with self.subTest(levels=levels, shallow=shallow):
+                    root = obj({shallow: ref("Sub"), "b": wrap(levels, ref("Sub"))})
+                    self.expect_nesting(schema({"Sub": sub}, root), code, "<stdin>#/properties/b" + x * levels + "/$ref")
+        chain = {"D0": sub, **{f"D{i}": {"type": "object", "properties": {"x": ref(f"D{i - 1}")}} for i in range(1, 50)}}
+        for last, code in ((48, 0), (49, 1)):
+            with self.subTest(chain=last):
+                root = obj({"a": ref("D1"), "b": ref(f"D{last}")})
+                self.expect_nesting(schema(chain, root), code, "<stdin>#/properties/b/$ref")
+        for pad, code in ((97, 0), (98, 1)):
+            with self.subTest(pad=pad):
+                back = {"type": "object", "properties": {"back": {"$ref": "#"}, "pad": wrap(pad, {"type": "string"})}}
+                self.expect_nesting(schema({"M": back}, obj({"next": ref("M")})), code,
+                                    "<stdin>#/properties/next/$ref")
+        # A definition that is too deep by itself fails inside its body; a reuse that adds the levels fails at the use.
+        for levels, location in ((101, "<stdin>#/$defs/M" + x * 101), (100, "<stdin>#/properties/p/$ref")):
+            with self.subTest(body=levels):
+                self.expect_nesting(schema({"M": wrap(levels, {"type": "string"})}, obj({"p": ref("M")})), 1, location)
+        for height, code in ((98, 0), (99, 1)):
+            with self.subTest(height=height):
+                self.expect_nesting(schema({"S": wrap(height, {"type": "string"})}, {"oneOf": [ref("S")]}), code,
+                                    "<stdin>#/oneOf/0/$ref")
+        for levels, code in ((100, 0), (101, 1)):
+            with self.subTest(self_reference=levels):
+                self.expect_nesting(schema({}, wrap(levels, {"$ref": "#"})), code, "<stdin>#" + x * 101)
+
+        long_chain = {f"D{i}": {"type": "object", "properties": {"x": ref(f"D{i + 1}")}} for i in range(19999)}
+        long_chain["D19999"] = obj({})
+        with self.subTest(long_chain=len(long_chain)):
+            self.expect_nesting(schema(long_chain, obj({"x": ref("D0")})), 1, "<stdin>#/properties/x/$ref")
+        levels = 100000
+        deep = '{"type":"object","properties":{"x":' * levels + '{"type":"string"}' + "}}" * levels
+        prefix = '{"$schema":"' + DIALECT + '",'
+        with self.subTest(inline=levels):
+            self.expect_nesting(prefix + deep[1:], 1, "<stdin>#" + x * 101)
+        with self.subTest(unused=levels):
+            self.expect_nesting(prefix + '"type":"object","$defs":{"U":' + deep + "}}", 1,
+                                "<stdin>#/$defs/U" + x * 101)
+
+    def test_openapi_nesting_counts_every_use_of_a_component(self):
+        sub = {"type": "object", "properties": {"s": {"type": "string"}}}
+        x = "/properties/x"
+        at = "<stdin>#/components/schemas/"
+
+        def ref(name):
+            return {"$ref": "#/components/schemas/" + name}
+
+        def check(version, schemas, code, location=None):
+            self.expect_nesting(openapi(version, schemas), code, location and at + location, "--input=openapi")
+
+        for version in ("3.0.3", "3.1.0"):
+            for name in ("A", "Z"):
+                for levels, code in ((98, 0), (99, 1)):
+                    with self.subTest(version=version, name=name, levels=levels):
+                        check(version, {"Sub": sub, name: obj({"p": ref("Sub")}), "M": wrap(levels, ref("Sub"))},
+                              code, "M" + x * levels + "/$ref")
+                # A nullable object is one level, whether it is generated first or through an alias.
+                for levels, code in ((99, 0), (100, 1)):
+                    with self.subTest(version=version, alias=name, levels=levels):
+                        nullable = wrap(levels, obj({}))
+                        if version == "3.0.3":
+                            nullable["nullable"] = True
+                        else:
+                            nullable["type"] = ["object", "null"]
+                        check(version, {name: ref("M"), "M": nullable}, code, name + "/$ref")
+
+        # Inside a cycle, the component that is generated first decides which reference becomes indirect.
+        for levels, first, last in ((96, 0, 0), (97, 0, 1), (98, 0, 1), (99, 1, 1)):
+            for name, code in (("A", first), ("Z", last)):
+                with self.subTest(cycle=levels, name=name):
+                    check("3.1.0", {name: ref("M"), "B": ref("N"), "D": wrap(levels, ref("N")),
+                                    "M": obj({"next": ref("N")}), "N": obj({"next": ref("M")})},
+                          code, "D" + x * levels + "/$ref")
+        with self.subTest(keep_promotion=True):
+            check("3.1.0", {"A": wrap(50, ref("U")), "U": {"oneOf": [obj({"back": ref("A")}), obj({})]}}, 0)
+        for name in ("A", "S"):
+            for levels, code in ((99, 0), (100, 1)):
+                with self.subTest(scalar=name, levels=levels):
+                    check("3.1.0", {name: {"type": "string"}, "M": wrap(levels, ref(name))},
+                          code, "M" + x * levels + "/$ref")
+        for inline, height, location in ((99, 98, None), (100, 98, "U/anyOf/0" + x * 100), (99, 99, "U/anyOf/1/$ref")):
+            with self.subTest(inline=inline, height=height):
+                check("3.1.0", {"T": wrap(height, {"type": "string"}),
+                                "U": {"anyOf": [wrap(inline, {"type": "string"}), ref("T")]}},
+                      int(location is not None), location)
+        # The generator counts an inline alternative one level below its union, also in a referenced component.
+        for name in ("A", "Z"):
+            for levels, code in ((97, 0), (98, 1)):
+                with self.subTest(union=name, levels=levels):
+                    check("3.1.0", {name: wrap(levels, ref("U")), "U": {"anyOf": [wrap(1, {"type": "string"})]}},
+                          code, name + x * levels + "/$ref")
+        spokes = {f"S{i}": obj({"parent": ref("Hub")}) for i in range(60)}
+        with self.subTest(hub=len(spokes)):
+            check("3.1.0", {"Hub": obj({f"s{i}": ref(f"S{i}") for i in range(60)}), **spokes}, 0)
+        for size, code in ((30, 0), (60, 1)):
+            with self.subTest(ring=size):
+                ring = {f"R{i}": obj({"next": ref(f"R{(i + 1) % size}")}) for i in range(size)}
+                check("3.1.0", ring, code, "R0/properties/next/$ref")
+
+    def test_external_names_follow_reference_order(self):
+        with self.temporary_directory() as directory:
+            work = Path(directory).resolve()
+            item = {"$ref": "b.json#/$defs/Item"}
+            (work / "x.json").write_text(json.dumps({"$defs": {"Wrap": obj({"i": item})}}))
+            for name in ("a", "b"):
+                (work / (name + ".json")).write_text(json.dumps({"$defs": {"Item": obj({"from_" + name: {"type": "string"}})}}))
+            root = obj({"p": {"$ref": "x.json#/$defs/Wrap"}, "q": {"$ref": "a.json#/$defs/Item"}})
+            (work / "root.json").write_text(json.dumps({"$schema": DIALECT, **root}))
+            result = subprocess.run([self.exe, "root.json"], cwd=work, text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("from_b", result.stdout.split("struct Item\n", 1)[1].split("};", 1)[0])
+            self.assertIn("from_a", result.stdout.split("struct Item_2\n", 1)[1].split("};", 1)[0])
 
     def test_openapi_dialects_and_references(self):
         node = {"$ref": "#/components/schemas/B"}

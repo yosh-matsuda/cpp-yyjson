@@ -142,8 +142,13 @@ namespace cpp_yyjson_codegen
                     done
                 } state = fresh;
                 std::optional<std::string> default_member_init{};
+                unsigned height = 0;
             };
             std::map<location, target> targets;
+            // Depth bookkeeping of docs/json-schema.md: the deepest noted level, the named_type nesting, and the
+            // root-body $ref whose expansion is in progress.
+            unsigned reached = 0, generating = 0;
+            std::optional<location> blame;
             // A shared draft-07 object definition maps to its struct name, and to its property height once complete.
             std::map<std::pair<const draft7_registry::resource*, std::string>,
                      std::pair<std::string, std::optional<unsigned>>>
@@ -210,9 +215,16 @@ namespace cpp_yyjson_codegen
                 return !s.nullable && s.get("type") && s.get("type")->as_string() == "object";
             }
 
+            void note(unsigned depth, const location& path)
+            {
+                if (depth > 100) throw schema_error(blame ? *blame : path, "schema nesting exceeds 100 levels");
+                reached = std::max(reached, depth);
+            }
+
             std::string reference(const object& s, bool required, unsigned depth)
             {
                 s.allow({"$ref"});
+                note(depth, s.path);
                 auto& t = resolve(s);
                 if (t.state == target::active)
                 {
@@ -220,7 +232,13 @@ namespace cpp_yyjson_codegen
                         throw schema_error(s.at("$ref"), "unsupported recursive reference");
                     return "::yyjson::indirect<" + qualified(t.name) + ">";
                 }
-                if (t.state == target::fresh) named_type(t, depth + 1);
+                const auto outer = blame;
+                if (generating == 1) blame = s.at("$ref");
+                if (t.state == target::fresh)
+                    named_type(t, depth + 1);
+                else
+                    note(depth + 1 + t.height, s.at("$ref"));
+                blame = outer;
                 return qualified(t.name);
             }
 
@@ -259,6 +277,7 @@ namespace cpp_yyjson_codegen
             field property(const object& s, const std::string& hint, bool required, bool keep_presence, unsigned depth,
                            std::optional<std::string>* default_member_init = nullptr)
             {
+                note(depth, s.path);
                 field f;
                 if (s.get("$ref"))
                 {
@@ -289,7 +308,7 @@ namespace cpp_yyjson_codegen
                 {
                     if (d) throw schema_error(s.at("default"), "object defaults are not supported");
                     const auto name = unique_name(hint, names, opts.ns.empty());
-                    structure(s, name, depth + 1);
+                    structure(s, name, depth);
                     f.type = qualified(name);
                 }
                 else
@@ -459,8 +478,10 @@ namespace cpp_yyjson_codegen
 
             void named_type(target& t, unsigned depth)
             {
-                if (depth > 100) throw schema_error(t.schema.path, "schema nesting exceeds 100 levels");
+                note(depth, t.schema.path);
                 t.state = target::active;
+                const auto outer = std::exchange(reached, depth);
+                ++generating;
                 if (plain_object(t.schema))
                 {
                     forwards += "struct " + t.name + ";\n";
@@ -481,11 +502,15 @@ namespace cpp_yyjson_codegen
                     f.name = t.name == "value" ? "value_2" : "value";
                     emit(t.name, {"::yyjson::transparent"}, {f});
                 }
+                --generating;
+                t.height = reached - depth;
+                reached = std::max(outer, reached);
                 t.state = target::done;
             }
 
             void union_type(object s, const std::string& name, const std::string& keyword, unsigned depth)
             {
+                note(depth, s.path);
                 if (opts.openapi && s.get("discriminator"))
                 {
                     const object disc(*s.get("discriminator"), s.at("discriminator"));
@@ -512,7 +537,7 @@ namespace cpp_yyjson_codegen
                     std::string identity;
                     if (alt.get("$ref"))
                     {
-                        alts.push_back(reference(alt, true, depth));
+                        alts.push_back(reference(alt, true, depth + 1));
                         const auto& t = concrete_target(alt);
                         if (!plain_object(t.schema)) throw schema_error(alt.path, "expected an object alternative");
                         identity = qualified(t.name);
@@ -606,7 +631,7 @@ namespace cpp_yyjson_codegen
                                const draft7_registry::resource* owner = nullptr)
             {
                 unsigned height = 0;
-                if (depth > 100) throw schema_error(s.path, "schema nesting exceeds 100 levels");
+                note(depth, s.path);
                 if (draft7)
                     s.allow({"type", "properties", "required", "additionalProperties", "title", "description"});
                 else
@@ -676,7 +701,7 @@ namespace cpp_yyjson_codegen
                                      : kind == "object" ? draft7_object(*draft7, target, site, name + "_" + member,
                                                                         needed, depth, below)
                                                         : property(target.schema, name + "_" + member, needed,
-                                                                   false, depth);
+                                                                   false, depth + 1);
                             height = std::max(height, below + 1);
                             if (member != key) f.annotations.push_back("::yyjson::rename(" + literal(key) + ")");
                             f.name = member;
@@ -713,7 +738,7 @@ namespace cpp_yyjson_codegen
                                                  "the regenerated schema omits the explicit false annotation");
                                     prop.members.erase(std::string(k));
                                 }
-                        auto f = property(prop, name + "_" + member, needed, keep, depth);
+                        auto f = property(prop, name + "_" + member, needed, keep, depth + 1);
                         f.annotations.insert(f.annotations.end(), access.begin(), access.end());
                         if (member != key) f.annotations.push_back("::yyjson::rename(" + literal(key) + ")");
                         f.name = member;
@@ -855,33 +880,55 @@ namespace cpp_yyjson_codegen
                     root.members.erase("$defs");
                 }
                 auto& t = targets.emplace(sources.entry(), target{std::move(root), name}).first->second;
-                discover(t.schema, false, 0);
+                discover(t);
                 named_type(t, 0);
             }
 
-            void discover(const object& s, bool keep, unsigned depth)
+            // Visits in recursive preorder, so names and errors keep their order. The depth restarts at each target.
+            void discover(const target& start)
             {
-                if (const auto* one = s.get("oneOf"); one && one->as_array() && one->as_array()->size() > 1)
-                    keep = true;
-                if (!(keep ? presence_objects : visited).insert(s.path).second) return;
-                if (depth > 100) throw schema_error(s.path, "schema nesting exceeds 100 levels");
-                if (s.get("$ref"))
-                    discover(resolve(s).schema, keep, depth + 1);
-                else if (const auto* props = s.get("properties"))
+                struct step
                 {
-                    const object fields(*props, s.at("properties"));
-                    for (const auto& [key, v] : fields.members)
-                        discover(schema_at(v, fields.at(key), language), keep, depth + 1);
-                }
-                for (const auto key : {"oneOf", "anyOf"})
-                    if (const auto* v = s.get(key))
+                    std::optional<value> raw;
+                    location path;
+                    const object* schema = nullptr;
+                    bool keep = false;
+                    unsigned depth = 0;
+                    const char* list = nullptr;
+                };
+                std::vector<step> stack{{.schema = &start.schema}};
+                while (!stack.empty())
+                {
+                    auto next = std::move(stack.back());
+                    stack.pop_back();
+                    if (next.list)
                     {
-                        const auto list = v->as_array();
-                        if (!list) throw schema_error(s.at(key), "expected an array");
-                        std::size_t i = 0;
-                        for (const auto& alt : *list)
-                            discover(schema_at(alt, s.at(key) + "/" + std::to_string(i++), language), keep, depth + 1);
+                        const auto list = next.raw->as_array();
+                        if (!list) throw schema_error(next.path, "expected an array");
+                        for (auto i = list->size(); i-- > 0;)
+                            stack.push_back({(*list)[i], next.path + "/" + std::to_string(i), nullptr, next.keep,
+                                             next.depth + 1});
+                        continue;
                     }
+                    std::optional<object> parsed;
+                    if (!next.schema) parsed.emplace(schema_at(*next.raw, next.path, language));
+                    const auto& s = next.schema ? *next.schema : *parsed;
+                    bool keep = next.keep;
+                    if (const auto* one = s.get("oneOf"); one && one->as_array() && one->as_array()->size() > 1)
+                        keep = true;
+                    if (!(keep ? presence_objects : visited).insert(s.path).second) continue;
+                    if (next.depth > 100) throw schema_error(s.path, "schema nesting exceeds 100 levels");
+                    for (const auto key : {"anyOf", "oneOf"})
+                        if (const auto* v = s.get(key)) stack.push_back({*v, s.at(key), nullptr, keep, next.depth, key});
+                    if (s.get("$ref"))
+                        stack.push_back({std::nullopt, {}, &resolve(s).schema, keep, 0});
+                    else if (const auto* props = s.get("properties"))
+                    {
+                        const object fields(*props, s.at("properties"));
+                        for (auto it = fields.members.rbegin(); it != fields.members.rend(); ++it)
+                            stack.push_back({it->second, fields.at(it->first), nullptr, keep, next.depth + 1});
+                    }
+                }
             }
 
             void openapi(const object& doc)
@@ -900,7 +947,7 @@ namespace cpp_yyjson_codegen
                         path, target{schema_at(v, path, language), unique_name(key, names, opts.ns.empty())});
                     entries.push_back(&it.first->second);
                 }
-                for (auto* t : entries) discover(t->schema, false, 0);
+                for (auto* t : entries) discover(*t);
                 for (auto* t : entries)
                     if (t->state == target::fresh) named_type(*t, 0);
             }

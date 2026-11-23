@@ -40,6 +40,10 @@ The default `--model=read` reads incoming JSON. For values that your application
 
 In 3.0, `nullable: true` extends only an explicit `type` in the same schema. An `enum` still applies to `null`. A 3.0 reference ignores siblings of `$ref`. In 3.1, the CLI rejects sibling constraints it cannot represent.
 
+The generated types can nest at most 100 levels below each component. Deeper input stops generation with `schema nesting exceeds 100 levels`. JSON Schema 2020-12 input has the same limit below its root. Each property, each `anyOf` or `oneOf` alternative, and each `$ref` adds one level. The CLI counts each use of a shared component or `$defs` entry at the depth of that use.
+
+A `$ref` that becomes `yyjson::indirect` adds no levels. In a cycle, the generation order decides which reference becomes `yyjson::indirect`. For OpenAPI, the CLI starts at each component that it did not reach yet, in the order of the component names. For JSON Schema 2020-12, the CLI starts at the root. Property names and the order of `anyOf` and `oneOf` alternatives also set the generation order. Thus a rename can change the result for a cycle.
+
 ### YAML input
 
 The CLI accepts JSON only. For YAML, use a separate YAML 1.2 parser, such as Python's `ruamel.yaml`. For example, save this document as `api.yaml`:
