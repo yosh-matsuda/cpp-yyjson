@@ -14,6 +14,7 @@ namespace
         "  --root-name <name>       Set the root type name\n"
         "  --cpp26                  Use C++26 annotations on declarations\n"
         "  --formats=assertion      Check built-in string formats when reading and validating\n"
+        "  --resource URI FILE      Register a local draft-07 resource (repeatable)\n"
         "  --warnings-as-errors[=class,...]\n"
         "                           Fail generation on the selected warnings\n"
         "  -o, --output <header>    Write a file instead of standard output\n"
@@ -45,6 +46,12 @@ int main(int argc, char** argv)
         {
             if (++i == argc || !*argv[i]) return fail("--cmake-stamp needs a value");
             stamp = argv[i];
+        }
+        else if (arg == "--resource")
+        {
+            if (argc - i <= 2 || !*argv[i + 1] || !*argv[i + 2]) return fail("--resource needs URI and FILE");
+            opts.resources.emplace_back(argv[i + 1], argv[i + 2]);
+            i += 2;
         }
         else if (arg == "--namespace" || arg == "--root-name" || arg == "-o" || arg == "--output" || arg == "--depfile")
         {
@@ -121,13 +128,17 @@ int main(int argc, char** argv)
         }
         else
         {
-            const auto header_path = fs::weakly_canonical(fs::absolute(output));
-            const auto dep_path = depfile.empty() ? fs::path{} : fs::weakly_canonical(fs::absolute(depfile));
-            if (header_path == dep_path) return fail("header and depfile must be different files");
+            const auto same_file = [](const fs::path& a, const fs::path& b) {
+                return !a.empty() && !b.empty() &&
+                       (fs::weakly_canonical(fs::absolute(a)) == fs::weakly_canonical(fs::absolute(b)) ||
+                        (fs::exists(a) && fs::exists(b) && fs::equivalent(a, b)));
+            };
+            if (same_file(output, depfile)) return fail("header and depfile must be different files");
+            if (same_file(stamp, output) || same_file(stamp, depfile)) return fail("stamp must be a separate file");
             for (const auto& dependency : sources.dependencies())
             {
-                const auto p = fs::canonical(dependency);
-                if (header_path == p || dep_path == p) return fail("output would replace an input schema");
+                if (same_file(output, dependency) || same_file(depfile, dependency) || same_file(stamp, dependency))
+                    return fail("output would replace an input schema");
             }
             pending_file header(output);
             header.write(r.header);

@@ -151,6 +151,125 @@ class GeneratorCLI(unittest.TestCase):
             self.assertIn(str(root) + "#/properties/x/$ref:", result.stderr)
             self.assertEqual([p.read_bytes() for p in outputs], before)
 
+    def test_registered_resources_and_output_dependencies(self):
+        with self.temporary_directory() as directory:
+            work = Path(directory).resolve()
+            name, unused = work / "live schema.json", work / "unused.json"
+            resource = {"definitions": {"D": {"type": "integer", "minimum": 3}}}
+            name.write_text(json.dumps(resource))
+            unused.write_text("{}")
+            alias = name
+            if os.name == "posix":
+                alias = work / "alias.json"
+                alias.symlink_to(name)
+            args = ["--resource", "urn:fixture:d", alias, "--resource", "urn:fixture:unused", unused]
+            schema = {"$schema": DRAFT7, **obj({"x": {"$ref": "urn:fixture:d#/definitions/D"}})}
+            header, deps = work / "model.hpp", work / "model.d"
+            out = ["-o", header, "--depfile", deps]
+            ok = self.invoke(schema, *args, *out)
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            for path in (name, alias, unused):
+                self.assertIn(path.as_posix().replace(" ", "\\ "), deps.read_text())
+            before = [p.read_bytes() for p in (header, deps)]
+            for extra, message in [({"$id": "urn:fixture:e"}, "metadata-loss"),
+                                   (obj({"x": {"$ref": "urn:unknown#/definitions/D"}}), "urn:unknown")]:
+                result = self.invoke({**schema, **extra}, *args, *out, "--warnings-as-errors")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(message, result.stderr)
+                self.assertEqual([p.read_bytes() for p in (header, deps)], before)
+            for destination in (["-o", unused], ["-o", header, "--depfile", name]):
+                result = self.invoke(schema, *args, *destination)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("replace an input", result.stderr)
+            self.assertEqual(json.loads(name.read_text()), resource)
+            self.assertEqual(unused.read_text(), "{}")
+            if os.name == "posix":
+                stamp = work / "model.stamp"
+                os.link(name, stamp)
+                result = self.invoke(schema, *args, *out, "--cmake-stamp", stamp)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("replace an input", result.stderr)
+                self.assertEqual([p.read_bytes() for p in (header, deps)], before)
+
+    def test_registered_identity_conflicts_and_dialects(self):
+        with self.temporary_directory() as directory:
+            work = Path(directory).resolve()
+            a, b = work / "a.json", work / "b.json"
+            a.write_text(json.dumps({"$id": "urn:canonical"}))
+            b.write_text("{}")
+            schema = {"$schema": DRAFT7, **obj({})}
+            for left, right in [(("urn:a", a), ("urn:a", a)),
+                                (("urn:a", a), ("urn:canonical", b))]:
+                for first, second in [(left, right), (right, left)]:
+                    result = self.invoke(schema, "--resource", *first, "--resource", *second)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(result.stdout, "")
+            for uri in ("relative", "urn:test#anchor", "urn:%zz"):
+                result = self.invoke(schema, "--resource", uri, a)
+                self.assertNotEqual(result.returncode, 0)
+            for entry, opts, doc in [
+                ({**schema, "$id": "urn:canonical"}, [], {}),
+                (obj({}), [], {}),
+                (openapi("3.1.1", {}), ["--input=openapi"], {}),
+                (schema, [], {"$schema": "https://json-schema.org/draft/2020-12/schema"}),
+                (schema, [], openapi("3.1.1", {})),
+            ]:
+                b.write_text(json.dumps(doc))
+                result = self.invoke(entry, *opts, "--resource", "urn:canonical", b)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+            b.write_text("{")
+            self.assertIn(str(b) + "#:", self.invoke(schema, "--resource", "urn:b", b).stderr)
+
+    def test_resource_aliases_and_cycles(self):
+        with self.temporary_directory() as directory:
+            path = Path(directory).resolve()
+            mid, leaf = path / "mid.json", path / "leaf.json"
+            mid.write_text(json.dumps({"definitions": {"D": {"$ref": "leaf#/definitions/D"}}}))
+            leaf.write_text(json.dumps({"definitions": {"D": {"type": "boolean"}}}))
+            args = ["--resource", "https://a/base", mid, "--resource", "https://b/base", mid,
+                    "--resource", "https://a/leaf", leaf]
+            def invoke(uri):
+                return self.invoke({"$schema": DRAFT7, **obj({"x": {"$ref": uri + "#/definitions/D"}})}, *args)
+            self.assertEqual(invoke("https://a/base").returncode, 0)
+            self.assertIn("unregistered draft-07 resource URI: https://b/leaf", invoke("https://b/base").stderr)
+            mid.write_text(json.dumps({"$id": "https://a/base", "definitions": {"D": {"$ref": "leaf#/definitions/D"}}}))
+            self.assertEqual(invoke("https://b/base").returncode, 0)
+            leaf.write_text(json.dumps({"definitions": {"D": {"$ref": "https://b/base#/definitions/D"}}}))
+            cycle = invoke("https://a/base")
+            self.assertEqual(cycle.returncode, 1)
+            self.assertIn(str(leaf) + "#/definitions/D/$ref: cyclic", cycle.stderr)
+
+    def test_resource_ids_only_in_schema_positions(self):
+        with self.temporary_directory() as directory:
+            path = Path(directory).resolve() / "data.json"
+            schema = {"$schema": DRAFT7, **obj({})}
+            doc = {"properties": {"$id": {"default": {"$id": "urn:fixture"}}},
+                   "definitions": {"D": {"$ref": "#/definitions/future", "$id": "urn:fixture"}}}
+            path.write_text(json.dumps(doc))
+            self.assertEqual(self.invoke(schema, "--resource", "urn:fixture", path).returncode, 0)
+            doc["definitions"]["D"] = {"allOf": [{"items": [{"$id": "urn:fixture"}]}]}
+            path.write_text(json.dumps(doc))
+            result = self.invoke(schema, "--resource", "urn:fixture", path)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(str(path) + "#/definitions/D/allOf/0/items/0/$id:", result.stderr)
+
+    def test_resource_uri_resolution(self):
+        with self.temporary_directory() as directory:
+            leaf = Path(directory) / "leaf.json"
+            leaf.write_text(json.dumps({"definitions": {"D": {"type": "boolean"}}}))
+            for ref, target in [(".././g", "http://a/b/g"), ("../../../g", "http://a/g"),
+                                ("?y", "http://a/b/c/d;p?y"), ("//g/p", "http://g/p"),
+                                ("/./g//h/../", "http://a/g//"), ("g?y/../x", "http://a/b/c/g?y/../x"),
+                                ("%2e/g", "http://a/b/c/%2e/g"), ("g/.", "http://a/b/c/g/")]:
+                with self.subTest(ref=ref):
+                    schema = {"$schema": DRAFT7, "$id": "http://a/b/c/d;p?q",
+                              **obj({"x": {"$ref": ref + "#/definitions/D"}})}
+                    result = self.invoke(schema, "--resource", target, leaf)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    del schema["$id"]
+                    self.assertEqual(self.invoke(schema, "--resource", target, leaf).returncode, 1)
+
     def test_draft7_dialect_specific_formats_are_annotation_only(self):
         for fmt, default in [("email", "test(comment)@example.org"), ("hostname", "3.example")]:
             with self.subTest(fmt=fmt):

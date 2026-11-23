@@ -45,7 +45,7 @@ def exercise(work, prefix, generator, visibility=None):
     exe = build / "run" / ("consumer.exe" if os.name == "nt" else "consumer")
 
     def configure(options):
-        command("cmake", "-S", src, "-B", build, "-G", generator, "-DCMAKE_BUILD_TYPE=Debug",
+        command("cmake", "-Werror=dev", "-S", src, "-B", build, "-G", generator, "-DCMAKE_BUILD_TYPE=Debug",
                 f"-DPACKAGE_PREFIX={prefix}", f"-DSCHEMA={root}", f"-DGENERATION_OPTIONS={options}",
                 f"-DVISIBILITY={visibility or ''}")
 
@@ -134,6 +134,52 @@ def exercise(work, prefix, generator, visibility=None):
     parity(compile(), ("--root-name", "Root"))
     command(exe, '{"n":1}', expected=2)
     command(exe, '{"n":2}')
+
+    count_uri = "https://example.test/Count"
+    limits_uri = "https://example.test/Limits"
+    count, limits = shared / "count resource.json", shared / "limits resource.json"
+    write(root, {"$schema": local["$schema"], "type": "object", "required": ["n"],
+                 "properties": {"n": {"$ref": count_uri + "#/definitions/Count"}}})
+    write(count, {"definitions": {"Count": {"$ref": limits_uri + "#/definitions/Range"}}})
+    constraint = {"type": "integer", "minimum": 1, "maximum": 9}
+    write(limits, {"definitions": {"Range": constraint}})
+    configure(f"ROOT_NAME;Root;RESOURCES;{count_uri};../shared/{count.name};{limits_uri};{limits}")
+    compile()
+    command(exe, '{"n":1}')
+    original = header.read_bytes()
+    constraint["minimum"] = 2
+    write(limits, {"definitions": {"Range": constraint}})
+    compile()
+    assert header.read_bytes() != original, "the resource change did not regenerate the header"
+    command(exe, '{"n":1}', expected=2)
+    command(exe, '{"n":2}')
+
+    project = src / "app/CMakeLists.txt"
+    base = project.read_text()
+    for args, diagnostic in [('RESOURCES', "RESOURCES"), ('RESOURCES uri', "pairs"),
+                             ('RESOURCES "" file', "empty"), ('RESOURCES uri ""', "empty"),
+                             ('RESOURCES "uri;part" file', "semicolon"), ('RESOURCES uri "a;b"', "semicolon")]:
+        project.write_text(base + f'\ncpp_yyjson_generate(consumer "${{SCHEMA}}" {args})\n')
+        output = command("cmake", "-S", src, "-B", build, expected=1)
+        assert diagnostic in output, output
+    for suffix in ("", ".d", ".stamp"):
+        resource = build / "app" / f"collision.hpp{suffix}"
+        write(resource, {"definitions": {"Range": constraint}})
+        before = snapshot(resource)
+        project.write_text(base + f'\ncpp_yyjson_generate(consumer "${{SCHEMA}}" OUTPUT collision.hpp '
+                           f'RESOURCES {limits_uri} "{resource.as_posix()}")\n')
+        output = command("cmake", "-S", src, "-B", build, expected=1)
+        assert "conflicts with a generated file" in output, output
+        assert snapshot(resource) == before
+    if os.name == "posix":
+        alias = work / "linked output directory"
+        (build / "app/child").mkdir()
+        alias.symlink_to(build / "app/child", target_is_directory=True)
+        future = "future/generated.hpp"
+        project.write_text(base + f'\ncpp_yyjson_generate(consumer "${{SCHEMA}}" OUTPUT "{future}" '
+                           f'RESOURCES {limits_uri} "{alias.as_posix()}/../{future}.stamp")\n')
+        output = command("cmake", "-Werror=dev", "-S", src, "-B", build, expected=1)
+        assert "conflicts with a generated file" in output, output
 
 
 def check_disabled(work):

@@ -1,5 +1,5 @@
 import json
-from urllib.parse import unquote, urldefrag
+from urllib.parse import unquote, urldefrag, urljoin
 
 from cases import DRAFT7
 
@@ -15,17 +15,24 @@ def pointed(root, path):
     return node
 
 
-def resolve(node, root, path):
+def resolve(node, root, path, resources=None):
     seen = set()
     annotations = {}
+    owner, document, base = root, "", urldefrag(root.get("$id", ""))[0]
     while isinstance(node, dict) and "$ref" in node:
         if root.get("$schema") in (DRAFT7, DRAFT7 + "#"):
-            base, fragment = urldefrag(node["$ref"])
-            path = unquote(fragment, errors="strict")
-            if (base and base != urldefrag(root.get("$id", ""))[0]) or not path.startswith("/") or path in seen:
+            uri, fragment = urldefrag(node["$ref"])
+            if uri and (target := urljoin(base, uri)) != base:
+                if not resources or target not in resources:
+                    raise ValueError(f"{path}: unknown draft-07 resource {target}")
+                document, owner = resources[target]
+                base = owner.get("$id", target)
+            pointer = unquote(fragment, errors="strict")
+            path = document + "#" + pointer if document else pointer
+            if not pointer.startswith("/") or path in seen:
                 raise ValueError(f"{path}: unsupported or cyclic draft-07 reference")
             seen.add(path)
-            node = pointed(root, path)
+            node = pointed(owner, pointer)
             continue
         if set(node) - {"$ref", "$schema", "$defs", "readOnly", "writeOnly", "default"}:
             raise ValueError(f"{path}: unsupported sibling of $ref")
@@ -53,7 +60,7 @@ def compare_schema(case, generated, model, operation, validator):
     errors = []
 
     def visit(left, right, path, required=False):
-        left, path, left_annotations = resolve(left, source, path)
+        left, path, left_annotations = resolve(left, source, path, case.resources)
         property_path = path
         if root_path:
             path = resolve_openapi_path(case.document, path)

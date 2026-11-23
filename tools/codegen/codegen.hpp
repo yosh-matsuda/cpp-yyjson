@@ -23,6 +23,7 @@ namespace cpp_yyjson_codegen
         bool cpp26 = false;
         bool assert_formats = false;
         bool openapi = false;
+        detail::resource_files resources;
     };
 
     struct diagnostic
@@ -527,7 +528,7 @@ namespace cpp_yyjson_codegen
             }
 
             void structure(const object& s, const std::string& name, unsigned depth,
-                           const draft7_resource* draft7 = nullptr)
+                           const draft7_registry* draft7 = nullptr)
             {
                 if (depth > 100) throw schema_error(s.path, "schema nesting exceeds 100 levels");
                 s.allow({"type", "properties", "required", "additionalProperties", "title", "description",
@@ -707,7 +708,7 @@ namespace cpp_yyjson_codegen
                 if (!plain_object(root))
                     throw schema_error(root.get("type") ? root.at("type") : root.path,
                                        "expected a draft-07 object schema");
-                const draft7_resource resource(root);
+                const draft7_registry resource(root, sources, opts.resources);
                 if (root.members.erase("$id"))
                 {
                     for (const auto op : {"schema-read", "schema-write"})
@@ -727,8 +728,7 @@ namespace cpp_yyjson_codegen
                 if (const auto* d = root.get("$schema"))
                 {
                     const auto dialect_uri = d->as_string();
-                    if (dialect_uri == "http://json-schema.org/draft-07/schema#" ||
-                        dialect_uri == "http://json-schema.org/draft-07/schema")
+                    if (draft7_dialect(*d))
                         draft7 = true;
                     else if (dialect_uri != "https://json-schema.org/draft/2020-12/schema")
                         throw schema_error(root.at("$schema"), "expected JSON Schema 2020-12 or draft-07");
@@ -745,6 +745,7 @@ namespace cpp_yyjson_codegen
                     throw schema_error(root.path, "invalid C++ root name");
                 names.insert(name);
                 if (draft7) return draft7_structure(root, name);
+                if (!opts.resources.empty()) throw schema_error(root.path, "--resource requires draft-07 input");
                 if (const auto* defs = root.get("$defs"))
                 {
                     const object definitions(*defs, root.at("$defs"));
@@ -788,6 +789,7 @@ namespace cpp_yyjson_codegen
 
             void openapi(const object& doc)
             {
+                if (!opts.resources.empty()) throw schema_error(doc.path, "--resource requires draft-07 input");
                 language = openapi_version(doc);
                 if (!doc.get("components")) throw schema_error(doc.at("components"), "expected components/schemas");
                 const object components(*doc.get("components"), doc.at("components"));

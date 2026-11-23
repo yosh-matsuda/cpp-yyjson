@@ -7,14 +7,15 @@ import re
 import subprocess
 import sys
 import tempfile
+from urllib.parse import quote
 
 from jsonschema import Draft7Validator, Draft202012Validator
 from jsonschema.exceptions import SchemaError
-from referencing import Registry
+from referencing import Registry, Resource
 from referencing.exceptions import Unresolvable
 
 from cases import DIALECT, DRAFT7, REJECT, cases, generator_cases
-from schema_oracle import compare_schema, resolve
+from schema_oracle import compare_schema, resolve, token
 from store_cases import store_cases
 
 
@@ -27,15 +28,25 @@ def dump(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
-def validator(schema, assert_formats=False, cls=Draft202012Validator):
+def validator(schema, assert_formats=False, cls=Draft202012Validator, registry=Registry()):
     cls.check_schema(schema)
-    return cls(schema, registry=Registry(), format_checker=cls.FORMAT_CHECKER if assert_formats else None)
+    return cls(schema, registry=registry, format_checker=cls.FORMAT_CHECKER if assert_formats else None)
 
 
 def source_checks(case):
     dialect = case.oracle.get("$schema", DIALECT)
     cls = {DIALECT: Draft202012Validator, DRAFT7: Draft7Validator, DRAFT7 + "#": Draft7Validator}[dialect]
-    common = validator(case.oracle, case.assert_formats, cls)
+    registry = Registry()
+    for uri, (_, schema) in case.resources.items():
+        cls.check_schema(schema)
+        canonical = schema.get("$id", uri)
+        registry = registry.with_resource(canonical, Resource.from_contents(schema))
+        if canonical != uri:
+            # The pinned validator uses the URI of a pointer lookup as the base for the next reference.
+            aliases = {key: {"$ref": canonical + "#/definitions/" + quote(token(key), safe="")}
+                       for key in schema["definitions"]}
+            registry = registry.with_resource(uri, Resource.from_contents({"$schema": DRAFT7, "definitions": aliases}))
+    common = validator(case.oracle, case.assert_formats, cls, registry)
     for data, valid in case.samples:
         if common.is_valid(data) != valid:
             raise ValueError(f"{case.name}: source oracle disagrees for {data}")
@@ -82,11 +93,13 @@ def diagnostic_errors(stderr, document, expected, promoted=None):
     seen = set()
     errors = []
     for line in stderr.splitlines():
-        match = re.fullmatch(re.escape(document) + r"#(.*?): (warning|error) \[([^]]+)\] \[([^]]+)\](?:[: ].*)?", line)
+        match = re.fullmatch(r"([^#]+)#(.*?): (warning|error) \[([^]]+)\] \[([^]]+)\](?:[: ].*)?", line)
         if not match:
             errors.append("unexpected diagnostic: " + line)
             continue
-        path, severity, category, operation = match.groups()
+        owner, path, severity, category, operation = match.groups()
+        if owner != document:
+            path = owner + "#" + path
         key = path, category, operation
         if severity != ("error" if category == promoted else "warning"):
             errors.append("wrong severity: " + line)
@@ -159,7 +172,8 @@ def exercise(case, model, exe, report):
             result = check("roundtrip", arg, None if model == "write" else "accept", data if preserve else REJECT)
             check_output("roundtrip " + arg, result)
     if case.probe in ("LIMIT", "REF_DEFAULT", "REF_NULLABLE") and model != "write":
-        limit, _, annotations = resolve(case.oracle["properties"]["limit"], case.oracle, "/properties/limit")
+        limit, _, annotations = resolve(case.oracle["properties"]["limit"], case.oracle, "/properties/limit",
+                                        case.resources)
         check("field", "{}", expected={**limit, **annotations}["default"])
     if case.probe == "REF_ABSENT" and model != "write":
         check("field", "{}", expected=None)
@@ -191,8 +205,20 @@ def run_case(args, case, model, directory):
         cli.append("--cpp26")
     if case.assert_formats:
         cli.append("--formats=assertion")
+    for uri, (name, resource) in case.resources.items():
+        resource_data = dump(resource).encode()
+        (directory / name).write_bytes(resource_data)
+        report.setdefault("resource_sha256", {})[uri] = hashlib.sha256(resource_data).hexdigest()
+        cli.extend(["--resource", uri, name])
+
+    def diagnostics(result):
+        stderr = result.stderr.strip()
+        for name, _ in case.resources.values():
+            stderr = re.sub(r"^" + re.escape(str(directory / name)) + r"(?=#)", name, stderr, flags=re.MULTILINE)
+        return stderr
+
     gen = command(cli, directory)
-    stderr = gen.stderr.strip()
+    stderr = diagnostics(gen)
     if legacy and stderr.startswith("cpp-yyjson-codegen: unknown option --input=openapi\nusage:"):
         stderr = stderr.splitlines()[0]
     report["generation"] = {"exit": gen.returncode, "stderr": stderr}
@@ -211,14 +237,15 @@ def run_case(args, case, model, directory):
 
     warnings, errors = exercise(case, model, directory / "probe", report)
     if not legacy:
-        errors.extend(diagnostic_errors(gen.stderr, document, warnings))
+        errors.extend(diagnostic_errors(stderr, document, warnings))
         categories = {w[1] for w in warnings}
         unrelated = {"rejects-valid", "accepts-invalid", "schema-quality", "metadata-loss", "output-unchecked"} - categories
         for category in sorted(categories | set(sorted(unrelated)[:1])):
             promoted = command([*cli, "--warnings-as-errors=" + category], directory)
+            stderr = diagnostics(promoted)
             report.setdefault("promotion", {})[category] = {
-                "exit": promoted.returncode, "stderr": promoted.stderr.strip()}
-            errors.extend(diagnostic_errors(promoted.stderr, document, warnings, promoted=category))
+                "exit": promoted.returncode, "stderr": stderr}
+            errors.extend(diagnostic_errors(stderr, document, warnings, promoted=category))
             if (promoted.returncode > 0) != (category in categories) or promoted.returncode < 0:
                 errors.append("warning promotion: " + category)
     else:

@@ -74,11 +74,21 @@ In draft-07, the root must have `type: object`. Properties can have a single typ
 
 A property can refer to an entry in the root `definitions` object, for example `{"$ref":"#/definitions/Count"}`. The entry can itself refer to another definition. The last definition supplies the scalar type, constraints, annotations and default. Draft-07 ignores keywords beside `$ref`, including `default` and `$id`. For optional fields, `--model=write` still distinguishes an absent value from an explicit default.
 
-Use a JSON Pointer fragment or prefix the fragment with the exact root `$id`, without its trailing `#`. The CLI does not use the input filename as that identifier. It resolves only references reached from properties, without opening other files. External references, anchors, root references, nested resources on the reference path and cycles stop generation. A chain can contain at most 100 references.
+To refer to another document, register its retrieval URI and local JSON file. For example, a property with `"$ref": "https://schemas.example/limits#/definitions/Count"` can use this command:
+
+```sh
+cpp-yyjson-codegen metadata.json --resource https://schemas.example/limits local/limits.json -o metadata.hpp
+```
+
+Repeat `--resource URI FILE` for each resource. Each file must contain a JSON object and can omit the draft-07 dialect declaration. The CLI loads all registered files, even unused ones. It does not search for other files or fetch URLs. Registration also works when the entry schema comes from standard input.
+
+At each reference, the CLI resolves relative URIs against the current document's root `$id`, or its retrieval URI if it has no `$id`. An entry without `$id` has no base URI. Its properties can still use absolute URIs or fragment-only references. Use the same URI spelling for lookup and registration. The CLI resolves path segments `.` and `..` and preserves percent escapes in the resource URI.
+
+Each reference must select a top-level `definitions` entry by JSON Pointer. Anchors, references to a document root, and cycles stop generation. A chain can contain at most 100 references. Registration rejects repeated retrieval URIs, identifiers shared by different files, and nested `$id` keywords in schema positions. Without registration, the CLI rejects nested identifiers on the reference path.
 
 By default, the CLI preserves a string `format` as an annotation. In draft-07, `--formats=assertion` supports `date-time`, `date`, `time`, `ipv4`, `ipv6`, `uri`, `uri-reference`, `uri-template`, `json-pointer` and `relative-json-pointer`. Other formats stop generation in assertion mode. In particular, draft-07 and 2020-12 cite different rules for `email` and `hostname`.
 
-Only the draft-07 root can have an `$id`. It must be an absolute URI with no fragment or an empty fragment. The generated type describes a new 2020-12 schema. It omits the original `$id` and reports `metadata-loss` for both schema directions.
+Retrieval URIs and root `$id` values must be absolute, with no fragment or an empty fragment. The generated type describes a new 2020-12 schema. It omits the entry's `$id` and reports `metadata-loss` for both schema directions.
 
 For string properties, JSON Schema and OpenAPI 3.1 input can include an `examples` array of strings. Both schema directions preserve the array, even if a string does not satisfy the property's constraints. Examples do not change which values the type accepts. The CLI rejects other example value types and does not accept `examples` in an OpenAPI 3.0 Schema Object.
 
@@ -111,6 +121,7 @@ The function adds the header and its include directory to `example`. Use `#inclu
 | `MODEL read` or `MODEL write` | `--model=read` (default) or `--model=write` |
 | `INPUT json-schema` or `INPUT openapi` | `--input=json-schema` (default) or `--input=openapi` |
 | `NAMESPACE ns`, `ROOT_NAME name` | `--namespace ns`, `--root-name name` |
+| `RESOURCES uri file [uri file ...]` | One `--resource URI FILE` per draft-07 resource. Relative file paths start in the current source directory. |
 | `CPP26`, `FORMATS assertion` | `--cpp26`, `--formats=assertion` |
 | `WARNINGS_AS_ERRORS` | `--warnings-as-errors` |
 | `WARNINGS_AS_ERRORS metadata-loss rejects-valid` | `--warnings-as-errors=metadata-loss,rejects-valid` |
@@ -119,11 +130,13 @@ The function adds the header and its include directory to `example`. Use `#inclu
 
 Warning promotion applies only to generation. A promoted warning stops the build and leaves the existing header unchanged. `yyjson::strict` controls a read at run time.
 
+Quote each resource file path that contains spaces. `RESOURCES` does not accept semicolons or generator expressions in a URI or file path.
+
 The function invokes the same executable as the CLI. It needs CMake 3.21 or later with Ninja, Makefiles, Visual Studio or Xcode. The library alone keeps its existing CMake requirements. When cross-compiling, set `CPPYYJSON_CODEGEN_EXECUTABLE` to a matching CLI built for the host.
 
 ### References to other files
 
-A relative `$ref` starts in the directory of the referring document. For example, `../common/types.json#/$defs/Item` selects a definition in a JSON Schema file. `models.json#/components/schemas/Item` selects an OpenAPI component of the same dialect. A relative filename without a fragment selects the schema at the file root. The CLI loads referenced files as JSON and does not fetch URLs. It does not resolve anchors, use `$id` to change the base URI, or resolve external references from standard input.
+For 2020-12 and OpenAPI input, a relative `$ref` starts in the directory of the referring document. For example, `../common/types.json#/$defs/Item` selects a definition in a JSON Schema file. `models.json#/components/schemas/Item` selects an OpenAPI component of the same dialect. A relative filename without a fragment selects the schema at the file root. The CLI loads referenced files as JSON and does not fetch URLs. In these dialects, it does not resolve anchors, use `$id` to change the base URI, or resolve external references from standard input.
 
 The CMake function tracks transitive references. Editing a referenced file regenerates the header on the next build. Avoid `#` and `$` in filenames for the CMake function: CMake can drop their depfile escapes. A JSON Pointer fragment such as `#/$defs/Item` does not form part of the filename. For another build system, `--depfile model.d -o model.hpp` writes a Make-style dependency rule.
 

@@ -1,25 +1,55 @@
 #pragma once
 
 #include "documents.hpp"
+#include "resource_uri.hpp"
 
 namespace cpp_yyjson_codegen::detail
 {
-    class draft7_resource
-    {
-        std::string_view id;
-        std::map<std::string, value> definitions;
+    using resource_files = std::vector<std::pair<std::string, fs::path>>;
 
-    public:
-        explicit draft7_resource(const object& root)
+    inline bool draft7_dialect(const value& v)
+    {
+        const auto uri = v.as_string();
+        return uri == "http://json-schema.org/draft-07/schema#" || uri == "http://json-schema.org/draft-07/schema";
+    }
+
+    class draft7_registry
+    {
+        struct resource
         {
-            if (const auto* v = root.get("$id"))
-            {
-                const auto text = v->as_string();
-                if (!text || !yyjson::detail::formats::uri(*text) ||
-                    (text->find('#') != text->npos && text->find('#') + 1 != text->size()))
-                    throw schema_error(root.at("$id"), "expected an absolute URI without a nonempty fragment");
-                id = text->substr(0, text->find('#'));
-            }
+            std::string document, base;
+            std::map<std::string, value> definitions;
+        };
+        std::map<std::string, resource> resources;
+        std::map<std::string, const resource*> names;
+        const resource* entry;
+
+        static std::string absolute_id(std::string_view text, const location& site)
+        {
+            const auto hash = text.find('#');
+            if (!yyjson::detail::formats::uri(text) || (hash != text.npos && hash + 1 != text.size()))
+                throw schema_error(site, "expected an absolute URI without a nonempty fragment");
+            return resolve_uri({}, text.substr(0, hash));
+        }
+
+        void bind(const std::string& uri, const resource& item, const location& site)
+        {
+            const auto [it, inserted] = names.emplace(uri, &item);
+            if (!inserted && it->second != &item) throw schema_error(site, "conflicting draft-07 resource URI: " + uri);
+        }
+
+        const resource* add(const object& root, const std::string& retrieval)
+        {
+            auto base = retrieval;
+            if (const auto* id = root.get("$id")) base = absolute_id(id->as_string().value_or(""), root.at("$id"));
+            const auto [it, inserted] = resources.try_emplace(base, resource{root.path.document, base, {}});
+            auto& item = it->second;
+            if (item.document != root.path.document)
+                throw schema_error(root.get("$id") ? root.at("$id") : root.path,
+                                   "conflicting draft-07 resource URI: " + base);
+            if (!base.empty()) bind(base, item, root.path);
+            if (!retrieval.empty()) bind(retrieval, item, root.path);
+            if (!inserted) return &item;
             if (const auto* v = root.get("definitions"))
             {
                 const object defs(*v, root.at("definitions"));
@@ -27,14 +57,73 @@ namespace cpp_yyjson_codegen::detail
                 {
                     if (!node.is_object() && !node.is_bool())
                         throw schema_error(defs.at(name), "expected a schema object or a boolean");
-                    definitions.emplace(defs.at(name).pointer, node);
+                    item.definitions.emplace(defs.at(name).pointer, node);
                 }
+            }
+            return &item;
+        }
+
+        static void check_nested_ids(const object& schema, unsigned depth)
+        {
+            if (schema.get("$ref")) return;
+            if (depth > 100) throw schema_error(schema.path, "schema nesting exceeds 100 levels");
+            if (depth && schema.get("$id"))
+                throw schema_error(schema.at("$id"), "nested draft-07 identifiers are not supported with --resource");
+            const auto child = [&](value v, const location& path) {
+                if (v.is_object()) check_nested_ids(object(v, path), depth + 1);
+            };
+            for (const auto key : {"definitions", "properties", "patternProperties", "dependencies"})
+                if (const auto* v = schema.get(key); v && v->is_object())
+                {
+                    const object entries(*v, schema.at(key));
+                    for (const auto& [name, node] : entries.members) child(node, entries.at(name));
+                }
+            for (const auto key : {"additionalItems", "additionalProperties", "contains", "propertyNames", "if", "then",
+                                   "else", "not", "items"})
+                if (const auto* v = schema.get(key)) child(*v, schema.at(key));
+            for (const auto key : {"items", "allOf", "anyOf", "oneOf"})
+                if (const auto* v = schema.get(key))
+                {
+                    const auto path = schema.at(key);
+                    if (const auto list = v->as_array())
+                    {
+                        std::size_t n = 0;
+                        for (const auto& node : *list) child(node, path + "/" + std::to_string(n++));
+                    }
+                }
+        }
+
+    public:
+        draft7_registry(const draft7_registry&) = delete;
+        draft7_registry& operator=(const draft7_registry&) = delete;
+
+        draft7_registry(const object& root, documents& docs, const resource_files& files) : entry(add(root, {}))
+        {
+            std::set<std::string> registered, checked;
+            if (!files.empty()) check_nested_ids(root, 0);
+            checked.insert(root.path.document);
+            for (const auto& [uri, path] : files)
+            {
+                const auto retrieval = absolute_id(uri, {path.string(), ""});
+                if (!registered.insert(retrieval).second)
+                    throw schema_error({path.string(), ""}, "repeated draft-07 retrieval URI: " + retrieval);
+                const auto name = docs.load(path, {path.string(), ""});
+                const auto doc = name == root.path.document ? root : docs.external_root(name);
+                if (const auto* d = doc.get("$schema"); d && !draft7_dialect(*d))
+                    throw schema_error(doc.at("$schema"), "expected a draft-07 resource");
+                if (doc.get("openapi") && doc.get("info") &&
+                    (doc.get("components") || doc.get("paths") || doc.get("webhooks")))
+                    throw schema_error(doc.at("openapi"), "expected a draft-07 resource");
+                if (doc.get("$ref")) throw schema_error(doc.at("$ref"), "root references are not supported");
+                if (checked.insert(name).second) check_nested_ids(doc, 0);
+                add(doc, retrieval);
             }
         }
 
         object property(object field, bool assert_formats) const
         {
-            std::set<std::string> seen;
+            const resource* current = entry;
+            std::set<std::pair<std::string, std::string>> seen;
             while (const auto* ref = field.get("$ref"))
             {
                 const auto site = field.at("$ref");
@@ -42,17 +131,25 @@ namespace cpp_yyjson_codegen::detail
                 if (!text || !yyjson::detail::formats::uri_reference(*text))
                     throw schema_error(site, "expected a URI reference");
                 const auto hash = text->find('#');
-                const auto base = text->substr(0, hash);
-                if (!base.empty() && base != id)
-                    throw schema_error(site, "external draft-07 references are not supported");
+                const auto uri = text->substr(0, hash);
+                if (!uri.empty())
+                {
+                    if (current->base.empty() && !yyjson::detail::formats::uri(uri))
+                        throw schema_error(site, "relative draft-07 reference has no base URI");
+                    const auto target = resolve_uri(current->base, uri);
+                    const auto it = names.find(target);
+                    if (it == names.end()) throw schema_error(site, "unregistered draft-07 resource URI: " + target);
+                    current = it->second;
+                }
                 const auto pointer = hash == text->npos ? "" : decode_ref(text->substr(hash + 1), site, false);
                 if (!pointer.starts_with('/'))
                     throw schema_error(site, "expected a JSON Pointer to a scalar definition");
-                const auto it = definitions.find(pointer);
-                if (it == definitions.end()) throw schema_error(site, "expected a pointer to a local definition");
-                if (!seen.insert(pointer).second) throw schema_error(site, "cyclic draft-07 scalar reference");
+                const auto it = current->definitions.find(pointer);
+                if (it == current->definitions.end()) throw schema_error(site, "expected a pointer to a definition");
+                if (!seen.emplace(current->base, pointer).second)
+                    throw schema_error(site, "cyclic draft-07 scalar reference");
                 if (seen.size() > 100) throw schema_error(site, "reference chain exceeds 100 levels");
-                const location target{site.document, pointer};
+                const location target{current->document, pointer};
                 if (!it->second.is_object()) throw schema_error(target, "expected a scalar draft-07 property schema");
                 field = object(it->second, target);
             }

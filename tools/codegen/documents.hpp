@@ -75,12 +75,17 @@ namespace cpp_yyjson_codegen::detail
             const auto decoded = decode_ref(file, site, true);
             const auto base = schema.path.document == entry_name ? entry_file : fs::path(schema.path.document);
             const auto path = base.parent_path() / std::u8string(decoded.begin(), decoded.end());
+            return {load(path, site), pointer};
+        }
+
+        std::string load(const fs::path& path, const location& site)
+        {
             std::error_code ec;
             const auto id = fs::canonical(path, ec);
             if (ec) throw schema_error(site, "cannot resolve " + path.generic_string() + ": " + ec.message());
-            inputs.insert(path);
+            inputs.insert(fs::absolute(path));
             inputs.insert(id);
-            if (const auto it = identities.find(id); it != identities.end()) return {it->second, pointer};
+            if (const auto it = identities.find(id); it != identities.end()) return it->second;
             const auto name = id.string();
             std::ifstream in(path, std::ios::binary);
             if (!in) throw schema_error(site, "cannot open " + name);
@@ -95,12 +100,14 @@ namespace cpp_yyjson_codegen::detail
                 throw schema_error({name, ""}, e.what());
             }
             identities.emplace(id, name);
-            return {name, pointer};
+            return name;
         }
+
+        object external_root(const std::string& name) const { return object(external.at(name), {name, ""}); }
 
         std::pair<object, std::string> select(const location& where, dialect language, const location& site) const
         {
-            auto root = object(external.at(where.document), {where.document, ""});
+            auto root = external_root(where.document);
             if (root.get("$id")) throw schema_error(root.at("$id"), "reference rebasing with $id is not supported");
             const bool api = root.get("openapi") && root.get("info") &&
                              (root.get("components") || root.get("paths") || root.get("webhooks"));

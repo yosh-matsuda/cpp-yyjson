@@ -19,6 +19,7 @@ class Case:
     preserve: bool = False
     presence_defaults: tuple = ()
     source_bytes: bytes | None = None
+    resources: dict = field(default_factory=dict)
 
 
 REJECT = object()
@@ -103,6 +104,25 @@ def cases(*, legacy=False):
 
 
 def generator_cases():
+    retrieval = "https://example.test/retrieval/"
+    canonical = "https://example.test/canonical/"
+    pointer = "#/definitions/Count"
+    source = {"$schema": DRAFT7, **obj({"limit": {
+        "$ref": retrieval + "alias.json" + pointer, "type": "boolean", "default": False}})}
+    for label, declared in (("retrieval", {}), ("id", {"$id": canonical + "alias.json"})):
+        alias = {"$schema": DRAFT7, **declared, "definitions": {"Count": {
+            "$ref": "leaf.json" + pointer, "enum": [0], "default": 0}}}
+        resources = {retrieval + "alias.json": ("alias-resource.json", alias)}
+        for uri, name, value in ((retrieval, "retrieved.json", 3), (canonical, "declared.json", -1)):
+            resources[uri + "leaf.json"] = (name, {"$schema": DRAFT7, "definitions": {"Count": {
+                "type": "integer", "minimum": value, "maximum": value, "default": value}}})
+        valid = -1 if declared else 3
+        yield Case("draft7-external-" + label, source, source,
+                   [({}, True), ({"limit": 3}, valid == 3), ({"limit": -1}, valid == -1),
+                    ({"limit": 0}, False), ({"limit": False}, False), ({"limit": None}, False)],
+                   writes=[("", {}), ("three", {"limit": 3} if valid == 3 else REJECT),
+                           ("negative", {"limit": -1} if valid == -1 else REJECT)],
+                   probe="LIMIT", resources=resources)
     base = "https://example.test/contracts/service"
     ref = {"$ref": base + "#/definitions/alias", "type": "boolean", "default": True}
     schema = {"$schema": DRAFT7, "$id": base, "definitions": {
