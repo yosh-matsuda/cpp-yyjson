@@ -122,6 +122,19 @@ def exercise(work, prefix, generator, visibility=None):
     parity(compile(), ("--input=openapi",))
     command(exe, '{"item":{"n":3}}')
 
+    local = {"$schema": "http://json-schema.org/draft-07/schema#", "$id": "https://example.test/service",
+             "type": "object", "definitions": {"Count": {"type": "integer", "minimum": 1, "maximum": 9}},
+             "properties": {"n": {"$ref": "https://example.test/service#/definitions/Count"}}, "required": ["n"]}
+    write(root, local)
+    configure("INPUT;json-schema;ROOT_NAME;Root")
+    parity(compile(), ("--root-name", "Root"))
+    command(exe, '{"n":1}')
+    local["definitions"]["Count"]["minimum"] = 2
+    write(root, local)
+    parity(compile(), ("--root-name", "Root"))
+    command(exe, '{"n":1}', expected=2)
+    command(exe, '{"n":2}')
+
 
 def check_disabled(work):
     build, prefix = work / "library-only", work / "library install"

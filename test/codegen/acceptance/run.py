@@ -14,7 +14,7 @@ from referencing import Registry
 from referencing.exceptions import Unresolvable
 
 from cases import DIALECT, DRAFT7, REJECT, cases, generator_cases
-from schema_oracle import compare_schema
+from schema_oracle import compare_schema, resolve
 from store_cases import store_cases
 
 
@@ -159,7 +159,8 @@ def exercise(case, model, exe, report):
             result = check("roundtrip", arg, None if model == "write" else "accept", data if preserve else REJECT)
             check_output("roundtrip " + arg, result)
     if case.probe in ("LIMIT", "REF_DEFAULT", "REF_NULLABLE") and model != "write":
-        check("field", "{}", expected=case.oracle["properties"]["limit"]["default"])
+        limit, _, annotations = resolve(case.oracle["properties"]["limit"], case.oracle, "/properties/limit")
+        check("field", "{}", expected={**limit, **annotations}["default"])
     if case.probe == "REF_ABSENT" and model != "write":
         check("field", "{}", expected=None)
     if model in ("write", "legacy"):

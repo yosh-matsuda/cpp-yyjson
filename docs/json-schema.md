@@ -70,7 +70,11 @@ For JSON Schema input, the CLI defaults to 2020-12. To select draft-07, declare 
 cpp-yyjson-codegen metadata.json --root-name Metadata --model=write -o metadata.hpp
 ```
 
-In draft-07, the root must have `type: object`. Properties can have a single type: `string`, `integer`, `boolean` or `null`. The CLI accepts `required`, boolean `additionalProperties`, titles, descriptions and scalar defaults. It supports signed 64-bit integer bounds and string enums within the same limits as its 2020-12 input. Nested objects, references, definitions and other unsupported keywords stop generation.
+In draft-07, the root must have `type: object`. Properties can have a single type: `string`, `integer`, `boolean` or `null`. The CLI accepts `required`, boolean `additionalProperties`, titles, descriptions and scalar defaults. It supports signed 64-bit integer bounds and string enums within the same limits as its 2020-12 input.
+
+A property can refer to an entry in the root `definitions` object, for example `{"$ref":"#/definitions/Count"}`. The entry can itself refer to another definition. The last definition supplies the scalar type, constraints, annotations and default. Draft-07 ignores keywords beside `$ref`, including `default` and `$id`. For optional fields, `--model=write` still distinguishes an absent value from an explicit default.
+
+Use a JSON Pointer fragment or prefix the fragment with the exact root `$id`, without its trailing `#`. The CLI does not use the input filename as that identifier. It resolves only references reached from properties, without opening other files. External references, anchors, root references, nested resources on the reference path and cycles stop generation. A chain can contain at most 100 references.
 
 By default, the CLI preserves a string `format` as an annotation. In draft-07, `--formats=assertion` supports `date-time`, `date`, `time`, `ipv4`, `ipv6`, `uri`, `uri-reference`, `uri-template`, `json-pointer` and `relative-json-pointer`. Other formats stop generation in assertion mode. In particular, draft-07 and 2020-12 cite different rules for `email` and `hostname`.
 

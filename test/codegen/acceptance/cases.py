@@ -103,6 +103,23 @@ def cases(*, legacy=False):
 
 
 def generator_cases():
+    base = "https://example.test/contracts/service"
+    ref = {"$ref": base + "#/definitions/alias", "type": "boolean", "default": True}
+    schema = {"$schema": DRAFT7, "$id": base, "definitions": {
+        "alias": {"$ref": "#/definitions/a~1b~0%2520", "$id": "ignored", "enum": [False]},
+        "a/b~%20": {"type": "string", "enum": ["service"], "examples": ["service"]},
+        "unused": {"$ref": "absent.json"}}, **obj({"entrypoint": ref})}
+    yield Case("draft7-local-ref", schema, schema,
+               [({}, True), ({"entrypoint": "service"}, True), ({"entrypoint": False}, False),
+                ({"entrypoint": "bad"}, False), ({"entrypoint": None}, False)], probe="ENTRYPOINT", preserve=True,
+               writes=[("", {}), ("service", {"entrypoint": "service"}), ("bad", REJECT)])
+    bound = {"type": "integer", "minimum": 0, "maximum": 3, "default": 3}
+    schema = {"$schema": DRAFT7, "definitions": {"Count": bound},
+              **obj({"limit": {"$ref": "#/definitions/Count", "default": 0}})}
+    yield Case("draft7-ref-default", schema, schema,
+               [({}, True), ({"limit": 3}, True), ({"limit": 0}, True), ({"limit": -1}, False),
+                ({"limit": None}, False)], probe="LIMIT",
+               writes=[("", {}), ("three", {"limit": 3}), ("negative", REJECT)])
     schema = {"$schema": DRAFT7, "$id": "urn:test:service", **obj({
         "entrypoint": {"type": "string", "enum": ["service"], "examples": ["service", "not in enum"]}})}
     yield Case("draft7-annotations", schema, schema,

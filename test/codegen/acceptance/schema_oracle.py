@@ -1,4 +1,5 @@
 import json
+from urllib.parse import unquote, urldefrag
 
 from cases import DRAFT7
 
@@ -18,6 +19,14 @@ def resolve(node, root, path):
     seen = set()
     annotations = {}
     while isinstance(node, dict) and "$ref" in node:
+        if root.get("$schema") in (DRAFT7, DRAFT7 + "#"):
+            base, fragment = urldefrag(node["$ref"])
+            path = unquote(fragment, errors="strict")
+            if (base and base != urldefrag(root.get("$id", ""))[0]) or not path.startswith("/") or path in seen:
+                raise ValueError(f"{path}: unsupported or cyclic draft-07 reference")
+            seen.add(path)
+            node = pointed(root, path)
+            continue
         if set(node) - {"$ref", "$schema", "$defs", "readOnly", "writeOnly", "default"}:
             raise ValueError(f"{path}: unsupported sibling of $ref")
         for key in ("default", "readOnly", "writeOnly"):
@@ -57,6 +66,8 @@ def compare_schema(case, generated, model, operation, validator):
             raise ValueError(f"{path}: expected a schema object")
         a = {**left, **left_annotations}
         b = {**right, **right_annotations}
+        if path == "" and a.get("$schema") in (DRAFT7, DRAFT7 + "#"):
+            a.pop("definitions", None)
         if path == "" and a.get("$schema") in (DRAFT7, DRAFT7 + "#") and "$id" in a:
             warnings.add(("/$id", "metadata-loss", operation))
             del a["$id"]

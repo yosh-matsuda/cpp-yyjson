@@ -63,7 +63,7 @@ class GeneratorCLI(unittest.TestCase):
     def test_draft7_subset_stops_before_ref_resolution(self):
         for node, pointer in [
             ({"$ref": "missing.json", "maxProperties": 0}, "/$ref"),
-            ({"definitions": {}}, "/definitions"), ({"$defs": {}}, "/$defs"),
+            ({"definitions": []}, "/definitions"), ({"$defs": {}}, "/$defs"),
             ({"dependentRequired": {"x": ["y"]}}, "/dependentRequired"),
             ({"dependencies": {}}, "/dependencies"), ({"$id": "relative"}, "/$id"),
             ({"$id": "urn:id#anchor"}, "/$id"), ({"$id": 3}, "/$id"),
@@ -104,6 +104,52 @@ class GeneratorCLI(unittest.TestCase):
         mixed = self.invoke(obj({"x": {"type": "string", "examples": ["a", None]}}))
         self.assertEqual(mixed.returncode, 1)
         self.assertIn("#/properties/x/examples/1:", mixed.stderr)
+
+    def test_draft7_local_reference_boundaries(self):
+        urn = "urn:fixture:source"
+        for ref, defs, pointer in [
+            ("#anchor", {}, "/properties/x/$ref"), ("#", {}, "/properties/x/$ref"),
+            ("#/definitions/missing", {}, "/properties/x/$ref"),
+            ("#/definitions/%zz", {}, "/properties/x/$ref"),
+            ("#/definitions/d", {"d": False}, "/definitions/d"),
+            ("#/definitions/d", {"d": {"$id": "urn:nested", "type": "string"}}, "/definitions/d/$id"),
+            ("#/definitions/d", {"d": {"type": "string", "format": "email"}}, "/definitions/d/format"),
+            ("#/definitions/d", {"d": {"$ref": "#/definitions/e"}, "e": {"$ref": "#/definitions/d"}}, "/definitions/e/$ref"),
+            ("#/definitions/d", {"d": {"$ref": "other.json"}}, "/definitions/d/$ref"),
+        ]:
+            with self.subTest(ref=ref, defs=defs):
+                result = self.invoke({"$schema": DRAFT7, "$id": urn, "definitions": defs,
+                                      **obj({"x": {"$ref": ref}})}, "--formats=assertion")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("<stdin>#" + pointer + ":", result.stderr)
+                self.assertEqual(result.stdout, "")
+        defs = {"a": {"type": "string", "enum": ["yes"]}}
+        legacy = {"$schema": DRAFT7, "$id": urn + "#", "definitions": defs,
+                  **obj({"x": {"$ref": urn + "#/definitions/a", "enum": ["no"]}})}
+        self.assertEqual(self.invoke(legacy).returncode, 0)
+        modern = {**obj({"x": {"$ref": "#/$defs/a", "enum": ["no"]}}), "$defs": defs}
+        self.assertIn("<stdin>#/properties/x/enum:", self.invoke(modern).stderr)
+
+    def test_draft7_refs_never_fall_back_to_neighboring_files(self):
+        with self.temporary_directory() as directory:
+            work = Path(directory).resolve()
+            leaf = work / "live.json"
+            leaf.write_text(json.dumps(obj({})))
+            root = work / "download.json"
+            args = [self.exe, root, "-o", "model.hpp", "--depfile", "model.d"]
+            schema = {"$schema": DRAFT7, "$id": "https://example.test/other/entry", "definitions": {
+                "d": {"type": "string"}, "unused": {"$ref": "live.json"}}, **obj({"x": {"$ref": "#/definitions/d"}})}
+            root.write_text(json.dumps(schema))
+            subprocess.run(args, cwd=work, capture_output=True, check=True, timeout=30)
+            outputs = [work / "model.hpp", work / "model.d"]
+            before = [p.read_bytes() for p in outputs]
+            self.assertNotIn(b"live.json", before[1])
+            schema["properties"]["x"]["$ref"] = "live.json"
+            root.write_text(json.dumps(schema))
+            result = subprocess.run(args, cwd=work, text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(str(root) + "#/properties/x/$ref:", result.stderr)
+            self.assertEqual([p.read_bytes() for p in outputs], before)
 
     def test_draft7_dialect_specific_formats_are_annotation_only(self):
         for fmt, default in [("email", "test(comment)@example.org"), ("hostname", "3.example")]:

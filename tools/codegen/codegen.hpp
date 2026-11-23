@@ -12,7 +12,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include "documents.hpp"
+#include "draft7.hpp"
 
 namespace cpp_yyjson_codegen
 {
@@ -526,7 +526,8 @@ namespace cpp_yyjson_codegen
                                 join(alts) + ">;\n\n";
             }
 
-            void structure(const object& s, const std::string& name, unsigned depth)
+            void structure(const object& s, const std::string& name, unsigned depth,
+                           const draft7_resource* draft7 = nullptr)
             {
                 if (depth > 100) throw schema_error(s.path, "schema nesting exceeds 100 levels");
                 s.allow({"type", "properties", "required", "additionalProperties", "title", "description",
@@ -583,6 +584,7 @@ namespace cpp_yyjson_codegen
                     {
                         const auto member = unique_name(key, used);
                         auto prop = schema_at(val, properties.at(key), language);
+                        if (draft7) prop = draft7->property(std::move(prop), opts.assert_formats);
                         bool needed = required.erase(key) > 0;
                         bool keep = presence.erase(key) > 0 || presence_objects.contains(s.path);
                         settings access;
@@ -698,46 +700,22 @@ namespace cpp_yyjson_codegen
                 }
             }
 
-            void prepare_draft7(object& root)
+            void draft7_structure(object& root, const std::string& name)
             {
-                root.allow({"$schema", "$id", "type", "properties", "required", "additionalProperties", "title",
+                root.allow({"$id", "definitions", "type", "properties", "required", "additionalProperties", "title",
                             "description"});
                 if (!plain_object(root))
                     throw schema_error(root.get("type") ? root.at("type") : root.path,
                                        "expected a draft-07 object schema");
-                if (const auto* id = root.get("$id"))
+                const draft7_resource resource(root);
+                if (root.members.erase("$id"))
                 {
-                    const auto text = id->as_string();
-                    if (!text || !yyjson::detail::formats::uri(*text) ||
-                        (text->find('#') != text->npos && text->find('#') + 1 != text->size()))
-                        throw schema_error(root.at("$id"), "expected an absolute URI without a nonempty fragment");
                     for (const auto op : {"schema-read", "schema-write"})
                         warn(root.at("$id"), "metadata-loss", op, "the regenerated schema omits the draft-07 URI");
-                    root.members.erase("$id");
                 }
-                if (const auto* props = root.get("properties"))
-                {
-                    const object fields(*props, root.at("properties"));
-                    for (const auto& [key, val] : fields.members)
-                    {
-                        const object field(val, fields.at(key));
-                        field.allow({"type", "title", "description", "default", "enum", "examples", "format", "minimum",
-                                     "maximum", "exclusiveMinimum", "exclusiveMaximum"});
-                        const auto* type = field.get("type");
-                        const auto kind = type ? type->as_string() : std::nullopt;
-                        if (kind != "string" && kind != "boolean" && kind != "integer" && kind != "null")
-                            throw schema_error(type ? field.at("type") : field.path,
-                                               "expected a scalar draft-07 property type");
-                        if (const auto* fmt = field.get("format"); opts.assert_formats && fmt)
-                        {
-                            static const auto formats = split_names(
-                                "date-time date time ipv4 ipv6 uri uri-reference "
-                                "uri-template json-pointer relative-json-pointer");
-                            if (!fmt->as_string() || !formats.contains(*fmt->as_string()))
-                                throw schema_error(field.at("format"), "unsupported asserted draft-07 format");
-                        }
-                    }
-                }
+                root.members.erase("definitions");
+                forwards += "struct " + name + ";\n";
+                structure(root, name, 0, &resource);
             }
 
             void json_schema(object root)
@@ -745,12 +723,13 @@ namespace cpp_yyjson_codegen
                 if (root.get("openapi") && root.get("info") &&
                     (root.get("paths") || root.get("components") || root.get("webhooks")))
                     throw schema_error(root.path, "OpenAPI documents require --input=openapi");
+                bool draft7 = false;
                 if (const auto* d = root.get("$schema"))
                 {
                     const auto dialect_uri = d->as_string();
                     if (dialect_uri == "http://json-schema.org/draft-07/schema#" ||
                         dialect_uri == "http://json-schema.org/draft-07/schema")
-                        prepare_draft7(root);
+                        draft7 = true;
                     else if (dialect_uri != "https://json-schema.org/draft/2020-12/schema")
                         throw schema_error(root.at("$schema"), "expected JSON Schema 2020-12 or draft-07");
                     root.members.erase("$schema");
@@ -765,6 +744,7 @@ namespace cpp_yyjson_codegen
                 else if (!identifier(name, opts.ns.empty()))
                     throw schema_error(root.path, "invalid C++ root name");
                 names.insert(name);
+                if (draft7) return draft7_structure(root, name);
                 if (const auto* defs = root.get("$defs"))
                 {
                     const object definitions(*defs, root.at("$defs"));
