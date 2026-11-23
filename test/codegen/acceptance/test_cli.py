@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -688,6 +689,88 @@ class GeneratorCLI(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("from_b", result.stdout.split("struct Item\n", 1)[1].split("};", 1)[0])
             self.assertIn("from_a", result.stdout.split("struct Item_2\n", 1)[1].split("};", 1)[0])
+
+    def test_external_definition_lookup(self):
+        flag = {"type": "boolean"}
+        with self.temporary_directory() as directory:
+            work = Path(directory).resolve()
+            ext = str(work / "ext.json")
+
+            def generate(document, root, *options):
+                (work / "ext.json").write_text(document if isinstance(document, str) else json.dumps(document))
+                (work / "root.json").write_text(json.dumps(root))
+                return subprocess.run([self.exe, "root.json", *options], cwd=work, text=True,
+                                      capture_output=True, timeout=30)
+
+            def declaration(header, field):
+                type_name = re.search(r"::(\w+)>? " + field + r"\{", header).group(1)
+                return type_name, header.split("struct " + type_name + "\n", 1)[1].split("};", 1)[0]
+
+            definitions = {"a/b": obj({"slash": flag}), "a~b": obj({"tilde": flag}), "A": obj({"plain": flag}),
+                           "": obj({"empty": flag})}
+            expected = {"s": ("a_b", "slash"), "t": ("a_b_2", "tilde"), "u": ("A", "plain"),
+                        "e": ("value_2", "empty")}
+            for api, prefix in ((False, "/$defs/"), (False, "/%24defs/"), (True, "/components/schemas/")):
+                with self.subTest(prefix=prefix):
+                    refs = {"s": "a~1b", "t": "a~0b", "u": "%41", "e": ""}
+                    root = obj({k: {"$ref": "ext.json#" + prefix + v} for k, v in refs.items()})
+                    if api:
+                        result = generate(openapi("3.1.1", definitions), openapi("3.1.1", {"Root": root}),
+                                          "--input=openapi")
+                    else:
+                        result = generate({"$defs": definitions}, {"$schema": DIALECT, **root})
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    for field, (type_name, member) in expected.items():
+                        found, body = declaration(result.stdout, field)
+                        self.assertEqual(found, type_name, field)
+                        self.assertIn(member, body, field)
+
+            whole = {"$schema": DIALECT, **obj({"whole": flag}), "$defs": []}
+            unresolved = "/$ref: unsupported or unresolved reference to " + ext
+            failures = [
+                (None, {"$defs": definitions}, {"x": "ext.json#/$defs/a/b"}, "/x" + unresolved + "#/$defs/a/b"),
+                (None, {"$defs": definitions}, {"a": "ext.json#/$defs/A", "m": "ext.json#/$defs/Missing"},
+                 "/m" + unresolved + "#/$defs/Missing"),
+                (None, '{"$defs": {"A": ' + json.dumps(obj({})) + ', "B": {}, "B": {}}}', {"a": "ext.json#/$defs/A"},
+                 ext + "#/$defs/B: duplicate key"),
+                (None, whole, {"w": "ext.json", "x": "ext.json#/$defs/X"}, ext + "#/$defs: expected an object"),
+                ("3.1.1", openapi("3.1.1", definitions), {"w": "ext.json"}, "/w" + unresolved + "#\n"),
+                ("3.0.3", {"$defs": definitions}, {"w": "ext.json#/$defs/A"}, "/w" + unresolved + "#/$defs/A"),
+            ]
+            for version, document, refs, message in failures:
+                with self.subTest(message=message):
+                    root = obj({k: {"$ref": v} for k, v in refs.items()})
+                    if version:
+                        result = generate(document, openapi(version, {"Root": root}), "--input=openapi")
+                    else:
+                        result = generate(document, {"$schema": DIALECT, **root})
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertIn(message, result.stderr)
+            result = generate(whole, {"$schema": DIALECT, **obj({"w": {"$ref": "ext.json"}})})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            found, body = declaration(result.stdout, "w")
+            self.assertEqual(found, "ext")
+            self.assertIn("whole", body)
+
+    def test_external_definitions_scale_linearly(self):
+        count = 10000
+        leaf = obj({"v": {"type": "boolean"}})
+        for api, base in ((False, "#/$defs/"), (True, "#/components/schemas/")):
+            with self.subTest(openapi=api), self.temporary_directory() as directory:
+                work = Path(directory).resolve()
+                schemas = {f"D{i}": leaf for i in range(count)}
+                schemas["Root"] = obj({f"p{i}": {"$ref": f"{base}D{i}"} for i in range(count)})
+                if api:
+                    entry = {"Entry": {"$ref": "ext.json" + base + "Root"}}
+                    ext, root = openapi("3.1.1", schemas), openapi("3.1.1", entry)
+                else:
+                    ext, root = {"$defs": schemas}, {"$schema": DIALECT, "$ref": "ext.json#/$defs/Root"}
+                (work / "ext.json").write_text(json.dumps(ext))
+                (work / "root.json").write_text(json.dumps(root))
+                args = [self.exe, "root.json", "--cpp26", *(["--input=openapi"] if api else [])]
+                result = subprocess.run(args, cwd=work, text=True, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f" D{count - 1}\n{{", result.stdout)
 
     def test_openapi_dialects_and_references(self):
         node = {"$ref": "#/components/schemas/B"}

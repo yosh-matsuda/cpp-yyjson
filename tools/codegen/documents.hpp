@@ -40,6 +40,9 @@ namespace cpp_yyjson_codegen::detail
         std::map<fs::path, std::string> identities;
         std::map<std::string, yyjson::reader::value> external;
         std::set<fs::path> inputs;
+        // Built on the first lookup into a document, so later lookups do not rebuild its definitions object.
+        // The values borrow from `external`, and `select` validates only the definition that it returns.
+        std::map<std::pair<std::string, dialect>, std::map<std::string, std::pair<std::string, value>>> indexes;
         const std::string entry_name;
         fs::path entry_file;
 
@@ -105,7 +108,7 @@ namespace cpp_yyjson_codegen::detail
 
         object external_root(const std::string& name) const { return object(external.at(name), {name, ""}); }
 
-        std::pair<object, std::string> select(const location& where, dialect language, const location& site) const
+        std::pair<object, std::string> select(const location& where, dialect language, const location& site)
         {
             auto root = external_root(where.document);
             if (root.get("$id")) throw schema_error(root.at("$id"), "reference rebasing with $id is not supported");
@@ -131,14 +134,22 @@ namespace cpp_yyjson_codegen::detail
                 }
                 return {std::move(s), fs::path(where.document).stem().string()};
             }
-            if (api && root.get("components")) root = object(*root.get("components"), root.at("components"));
-            const auto key = api ? "schemas" : "$defs";
-            if ((api || language != dialect::openapi30) && root.get(key))
+            auto index = indexes.find({where.document, language});
+            if (index == indexes.end())
             {
-                const object definitions(*root.get(key), root.at(key));
-                for (const auto& [name, val] : definitions.members)
-                    if (definitions.at(name) == where) return {schema_at(val, where, language), name};
+                if (api && root.get("components")) root = object(*root.get("components"), root.at("components"));
+                const auto key = api ? "schemas" : "$defs";
+                std::map<std::string, std::pair<std::string, value>> pointers;
+                if ((api || language != dialect::openapi30) && root.get(key))
+                {
+                    const object definitions(*root.get(key), root.at(key));
+                    for (const auto& [name, val] : definitions.members)
+                        pointers.emplace(definitions.at(name).pointer, std::pair{name, val});
+                }
+                index = indexes.emplace(std::pair{where.document, language}, std::move(pointers)).first;
             }
+            if (const auto it = index->second.find(where.pointer); it != index->second.end())
+                return {schema_at(it->second.second, where, language), it->second.first};
             throw schema_error(site, "unsupported or unresolved reference to " + where.text());
         }
     };
