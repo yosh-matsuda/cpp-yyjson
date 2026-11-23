@@ -88,6 +88,9 @@ def compare_schema(case, generated, model, operation, validator):
                 node.pop("additionalProperties", None)
             if "dependentRequired" in node:
                 node["dependentRequired"] = {k: sorted(v) for k, v in node["dependentRequired"].items()}
+            for key in ("minItems", "maxItems"):
+                if isinstance(node.get(key), float) and node[key].is_integer():
+                    node[key] = int(node[key])
 
         if a.get("type") == "integer" or (isinstance(a.get("type"), list) and "integer" in a["type"]):
             for k, limit in (("minimum", -(2**63)), ("maximum", 2**63 - 1)):

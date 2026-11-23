@@ -144,6 +144,12 @@ int main(int argc, char** argv)
             }
 #elif defined(ENTRYPOINT)
             if (!arg.empty()) value.entrypoint = arg;
+#elif defined(TEXTURES)
+            if (arg == "one") value.textures = {"oak"};
+            if (arg == "three") value.textures = {"oak", "oak", "pine"};
+#elif defined(GLOBS)
+            if (arg == "empty") value.excludeFiles.emplace();
+            if (arg == "hide") value.gitignore = "hide";
 #elif defined(ADDRESS)
             value.ip = arg == "valid" ? "192.0.2.1" : "bad";
 #elif defined(UNION_ASSIGN)

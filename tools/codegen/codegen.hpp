@@ -144,6 +144,7 @@ namespace cpp_yyjson_codegen
             };
             std::map<location, target> targets;
             std::string forwards;
+            bool uses_vector = false;
 
             std::string qualified(const std::string& name) const
             {
@@ -527,6 +528,38 @@ namespace cpp_yyjson_codegen
                                 join(alts) + ">;\n\n";
             }
 
+            field string_array(const object& s, bool required)
+            {
+                s.allow({"type", "items", "title", "description", "minItems", "maxItems"});
+                const auto* items = s.get("items");
+                if (!items) throw schema_error(s.at("type"), "draft-07 arrays require string items");
+                const object element(*items, s.at("items"));
+                element.allow({"type"});
+                const auto* type = element.get("type");
+                if (!type || type->as_string() != "string")
+                    throw schema_error(type ? element.at("type") : element.path, "expected string items");
+
+                field f;
+                f.type = "::std::vector<::std::string>";
+                uses_vector = true;
+                metadata(s, f.annotations);
+                std::int64_t minimum = 0;
+                for (const std::string_view key : {"minItems", "maxItems"})
+                    if (const auto* v = s.get(key))
+                    {
+                        const auto n = integer(*v);
+                        if (n.kind != parsed_integer::fits || !std::in_range<std::uint32_t>(n.number))
+                            throw schema_error(s.at(key), "expected an integer from 0 to 4294967295");
+                        if (key == "minItems") minimum = n.number;
+                        if (n.number < minimum) throw schema_error(s.at(key), "empty array length interval");
+                        f.annotations.push_back(std::string("::yyjson::") +
+                                                (key == "minItems" ? "min_items" : "max_items") + "(" +
+                                                int_literal(n.number) + ")");
+                    }
+                set_presence(f, s, required, false, std::nullopt, true);
+                return f;
+            }
+
             void structure(const object& s, const std::string& name, unsigned depth,
                            const draft7_registry* draft7 = nullptr)
             {
@@ -617,7 +650,9 @@ namespace cpp_yyjson_codegen
                                                  "the regenerated schema omits the explicit false annotation");
                                     prop.members.erase(std::string(k));
                                 }
-                        auto f = property(prop, name + "_" + member, needed, keep, depth);
+                        auto f = draft7 && prop.get("type")->as_string() == "array"
+                                     ? string_array(prop, needed)
+                                     : property(prop, name + "_" + member, needed, keep, depth);
                         f.annotations.insert(f.annotations.end(), access.begin(), access.end());
                         if (member != key) f.annotations.push_back("::yyjson::rename(" + literal(key) + ")");
                         f.name = member;
@@ -833,7 +868,9 @@ namespace cpp_yyjson_codegen
                     json_schema(object(schema, sources.entry()));
                 std::string header =
                     "#pragma once\n#include <cstdint>\n#include <map>\n#include <optional>\n#include <string>\n"
-                    "#include <string_view>\n#include <cpp_yyjson.hpp>\n\n";
+                    "#include <string_view>\n";
+                if (uses_vector) header += "#include <vector>\n";
+                header += "#include <cpp_yyjson.hpp>\n\n";
                 if (opts.cpp26)
                     header +=
                         "#if !FIELD_RFL_ANNOTATIONS\n#error \"this header requires C++26 annotations\"\n#endif\n\n";

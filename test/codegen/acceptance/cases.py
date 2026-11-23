@@ -104,6 +104,14 @@ def cases(*, legacy=False):
 
 
 def generator_cases():
+    bounded = {"$schema": DRAFT7, "definitions": {"Names": {
+        "type": "array", "items": {"type": "string"}, "minItems": 1.0, "maxItems": 2}},
+        **obj({"textures": {"$ref": "#/definitions/Names", "maxItems": 0}}, "textures")}
+    yield Case("draft7-string-array-bounds", bounded, bounded,
+               [({}, False), ({"textures": []}, False), ({"textures": ["oak", "oak"]}, True),
+                ({"textures": ["oak", "oak", "pine"]}, False), ({"textures": [1]}, False)],
+               writes=[("", REJECT), ("one", {"textures": ["oak"]}), ("three", REJECT)],
+               probe="TEXTURES", preserve=True)
     retrieval = "https://example.test/retrieval/"
     canonical = "https://example.test/canonical/"
     pointer = "#/definitions/Count"

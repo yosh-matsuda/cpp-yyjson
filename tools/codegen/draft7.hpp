@@ -143,20 +143,21 @@ namespace cpp_yyjson_codegen::detail
                 }
                 const auto pointer = hash == text->npos ? "" : decode_ref(text->substr(hash + 1), site, false);
                 if (!pointer.starts_with('/'))
-                    throw schema_error(site, "expected a JSON Pointer to a scalar definition");
+                    throw schema_error(site, "expected a JSON Pointer to a property definition");
                 const auto it = current->definitions.find(pointer);
                 if (it == current->definitions.end()) throw schema_error(site, "expected a pointer to a definition");
                 if (!seen.emplace(current->base, pointer).second)
-                    throw schema_error(site, "cyclic draft-07 scalar reference");
+                    throw schema_error(site, "cyclic draft-07 property reference");
                 if (seen.size() > 100) throw schema_error(site, "reference chain exceeds 100 levels");
                 const location target{current->document, pointer};
-                if (!it->second.is_object()) throw schema_error(target, "expected a scalar draft-07 property schema");
+                if (!it->second.is_object()) throw schema_error(target, "expected a draft-07 property schema object");
                 field = object(it->second, target);
             }
-            field.allow({"type", "title", "description", "default", "enum", "examples", "format", "minimum", "maximum",
-                         "exclusiveMinimum", "exclusiveMaximum"});
             const auto* type = field.get("type");
             const auto kind = type ? type->as_string() : std::nullopt;
+            if (kind == "array") return field;
+            field.allow({"type", "title", "description", "default", "enum", "examples", "format", "minimum", "maximum",
+                         "exclusiveMinimum", "exclusiveMaximum"});
             if (kind != "string" && kind != "boolean" && kind != "integer" && kind != "null")
                 throw schema_error(type ? field.at("type") : field.path, "expected a scalar draft-07 property type");
             if (const auto* fmt = field.get("format"); assert_formats && fmt)

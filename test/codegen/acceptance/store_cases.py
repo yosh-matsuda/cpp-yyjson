@@ -28,3 +28,21 @@ def store_cases(root):
                 ({"entrypoint": None}, False), ({"entrypoint": 12}, False), ({"extra": 1}, False)],
                writes=[("", {}), ("main:app", {"entrypoint": "main:app"})],
                probe="ENTRYPOINT", preserve=True, source_bytes=api)
+    particle = pinned(schemas / "minecraft-particle.json",
+                      "a2dc06448161a7e0464cea8af8bc47e24087edd5f1c5ae344af9a7e3ad36df1e")
+    example = pinned(root / "src/test/minecraft-particle/default.json",
+                     "7df65db8330efe4e4106f98f01269a81d5e264a2fc020f49d2e9ad502e1c3c89")
+    schema = json.loads(particle)
+    yield Case("minecraft-particle", schema, schema,
+               [({}, False), (json.loads(example), True), ({"textures": []}, True),
+                ({"textures": ["oak"], "extra": 1}, True), ({"textures": None}, False),
+                ({"textures": "oak"}, False), ({"textures": ["oak", 1]}, False), ({"textures": [None]}, False)],
+               writes=[("", {"textures": []}), ("one", {"textures": ["oak"]})],
+               probe="TEXTURES", preserve=True, source_bytes=particle)
+    vsls = pinned(schemas / "vsls.json", "c4f4701d3648f6a09ba58ca3c6bcfc66a1677991fa5a4d6e57e7c24983058763")
+    schema = json.loads(vsls)
+    yield Case("vsls", schema, schema,
+               [({}, True), ({"excludeFiles": []}, True), ({"hideFiles": ["*.key"]}, True),
+                ({"excludeFiles": None}, False), ({"hideFiles": [None]}, False), ({"gitignore": "bogus"}, False)],
+               writes=[("", {}), ("empty", {"excludeFiles": []}), ("hide", {"gitignore": "hide"})],
+               probe="GLOBS", preserve=True, source_bytes=vsls)

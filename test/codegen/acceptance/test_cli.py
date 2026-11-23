@@ -293,6 +293,28 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertIn("<stdin>#" + pointer + ":", result.stderr)
                 self.assertEqual(result.stdout, "")
 
+    def test_string_array_boundaries(self):
+        array = {"type": "array", "items": {"type": "string"}}
+        for extra, pointer in [
+            ({"items": [{"type": "string"}]}, "/items"), ({"items": True}, "/items"),
+            ({"items": {"type": "integer"}}, "/items/type"), ({"items": {"$ref": "#/definitions/S"}}, "/items/$ref"),
+            ({"items": {"type": "string", "minLength": 1}}, "/items/minLength"),
+            ({"default": []}, "/default"), ({"enum": [["a"]]}, "/enum"), ({"uniqueItems": True}, "/uniqueItems"),
+            ({"minItems": -1}, "/minItems"), ({"minItems": 0.1}, "/minItems"),
+            ({"maxItems": 2**32}, "/maxItems"), ({"minItems": 2, "maxItems": 1}, "/maxItems"),
+        ]:
+            with self.subTest(extra=extra):
+                result = self.invoke({"$schema": DRAFT7, **obj({"x": {**array, **extra}})})
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("<stdin>#/properties/x" + pointer + ":", result.stderr)
+                self.assertEqual(result.stdout, "")
+        schema = obj({"x": array})
+        for entry, opts, path in [(schema, [], ""), (openapi("3.1.1", {"Root": schema}), ["--input=openapi"],
+                                                     "/components/schemas/Root")]:
+            result = self.invoke(entry, *opts)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("<stdin>#" + path + "/properties/x/type:", result.stderr)
+
     def test_external_identity_and_dialect(self):
         with self.temporary_directory() as directory:
             work = Path(directory).resolve()
