@@ -10,6 +10,8 @@ def token(name):
 
 def pointed(root, path):
     node = root
+    if not path:
+        return node
     for key in path[1:].split("/"):
         node = node[int(key)] if isinstance(node, list) else node[key.replace("~1", "/").replace("~0", "~")]
     return node
@@ -61,7 +63,7 @@ def resolve(node, root, path, resources=None, context=None):
                     raise ValueError(f"{path}: conflicting {key} annotations")
                 annotations[key] = node[key]
         ref = node["$ref"]
-        if not ref.startswith("#/") or ref in seen:
+        if not (ref == "#" or ref.startswith("#/")) or ref in seen:
             raise ValueError(f"{path}: unsupported or cyclic reference {ref}")
         seen.add(ref)
         path = ref[1:]
@@ -71,6 +73,44 @@ def resolve(node, root, path, resources=None, context=None):
     return node, path, annotations, (owner, document, base)
 
 
+BOUNDS = {"minimum": max, "minItems": max, "minLength": max, "maximum": min, "maxItems": min, "maxLength": min}
+
+
+def conjoin(x, y, path):
+    """Both schemas hold. Bounds and enums intersect; any other shared keyword must agree."""
+    out = dict(x)
+    for key, value in y.items():
+        if key not in out:
+            out[key] = value
+        elif key in BOUNDS:
+            out[key] = BOUNDS[key](out[key], value)
+        elif key == "enum":
+            out[key] = [v for v in out[key] if any(dump(v) == dump(w) for w in value)]
+        elif key == "items":
+            out[key] = conjoin(out[key], value, path + "/items")
+        elif dump(out[key]) != dump(value):
+            raise ValueError(f"{path}/{key}: conflicting constraints {out[key]} and {value}")
+    return out
+
+
+def dump(value):
+    return json.dumps(value, sort_keys=True)
+
+
+def nullable_form(b, generated, path):
+    """Rewrite anyOf [X, {"type": "null"}] with siblings into the single schema of X that also admits null."""
+    alts = b["anyOf"]
+    if len(alts) != 2 or {"type": "null"} not in alts:
+        return b
+    branch, _, annotations, _ = resolve(alts[0] if alts[1] == {"type": "null"} else alts[1], generated, "")
+    if not isinstance(branch.get("type"), str):
+        raise ValueError(f"{path}: expected one type beside null")
+    branch = {key: value for key, value in branch.items() if key not in ("$defs", "$schema")}
+    merged = conjoin({**branch, **annotations}, {k: v for k, v in b.items() if k != "anyOf"}, path)
+    merged["type"] = [branch["type"], "null"]
+    return merged
+
+
 def compare_schema(case, generated, model, operation, validator):
     source = case.oracle
     root_path = "/components/schemas/Root" if "openapi" in case.document else ""
@@ -78,13 +118,15 @@ def compare_schema(case, generated, model, operation, validator):
     warnings = set()
     errors = []
 
-    def visit(left, right, path, required=False, context=None):
+    def visit(left, right, path, required=False, context=None, element=False):
+        referenced = isinstance(left, dict) and "$ref" in left
         left, path, left_annotations, context = resolve(left, source, path, case.resources, context)
         property_path = path
         if root_path:
             path = resolve_openapi_path(case.document, path)
+            referenced |= path != property_path
         right, _, right_annotations, _ = resolve(right, generated, "")
-        pair = (id(left), context[1], context[2], id(right), required, json.dumps(left_annotations),
+        pair = (id(left), context[1], context[2], id(right), required, element, json.dumps(left_annotations),
                 json.dumps(right_annotations))
         if pair in visited:
             return
@@ -93,6 +135,8 @@ def compare_schema(case, generated, model, operation, validator):
             raise ValueError(f"{path}: expected a schema object")
         a = {**left, **left_annotations}
         b = {**right, **right_annotations}
+        if "anyOf" in b and "anyOf" not in a and isinstance(a.get("type"), list) and "null" in a["type"]:
+            b = nullable_form(b, generated, path)
         if path == "" and a.get("$schema") in (DRAFT7, DRAFT7 + "#"):
             a.pop("definitions", None)
         if path == "" and a.get("$schema") in (DRAFT7, DRAFT7 + "#") and "$id" in a:
@@ -144,6 +188,14 @@ def compare_schema(case, generated, model, operation, validator):
             elif model != "write" and not valid and fits and not required and not presence:
                 errors.append(default_path + ": regenerated an invalid sentinel")
 
+        # An inline scalar or array element, or one behind a draft-07 reference, has no member for its annotations.
+        draft7 = source.get("$schema") in (DRAFT7, DRAFT7 + "#")
+        kinds = a.get("type") if isinstance(a.get("type"), list) else [a.get("type")]
+        if element and "object" not in kinds and (not referenced or draft7):
+            for key in ("title", "description", "examples"):
+                if key in a and key not in b:
+                    warnings.add((path + "/" + key, "metadata-loss", operation))
+                    a.pop(key)
         for key in ("readOnly", "writeOnly"):
             if key in a and key not in b:
                 location = property_path if root_path and key in pointed(case.document, property_path) else path
@@ -154,6 +206,12 @@ def compare_schema(case, generated, model, operation, validator):
             errors.append(path + "/properties: different keys")
         for key in sorted(props.keys() & actual.keys()):
             visit(props[key], actual[key], path + "/properties/" + token(key), key in a.get("required", []), context)
+        if "items" in a or "items" in b:
+            items, other = a.pop("items", None), b.pop("items", None)
+            if not isinstance(items, dict) or not isinstance(other, dict):
+                errors.append(path + "/items: expected an item schema on both sides")
+            else:
+                visit(items, other, path + "/items", True, context, True)
         for keyword in ("anyOf", "oneOf"):
             if keyword not in a and keyword not in b:
                 continue

@@ -157,6 +157,7 @@ def generator_cases():
                writes=[("", {}), ("service", {"entrypoint": "service"}), ("bad", REJECT)],
                probe="ENTRYPOINT", preserve=True)
     yield from draft7_object_cases()
+    yield from array_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -266,6 +267,124 @@ def generator_cases():
     yield schema_case("draft7-ipv4-assertion", {"$schema": DRAFT7, **obj({"ip": {"type": "string", "format": "ipv4"}}, "ip")},
                       [({"ip": "192.0.2.1"}, True), ({"ip": "bad"}, False)], assert_formats=True, probe="ADDRESS",
                       writes=[("valid", {"ip": "192.0.2.1"}), ("invalid", REJECT)])
+
+
+def array_cases():
+    digit = {"type": "integer", "minimum": 0, "maximum": 9}
+    schema = obj({"counts": {"type": "array", "minItems": 1, "items": digit},
+                  "tags": {"type": ["array", "null"], "items": {"type": "string", "enum": ["a", "b"]}}}, "counts")
+    one = {"counts": [1]}
+    yield schema_case("array-scalars", schema,
+                      [({}, False), ({"counts": []}, False), ({"counts": [0, 9]}, True), ({"counts": [10]}, False),
+                       ({"counts": ["1"]}, False), ({"counts": [None]}, False), ({"counts": None}, False),
+                       ({**one, "tags": None}, True), ({**one, "tags": []}, True), ({**one, "tags": ["a", "b"]}, True),
+                       ({**one, "tags": ["c"]}, False), ({**one, "tags": [None]}, False)],
+                      probe="ARRAY_SCALARS", preserve=True,
+                      writes=[("", REJECT), ("three", {"counts": [3]}), ("negative", REJECT), ("c", REJECT),
+                              ("null", {**one, "tags": None}), ("empty", {**one, "tags": []})])
+
+    row = obj({"id": digit, "label": {"type": "string"}}, "id")
+    leaf = obj({"n": digit}, "n")
+    schema = {"$defs": {"Leaf": leaf}, **obj({
+        "children": {"type": "array", "items": {"$ref": "#"}},
+        "leaves": {"type": "array", "items": {"$ref": "#/$defs/Leaf"}},
+        "open": {"type": "array", "items": {"type": "object", "properties": {"k": {"type": "boolean"}}}},
+        "rows": {"type": "array", "items": row}}, "children")}
+    empty = {"children": []}
+    yield schema_case("array-objects", schema,
+                      [({}, False), (empty, True), ({"children": [{"children": [{"children": []}]}]}, True),
+                       ({"children": [{}]}, False), ({"children": [None]}, False),
+                       ({**empty, "rows": [{"id": 1}]}, True), ({**empty, "rows": [{"label": "x"}]}, False),
+                       ({**empty, "rows": [{"id": 1, "x": 1}]}, False), ({**empty, "rows": [None]}, False),
+                       ({**empty, "open": [{"k": True, "z": [1]}]}, True), ({**empty, "open": [{"k": 1}]}, False),
+                       ({**empty, "leaves": [{"n": 3}]}, True), ({**empty, "leaves": [{"n": 10}]}, False)],
+                      probe="ARRAY_OBJECTS", preserve=True,
+                      writes=[("", empty), ("tree", {"children": [{"children": [{"children": []}]}]}),
+                              ("row", {**empty, "rows": [{"id": 1}]}), ("bad-row", REJECT),
+                              ("leaf", {**empty, "leaves": [{"n": 3}]}), ("bad-leaf", REJECT)])
+
+    grid = {"type": "array", "items": {"type": "array", "items": digit, "maxItems": 2}}
+    yield schema_case("array-nested", obj({"grid": grid}, "grid"),
+                      [({"grid": []}, True), ({"grid": [[1, 2]]}, True), ({"grid": [[]]}, True),
+                       ({"grid": [[1, 2, 3]]}, False), ({"grid": [[10]]}, False), ({"grid": [None]}, False)],
+                      probe="ARRAY_NESTED", preserve=True,
+                      writes=[("", {"grid": []}), ("pair", {"grid": [[1, 2]]}), ("three", REJECT), ("ten", REJECT)])
+
+    box = obj({"k": {"type": "boolean"}}, "k")
+    maybe = {"type": "object", "properties": {"k": {"type": "boolean"}}, "additionalProperties": False}
+    source = obj({"list": {"type": "array", "nullable": True, "minItems": 1,
+                           "items": {**digit, "nullable": True}},
+                  "boxes": {"type": "array", "items": {"$ref": "#/components/schemas/Box"}},
+                  "maybe": {"type": "array", "items": {**maybe, "nullable": True}}}, "list")
+    oracle = obj({"list": {"type": ["array", "null"], "minItems": 1, "items": {**digit, "type": ["integer", "null"]}},
+                  "boxes": {"type": "array", "items": box},
+                  "maybe": {"type": "array", "items": {**maybe, "type": ["object", "null"]}}}, "list")
+    null = {"list": None}
+    yield Case("openapi30-nullable-arrays", openapi("3.0.3", {"Root": source, "Box": box}), oracle,
+               [({}, False), (null, True), ({"list": []}, False), ({"list": [None, 0]}, True), ({"list": [10]}, False),
+                ({**null, "boxes": [{"k": True}]}, True), ({**null, "boxes": [None]}, False),
+                ({**null, "boxes": [{}]}, False), ({**null, "maybe": [None, {"k": False}]}, True),
+                ({**null, "maybe": [{"k": 1}]}, False)],
+               probe="NULLABLE_ARRAYS", preserve=True,
+               writes=[("", null), ("items", {"list": [None, 0]}), ("ten", REJECT), ("empty", REJECT),
+                       ("box", {**null, "boxes": [{"k": True}]}), ("maybe", {**null, "maybe": [None]})])
+
+    schema = obj({"id": {"type": "array", "readOnly": True, "items": digit}}, "id")
+    pointer = "/components/schemas/Root/properties/id/readOnly"
+    yield Case("openapi30-array-role", openapi("3.0.3", {"Root": schema}), obj(schema["properties"]),
+               [({}, True), ({"id": [8]}, True), ({"id": None}, False), ({"id": [10]}, False)],
+               role="response", probe="ARRAY_ROLE", writes=[("", {}), ("id", {"id": [8]})],
+               warnings=((pointer, "accepts-invalid", "read:response"),
+                         (pointer, "output-unchecked", "write:response")))
+
+    tags = {"type": "array", "items": {"type": "string", "enum": ["a", "b"]}, "maxItems": 2}
+    yield Case("openapi31-array-component",
+               openapi("3.1.1", {"Tags": tags, "Root": obj({"tags": {"$ref": "#/components/schemas/Tags"}}, "tags")}),
+               obj({"tags": tags}, "tags"),
+               [({}, False), ({"tags": []}, True), ({"tags": ["a", "b"]}, True), ({"tags": ["a", "b", "a"]}, False),
+                ({"tags": ["c"]}, False), ({"tags": None}, False)],
+               probe="ARRAY_COMPONENT", preserve=True,
+               writes=[("", {"tags": []}), ("ab", {"tags": ["a", "b"]}), ("c", REJECT)])
+
+    schema = {"$schema": DRAFT7, "definitions": {"Box": box, "Digit": digit}, **obj({
+        "boxes": {"type": "array", "items": {"$ref": "#/definitions/Box"}},
+        "other": {"type": "array", "items": {"$ref": "#/definitions/Box"}},
+        "digits": {"type": "array", "items": {"$ref": "#/definitions/Digit"}},
+        "grid": grid, "ips": {"type": "array", "items": {"type": "string", "format": "ipv4"}}})}
+    yield Case("draft7-arrays", schema, schema,
+               [({}, True), ({"boxes": [{"k": True}]}, True), ({"boxes": [None]}, False), ({"boxes": [{}]}, False),
+                ({"digits": [9]}, True), ({"digits": [10]}, False), ({"grid": [[1, 2, 3]]}, False),
+                ({"ips": ["192.0.2.1"]}, True), ({"ips": ["bad"]}, False)],
+               probe="DRAFT7_ARRAYS", preserve=True, assert_formats=True,
+               writes=[("", {}), ("box", {"boxes": [{"k": True}]}), ("digit", REJECT), ("ip", REJECT)])
+
+    # An element object that a oneOf reaches keeps its keys, whether its own component comes before Root or after.
+    item = obj({"a": {"type": "boolean", "default": False}})
+    other = obj({"list": {"type": "array", "items": obj({"b": {"type": "boolean"}})}}, "list")
+    for name in ("Item", "Zitem"):
+        root = {"oneOf": [obj({"list": {"type": "array", "items": {"$ref": "#/components/schemas/" + name}}}, "list"),
+                          other]}
+        yield Case("openapi-array-keep-" + name.lower(), openapi("3.1.1", {name: item, "Root": root}),
+                   {"oneOf": [obj({"list": {"type": "array", "items": item}}, "list"), other]},
+                   [({"list": [{"a": False}]}, True), ({"list": [{}]}, False), ({"list": [{"b": True}]}, True)],
+                   probe="ARRAY_KEEP", preserve=True,
+                   presence_defaults=("/components/schemas/" + name + "/properties/a/default",),
+                   writes=[("unset", REJECT), ("explicit", {"list": [{"a": False}]})])
+    plain = obj({"plain": {"type": "array", "items": obj({"c": {"type": "boolean", "default": False}})}})
+    yield schema_case("array-element-default", plain,
+                      [({}, True), ({"plain": [{}]}, True), ({"plain": [{"c": True}]}, True),
+                       ({"plain": [{"c": 1}]}, False)],
+                      probe="ARRAY_DEFAULT", preserve=True, fields=[({"plain": [{}]}, False)],
+                      writes=[("", {}), ("c", {"plain": [{"c": False}]})])
+
+    element = {"type": "string", "title": "Tag", "description": "One tag", "examples": ["a"], "default": "a"}
+    schema = obj({"tags": {"type": "array", "title": "Tags", "items": element}})
+    yield schema_case("array-element-metadata", schema,
+                      [({}, True), ({"tags": ["x"]}, True), ({"tags": [1]}, False)],
+                      probe="ARRAY_META", preserve=True, writes=[("", {}), ("x", {"tags": ["x"]})],
+                      warnings=tuple(("/properties/tags/items/" + key, "metadata-loss", op)
+                                     for key in ("title", "description", "examples", "default")
+                                     for op in ("schema-read", "schema-write")))
 
 
 def draft7_object_cases():

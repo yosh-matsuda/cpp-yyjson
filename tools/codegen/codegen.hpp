@@ -153,6 +153,7 @@ namespace cpp_yyjson_codegen
             std::map<std::pair<const draft7_registry::resource*, std::string>,
                      std::pair<std::string, std::optional<unsigned>>>
                 draft7_objects;
+            std::set<std::pair<const draft7_registry::resource*, std::string>> draft7_arrays;
             std::string forwards;
             bool uses_vector = false;
 
@@ -166,14 +167,23 @@ namespace cpp_yyjson_codegen
                 warnings.push_back({path, std::move(category), std::move(operation), std::move(message)});
             }
 
-            static void metadata(const object& schema, settings& annotations)
+            void lost(const object& schema, std::string_view key)
+            {
+                for (const auto op : {"schema-read", "schema-write"})
+                    warn(schema.at(key), "metadata-loss", op, "the settings of an array element cannot hold this");
+            }
+
+            void metadata(const object& schema, settings& annotations, bool element = false)
             {
                 for (const auto key : {"title", "description"})
                     if (const auto* v = schema.get(key))
                     {
                         const auto text = v->as_string();
                         if (!text) throw schema_error(schema.at(key), "expected a string");
-                        annotations.push_back(std::string("::yyjson::") + key + "(" + literal(*text) + ")");
+                        if (element)
+                            lost(schema, key);
+                        else
+                            annotations.push_back(std::string("::yyjson::") + key + "(" + literal(*text) + ")");
                     }
             }
 
@@ -287,6 +297,47 @@ namespace cpp_yyjson_codegen
                                  true);
                     return f;
                 }
+                std::optional<std::string> init;
+                bool valid = true;
+                value_type(s, hint, false, depth, f, init, valid);
+                const auto* d = s.get("default");
+                if (default_member_init && init) *default_member_init = f.type + "{" + *init + "}";
+                set_presence(f, s, required, keep_presence, init, valid);
+                if (d && !valid)
+                    warn(s.at("default"), "schema-quality", "schema", "the default does not satisfy its constraints");
+                if (d && (required || !init || !valid || opts.writing || keep_presence))
+                    for (const auto op : {"schema-read", "schema-write"})
+                        warn(s.at("default"), "metadata-loss", op, "the regenerated schema omits this default");
+                return f;
+            }
+
+            // Converts an array element without presence, because its settings go inside items(...).
+            field element(const object& s, const std::string& hint, unsigned depth)
+            {
+                note(depth, s.path);
+                field f;
+                if (s.get("$ref"))
+                {
+                    f.type = reference(s, false, depth);
+                    return f;
+                }
+                std::optional<std::string> init;
+                bool valid = true;
+                value_type(s, hint, true, depth, f, init, valid);
+                if (s.get("default"))
+                {
+                    if (!valid)
+                        warn(s.at("default"), "schema-quality", "schema",
+                             "the default does not satisfy its constraints");
+                    lost(s, "default");
+                }
+                return f;
+            }
+
+            // Sets the type and the value settings of f. An element loses its metadata instead.
+            void value_type(const object& s, const std::string& hint, bool element, unsigned depth, field& f,
+                            std::optional<std::string>& init, bool& valid)
+            {
                 const auto* type = s.get("type");
                 if (!type) throw schema_error(s.path, "expected a property with a type");
                 auto kind = type->as_string();
@@ -301,8 +352,6 @@ namespace cpp_yyjson_codegen
                     }
                 }
 
-                std::optional<std::string> init;
-                bool valid = true;
                 const auto* d = s.get("default");
                 if (kind == "object")
                 {
@@ -311,9 +360,14 @@ namespace cpp_yyjson_codegen
                     structure(s, name, depth);
                     f.type = qualified(name);
                 }
+                else if (kind == "array")
+                {
+                    const auto items = array_header(s, element, f.annotations);
+                    array_of(f, this->element(schema_at(items, s.at("items"), language), hint + "_item", depth + 1));
+                }
                 else
                 {
-                    metadata(s, f.annotations);
+                    metadata(s, f.annotations, element);
                     if (kind == "integer")
                     {
                         s.allow({"type", "default", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
@@ -395,7 +449,11 @@ namespace cpp_yyjson_codegen
                                 }
                                 auto extension = std::string("{\"examples\":");
                                 extension += examples->write();
-                                f.annotations.push_back("::yyjson::schema_extend(" + literal(extension + "}") + ")");
+                                if (element)
+                                    lost(s, "examples");
+                                else
+                                    f.annotations.push_back("::yyjson::schema_extend(" + literal(extension + "}") +
+                                                            ")");
                             }
                             f.type = "::std::string";
                             valid = !d || d->is_string();
@@ -466,14 +524,39 @@ namespace cpp_yyjson_codegen
                     f.annotations.push_back("::yyjson::enum_(" + join(values) + ")");
                     valid &= !d || contains_default;
                 }
-                if (default_member_init && init) *default_member_init = f.type + "{" + *init + "}";
-                set_presence(f, s, required, keep_presence, init, valid);
-                if (d && !valid)
-                    warn(s.at("default"), "schema-quality", "schema", "the default does not satisfy its constraints");
-                if (d && (required || !init || !valid || opts.writing || keep_presence))
-                    for (const auto op : {"schema-read", "schema-write"})
-                        warn(s.at("default"), "metadata-loss", op, "the regenerated schema omits this default");
-                return f;
+            }
+
+            // Checks the keys of an array and adds its own settings; the caller converts the returned items.
+            value array_header(const object& s, bool element, settings& annotations)
+            {
+                if (s.get("default")) throw schema_error(s.at("default"), "array defaults are not supported");
+                s.allow({"type", "items", "title", "description", "minItems", "maxItems"});
+                const auto* items = s.get("items");
+                if (!items) throw schema_error(s.at("items"), "arrays require an items schema");
+                if (!items->is_object()) throw schema_error(s.at("items"), "expected an items schema");
+                metadata(s, annotations, element);
+                std::int64_t minimum = 0;
+                for (const std::string_view key : {"minItems", "maxItems"})
+                    if (const auto* v = s.get(key))
+                    {
+                        const auto n = integer(*v);
+                        if (n.kind != parsed_integer::fits || !std::in_range<std::uint32_t>(n.number))
+                            throw schema_error(s.at(key), "expected an integer from 0 to 4294967295");
+                        if (key == "minItems") minimum = n.number;
+                        if (n.number < minimum) throw schema_error(s.at(key), "empty array length interval");
+                        annotations.push_back(std::string("::yyjson::") +
+                                              (key == "minItems" ? "min_items" : "max_items") + "(" +
+                                              int_literal(n.number) + ")");
+                    }
+                uses_vector = true;
+                return *items;
+            }
+
+            static void array_of(field& f, const field& item)
+            {
+                f.type = "::std::vector<" + item.type + ">";
+                if (!item.annotations.empty())
+                    f.annotations.push_back("::yyjson::items(" + join(item.annotations) + ")");
             }
 
             void named_type(target& t, unsigned depth)
@@ -558,70 +641,62 @@ namespace cpp_yyjson_codegen
                                 join(alts) + ">;\n\n";
             }
 
-            field string_array(const object& s, bool required)
-            {
-                s.allow({"type", "items", "title", "description", "minItems", "maxItems"});
-                const auto* items = s.get("items");
-                if (!items) throw schema_error(s.at("type"), "draft-07 arrays require string items");
-                const object element(*items, s.at("items"));
-                element.allow({"type"});
-                const auto* type = element.get("type");
-                if (!type || type->as_string() != "string")
-                    throw schema_error(type ? element.at("type") : element.path, "expected string items");
-
-                field f;
-                f.type = "::std::vector<::std::string>";
-                uses_vector = true;
-                metadata(s, f.annotations);
-                std::int64_t minimum = 0;
-                for (const std::string_view key : {"minItems", "maxItems"})
-                    if (const auto* v = s.get(key))
-                    {
-                        const auto n = integer(*v);
-                        if (n.kind != parsed_integer::fits || !std::in_range<std::uint32_t>(n.number))
-                            throw schema_error(s.at(key), "expected an integer from 0 to 4294967295");
-                        if (key == "minItems") minimum = n.number;
-                        if (n.number < minimum) throw schema_error(s.at(key), "empty array length interval");
-                        f.annotations.push_back(std::string("::yyjson::") +
-                                                (key == "minItems" ? "min_items" : "max_items") + "(" +
-                                                int_literal(n.number) + ")");
-                    }
-                set_presence(f, s, required, false, std::nullopt, true);
-                return f;
-            }
-
-            field draft7_object(const draft7_registry& draft7, const draft7_registry::resolved& prop,
-                                const location& site, const std::string& hint, bool required, unsigned depth,
-                                unsigned& height)
+            // Returns the struct of a draft-07 object at depth, and the number of property levels below it.
+            std::string draft7_struct(const draft7_registry& draft7, const draft7_registry::resolved& prop,
+                                      const location& site, const std::string& hint, unsigned depth, unsigned& height)
             {
                 if (prop.schema.get("default"))
                     throw schema_error(prop.schema.at("default"), "object defaults are not supported");
-                field f;
                 if (prop.definition.empty())
                 {
-                    f.type = unique_name(hint, names, opts.ns.empty());
-                    height = structure(prop.schema, f.type, depth + 1, &draft7, prop.owner);
+                    const auto name = unique_name(hint, names, opts.ns.empty());
+                    height = structure(prop.schema, name, depth, &draft7, prop.owner);
+                    return qualified(name);
                 }
-                else
+                const auto key = std::pair{prop.owner, prop.definition};
+                if (const auto it = draft7_objects.find(key); it != draft7_objects.end())
                 {
-                    const auto key = std::pair{prop.owner, prop.definition};
-                    if (const auto it = draft7_objects.find(key); it != draft7_objects.end())
-                    {
-                        if (!it->second.second) throw schema_error(site, "unsupported recursive reference");
-                        height = *it->second.second;
-                        if (depth + 1 + height > 100) throw schema_error(site, "schema nesting exceeds 100 levels");
-                        f.type = it->second.first;
-                    }
-                    else
-                    {
-                        f.type = unique_name(prop.name, names, opts.ns.empty());
-                        draft7_objects.emplace(key, std::pair{f.type, std::optional<unsigned>{}});
-                        height = structure(prop.schema, f.type, depth + 1, &draft7, prop.owner);
-                        draft7_objects[key].second = height;
-                    }
+                    if (!it->second.second) throw schema_error(site, "unsupported recursive reference");
+                    height = *it->second.second;
+                    if (depth + height > 100) throw schema_error(site, "schema nesting exceeds 100 levels");
+                    return qualified(it->second.first);
                 }
-                f.type = qualified(f.type);
-                set_presence(f, prop.schema, required, false, std::nullopt, true);
+                const auto name = unique_name(prop.name, names, opts.ns.empty());
+                draft7_objects.emplace(key, std::pair{name, std::optional<unsigned>{}});
+                height = structure(prop.schema, name, depth, &draft7, prop.owner);
+                draft7_objects[key].second = height;
+                return qualified(name);
+            }
+
+            // Converts a draft-07 array at depth without presence. Height receives the number of levels below it.
+            field draft7_array(const draft7_registry& draft7, const draft7_registry::resolved& array,
+                               const location& site, const std::string& hint, bool element, unsigned depth,
+                               unsigned& height)
+            {
+                note(depth, array.schema.path);
+                // The registry forgets the references of each call, so a cycle of array definitions is found here.
+                const auto key = std::pair{array.owner, array.definition};
+                if (!array.definition.empty() && !draft7_arrays.insert(key).second)
+                    throw schema_error(site, "unsupported recursive reference");
+                field f;
+                const object items(array_header(array.schema, element, f.annotations), array.schema.at("items"));
+                if (!items.get("$ref") && !items.get("type"))
+                    throw schema_error(items.path, "expected a property with a type");
+                const auto at = items.get("$ref") ? items.at("$ref") : items.path;
+                note(depth + 1, at);
+                const auto target = draft7.property(items, opts.assert_formats, array.owner);
+                const auto kind = target.schema.get("type")->as_string();
+                unsigned below = 0;
+                field item;
+                if (kind == "object")
+                    item.type = draft7_struct(draft7, target, at, hint + "_item", depth + 1, below);
+                else if (kind == "array")
+                    item = draft7_array(draft7, target, at, hint + "_item", true, depth + 1, below);
+                else
+                    item = this->element(target.schema, hint + "_item", depth + 1);
+                height = below + 1;
+                array_of(f, item);
+                draft7_arrays.erase(key);
                 return f;
             }
 
@@ -697,11 +772,15 @@ namespace cpp_yyjson_codegen
                             auto target = draft7->property(std::move(prop), opts.assert_formats, owner);
                             const auto kind = target.schema.get("type")->as_string();
                             unsigned below = 0;
-                            auto f = kind == "array"    ? string_array(target.schema, needed)
-                                     : kind == "object" ? draft7_object(*draft7, target, site, name + "_" + member,
-                                                                        needed, depth, below)
-                                                        : property(target.schema, name + "_" + member, needed,
-                                                                   false, depth + 1);
+                            field f;
+                            if (kind == "object")
+                                f.type = draft7_struct(*draft7, target, site, name + "_" + member, depth + 1, below);
+                            else if (kind == "array")
+                                f = draft7_array(*draft7, target, site, name + "_" + member, false, depth + 1, below);
+                            else
+                                f = property(target.schema, name + "_" + member, needed, false, depth + 1);
+                            if (kind == "object" || kind == "array")
+                                set_presence(f, target.schema, needed, false, std::nullopt, true);
                             height = std::max(height, below + 1);
                             if (member != key) f.annotations.push_back("::yyjson::rename(" + literal(key) + ")");
                             f.name = member;
@@ -811,8 +890,14 @@ namespace cpp_yyjson_codegen
                             else
                                 child(entry, entries.at(name));
                     }
-                    else if (key == "additionalProperties")
+                    else if (key == "additionalProperties" || key == "items")
                         child(val, path);
+                    else if (key == "minItems" || key == "maxItems")
+                    {
+                        const auto n = integer(val);
+                        if (n.kind != parsed_integer::fits || !std::in_range<std::uint32_t>(n.number))
+                            throw schema_error(path, "expected an integer from 0 to 4294967295");
+                    }
                     else if (key == "anyOf" || key == "oneOf")
                     {
                         const auto list = val.as_array();
@@ -928,6 +1013,8 @@ namespace cpp_yyjson_codegen
                         for (auto it = fields.members.rbegin(); it != fields.members.rend(); ++it)
                             stack.push_back({it->second, fields.at(it->first), nullptr, keep, next.depth + 1});
                     }
+                    else if (const auto* items = s.get("items"); items && items->is_object())
+                        stack.push_back({*items, s.at("items"), nullptr, keep, next.depth + 1});
                 }
             }
 

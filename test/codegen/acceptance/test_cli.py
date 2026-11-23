@@ -293,7 +293,7 @@ class GeneratorCLI(unittest.TestCase):
 
     def test_draft7_type_diagnostic_points_into_source(self):
         for schema, pointer in [({}, ""), (obj({"a\nb": {}}), "/properties/a\nb"),
-                                ({"type": "array"}, "/type"), (obj({"x": {"type": "array"}}), "/properties/x/type")]:
+                                ({"type": "array"}, "/type"), (obj({"x": {"type": "array"}}), "/properties/x/items")]:
             with self.subTest(schema=schema):
                 result = self.invoke({"$schema": DRAFT7, **schema})
                 self.assertEqual(result.returncode, 1)
@@ -394,27 +394,148 @@ class GeneratorCLI(unittest.TestCase):
                     self.assertIn(str(resource) + "#" + pointer + ":", result.stderr)
                     self.assertEqual(result.stdout, "")
 
-    def test_string_array_boundaries(self):
-        array = {"type": "array", "items": {"type": "string"}}
-        for extra, pointer in [
-            ({"items": [{"type": "string"}]}, "/items"), ({"items": True}, "/items"),
-            ({"items": {"type": "integer"}}, "/items/type"), ({"items": {"$ref": "#/definitions/S"}}, "/items/$ref"),
-            ({"items": {"type": "string", "minLength": 1}}, "/items/minLength"),
-            ({"default": []}, "/default"), ({"enum": [["a"]]}, "/enum"), ({"uniqueItems": True}, "/uniqueItems"),
-            ({"minItems": -1}, "/minItems"), ({"minItems": 0.1}, "/minItems"),
-            ({"maxItems": 2**32}, "/maxItems"), ({"minItems": 2, "maxItems": 1}, "/maxItems"),
+    def languages(self, properties, local):
+        """Yield (document, options, prefix of a pointer, reference prefix) for each input language."""
+        refs = {"draft7": "#/definitions/", "2020-12": "#/$defs/", "3.0.3": "#/components/schemas/",
+                "3.1.1": "#/components/schemas/"}
+        for name, prefix in refs.items():
+            props = properties(prefix)
+            defs = local(prefix)
+            if name == "draft7":
+                yield name, {"$schema": DRAFT7, "definitions": defs, **obj(props)}, [], ""
+            elif name == "2020-12":
+                yield name, {"$schema": DIALECT, "$defs": defs, **obj(props)}, [], ""
+            else:
+                yield name, openapi(name, {**defs, "Root": obj(props)}), ["--input=openapi"], \
+                    "/components/schemas/Root"
+
+    def test_array_boundaries(self):
+        string = {"type": "string"}
+        for array, pointer in [
+            ({"type": "array", "items": [string]}, "/items"), ({"type": "array", "items": True}, "/items"),
+            ({"type": "array"}, "/items"), ({"type": "array", "items": {"type": "number"}}, "/items/type"),
+            ({"type": "array", "items": {}}, "/items"), ({"type": "array", "items": {"anyOf": [string]}}, "/items"),
+            ({"type": "array", "items": {**string, "minLength": 1}}, "/items/minLength"),
+            ({"type": "array", "items": string, "default": []}, "/default"),
+            ({"type": "array", "items": string, "enum": [["a"]]}, "/enum"),
+            ({"type": "array", "items": string, "uniqueItems": True}, "/uniqueItems"),
+            ({"type": "array", "items": string, "contains": string}, "/contains"),
+            ({"type": "array", "items": string, "prefixItems": [string]}, "/prefixItems"),
+            ({"type": "array", "items": string, "additionalItems": False}, "/additionalItems"),
+            ({"type": "array", "items": string, "minItems": -1}, "/minItems"),
+            ({"type": "array", "items": string, "minItems": 0.1}, "/minItems"),
+            ({"type": "array", "items": string, "maxItems": 2**32}, "/maxItems"),
+            ({"type": "array", "items": string, "minItems": 2, "maxItems": 1}, "/maxItems"),
+            ({"type": "array", "items": {"type": "array", "items": string, "default": []}}, "/items/default"),
+            ({"type": "array", "items": {"type": "array", "items": string, "uniqueItems": True}},
+             "/items/uniqueItems"),
         ]:
-            with self.subTest(extra=extra):
-                result = self.invoke({"$schema": DRAFT7, **obj({"x": {**array, **extra}})})
-                self.assertEqual(result.returncode, 1)
-                self.assertIn("<stdin>#/properties/x" + pointer + ":", result.stderr)
-                self.assertEqual(result.stdout, "")
-        schema = obj({"x": array})
-        for entry, opts, path in [(schema, [], ""), (openapi("3.1.1", {"Root": schema}), ["--input=openapi"],
-                                                     "/components/schemas/Root")]:
-            result = self.invoke(entry, *opts)
-            self.assertEqual(result.returncode, 1)
-            self.assertIn("<stdin>#" + path + "/properties/x/type:", result.stderr)
+            for language, document, options, base in self.languages(lambda _: {"x": array}, lambda _: {}):
+                with self.subTest(array=array, language=language):
+                    result = self.invoke(document, *options)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn("<stdin>#" + base + "/properties/x" + pointer + ":", result.stderr)
+                    self.assertEqual(result.stdout, "")
+        for language, document, options, base in self.languages(
+                lambda ref: {"x": {"type": "array", "items": {"$ref": ref + "S"}}}, lambda _: {}):
+            with self.subTest(missing=language):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + base + "/properties/x/items/$ref:", result.stderr)
+        for language, document, options, _ in self.languages(
+                lambda ref: {"i": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 9}},
+                             "s": {"type": "array", "items": string, "minItems": 1, "maxItems": 2},
+                             "r": {"type": "array", "items": {"$ref": ref + "S"}}},
+                lambda _: {"S": obj({"n": {"type": "integer", "minimum": 0, "maximum": 9}})}):
+            with self.subTest(accepted=language):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("#include <vector>", result.stdout)
+                self.assertIn("::std::vector<::std::int64_t>", result.stdout)
+                self.assertIn("::std::vector<::std::string>", result.stdout)
+
+    def test_draft7_array_elements_follow_draft7_rules(self):
+        for items, options, message in [
+            ({"type": ["string", "null"]}, [], "/items/type: expected one draft-07 type name"),
+            ({"type": "string", "format": "email"}, ["--formats=assertion"],
+             "/items/format: unsupported asserted draft-07 format"),
+        ]:
+            with self.subTest(items=items):
+                result = self.invoke({"$schema": DRAFT7, **obj({"x": {"type": "array", "items": items}})}, *options)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#/properties/x" + message, result.stderr)
+
+    def test_array_element_references(self):
+        # A tree closes through an indirect element even when the array itself is required.
+        tree = self.invoke({"$schema": DIALECT, **obj({"children": {"type": "array", "items": {"$ref": "#"}}},
+                                                      "children")})
+        self.assertEqual(tree.returncode, 0, tree.stderr)
+        self.assertIn("::std::vector<::yyjson::indirect<", tree.stdout)
+        union = {"oneOf": [obj({"list": {"type": "array", "items": {"$ref": "#"}}}, "list"), obj({})]}
+        result = self.invoke({"$schema": DIALECT, **union})
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/oneOf/0/properties/list/items/$ref: unsupported recursive reference",
+                      result.stderr)
+        # OpenAPI 3.0 ignores the siblings of $ref, also inside items.
+        document = openapi("3.0.3", {"S": {"type": "string"}, "Root": obj(
+            {"x": {"type": "array", "items": {"$ref": "#/components/schemas/S", "minLength": 1}}})})
+        self.assertEqual(self.invoke(document, "--input=openapi").returncode, 0)
+
+        array = {"type": "array", "items": {"$ref": "#/definitions/A"}}
+        for definitions, pointer in [
+            ({"A": array}, "/definitions/A/items/$ref"),
+            ({"A": {"type": "array", "items": {"$ref": "#/definitions/B"}},
+              "B": {"type": "array", "items": {"$ref": "#/definitions/A"}}}, "/definitions/B/items/$ref"),
+            ({"A": {"type": "object", "properties": {"list": array}}}, "/definitions/A/properties/list/items/$ref"),
+        ]:
+            with self.subTest(definitions=definitions):
+                result = self.invoke({"$schema": DRAFT7, "definitions": definitions,
+                                      **obj({"x": {"$ref": "#/definitions/A"}})})
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + pointer + ": unsupported recursive reference", result.stderr)
+        with self.temporary_directory() as directory:
+            resource = Path(directory) / "shapes.json"
+            uri = "https://example.test/shapes.json"
+            resource.write_text(json.dumps({"$schema": DRAFT7, "definitions": {
+                "L": {"type": "array", "items": {"$ref": "#/definitions/V"}}, "V": {"type": "integer"}}}))
+            result = self.invoke({"$schema": DRAFT7, "definitions": {"V": {"type": "string"}},
+                                  **obj({"x": {"$ref": uri + "#/definitions/L"}, "v": {"$ref": "#/definitions/V"}})},
+                                 "--resource", uri, resource)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("::std::vector<::std::int64_t>", result.stdout)
+
+    def test_array_element_metadata(self):
+        element = {"type": "string", "enum": ["a"], "title": "T", "description": "D", "examples": ["a"], "default": "b"}
+        result = self.invoke(obj({"x": {"type": "array", "title": "X", "items": element},
+                                  "y": {"type": "array", "items": {"type": "array", "title": "Inner",
+                                                                   "items": {"type": "boolean"}}}}))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for pointer in ("/properties/x/items/" + key for key in ("title", "description", "examples", "default")):
+            for operation in ("schema-read", "schema-write"):
+                self.assertTrue(has_diagnostic(result.stderr, "<stdin>", pointer, "metadata-loss", operation), pointer)
+        for operation in ("schema-read", "schema-write"):
+            self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/properties/y/items/title", "metadata-loss",
+                                           operation))
+        self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/properties/x/items/default", "schema-quality",
+                                       "schema"))
+        self.assertNotIn("/properties/x/title", result.stderr)
+        self.assertIn('"X"', result.stdout)
+
+        # A draft-07 element expands the scalar definition, while OpenAPI names the component.
+        for language, document, options, _ in self.languages(
+                lambda ref: {"x": {"type": "array", "items": {"$ref": ref + "V"}}},
+                lambda _: {"V": {"type": "string", "title": "V"}}):
+            if language == "2020-12":
+                continue
+            with self.subTest(language=language):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if language != "draft7":
+                    self.assertNotIn("metadata-loss", result.stderr)
+                    continue
+                for operation in ("schema-read", "schema-write"):
+                    self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/definitions/V/title", "metadata-loss",
+                                                   operation))
 
     def test_external_identity_and_dialect(self):
         with self.temporary_directory() as directory:
@@ -504,12 +625,19 @@ class GeneratorCLI(unittest.TestCase):
 
     def test_unused_definitions(self):
         valid = self.invoke({**obj({}), "$defs": {"Unused": False, "UnusedArray": {"type": "array"},
-                                                  "UnusedRef": {"$ref": "no-file.json"}}})
+                                                  "UnusedRef": {"$ref": "no-file.json"},
+                                                  "UnusedItems": {"type": "array", "items": False}}})
         self.assertEqual(valid.returncode, 0, valid.stderr)
-        invalid = self.invoke({**obj({}), "$defs": {"Bad": {"type": "integer", "minimum": "1"}}})
-        self.assertNotEqual(invalid.returncode, 0)
-        self.assertIn("<stdin>#/$defs/Bad/minimum", invalid.stderr)
-        self.assertEqual(invalid.stdout, "")
+        for bad, pointer in [({"type": "integer", "minimum": "1"}, "/minimum"),
+                             ({"type": "array", "minItems": "1"}, "/minItems"),
+                             ({"type": "array", "maxItems": -1}, "/maxItems"),
+                             ({"type": "array", "items": 42}, "/items"), ({"type": "array", "items": []}, "/items"),
+                             ({"type": "array", "items": {"type": "integer", "minimum": "1"}}, "/items/minimum")]:
+            with self.subTest(bad=bad):
+                invalid = self.invoke({**obj({}), "$defs": {"Bad": bad}})
+                self.assertNotEqual(invalid.returncode, 0)
+                self.assertIn("<stdin>#/$defs/Bad" + pointer + ":", invalid.stderr)
+                self.assertEqual(invalid.stdout, "")
 
     def test_invalid_and_unrepresentable_defaults(self):
         for prop, invalid in [
@@ -615,6 +743,51 @@ class GeneratorCLI(unittest.TestCase):
         with self.subTest(unused=levels):
             self.expect_nesting(prefix + '"type":"object","$defs":{"U":' + deep + "}}", 1,
                                 "<stdin>#/$defs/U" + x * 101)
+
+    def test_array_nesting(self):
+        def items(levels, leaf):
+            for _ in range(levels):
+                leaf = {"type": "array", "items": leaf}
+            return leaf
+
+        string = {"type": "string"}
+        sub = obj({"s": string})
+        at = "<stdin>#/properties/"
+        for levels, code in ((99, 0), (100, 1)):
+            with self.subTest(inline=levels):
+                self.expect_nesting({"$schema": DIALECT, **obj({"x": items(levels, string)})}, code,
+                                    at + "x" + "/items" * levels)
+        for levels, code in ((98, 0), (99, 1)):
+            with self.subTest(element_object=levels):
+                self.expect_nesting({"$schema": DIALECT, **obj({"x": items(levels, sub)})}, code,
+                                    at + "x" + "/items" * levels + "/properties/s")
+        for levels, code in ((97, 0), (98, 1)):
+            for shallow in ("a", "z"):
+                with self.subTest(reuse=levels, shallow=shallow):
+                    root = obj({shallow: {"$ref": "#/$defs/Sub"}, "b": items(levels, {"$ref": "#/$defs/Sub"})})
+                    self.expect_nesting({"$schema": DIALECT, "$defs": {"Sub": sub}, **root}, code,
+                                        at + "b" + "/items" * levels + "/$ref")
+        for levels, code in ((99, 0), (100, 1)):
+            with self.subTest(draft7_inline=levels):
+                result = self.invoke({"$schema": DRAFT7, **obj({"x": items(levels, string)})})
+                self.assertEqual(result.returncode, code, result.stderr)
+                if code: self.assertIn("schema nesting exceeds 100 levels", result.stderr)
+        for levels, code in ((98, 0), (99, 1)):
+            for shallow in ("a", "z"):
+                with self.subTest(draft7_reuse=levels, shallow=shallow):
+                    root = obj({shallow: {"$ref": "#/definitions/Sub"}, "b": items(levels, {"$ref": "#/definitions/Sub"})})
+                    result = self.invoke({"$schema": DRAFT7, "definitions": {"Sub": sub}, **root})
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    if code: self.assertIn("schema nesting exceeds 100 levels", result.stderr)
+        # A shared definition counts the levels of its array field when it is reused deeper.
+        listed = obj({"l": {"type": "array", "items": string}})
+        for levels, code in ((97, 0), (98, 1)):
+            for shallow in ("a", "z"):
+                with self.subTest(draft7_shared_array=levels, shallow=shallow):
+                    root = obj({shallow: {"$ref": "#/definitions/Sub"}, "b": items(levels, {"$ref": "#/definitions/Sub"})})
+                    result = self.invoke({"$schema": DRAFT7, "definitions": {"Sub": listed}, **root})
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    if code: self.assertIn("schema nesting exceeds 100 levels", result.stderr)
 
     def test_openapi_nesting_counts_every_use_of_a_component(self):
         sub = {"type": "object", "properties": {"s": {"type": "string"}}}

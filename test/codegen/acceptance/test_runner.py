@@ -1,4 +1,5 @@
 from dataclasses import replace
+import json
 import os
 from pathlib import Path
 import shutil
@@ -6,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from cases import DIALECT, cases, generator_cases, obj
+from cases import DIALECT, DRAFT7, Case, cases, generator_cases, obj, openapi
 from run import HERE, ROOT, build_probe, diagnostic_errors, exercise, has_diagnostic, observe, source_checks, validator
 from schema_oracle import compare_schema
 
@@ -71,6 +72,72 @@ class Fixtures(unittest.TestCase):
         self.assertEqual(compare(generated("string", "integer", required=()), optional), (set(), []))
         for kind in ("string", "integer"):
             self.assertTrue(compare(generated(kind, kind, shared=True, required=()), optional)[1])
+
+    def test_array_elements(self):
+        row = {**obj({"n": {"type": "integer", "minimum": 0, "maximum": 9}}, "n"), "title": "Row"}
+        source = obj({"tags": {"type": "array", "minItems": 1,
+                               "items": {"type": "string", "enum": ["x", "y"], "description": "A tag"}},
+                      "rows": {"type": ["array", "null"], "maxItems": 3, "items": {**row, "type": ["object", "null"]}},
+                      "grid": {"type": "array", "items": {"type": "array", "maxItems": 2,
+                                                          "items": {"type": "integer", "minimum": 0, "maximum": 9}}},
+                      "counts": {"type": ["array", "null"], "items": {"type": "integer", "minimum": 0, "maximum": 9}}},
+                     "tags", "rows", "grid")
+        case = Case("arrays", {}, {"$schema": DIALECT, **source}, [])
+
+        def generated(described=False, inline=False, **change):
+            tags = {"type": "string", "enum": ["x", "y"], **({"description": "A tag"} if described else {})}
+            int64 = {"type": "integer", "minimum": -(2**63), "maximum": 2**63 - 1}
+            item = {"anyOf": [row if inline else {"$ref": "#/$defs/Row"}, {"type": "null"}]}
+            root = obj({"tags": {"type": "array", "minItems": 1, "items": tags},
+                        "rows": {"anyOf": [{"type": "array", "items": item}, {"type": "null"}], "maxItems": 3},
+                        "grid": source["properties"]["grid"],
+                        "counts": {"anyOf": [{"type": "array", "items": int64}, {"type": "null"}],
+                                   "items": {"minimum": 0, "maximum": 9}}}, "tags", "rows", "grid")
+            schema = {"$schema": DIALECT, "$defs": {"Root": root, "Row": row}, "$ref": "#/$defs/Root"}
+            return json.loads(json.dumps(schema) if not change else
+                              json.dumps(schema).replace(*change["replace"], 1))
+
+        lost = {("/properties/tags/items/description", "metadata-loss", "schema-read")}
+        compare = lambda schema: compare_schema(case, schema, "read", "schema-read", validator)
+        self.assertEqual(compare(generated()), (lost, []))
+        self.assertEqual(compare(generated(described=True, inline=True)), (set(), []))
+        for old, new in (('"enum": ["x", "y"]', '"enum": ["x", "y", "z"]'), ('"maxItems": 2', '"maxItems": 3'),
+                         ('"maximum": 9', '"maximum": 10'), ('"required": ["n"]', '"required": []'),
+                         (', "title": "Row"', ''), ('"maxItems": 3', '"maxItems": 4'),
+                         ('"items": {"minimum": 0, "maximum": 9}', '"items": {"minimum": 0, "maximum": 10}')):
+            with self.subTest(change=old):
+                schema = generated(replace=(old, new))
+                self.assertNotEqual(schema, generated())
+                self.assertTrue(compare(schema)[1])
+
+    def test_referenced_scalar_elements(self):
+        def source(dialect, defs):
+            return {"$schema": dialect, defs: {"V": {"type": "string", "title": "V"}},
+                    **obj({"vs": {"type": "array", "items": {"$ref": f"#/{defs}/V"}}}, "vs")}
+
+        def generated(items):
+            return {"$schema": DIALECT, "$defs": {"V": {"type": "string", "title": "V"}},
+                    **obj({"vs": {"type": "array", "items": items}}, "vs")}
+
+        draft7 = Case("draft7", {}, source(DRAFT7, "definitions"), [])
+        self.assertEqual(compare_schema(draft7, generated({"type": "string"}), "read", "schema-write", validator),
+                         ({("/definitions/V/title", "metadata-loss", "schema-write")}, []))
+        named = Case("named", {}, source(DIALECT, "$defs"), [])
+        self.assertEqual(compare_schema(named, generated({"$ref": "#/$defs/V"}), "read", "schema-read", validator),
+                         (set(), []))
+        self.assertTrue(compare_schema(named, generated({"type": "string"}), "read", "schema-read", validator)[1])
+        v = {"type": "string", "title": "V"}
+        root = obj({"vs": {"type": "array", "items": {"$ref": "#/components/schemas/V"}}}, "vs")
+        component = Case("component", openapi("3.1.1", {"V": v, "Root": root}),
+                         obj({"vs": {"type": "array", "items": v}}, "vs"), [])
+
+        def regenerated(items):
+            return {"$schema": DIALECT, "$ref": "#/$defs/Root",
+                    "$defs": {"V": v, "Root": obj({"vs": {"type": "array", "items": items}}, "vs")}}
+
+        compare = lambda schema: compare_schema(component, schema, "read", "schema-read", validator)
+        self.assertEqual(compare(regenerated({"$ref": "#/$defs/V"})), (set(), []))
+        self.assertTrue(compare(regenerated({"type": "string"}))[1])
 
     def test_selective_promotion(self):
         expected = {("/s", "metadata-loss", "read"), ("/s", "schema-quality", "schema")}

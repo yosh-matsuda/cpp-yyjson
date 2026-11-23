@@ -80,6 +80,10 @@ int main(int argc, char** argv)
         else if (op == "field")
             std::cout << yyjson::write(yyjson::read<T>(arg).limit);
 #endif
+#ifdef ARRAY_DEFAULT
+        else if (op == "field")
+            std::cout << yyjson::write(yyjson::read<T>(arg).plain.value().at(0).c);
+#endif
 #if defined(OBJECT_REF) || defined(TSD) || defined(TYPEWIZ)
         else if (op == "field")
         {
@@ -250,6 +254,55 @@ int main(int argc, char** argv)
             SAME_BASE(prefer_english_operator) SAME_BASE(space_operators) SAME_BASE(spacing_after_comma)
             SAME_BASE(transform_messes_up_line_numbers)
             if (!arg.empty()) value.no_tabs.emplace().level = arg == "bad" ? "bad" : "warn";
+#elif defined(ARRAY_SCALARS)
+            static_assert(std::is_same_v<decltype(T::counts), std::vector<std::int64_t>>);
+            if (arg == "three") value.counts = {3};
+            if (arg == "negative") value.counts = {-1};
+            if (!arg.empty() && arg != "three" && arg != "negative") value.counts = {1};
+            if (arg == "c") value.tags.emplace(std::vector<std::string>{"c"});
+            if (arg == "null") value.tags.emplace();
+            if (arg == "empty") value.tags.emplace(std::vector<std::string>{});
+#elif defined(ARRAY_OBJECTS)
+            static_assert(std::is_same_v<decltype(T::children), std::vector<yyjson::indirect<acceptance::Root>>>);
+            static_assert(std::is_same_v<member_t<decltype(T::leaves)>, std::vector<acceptance::Leaf>>);
+            static_assert(std::is_same_v<member_t<decltype(T::rows)>, std::vector<acceptance::Root_rows_item>>);
+            if (arg == "tree") value.children.emplace_back()->children.emplace_back();
+            if (arg == "row" || arg == "bad-row") value.rows.emplace().emplace_back().id = arg == "row" ? 1 : 10;
+            if (arg == "leaf" || arg == "bad-leaf") value.leaves.emplace().emplace_back().n = arg == "leaf" ? 3 : 10;
+#elif defined(ARRAY_NESTED)
+            static_assert(std::is_same_v<decltype(T::grid), std::vector<std::vector<std::int64_t>>>);
+            if (arg == "pair") value.grid = {{1, 2}};
+            if (arg == "three") value.grid = {{1, 2, 3}};
+            if (arg == "ten") value.grid = {{10}};
+#elif defined(NULLABLE_ARRAYS)
+            static_assert(std::is_same_v<member_t<decltype(T::list)>, std::vector<yyjson::nullable<std::int64_t>>>);
+            if (arg == "items" || arg == "ten" || arg == "empty")
+            {
+                auto& list = value.list.emplace();
+                if (arg == "items") list.emplace_back();
+                if (arg != "empty") list.emplace_back(arg == "ten" ? 10 : 0);
+            }
+            if (arg == "box") value.boxes.emplace().emplace_back().k = true;
+            if (arg == "maybe") value.maybe.emplace().emplace_back();
+#elif defined(ARRAY_ROLE)
+            if (arg == "id") value.id = std::vector<std::int64_t>{8};
+#elif defined(ARRAY_COMPONENT)
+            static_assert(std::is_same_v<decltype(T::tags), acceptance::Tags>);
+            if (arg == "ab") value.tags.value = {"a", "b"};
+            if (arg == "c") value.tags.value = {"c"};
+#elif defined(DRAFT7_ARRAYS)
+            static_assert(std::is_same_v<member_t<decltype(T::boxes)>, member_t<decltype(T::other)>>);
+            static_assert(std::is_same_v<member_t<decltype(T::digits)>, std::vector<std::int64_t>>);
+            if (arg == "box") value.boxes.emplace().emplace_back().k = true;
+            if (arg == "digit") value.digits = std::vector<std::int64_t>{10};
+            if (arg == "ip") value.ips = std::vector<std::string>{"bad"};
+#elif defined(ARRAY_KEEP)
+            auto& item = value.emplace<0>().list.emplace_back();
+            if (arg == "explicit") item.a = false;
+#elif defined(ARRAY_DEFAULT)
+            if (arg == "c") value.plain.emplace().emplace_back().c = false;
+#elif defined(ARRAY_META)
+            if (arg == "x") value.tags = std::vector<std::string>{"x"};
 #endif
             write(value);
         }
