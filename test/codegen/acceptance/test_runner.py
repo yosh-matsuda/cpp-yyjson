@@ -110,6 +110,65 @@ class Fixtures(unittest.TestCase):
                 self.assertNotEqual(schema, generated())
                 self.assertTrue(compare(schema)[1])
 
+    def test_map_values(self):
+        def digit(maximum):
+            return {"type": "integer", "minimum": 0, "maximum": maximum}
+
+        source = obj({"counts": {"type": "object", "title": "Counts", "additionalProperties": digit(9)},
+                      "labels": {"type": ["object", "null"], "additionalProperties": {"type": "string", "enum": ["x", "y"]}},
+                      "rows": {"type": "object", "additionalProperties": obj({"n": digit(8)}, "n")},
+                      "grid": {"type": "array", "items": {"type": "object", "title": "Row", "description": "A row",
+                                                          "additionalProperties": digit(7)}},
+                      "deps": {"type": "object", "dependentRequired": {}, "additionalProperties": digit(6)}},
+                     "counts", "labels")
+        case = Case("maps", {}, {"$schema": DIALECT, **source}, [])
+
+        def generated(described=False, inline=False, replace=None):
+            value = obj({"n": digit(8)}, "n")
+            row = {"type": "object", **({"title": "Row", "description": "A row"} if described else {}),
+                   "additionalProperties": digit(7)}
+            root = obj({"counts": {"type": "object", "title": "Counts", "additionalProperties": digit(9)},
+                        "labels": {"anyOf": [{"type": "object", "additionalProperties": {"type": "string"}},
+                                             {"type": "null"}], "additionalProperties": {"enum": ["x", "y"]}},
+                        "rows": {"type": "object", "additionalProperties": value if inline else {"$ref": "#/$defs/V"}},
+                        "grid": {"type": "array", "items": row},
+                        "deps": {"type": "object", "additionalProperties": digit(6)}}, "counts", "labels")
+            text = json.dumps({"$schema": DIALECT, "$defs": {"Root": root, "V": value}, "$ref": "#/$defs/Root"})
+            return json.loads(text.replace(*replace, 1) if replace else text)
+
+        lost = {("/properties/grid/items/" + key, "metadata-loss", "schema-read") for key in ("title", "description")}
+        compare = lambda schema: compare_schema(case, schema, "read", "schema-read", validator)
+        self.assertEqual(compare(generated()), (lost, []))
+        self.assertEqual(compare(generated(described=True, inline=True)), (set(), []))
+        for old, new in (('"maximum": 9}', '"maximum": 10}'), ('"enum": ["x", "y"]', '"enum": ["x", "y", "z"]'),
+                         ('"maximum": 8}', '"maximum": 9}'), ('"required": ["n"]', '"required": []'),
+                         ('"maximum": 7}', '"maximum": 8}'), ('"maximum": 6}', '"maximum": 7}'),
+                         ('"title": "Counts", ', ''), ('{"type": "string"}', '{"type": "integer"}'),
+                         ('"additionalProperties": {"type": "integer", "minimum": 0, "maximum": 6}', '"maxProperties": 9'),
+                         ('{"type": "null"}', '{"type": "boolean"}')):
+            with self.subTest(change=old):
+                schema = generated(replace=(old, new))
+                self.assertNotEqual(schema, generated())
+                self.assertTrue(compare(schema)[1])
+
+    def test_nullable_open_object(self):
+        flag, word = {"type": "boolean"}, {"type": "string"}
+        source = obj({"o": {"type": ["object", "null"], "properties": {"k": flag}, "additionalProperties": word}})
+        case = Case("open", {}, {"$schema": DIALECT, **source}, [])
+        whole = {"type": "object", "properties": {"k": flag}, "additionalProperties": word}
+        split = {"type": "object", "properties": {"k": flag}}
+        for name, branch, beside in (("whole", whole, {}), ("properties", split, {"additionalProperties": word}),
+                                     ("extra", {"type": "object", "additionalProperties": word},
+                                      {"properties": {"k": flag}})):
+            with self.subTest(branch=name):
+                root = obj({"o": {"anyOf": [{"$ref": "#/$defs/O"}, {"type": "null"}], **beside}})
+                schema = {"$schema": DIALECT, "$defs": {"Root": root, "O": branch}, "$ref": "#/$defs/Root"}
+                try:
+                    errors = compare_schema(case, schema, "read", "schema-read", validator)[1]
+                except ValueError as e:
+                    errors = [str(e)]
+                self.assertEqual(bool(errors), name != "whole", errors)
+
     def test_referenced_scalar_elements(self):
         def source(dialect, defs):
             return {"$schema": dialect, defs: {"V": {"type": "string", "title": "V"}},

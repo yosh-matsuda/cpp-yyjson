@@ -78,6 +78,10 @@ BOUNDS = {"minimum": max, "minItems": max, "minLength": max, "maximum": min, "ma
 
 def conjoin(x, y, path):
     """Both schemas hold. Bounds and enums intersect; any other shared keyword must agree."""
+    for side, other in ((x, y), (y, x)):
+        # additionalProperties exempts only the keys that its own schema object declares.
+        if "additionalProperties" in side and set(other.get("properties", {})) - set(side.get("properties", {})):
+            raise ValueError(f"{path}: additionalProperties and properties come from different schema objects")
     out = dict(x)
     for key, value in y.items():
         if key not in out:
@@ -88,6 +92,10 @@ def conjoin(x, y, path):
             out[key] = [v for v in out[key] if any(dump(v) == dump(w) for w in value)]
         elif key == "items":
             out[key] = conjoin(out[key], value, path + "/items")
+        elif (key == "additionalProperties" and isinstance(out[key], dict) and isinstance(value, dict)
+              and "properties" not in x and "properties" not in y):
+            # Without declared keys on either side, both value schemas apply to every key.
+            out[key] = conjoin(out[key], value, path + "/additionalProperties")
         elif dump(out[key]) != dump(value):
             raise ValueError(f"{path}/{key}: conflicting constraints {out[key]} and {value}")
     return out
@@ -152,6 +160,8 @@ def compare_schema(case, generated, model, operation, validator):
                 del node["required"]
             if node.get("additionalProperties", True) in ({}, True):
                 node.pop("additionalProperties", None)
+            if node.get("dependentRequired") == {}:
+                del node["dependentRequired"]
             if "dependentRequired" in node:
                 node["dependentRequired"] = {k: sorted(v) for k, v in node["dependentRequired"].items()}
             for key in ("minItems", "maxItems"):
@@ -188,10 +198,12 @@ def compare_schema(case, generated, model, operation, validator):
             elif model != "write" and not valid and fits and not required and not presence:
                 errors.append(default_path + ": regenerated an invalid sentinel")
 
-        # An inline scalar or array element, or one behind a draft-07 reference, has no member for its annotations.
+        # An inline element that is not a struct, or one behind a draft-07 reference, has no member for its annotations.
         draft7 = source.get("$schema") in (DRAFT7, DRAFT7 + "#")
         kinds = a.get("type") if isinstance(a.get("type"), list) else [a.get("type")]
-        if element and "object" not in kinds and (not referenced or draft7):
+        dictionary = ("object" in kinds and not any(a.get(key) for key in ("properties", "required", "dependentRequired"))
+                      and a.get("additionalProperties") is not False)
+        if element and ("object" not in kinds or dictionary) and (not referenced or draft7):
             for key in ("title", "description", "examples"):
                 if key in a and key not in b:
                     warnings.add((path + "/" + key, "metadata-loss", operation))
@@ -212,6 +224,12 @@ def compare_schema(case, generated, model, operation, validator):
                 errors.append(path + "/items: expected an item schema on both sides")
             else:
                 visit(items, other, path + "/items", True, context, True)
+        if isinstance(a.get("additionalProperties"), dict) or isinstance(b.get("additionalProperties"), dict):
+            values, other = a.pop("additionalProperties", None), b.pop("additionalProperties", None)
+            if not isinstance(values, dict) or not isinstance(other, dict):
+                errors.append(path + "/additionalProperties: expected a value schema on both sides")
+            else:
+                visit(values, other, path + "/additionalProperties", True, context, True)
         for keyword in ("anyOf", "oneOf"):
             if keyword not in a and keyword not in b:
                 continue

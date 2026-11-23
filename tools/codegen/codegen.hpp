@@ -153,7 +153,7 @@ namespace cpp_yyjson_codegen
             std::map<std::pair<const draft7_registry::resource*, std::string>,
                      std::pair<std::string, std::optional<unsigned>>>
                 draft7_objects;
-            std::set<std::pair<const draft7_registry::resource*, std::string>> draft7_arrays;
+            std::set<std::pair<const draft7_registry::resource*, std::string>> draft7_containers;
             std::string forwards;
             bool uses_vector = false;
 
@@ -170,7 +170,8 @@ namespace cpp_yyjson_codegen
             void lost(const object& schema, std::string_view key)
             {
                 for (const auto op : {"schema-read", "schema-write"})
-                    warn(schema.at(key), "metadata-loss", op, "the settings of an array element cannot hold this");
+                    warn(schema.at(key), "metadata-loss", op,
+                         "the settings of an array element or a map value cannot hold this");
             }
 
             void metadata(const object& schema, settings& annotations, bool element = false)
@@ -223,6 +224,70 @@ namespace cpp_yyjson_codegen
             static bool plain_object(const object& s)
             {
                 return !s.nullable && s.get("type") && s.get("type")->as_string() == "object";
+            }
+
+            // An object, nullable or not, that declares no key and keeps additional keys open.
+            static bool dictionary(const object& s)
+            {
+                const auto* type = s.get("type");
+                if (!type) return false;
+                bool found = type->as_string() == "object";
+                if (const auto a = type->as_array(); a && a->size() == 2)
+                {
+                    const auto first = (*a)[0].as_string(), second = (*a)[1].as_string();
+                    found = first && second &&
+                            ((*first == "object" && *second == "null") || (*first == "null" && *second == "object"));
+                }
+                auto empty = [&](std::string_view key) {
+                    const auto* v = s.get(key);
+                    if (!v) return true;
+                    if (key == "required") return v->as_array() && v->as_array()->size() == 0;
+                    return v->as_object() && v->as_object()->size() == 0;
+                };
+                const auto* ap = s.get("additionalProperties");
+                return found && empty("properties") && empty("required") && empty("dependentRequired") &&
+                       !(ap && ap->is_false());
+            }
+
+            static std::string map_type(const std::string& value) { return "::std::map<::std::string, " + value + ">"; }
+
+            // Returns the additionalProperties schema when it gives a type, or nothing when any value is allowed.
+            static std::optional<object> additional(const object& s)
+            {
+                const auto* ap = s.get("additionalProperties");
+                if (!ap || ap->is_bool()) return std::nullopt;
+                const auto o = ap->as_object();
+                if (!o) throw schema_error(s.at("additionalProperties"), "expected a boolean or a schema");
+                return object(*ap, s.at("additionalProperties"));
+            }
+
+            // Converts the value of a map or of the extra keys; its settings go inside additional_properties(...).
+            field map_value(const object& s, const std::string& hint, unsigned depth)
+            {
+                auto v = additional(s);
+                if (!v) return {"::yyjson::value"};
+                if (v->members.empty())
+                {
+                    note(depth, v->path);
+                    return {"::yyjson::value"};
+                }
+                return element(schema_at(*s.get("additionalProperties"), v->path, language), hint, depth);
+            }
+
+            static void map_of(field& f, const field& value)
+            {
+                f.type = map_type(value.type);
+                if (!value.annotations.empty())
+                    f.annotations.push_back("::yyjson::additional_properties(" + join(value.annotations) + ")");
+            }
+
+            void transparent(const object& s, const std::string& name, unsigned depth,
+                             std::optional<std::string>* default_member_init = nullptr)
+            {
+                auto f = property(s, name + "_value", true, false, depth, default_member_init);
+                std::erase(f.annotations, "::yyjson::required");
+                f.name = name == "value" ? "value_2" : "value";
+                emit(name, {"::yyjson::transparent"}, {f});
             }
 
             void note(unsigned depth, const location& path)
@@ -356,9 +421,19 @@ namespace cpp_yyjson_codegen
                 if (kind == "object")
                 {
                     if (d) throw schema_error(s.at("default"), "object defaults are not supported");
-                    const auto name = unique_name(hint, names, opts.ns.empty());
-                    structure(s, name, depth);
-                    f.type = qualified(name);
+                    if (dictionary(s))
+                    {
+                        s.allow({"type", "properties", "required", "dependentRequired", "additionalProperties", "title",
+                                 "description"});
+                        metadata(s, f.annotations, element);
+                        map_of(f, map_value(s, hint + "_value", depth + 1));
+                    }
+                    else
+                    {
+                        const auto name = unique_name(hint, names, opts.ns.empty());
+                        structure(s, name, depth);
+                        f.type = qualified(name);
+                    }
                 }
                 else if (kind == "array")
                 {
@@ -565,7 +640,12 @@ namespace cpp_yyjson_codegen
                 t.state = target::active;
                 const auto outer = std::exchange(reached, depth);
                 ++generating;
-                if (plain_object(t.schema))
+                if (dictionary(t.schema))
+                {
+                    if (plain_object(t.schema)) forwards += "struct " + t.name + ";\n";
+                    transparent(t.schema, t.name, depth, &t.default_member_init);
+                }
+                else if (plain_object(t.schema))
                 {
                     forwards += "struct " + t.name + ";\n";
                     structure(t.schema, t.name, depth);
@@ -579,12 +659,7 @@ namespace cpp_yyjson_codegen
                 else if (t.schema.get("oneOf") || t.schema.get("anyOf"))
                     union_type(t.schema, t.name, t.schema.get("oneOf") ? "oneOf" : "anyOf", depth);
                 else
-                {
-                    auto f = property(t.schema, t.name + "_value", true, false, depth, &t.default_member_init);
-                    std::erase(f.annotations, "::yyjson::required");
-                    f.name = t.name == "value" ? "value_2" : "value";
-                    emit(t.name, {"::yyjson::transparent"}, {f});
-                }
+                    transparent(t.schema, t.name, depth, &t.default_member_init);
                 --generating;
                 t.height = reached - depth;
                 reached = std::max(outer, reached);
@@ -629,7 +704,10 @@ namespace cpp_yyjson_codegen
                     {
                         if (!plain_object(alt)) throw schema_error(alt.path, "expected an object alternative");
                         const auto type = unique_name(name + "_" + index, names, opts.ns.empty());
-                        structure(alt, type, depth + 1);
+                        if (dictionary(alt))
+                            transparent(alt, type, depth + 1);
+                        else
+                            structure(alt, type, depth + 1);
                         alts.push_back(qualified(type));
                         identity = alts.back();
                     }
@@ -668,35 +746,82 @@ namespace cpp_yyjson_codegen
                 return qualified(name);
             }
 
+            // Converts a resolved draft-07 array, map, struct, or scalar at depth without presence. Height receives
+            // the number of levels below it.
+            field draft7_nested(const draft7_registry& draft7, const draft7_registry::resolved& target,
+                                const location& site, const std::string& hint, bool element, unsigned depth,
+                                unsigned& height)
+            {
+                const auto kind = target.schema.get("type")->as_string();
+                field f;
+                height = 0;
+                if (kind == "object" && dictionary(target.schema))
+                    f = draft7_map(draft7, target, site, hint, element, depth, height);
+                else if (kind == "object")
+                    f.type = draft7_struct(draft7, target, site, hint, depth, height);
+                else if (kind == "array")
+                    f = draft7_array(draft7, target, site, hint, element, depth, height);
+                else
+                    f = this->element(target.schema, hint, depth);
+                return f;
+            }
+
+            // Resolves the draft-07 schema of an array item or a map value, which must give a type or a reference.
+            field draft7_child(const draft7_registry& draft7, const object& child,
+                               const draft7_registry::resource* owner, const std::string& hint, unsigned depth,
+                               unsigned& height)
+            {
+                if (!child.get("$ref") && !child.get("type"))
+                    throw schema_error(child.path, "expected a property with a type");
+                const auto at = child.get("$ref") ? child.at("$ref") : child.path;
+                note(depth, at);
+                const auto target = draft7.property(child, opts.assert_formats, owner);
+                return draft7_nested(draft7, target, at, hint, true, depth, height);
+            }
+
             // Converts a draft-07 array at depth without presence. Height receives the number of levels below it.
             field draft7_array(const draft7_registry& draft7, const draft7_registry::resolved& array,
                                const location& site, const std::string& hint, bool element, unsigned depth,
                                unsigned& height)
             {
                 note(depth, array.schema.path);
-                // The registry forgets the references of each call, so a cycle of array definitions is found here.
+                // The registry forgets the references of each call, so a cycle of container definitions is found here.
                 const auto key = std::pair{array.owner, array.definition};
-                if (!array.definition.empty() && !draft7_arrays.insert(key).second)
+                if (!array.definition.empty() && !draft7_containers.insert(key).second)
                     throw schema_error(site, "unsupported recursive reference");
                 field f;
                 const object items(array_header(array.schema, element, f.annotations), array.schema.at("items"));
-                if (!items.get("$ref") && !items.get("type"))
-                    throw schema_error(items.path, "expected a property with a type");
-                const auto at = items.get("$ref") ? items.at("$ref") : items.path;
-                note(depth + 1, at);
-                const auto target = draft7.property(items, opts.assert_formats, array.owner);
-                const auto kind = target.schema.get("type")->as_string();
                 unsigned below = 0;
-                field item;
-                if (kind == "object")
-                    item.type = draft7_struct(draft7, target, at, hint + "_item", depth + 1, below);
-                else if (kind == "array")
-                    item = draft7_array(draft7, target, at, hint + "_item", true, depth + 1, below);
-                else
-                    item = this->element(target.schema, hint + "_item", depth + 1);
+                const auto item = draft7_child(draft7, items, array.owner, hint + "_item", depth + 1, below);
                 height = below + 1;
                 array_of(f, item);
-                draft7_arrays.erase(key);
+                draft7_containers.erase(key);
+                return f;
+            }
+
+            // Converts a draft-07 dictionary at depth without presence. Height receives the number of levels below it.
+            field draft7_map(const draft7_registry& draft7, const draft7_registry::resolved& map, const location& site,
+                             const std::string& hint, bool element, unsigned depth, unsigned& height)
+            {
+                note(depth, map.schema.path);
+                const auto key = std::pair{map.owner, map.definition};
+                if (!map.definition.empty() && !draft7_containers.insert(key).second)
+                    throw schema_error(site, "unsupported recursive reference");
+                if (map.schema.get("default"))
+                    throw schema_error(map.schema.at("default"), "object defaults are not supported");
+                map.schema.allow({"type", "properties", "required", "additionalProperties", "title", "description"});
+                field f;
+                metadata(map.schema, f.annotations, element);
+                field value;
+                unsigned below = 0;
+                const auto v = additional(map.schema);
+                if (v && !v->members.empty())
+                    value = draft7_child(draft7, *v, map.owner, hint + "_value", depth + 1, below);
+                else
+                    value = map_value(map.schema, hint + "_value", depth + 1);
+                height = v ? below + 1 : 0;
+                map_of(f, value);
+                draft7_containers.erase(key);
                 return f;
             }
 
@@ -713,11 +838,10 @@ namespace cpp_yyjson_codegen
                     s.allow({"type", "properties", "required", "additionalProperties", "title", "description",
                              "dependentRequired"});
                 bool open = true;
-                if (const auto* ap = s.get("additionalProperties"))
-                {
-                    if (!ap->is_bool()) throw schema_error(s.at("additionalProperties"), "expected a boolean");
+                if (const auto* ap = s.get("additionalProperties"); ap && ap->is_bool())
                     open = ap->is_true();
-                }
+                else
+                    additional(s);
                 settings annotations{"::yyjson::reject_missing_keys", "::yyjson::reject_null_as_missing"};
                 if (!open) annotations.emplace_back("::yyjson::additional_properties(false)");
                 metadata(s, annotations);
@@ -773,14 +897,13 @@ namespace cpp_yyjson_codegen
                             const auto kind = target.schema.get("type")->as_string();
                             unsigned below = 0;
                             field f;
-                            if (kind == "object")
-                                f.type = draft7_struct(*draft7, target, site, name + "_" + member, depth + 1, below);
-                            else if (kind == "array")
-                                f = draft7_array(*draft7, target, site, name + "_" + member, false, depth + 1, below);
+                            if (kind == "object" || kind == "array")
+                            {
+                                f = draft7_nested(*draft7, target, site, name + "_" + member, false, depth + 1, below);
+                                set_presence(f, target.schema, needed, false, std::nullopt, true);
+                            }
                             else
                                 f = property(target.schema, name + "_" + member, needed, false, depth + 1);
-                            if (kind == "object" || kind == "array")
-                                set_presence(f, target.schema, needed, false, std::nullopt, true);
                             height = std::max(height, below + 1);
                             if (member != key) f.annotations.push_back("::yyjson::rename(" + literal(key) + ")");
                             f.name = member;
@@ -829,10 +952,20 @@ namespace cpp_yyjson_codegen
                     throw schema_error(s.at("dependentRequired"),
                                        "dependency names an undeclared key in a closed object");
                 if (open)
-                    fields.push_back({"::std::map<::std::string, ::yyjson::value>",
-                                      unique_name("extra", used),
-                                      "",
-                                      {"::yyjson::extra_keys"}});
+                {
+                    const auto extra = unique_name("extra", used);
+                    const auto hint = name + "_" + extra + "_value";
+                    field value;
+                    unsigned below = 0;
+                    if (const auto v = additional(s); draft7 && v && !v->members.empty())
+                        value = draft7_child(*draft7, *v, owner, hint, depth + 1, below);
+                    else
+                        value = map_value(s, hint, depth + 1);
+                    if (additional(s)) height = std::max(height, below + 1);
+                    field f{"", extra, "", {"::yyjson::extra_keys"}};
+                    map_of(f, value);
+                    fields.push_back(std::move(f));
+                }
                 if (!opts.cpp26 && fields.size() > 100)
                     throw schema_error(s.path, "more than 100 fields require C++26 reflection");
                 emit(name, annotations, fields);
@@ -922,6 +1055,15 @@ namespace cpp_yyjson_codegen
                         warn(root.at("$id"), "metadata-loss", op, "the regenerated schema omits the draft-07 URI");
                 }
                 root.members.erase("definitions");
+                if (dictionary(root))
+                {
+                    unsigned height = 0;
+                    auto f = draft7_map(resource, {root, resource.root(), "", ""}, root.path, name + "_value", false, 0,
+                                        height);
+                    f.name = name == "value" ? "value_2" : "value";
+                    emit(name, {"::yyjson::transparent"}, {f});
+                    return;
+                }
                 forwards += "struct " + name + ";\n";
                 structure(root, name, 0, &resource, resource.root());
             }
@@ -1006,8 +1148,14 @@ namespace cpp_yyjson_codegen
                     for (const auto key : {"anyOf", "oneOf"})
                         if (const auto* v = s.get(key)) stack.push_back({*v, s.at(key), nullptr, keep, next.depth, key});
                     if (s.get("$ref"))
+                    {
                         stack.push_back({std::nullopt, {}, &resolve(s).schema, keep, 0});
-                    else if (const auto* props = s.get("properties"))
+                        continue;
+                    }
+                    // The extra keys come after the properties, so they are pushed first.
+                    if (const auto* ap = s.get("additionalProperties"); ap && ap->is_object())
+                        stack.push_back({*ap, s.at("additionalProperties"), nullptr, keep, next.depth + 1});
+                    if (const auto* props = s.get("properties"))
                     {
                         const object fields(*props, s.at("properties"));
                         for (auto it = fields.members.rbegin(); it != fields.members.rend(); ++it)

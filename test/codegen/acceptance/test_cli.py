@@ -17,6 +17,13 @@ def wrap(levels, leaf):
     return leaf
 
 
+def dictionary(value=None, **keys):
+    schema = {"type": "object", **keys}
+    if value is not None:
+        schema["additionalProperties"] = value
+    return schema
+
+
 @unittest.skipUnless(os.environ.get("CPPYYJSON_TEST_GENERATOR"), "set CPPYYJSON_TEST_GENERATOR to test the CLI")
 class GeneratorCLI(unittest.TestCase):
     def setUp(self):
@@ -310,7 +317,7 @@ class GeneratorCLI(unittest.TestCase):
             ({"x": {**box, "definitions": {}}}, {}, "/properties/x/definitions"),
             ({"x": {**box, "$id": "urn:nested"}}, {}, "/properties/x/$id"),
             ({"x": {**box, "minProperties": 1}}, {}, "/properties/x/minProperties"),
-            ({"x": {**box, "additionalProperties": {"type": "string"}}}, {}, "/properties/x/additionalProperties"),
+            ({"x": {**box, "additionalProperties": 1}}, {}, "/properties/x/additionalProperties"),
             ({"x": {**box, "required": ["m"]}}, {}, "/properties/x/required"),
             ({"x": {"properties": {}}}, {}, "/properties/x"),
             ({"x": {**box, "type": ["object", "null"]}}, {}, "/properties/x/type"),
@@ -536,6 +543,294 @@ class GeneratorCLI(unittest.TestCase):
                 for operation in ("schema-read", "schema-write"):
                     self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/definitions/V/title", "metadata-loss",
                                                    operation))
+
+    def test_map_boundaries(self):
+        string = {"type": "string"}
+        for schema, pointer, message in [
+            (dictionary(1), "/additionalProperties", "expected a boolean or a schema"),
+            (dictionary("x"), "/additionalProperties", "expected a boolean or a schema"),
+            (dictionary({"description": "d"}), "/additionalProperties", ""),
+            (dictionary({"not": string}), "/additionalProperties", ""),
+            (dictionary({"anyOf": [string]}), "/additionalProperties", ""),
+            (dictionary({"type": "number"}), "/additionalProperties/type", ""),
+            (dictionary({**string, "minLength": 1}), "/additionalProperties/minLength", ""),
+            (dictionary(string, default={}), "/default", "object defaults are not supported"),
+            (dictionary(default={}), "/default", "object defaults are not supported"),
+            (dictionary(string, minProperties=1), "/minProperties", ""),
+            (dictionary(string, maxProperties=1), "/maxProperties", ""),
+            (dictionary(string, propertyNames={"maxLength": 3}), "/propertyNames", ""),
+            (dictionary(string, patternProperties={"^a": string}), "/patternProperties", ""),
+            (dictionary(dictionary(string, default={})), "/additionalProperties/default", ""),
+            (dictionary(dictionary(1)), "/additionalProperties/additionalProperties", ""),
+            (dictionary({"type": "array", "items": string, "uniqueItems": True}), "/additionalProperties/uniqueItems",
+             ""),
+            ({"type": "array", "items": dictionary(string, minProperties=1)}, "/items/minProperties", ""),
+            ({"type": "object", "properties": {"a": string}, "additionalProperties": 1}, "/additionalProperties",
+             "expected a boolean or a schema"),
+            ({"type": "object", "properties": {"a": string}, "additionalProperties": {"description": "d"}},
+             "/additionalProperties", ""),
+            ({"type": "object", "properties": {"a": string}, "additionalProperties": {"type": "number"}},
+             "/additionalProperties/type", ""),
+        ]:
+            for language, document, options, base in self.languages(lambda _: {"x": schema}, lambda _: {}):
+                with self.subTest(schema=schema, language=language):
+                    result = self.invoke(document, *options)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn("<stdin>#" + base + "/properties/x" + pointer + ": " + message, result.stderr)
+                    self.assertEqual(result.stdout, "")
+        for language, document, options, base in self.languages(
+                lambda ref: {"x": dictionary({"$ref": ref + "S"})}, lambda _: {}):
+            with self.subTest(missing=language):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + base + "/properties/x/additionalProperties/$ref:", result.stderr)
+
+    def test_map_types(self):
+        string = {"type": "string"}
+        digit = {"type": "integer", "minimum": 0, "maximum": 9}
+        bounds = "::yyjson::minimum(0), ::yyjson::maximum(9)"
+        for language, document, options, _ in self.languages(
+                lambda ref: {"i": dictionary(digit), "u": dictionary(), "t": dictionary(True), "e": dictionary({}),
+                             "r": dictionary({"$ref": ref + "S"}), "m": dictionary(dictionary(digit)),
+                             "a": {"type": "array", "items": dictionary(digit)},
+                             "v": dictionary({"type": "array", "items": string, "maxItems": 2}),
+                             "o": {"type": "object", "properties": {"k": string}, "additionalProperties": digit},
+                             "q": {"type": "object", "properties": {"k": string}, "additionalProperties": {}}},
+                lambda _: {"S": obj({"n": digit}, "n")}):
+            with self.subTest(language=language):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                out = result.stdout
+
+                def field(type_name, name):
+                    self.assertIn("    ::std::optional<" + type_name + "> " + name + "{};\n", out)
+
+                field("::std::map<::std::string, ::std::int64_t>", "i")
+                for name in "ute":
+                    field("::std::map<::std::string, ::yyjson::value>", name)
+                    self.assertNotIn('::yyjson::field("' + name + '"', out)
+                field("::std::map<::std::string, ::S>", "r")
+                field("::std::map<::std::string, ::std::map<::std::string, ::std::int64_t>>", "m")
+                field("::std::vector<::std::map<::std::string, ::std::int64_t>>", "a")
+                field("::std::map<::std::string, ::std::vector<::std::string>>", "v")
+                self.assertIn('::yyjson::field("i", ::yyjson::additional_properties(' + bounds + "))", out)
+                self.assertIn('::yyjson::field("m", ::yyjson::additional_properties(::yyjson::additional_properties('
+                              + bounds + ")))", out)
+                self.assertIn('::yyjson::field("a", ::yyjson::items(::yyjson::additional_properties(' + bounds + ")))",
+                              out)
+                self.assertIn('::yyjson::field("v", ::yyjson::additional_properties(::yyjson::max_items(2)))', out)
+                self.assertNotIn("additional_properties()", out)
+                opened = out.split("struct Root_o\n", 1)[1].split("\n};", 1)[0]
+                self.assertIn("::std::map<::std::string, ::std::int64_t> extra{};", opened)
+                self.assertIn('::yyjson::field("extra", ::yyjson::extra_keys, ::yyjson::additional_properties('
+                              + bounds + "))", out)
+                untyped = out.split("struct Root_q\n", 1)[1].split("\n};", 1)[0]
+                self.assertIn("::std::map<::std::string, ::yyjson::value> extra{};", untyped)
+
+        # A dictionary with a name becomes a transparent struct; draft-07 expands its definitions instead.
+        named = dictionary(digit, title="D", description="Digits")
+        for language, document, options in [
+            ("2020-12", {"$schema": DIALECT, "$defs": {"D": named}, **dictionary({"$ref": "#/$defs/D"})}, []),
+            ("3.0.3", openapi("3.0.3", {"D": named, "Root": dictionary({"$ref": "#/components/schemas/D"})}),
+             ["--input=openapi"]),
+            ("3.1.1", openapi("3.1.1", {"D": named, "Root": dictionary({"$ref": "#/components/schemas/D"})}),
+             ["--input=openapi"]),
+        ]:
+            with self.subTest(named=language):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("struct D\n{\n    ::std::map<::std::string, ::std::int64_t> value{};\n};", result.stdout)
+                self.assertIn("struct Root\n{\n    ::std::map<::std::string, ::D> value{};\n};", result.stdout)
+                self.assertIn('::yyjson::transparent,\n    ::yyjson::field("value", ::yyjson::title("D"), '
+                              '::yyjson::description("Digits"), ::yyjson::additional_properties(' + bounds + ")));",
+                              result.stdout)
+        result = self.invoke({"$schema": DRAFT7, "definitions": {"D": named}, **dictionary({"$ref": "#/definitions/D"})})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("struct Root\n{\n    ::std::map<::std::string, ::std::map<::std::string, ::std::int64_t>> "
+                      "value{};\n};", result.stdout)
+        self.assertNotIn("struct D\n", result.stdout)
+
+        # A nullable dictionary keeps null in its transparent member.
+        nullable = "::yyjson::nullable<::std::map<::std::string, ::std::string>>"
+        for language, document, options in [
+            ("2020-12", {"$schema": DIALECT, "$defs": {"N": {**dictionary(string), "type": ["object", "null"]}},
+                         **obj({"n": {"$ref": "#/$defs/N"}, "p": {**dictionary(string), "type": ["object", "null"]}},
+                               "n")}, []),
+            ("3.0.3", openapi("3.0.3", {"N": {**dictionary(string), "nullable": True}, "Root": obj(
+                {"n": {"$ref": "#/components/schemas/N"}, "p": {**dictionary(string), "nullable": True}}, "n")}),
+             ["--input=openapi"]),
+        ]:
+            with self.subTest(nullable=language):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("struct N\n{\n    " + nullable + " value{};\n};", result.stdout)
+                self.assertIn("    ::N n{};\n", result.stdout)
+                self.assertIn("    ::std::optional<" + nullable + "> p{};\n", result.stdout)
+
+        # An inline dictionary alternative is transparent like a named one, and a nullable one stays rejected.
+        for keyword in ("oneOf", "anyOf"):
+            with self.subTest(union=keyword):
+                result = self.invoke({"$schema": DIALECT, "$defs": {"D": dictionary(digit)},
+                                      keyword: [dictionary(string), {"$ref": "#/$defs/D"}, obj({"a": string}, "a")]})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("struct Root_0\n{\n    ::std::map<::std::string, ::std::string> value{};\n};",
+                              result.stdout)
+                self.assertIn("<::Root_0, ::D, ::Root_2>;", result.stdout)
+                result = self.invoke({"$schema": DIALECT, keyword: [{**dictionary(string), "type": ["object", "null"]},
+                                                                    obj({"a": string}, "a")]})
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#/" + keyword + "/0: expected an object alternative", result.stderr)
+
+        # Dependencies without properties make an open struct, not a dictionary.
+        for language, document, options in [
+            ("2020-12", {"$schema": DIALECT, **dictionary(string, dependentRequired={"x": ["y"]})}, []),
+            ("3.1.1", openapi("3.1.1", {"Root": dictionary(string, dependentRequired={"x": ["y"]})}),
+             ["--input=openapi"]),
+        ]:
+            with self.subTest(dependencies=language):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("struct Root\n{\n    ::std::map<::std::string, ::std::string> extra{};\n};",
+                              result.stdout)
+                self.assertIn('::yyjson::dependent_required("x", {"y"})', result.stdout)
+        result = self.invoke({"$schema": DIALECT, **dictionary(string, dependentRequired={})})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("struct Root\n{\n    ::std::map<::std::string, ::std::string> value{};\n};", result.stdout)
+        result = self.invoke({"$schema": DRAFT7, **dictionary(string)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("struct Root\n{\n    ::std::map<::std::string, ::std::string> value{};\n};", result.stdout)
+        for closed in (obj({}), {**dictionary(string), "required": ["a"]}):
+            with self.subTest(closed=closed):
+                result = self.invoke({"$schema": DIALECT, **obj({"x": closed})})
+                self.assertNotIn("::std::map<::std::string, ::std::string> x", result.stdout)
+        self.assertIn("required key has no property schema", result.stderr)
+
+    def test_map_references(self):
+        node = {"type": "object", "additionalProperties": {"$ref": "#/$defs/Node"}}
+        result = self.invoke({"$schema": DIALECT, "$defs": {"Node": node}, "$ref": "#/$defs/Node"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("struct Node\n{\n    ::std::map<::std::string, ::yyjson::indirect<::Node>> value{};\n};",
+                      result.stdout)
+        # A tree closes through an indirect value even when the dictionary itself is required.
+        result = self.invoke({"$schema": DIALECT, **obj({"children": dictionary({"$ref": "#"})}, "children")})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("    ::std::map<::std::string, ::yyjson::indirect<::Root>> children{};\n", result.stdout)
+        for document, pointer in [
+            ({"oneOf": [obj({"m": dictionary({"$ref": "#"})}, "m"), obj({})]},
+             "/oneOf/0/properties/m/additionalProperties/$ref"),
+            ({"$defs": {"N": {**node, "type": ["object", "null"], "additionalProperties": {"$ref": "#/$defs/N"}}},
+              **obj({"n": {"$ref": "#/$defs/N"}})}, "/$defs/N/additionalProperties/$ref"),
+        ]:
+            with self.subTest(pointer=pointer):
+                result = self.invoke({"$schema": DIALECT, **document})
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + pointer + ": unsupported recursive reference", result.stderr)
+
+        mapped = dictionary({"$ref": "#/definitions/D"})
+        for definitions, pointer in [
+            ({"D": mapped}, "/definitions/D/additionalProperties/$ref"),
+            ({"D": dictionary({"$ref": "#/definitions/A"}), "A": {"type": "array", "items": {"$ref": "#/definitions/D"}}},
+             "/definitions/A/items/$ref"),
+            ({"D": dictionary({"$ref": "#/definitions/S"}), "S": {"type": "object", "properties": {
+                "d": {"$ref": "#/definitions/D"}}}}, "/definitions/S/properties/d/$ref"),
+            ({"S": {"type": "object", "properties": {"k": {"type": "string"}},
+                    "additionalProperties": {"$ref": "#/definitions/S"}}}, "/definitions/S/additionalProperties/$ref"),
+        ]:
+            with self.subTest(definitions=definitions):
+                first = next(iter(definitions))
+                result = self.invoke({"$schema": DRAFT7, "definitions": definitions,
+                                      **obj({"x": {"$ref": "#/definitions/" + first}})})
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + pointer + ": unsupported recursive reference", result.stderr)
+        # Two values that use one dictionary definition are no cycle.
+        result = self.invoke({"$schema": DRAFT7, "definitions": {"D": dictionary({"type": "string"})},
+                              **obj({"x": dictionary({"$ref": "#/definitions/D"}),
+                                     "y": {"type": "array", "items": {"$ref": "#/definitions/D"}}})})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        # The value of an external dictionary resolves in its own document.
+        with self.temporary_directory() as directory:
+            resource = Path(directory) / "shapes.json"
+            uri = "https://example.test/shapes.json"
+            resource.write_text(json.dumps({"$schema": DRAFT7, "definitions": {
+                "M": dictionary({"$ref": "#/definitions/V"}), "V": {"type": "integer"},
+                "O": {"type": "object", "properties": {"k": {"type": "boolean"}},
+                      "additionalProperties": {"$ref": "#/definitions/V"}}}}))
+            result = self.invoke({"$schema": DRAFT7, "definitions": {"V": {"type": "string"}},
+                                  **obj({"x": {"$ref": uri + "#/definitions/M"}, "o": {"$ref": uri + "#/definitions/O"},
+                                         "v": {"$ref": "#/definitions/V"}})},
+                                 "--resource", uri, resource)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("    ::std::optional<::std::map<::std::string, ::std::int64_t>> x{};\n", result.stdout)
+            self.assertIn("::std::map<::std::string, ::std::int64_t> extra{};", result.stdout)
+
+    def test_map_value_names_follow_generation_order(self):
+        with self.temporary_directory() as directory:
+            work = Path(directory).resolve()
+            (work / "x.json").write_text(json.dumps({"$defs": {"Wrap": obj({"i": {"$ref": "b.json#/$defs/Item"}})}}))
+            for name in ("a", "b"):
+                (work / (name + ".json")).write_text(json.dumps({"$defs": {"Item": obj({"from_" + name: {"type": "string"}})}}))
+            root = {"type": "object", "properties": {"p": {"$ref": "x.json#/$defs/Wrap"}},
+                    "additionalProperties": {"$ref": "a.json#/$defs/Item"}}
+            (work / "root.json").write_text(json.dumps({"$schema": DIALECT, **root}))
+            result = subprocess.run([self.exe, "root.json"], cwd=work, text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("from_b", result.stdout.split("struct Item\n", 1)[1].split("\n};", 1)[0])
+            self.assertIn("from_a", result.stdout.split("struct Item_2\n", 1)[1].split("\n};", 1)[0])
+        value = obj({"k": {"type": "string"}})
+        result = self.invoke({"$schema": DIALECT, **obj({
+            "labels": dictionary(value), "a": {"type": "array", "items": dictionary(value)},
+            "o": {"type": "object", "properties": {"k": {"type": "string"}}, "additionalProperties": value}})})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in ("Root_labels_value", "Root_a_item_value", "Root_o_extra_value"):
+            self.assertIn("struct " + name + "\n", result.stdout)
+        result = self.invoke({"$schema": DIALECT, "$defs": {"Dict": dictionary(value)}, **obj({
+            "d": {"$ref": "#/$defs/Dict"}})})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("struct Dict_value_value\n", result.stdout)
+
+    def test_map_value_metadata(self):
+        value = {"type": "string", "enum": ["a"], "title": "T", "description": "D", "examples": ["a"], "default": "b"}
+        inner = {"type": "object", "title": "Inner", "description": "I", "additionalProperties": {"type": "boolean"}}
+        result = self.invoke(obj({"x": {"type": "object", "title": "X", "additionalProperties": value},
+                                  "y": {"type": "array", "items": inner},
+                                  "z": dictionary(inner),
+                                  "o": {"type": "object", "properties": {"k": {"type": "boolean"}},
+                                        "additionalProperties": value},
+                                  "w": dictionary({**obj({"k": {"type": "boolean"}}), "title": "W"})}))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = [("/properties/" + name + "/additionalProperties/" + key)
+                    for name in ("x", "o") for key in ("title", "description", "examples", "default")]
+        expected += ["/properties/y/items/title", "/properties/y/items/description",
+                     "/properties/z/additionalProperties/title", "/properties/z/additionalProperties/description"]
+        for pointer in expected:
+            for operation in ("schema-read", "schema-write"):
+                self.assertTrue(has_diagnostic(result.stderr, "<stdin>", pointer, "metadata-loss", operation), pointer)
+        for name in ("x", "o"):
+            self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/properties/" + name + "/additionalProperties/default",
+                                           "schema-quality", "schema"))
+        self.assertNotIn("/properties/x/title", result.stderr)
+        self.assertNotIn("/properties/w/", result.stderr)
+        self.assertIn('"X"', result.stdout)
+        self.assertIn('"W"', result.stdout)
+
+        # A draft-07 value expands the scalar or dictionary definition, while OpenAPI names the component.
+        for language, document, options, _ in self.languages(
+                lambda ref: {"x": dictionary({"$ref": ref + "V"}), "y": dictionary({"$ref": ref + "M"})},
+                lambda _: {"V": {"type": "string", "title": "V"},
+                           "M": dictionary({"type": "boolean"}, title="M")}):
+            if language == "2020-12":
+                continue
+            with self.subTest(language=language):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if language != "draft7":
+                    self.assertNotIn("metadata-loss", result.stderr)
+                    continue
+                for pointer in ("/definitions/V/title", "/definitions/M/title"):
+                    for operation in ("schema-read", "schema-write"):
+                        self.assertTrue(has_diagnostic(result.stderr, "<stdin>", pointer, "metadata-loss", operation),
+                                        pointer)
 
     def test_external_identity_and_dialect(self):
         with self.temporary_directory() as directory:
@@ -789,6 +1084,74 @@ class GeneratorCLI(unittest.TestCase):
                     self.assertEqual(result.returncode, code, result.stderr)
                     if code: self.assertIn("schema nesting exceeds 100 levels", result.stderr)
 
+    def test_map_nesting(self):
+        def maps(levels, leaf):
+            for _ in range(levels):
+                leaf = dictionary(leaf)
+            return leaf
+
+        def extras(levels, leaf):
+            for _ in range(levels):
+                leaf = {"type": "object", "properties": {"k": {"type": "string"}}, "additionalProperties": leaf}
+            return leaf
+
+        string = {"type": "string"}
+        sub = obj({"s": string})
+        at = "<stdin>#/properties/"
+        ap = "/additionalProperties"
+        for levels, code in ((99, 0), (100, 1)):
+            with self.subTest(inline=levels):
+                self.expect_nesting({"$schema": DIALECT, **obj({"x": maps(levels, string)})}, code,
+                                    at + "x" + ap * levels)
+            with self.subTest(extras=levels):
+                self.expect_nesting({"$schema": DIALECT, **obj({"x": extras(levels, string)})}, code,
+                                    at + "x" + ap * (levels - 1) + "/properties/k")
+            for dialect in (DRAFT7, DIALECT):
+                with self.subTest(mixed=levels, dialect=dialect):
+                    mixed = maps(levels // 2, {"type": "array", "items": maps(levels - levels // 2 - 1, string)})
+                    result = self.invoke({"$schema": dialect, **obj({"x": mixed})})
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    if code: self.assertIn("schema nesting exceeds 100 levels", result.stderr)
+        for levels, code in ((98, 0), (99, 1)):
+            with self.subTest(value_object=levels):
+                self.expect_nesting({"$schema": DIALECT, **obj({"x": maps(levels, sub)})}, code,
+                                    at + "x" + ap * levels + "/properties/s")
+        for levels, code in ((97, 0), (98, 1)):
+            for shallow in ("a", "z"):
+                with self.subTest(reuse=levels, shallow=shallow):
+                    root = obj({shallow: {"$ref": "#/$defs/Sub"}, "b": maps(levels, {"$ref": "#/$defs/Sub"})})
+                    self.expect_nesting({"$schema": DIALECT, "$defs": {"Sub": sub}, **root}, code,
+                                        at + "b" + ap * levels + "/$ref")
+        # A shared struct counts the levels below its typed extra value when it is reused deeper.
+        deeper = {"type": "object", "properties": {"s": string}, "additionalProperties": obj({"t": string})}
+        for levels, code in ((96, 0), (97, 1)):
+            for shallow in ("a", "z"):
+                with self.subTest(reuse_extra=levels, shallow=shallow):
+                    root = obj({shallow: {"$ref": "#/$defs/Sub"}, "b": maps(levels, {"$ref": "#/$defs/Sub"})})
+                    self.expect_nesting({"$schema": DIALECT, "$defs": {"Sub": deeper}, **root}, code,
+                                        at + "b" + ap * levels + "/$ref")
+        for levels, code in ((99, 0), (100, 1)):
+            with self.subTest(draft7_inline=levels):
+                result = self.invoke({"$schema": DRAFT7, **obj({"x": maps(levels, string)})})
+                self.assertEqual(result.returncode, code, result.stderr)
+                if code: self.assertIn("schema nesting exceeds 100 levels", result.stderr)
+        # A shared draft-07 struct counts the levels of its typed extra value or map property when it is reused deeper.
+        listed = {"type": "object", "properties": {"s": string},
+                  "additionalProperties": {"type": "array", "items": string}}
+        for levels, code in ((97, 0), (98, 1)):
+            for shallow in ("a", "z"):
+                for kind, sub_schema in (("extra", listed), ("map", obj({"m": dictionary(string)}))):
+                    with self.subTest(draft7_shared=kind, levels=levels, shallow=shallow):
+                        root = obj({shallow: {"$ref": "#/definitions/Sub"},
+                                    "b": maps(levels, {"$ref": "#/definitions/Sub"})})
+                        result = self.invoke({"$schema": DRAFT7, "definitions": {"Sub": sub_schema}, **root})
+                        self.assertEqual(result.returncode, code, result.stderr)
+                        if code: self.assertIn("schema nesting exceeds 100 levels", result.stderr)
+        levels = 100000
+        deep = '{"type":"object","additionalProperties":' * levels + '{"type":"string"}' + "}" * levels
+        with self.subTest(deep_inline=levels):
+            self.expect_nesting('{"$schema":"' + DIALECT + '",' + deep[1:], 1, "<stdin>#" + ap * 101)
+
     def test_openapi_nesting_counts_every_use_of_a_component(self):
         sub = {"type": "object", "properties": {"s": {"type": "string"}}}
         x = "/properties/x"
@@ -987,3 +1350,21 @@ class GeneratorCLI(unittest.TestCase):
         self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/components/schemas/A/properties/x/default",
                                        "metadata-loss", "read"))
         self.assertNotIn("/schemas/Z/", result.stderr)
+
+    def test_openapi_oneof_presence_reaches_map_values(self):
+        item = obj({"a": {"type": "boolean", "default": False}})
+        other = obj({"b": {"type": "boolean"}})
+        for name in ("Item", "Zitem"):
+            ref = {"$ref": "#/components/schemas/" + name}
+            for label, first, second in (
+                    ("map", obj({"map": dictionary(ref)}, "map"), obj({"map": dictionary(other)}, "map")),
+                    ("extra", {"type": "object", "properties": {"k": {"type": "boolean"}}, "additionalProperties": ref},
+                     obj({"x": other}))):
+                with self.subTest(name=name, value=label):
+                    schemas = {name: item, "Root": {"oneOf": [first, second]}}
+                    result = self.invoke(openapi("3.1.1", schemas), "--input=openapi")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertTrue(has_diagnostic(result.stderr, "<stdin>",
+                                                   "/components/schemas/" + name + "/properties/a/default",
+                                                   "metadata-loss", "read"))
+                    self.assertIn("std::optional<bool> a{};", result.stdout)

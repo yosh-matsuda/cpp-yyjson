@@ -158,6 +158,7 @@ def generator_cases():
                probe="ENTRYPOINT", preserve=True)
     yield from draft7_object_cases()
     yield from array_cases()
+    yield from map_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -385,6 +386,194 @@ def array_cases():
                       warnings=tuple(("/properties/tags/items/" + key, "metadata-loss", op)
                                      for key in ("title", "description", "examples", "default")
                                      for op in ("schema-read", "schema-write")))
+
+
+def dictionary(value=None, **keys):
+    schema = {"type": "object", **keys}
+    if value is not None:
+        schema["additionalProperties"] = value
+    return schema
+
+
+def map_cases():
+    digit = {"type": "integer", "minimum": 0, "maximum": 9}
+    string = {"type": "string"}
+    schema = obj({"counts": dictionary(digit),
+                  "tags": {"type": ["object", "null"], "additionalProperties": {"type": "string", "enum": ["a", "b"]}},
+                  "any": dictionary()}, "counts")
+    one = {"counts": {}}
+    yield schema_case("map-scalars", schema,
+                      [({}, False), (one, True), ({"counts": {"a": 0, "b": 9}}, True), ({"counts": {"a": 10}}, False),
+                       ({"counts": {"a": "1"}}, False), ({"counts": {"a": None}}, False), ({"counts": None}, False),
+                       ({"counts": []}, False), ({**one, "tags": None}, True), ({**one, "tags": {"x": "a"}}, True),
+                       ({**one, "tags": {"x": "c"}}, False), ({**one, "tags": {"x": None}}, False),
+                       ({**one, "any": {"x": [1, {"y": None}]}}, True), ({**one, "any": 1}, False)],
+                      probe="MAP_SCALARS", preserve=True,
+                      writes=[("", one), ("three", {"counts": {"a": 3}}), ("negative", REJECT), ("c", REJECT),
+                              ("null", {**one, "tags": None}), ("any", {**one, "any": {"x": [1]}})])
+
+    open_object = {"type": "object", "properties": {"name": string}, "required": ["name"],
+                   "additionalProperties": {"type": "integer", "minimum": 0}}
+    dependent = {"type": "object", "dependentRequired": {"x": ["y"]}, "additionalProperties": string}
+    named = {"open": {"name": "a"}}
+    yield schema_case("map-extra", obj({"open": open_object, "dep": dependent}, "open"),
+                      [(named, True), ({"open": {"name": "a", "n": 1}}, True), ({"open": {"name": "a", "n": -1}}, False),
+                       ({"open": {"name": "a", "n": "x"}}, False), ({"open": {"name": 1}}, False), ({"open": {}}, False),
+                       ({**named, "dep": {}}, True), ({**named, "dep": {"x": "a", "y": "b"}}, True),
+                       ({**named, "dep": {"x": "a"}}, False), ({**named, "dep": {"y": 1}}, False),
+                       ({**named, "dep": {"z": "q"}}, True), ({**named, "dep": None}, False)],
+                      probe="MAP_EXTRA", preserve=True,
+                      writes=[("", {"open": {"name": ""}}), ("extra", {"open": {"name": "", "n": 1}}),
+                              ("negative", REJECT), ("collision", REJECT),
+                              ("dep", {"open": {"name": ""}, "dep": {"x": "a", "y": "b"}}), ("dep-missing", REJECT)])
+
+    leaf = obj({"n": digit}, "n")
+    schema = {"$defs": {"Leaf": leaf, "Node": dictionary({"$ref": "#/$defs/Node"})}, **obj({
+        "rows": dictionary(obj({"id": digit, "label": string}, "id")),
+        "leaves": dictionary({"$ref": "#/$defs/Leaf"}),
+        "node": {"$ref": "#/$defs/Node"},
+        "children": dictionary({"$ref": "#"})}, "children")}
+    empty = {"children": {}}
+    yield schema_case("map-objects", schema,
+                      [({}, False), (empty, True), ({"children": {"a": {"children": {}}}}, True),
+                       ({"children": {"a": {}}}, False), ({"children": {"a": None}}, False),
+                       ({**empty, "rows": {"r": {"id": 1}}}, True), ({**empty, "rows": {"r": {"label": "x"}}}, False),
+                       ({**empty, "rows": {"r": {"id": 1, "x": 1}}}, False), ({**empty, "rows": {"r": None}}, False),
+                       ({**empty, "leaves": {"l": {"n": 3}}}, True), ({**empty, "leaves": {"l": {"n": 10}}}, False),
+                       ({**empty, "node": {}}, True), ({**empty, "node": {"a": {"b": {}}}}, True),
+                       ({**empty, "node": {"a": 1}}, False), ({**empty, "node": None}, False)],
+                      probe="MAP_OBJECTS", preserve=True,
+                      writes=[("", empty), ("tree", {"children": {"a": {"children": {}}}}),
+                              ("row", {**empty, "rows": {"r": {"id": 1}}}), ("bad-row", REJECT),
+                              ("node", {**empty, "node": {"a": {"b": {}}}})])
+
+    lists = {"type": "array", "items": digit, "maxItems": 2}
+    schema = obj({"grid": dictionary(dictionary(digit)), "lists": dictionary(lists),
+                  "rows": {"type": "array", "items": dictionary(digit)}}, "grid")
+    grid = {"grid": {}}
+    yield schema_case("map-nested", schema,
+                      [(grid, True), ({"grid": {"a": {"b": 1}}}, True), ({"grid": {"a": {"b": 10}}}, False),
+                       ({"grid": {"a": None}}, False), ({"grid": {"a": []}}, False),
+                       ({**grid, "lists": {"a": [1, 2]}}, True), ({**grid, "lists": {"a": [1, 2, 3]}}, False),
+                       ({**grid, "rows": [{"a": 1}]}, True), ({**grid, "rows": [{"a": 10}]}, False),
+                       ({**grid, "rows": [None]}, False)],
+                      probe="MAP_NESTED", preserve=True,
+                      writes=[("", grid), ("pair", {"grid": {"a": {"b": 1}}}), ("ten", REJECT), ("list", REJECT),
+                              ("row", {**grid, "rows": [{"a": 1}]})])
+
+    yield schema_case("map-root", dictionary(digit),
+                      [({}, True), ({"a": 9}, True), ({"a": 10}, False), (None, False), ([], False)],
+                      probe="MAP_ROOT", preserve=True, writes=[("", {}), ("a", {"a": 1}), ("ten", REJECT)])
+
+    box = obj({"k": {"type": "boolean"}}, "k")
+    source = obj({"labels": {"type": "object", "nullable": True,
+                             "additionalProperties": {"type": "string", "nullable": True}},
+                  "boxes": dictionary({"$ref": "#/components/schemas/Box"})}, "labels")
+    oracle = obj({"labels": {"type": ["object", "null"],
+                             "additionalProperties": {"type": ["string", "null"]}},
+                  "boxes": dictionary(box)}, "labels")
+    null = {"labels": None}
+    yield Case("openapi30-nullable-maps", openapi("3.0.3", {"Root": source, "Box": box}), oracle,
+               [({}, False), (null, True), ({"labels": {}}, True), ({"labels": {"a": None, "b": "xyz"}}, True),
+                ({"labels": {"a": 1}}, False),
+                ({**null, "boxes": {"x": {"k": True}}}, True), ({**null, "boxes": {"x": None}}, False),
+                ({**null, "boxes": {"x": {}}}, False)],
+               probe="NULLABLE_MAPS", preserve=True,
+               writes=[("", null), ("items", {"labels": {"a": None, "b": "xyz"}}),
+                       ("box", {**null, "boxes": {"x": {"k": True}}})])
+
+    schema = obj({"id": {"type": "object", "readOnly": True, "additionalProperties": digit}}, "id")
+    pointer = "/components/schemas/Root/properties/id/readOnly"
+    yield Case("openapi30-map-role", openapi("3.0.3", {"Root": schema}), obj(schema["properties"]),
+               [({}, True), ({"id": {"a": 8}}, True), ({"id": None}, False), ({"id": {"a": 10}}, False)],
+               role="response", probe="MAP_ROLE", writes=[("", {}), ("id", {"id": {"a": 8}})],
+               warnings=((pointer, "accepts-invalid", "read:response"),
+                         (pointer, "output-unchecked", "write:response")))
+
+    counts = dictionary(digit)
+    names = {"type": ["object", "null"], "additionalProperties": string}
+    union = {"oneOf": [{"$ref": "#/components/schemas/Counts"}, dictionary(string)]}
+    source = obj({"d": {"$ref": "#/components/schemas/Counts"}, "n": {"$ref": "#/components/schemas/Names"},
+                  "u": {"$ref": "#/components/schemas/U"}}, "d", "n")
+    oracle = obj({"d": counts, "n": names, "u": {"oneOf": [counts, dictionary(string)]}}, "d", "n")
+    base = {"d": {}, "n": None}
+    yield Case("openapi31-map-component", openapi("3.1.1", {"Counts": counts, "Names": names, "Root": source, "U": union}), oracle,
+               [(base, True), ({"d": {"a": 9}, "n": {"x": "y"}}, True), ({"d": {"a": 10}, "n": None}, False),
+                ({"d": None, "n": None}, False), ({"d": {}}, False), ({"d": {}, "n": {"x": 1}}, False),
+                ({**base, "u": {"a": 1}}, True), ({**base, "u": {"a": "x"}}, True), ({**base, "u": {}}, False),
+                ({**base, "u": {"a": 10}}, False), ({**base, "u": {"a": None}}, False)],
+               probe="MAP_COMPONENT", preserve=True,
+               writes=[("", base), ("ten", REJECT), ("n", {"d": {}, "n": {"x": "y"}}),
+                       ("u-int", {**base, "u": {"a": 1}}), ("u-string", {**base, "u": {"a": "x"}}),
+                       ("u-empty", REJECT)])
+    yield Case("openapi31-map-null-root", openapi("3.1.1", {"Root": names}), names,
+               [(None, True), ({}, True), ({"a": "b"}, True), ({"a": 1}, False), ([], False)],
+               probe="MAP_NULL_ROOT", preserve=True, writes=[("", None), ("a", {"a": "b"})])
+
+    schema = {"$schema": DRAFT7, "definitions": {"Box": box, "Digit": digit,
+                                                  "Digits": dictionary({"$ref": "#/definitions/Digit"})}, **obj({
+        "boxes": dictionary({"$ref": "#/definitions/Box"}),
+        "other": dictionary({"$ref": "#/definitions/Box"}),
+        "digits": {"$ref": "#/definitions/Digits"},
+        "ips": dictionary({"type": "string", "format": "ipv4"}),
+        "any": dictionary({}),
+        "grid": dictionary(dictionary(digit))})}
+    yield Case("draft7-maps", schema, schema,
+               [({}, True), ({"boxes": {"a": {"k": True}}}, True), ({"boxes": {"a": None}}, False),
+                ({"boxes": {"a": {}}}, False), ({"digits": {"a": 9}}, True), ({"digits": {"a": 10}}, False),
+                ({"ips": {"a": "192.0.2.1"}}, True), ({"ips": {"a": "bad"}}, False), ({"any": {"a": [None]}}, True),
+                ({"grid": {"a": {"b": 10}}}, False), ({"grid": {"a": {"b": 1}}}, True)],
+               probe="DRAFT7_MAPS", preserve=True, assert_formats=True,
+               writes=[("", {}), ("box", {"boxes": {"a": {"k": True}}}), ("digit", REJECT), ("ip", REJECT),
+                       ("any", {"any": {"a": [None]}})])
+    schema = {"$schema": DRAFT7, "definitions": {"Box": box}, **dictionary({"$ref": "#/definitions/Box"})}
+    yield Case("draft7-map-root", schema, schema,
+               [({}, True), ({"a": {"k": True}}, True), ({"a": {}}, False), (None, False), ([], False)],
+               probe="DRAFT7_MAP_ROOT", preserve=True, writes=[("", {}), ("box", {"a": {"k": True}})])
+
+    # A map value in another document refers to that document, and not to the same name in the entry document.
+    location = "https://example.test/maps/values.json"
+    values = {"$schema": DRAFT7, "definitions": {"V": string, "M": dictionary({"$ref": "#/definitions/V"})}}
+    schema = {"$schema": DRAFT7, "definitions": {"V": {"type": "integer"}},
+              **obj({"m": {"$ref": location + "#/definitions/M"}, "n": dictionary({"$ref": "#/definitions/V"})})}
+    yield Case("draft7-map-external", schema, schema,
+               [({}, True), ({"m": {"a": "s"}}, True), ({"m": {"a": 1}}, False), ({"n": {"a": 1}}, True),
+                ({"n": {"a": "s"}}, False)],
+               probe="DRAFT7_MAP_EXTERNAL", preserve=True, resources={location: ("values.json", values)},
+               writes=[("", {}), ("m", {"m": {"a": "s"}}), ("n", {"n": {"a": 1}})])
+
+    # A map value that a oneOf reaches keeps its keys, whether its own component comes before Root or after.
+    item = obj({"a": {"type": "boolean", "default": False}})
+    for name in ("Item", "Zitem"):
+        ref = {"$ref": "#/components/schemas/" + name}
+        firsts = (("map", lambda v: obj({"map": dictionary(v)}, "map")),
+                  ("extra", lambda v: {"type": "object", "properties": {"k": {"type": "boolean"}},
+                                       "additionalProperties": v}))
+        seconds = {"map": obj({"map": dictionary(obj({"b": {"type": "boolean"}}))}, "map"),
+                   "extra": obj({"x": obj({"b": {"type": "boolean"}})})}
+        for label, first in firsts:
+            wrap = (lambda v: {"map": v}) if label == "map" else (lambda v: v)
+            explicit, unset, other = wrap({"x": {"a": False}}), wrap({"x": {}}), wrap({"x": {"b": True}})
+            second = seconds[label]
+            yield Case(f"openapi-map-keep-{label}-{name.lower()}",
+                       openapi("3.1.1", {name: item, "Root": {"oneOf": [first(ref), second]}}),
+                       {"oneOf": [first(item), second]}, [(explicit, True), (unset, False), (other, True)],
+                       probe="MAP_KEEP_" + label.upper(), preserve=True,
+                       presence_defaults=("/components/schemas/" + name + "/properties/a/default",),
+                       writes=[("unset", REJECT), ("explicit", explicit)])
+
+    value = {"type": "string", "title": "Tag", "description": "One tag", "examples": ["a"], "default": "a"}
+    schema = obj({"tags": dictionary(value, title="Tags"),
+                  "rows": {"type": "array", "items": dictionary(string, title="Row", description="One row")}})
+    yield schema_case("map-value-metadata", schema,
+                      [({}, True), ({"tags": {"a": "x"}}, True), ({"tags": {"a": 1}}, False),
+                       ({"rows": [{"a": "b"}]}, True), ({"rows": [{"a": 1}]}, False)],
+                      probe="MAP_META", preserve=True, writes=[("", {}), ("x", {"tags": {"a": "x"}})],
+                      warnings=tuple((path + key, "metadata-loss", op)
+                                     for path, keys in (("/properties/tags/additionalProperties/",
+                                                         ("title", "description", "examples", "default")),
+                                                        ("/properties/rows/items/", ("title", "description")))
+                                     for key in keys for op in ("schema-read", "schema-write")))
 
 
 def draft7_object_cases():
