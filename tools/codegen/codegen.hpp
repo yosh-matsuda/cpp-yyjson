@@ -17,9 +17,17 @@
 
 namespace cpp_yyjson_codegen
 {
+    enum class map_container
+    {
+        map,
+        unordered_map,
+        flat_map
+    };
+
     struct options
     {
         std::string ns, root;
+        map_container map = map_container::map;
         bool writing = false;
         bool cpp26 = false;
         bool assert_formats = false;
@@ -155,7 +163,7 @@ namespace cpp_yyjson_codegen
                 draft7_objects;
             std::set<std::pair<const draft7_registry::resource*, std::string>> draft7_containers;
             std::string forwards;
-            bool uses_vector = false;
+            bool uses_vector = false, uses_map = false, uses_bool_flat_map = false;
 
             std::string qualified(const std::string& name) const
             {
@@ -249,7 +257,27 @@ namespace cpp_yyjson_codegen
                        !(ap && ap->is_false());
             }
 
-            static std::string map_type(const std::string& value) { return "::std::map<::std::string, " + value + ">"; }
+            std::string map_type(const std::string& value)
+            {
+                uses_map = true;
+                switch (opts.map)
+                {
+                    case map_container::unordered_map:
+                        return "::std::unordered_map<::std::string, " + value + ">";
+                    case map_container::flat_map:
+                        // std::flat_map needs a random access container, which std::vector<bool> is not.
+                        if (value == "bool")
+                        {
+                            uses_bool_flat_map = true;
+                            return "::std::flat_map<::std::string, bool, ::std::less<::std::string>, "
+                                   "::std::vector<::std::string>, ::std::deque<bool>>";
+                        }
+                        return "::std::flat_map<::std::string, " + value + ">";
+                    case map_container::map:
+                        break;
+                }
+                return "::std::map<::std::string, " + value + ">";
+            }
 
             // Returns the additionalProperties schema when it gives a type, or nothing when any value is allowed.
             static std::optional<object> additional(const object& s)
@@ -274,7 +302,7 @@ namespace cpp_yyjson_codegen
                 return element(schema_at(*s.get("additionalProperties"), v->path, language), hint, depth);
             }
 
-            static void map_of(field& f, const field& value)
+            void map_of(field& f, const field& value)
             {
                 f.type = map_type(value.type);
                 if (!value.annotations.empty())
@@ -1210,10 +1238,16 @@ namespace cpp_yyjson_codegen
                     openapi(object(schema, sources.entry()));
                 else
                     json_schema(object(schema, sources.entry()));
-                std::string header =
-                    "#pragma once\n#include <cstdint>\n#include <map>\n#include <optional>\n#include <string>\n"
-                    "#include <string_view>\n";
-                if (uses_vector) header += "#include <vector>\n";
+                std::string header = "#pragma once\n#include <cstdint>\n";
+                if (uses_bool_flat_map) header += "#include <deque>\n#include <functional>\n";
+                if (opts.map == map_container::map) header += "#include <map>\n";
+                header += "#include <optional>\n#include <string>\n#include <string_view>\n";
+                if (uses_map && opts.map == map_container::unordered_map) header += "#include <unordered_map>\n";
+                if (uses_vector || uses_bool_flat_map) header += "#include <vector>\n";
+                if (uses_map && opts.map == map_container::flat_map)
+                    header +=
+                        "#include <version>\n#if !defined(__cpp_lib_flat_map) || __cpp_lib_flat_map < 202207L\n"
+                        "#error \"this header requires std::flat_map\"\n#else\n#include <flat_map>\n#endif\n";
                 header += "#include <cpp_yyjson.hpp>\n\n";
                 if (opts.cpp26)
                     header +=

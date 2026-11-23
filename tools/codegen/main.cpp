@@ -10,6 +10,8 @@ namespace
         "Usage: cpp-yyjson-codegen <schema.json|-> [options]\n"
         "  --input=json-schema|openapi  Select the JSON input format (default: json-schema)\n"
         "  --model=read|write       Select the model (default: read)\n"
+        "  --map=std::map|std::unordered_map|std::flat_map\n"
+        "                           Select the dictionary container (default: std::map)\n"
         "  --namespace <ns>         Set the C++ namespace\n"
         "  --root-name <name>       Set the root type name\n"
         "  --cpp26                  Use C++26 annotations on declarations\n"
@@ -65,6 +67,12 @@ int main(int argc, char** argv)
             opts.openapi = arg == "--input=openapi";
         else if (arg == "--model=read" || arg == "--model=write")
             opts.writing = arg == "--model=write";
+        else if (arg == "--map=std::map")
+            opts.map = cpp_yyjson_codegen::map_container::map;
+        else if (arg == "--map=std::unordered_map")
+            opts.map = cpp_yyjson_codegen::map_container::unordered_map;
+        else if (arg == "--map=std::flat_map")
+            opts.map = cpp_yyjson_codegen::map_container::flat_map;
         else if (arg == "--cpp26")
             opts.cpp26 = true;
         else if (arg == "--formats=assertion")

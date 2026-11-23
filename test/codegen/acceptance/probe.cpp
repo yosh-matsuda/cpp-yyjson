@@ -6,6 +6,10 @@
 #include <tuple>
 #include <type_traits>
 
+#ifndef ACCEPTANCE_MAP
+#define ACCEPTANCE_MAP std::map
+#endif
+
 using T = acceptance::Root;
 
 template <typename F>
@@ -304,19 +308,36 @@ int main(int argc, char** argv)
 #elif defined(ARRAY_META)
             if (arg == "x") value.tags = std::vector<std::string>{"x"};
 #elif defined(MAP_SCALARS)
-            static_assert(std::is_same_v<decltype(T::counts), std::map<std::string, std::int64_t> >);
-            static_assert(
-                std::is_same_v<member_t<decltype(T::tags)>, yyjson::nullable<std::map<std::string, std::string> > >);
-            static_assert(std::is_same_v<member_t<decltype(T::any)>, std::map<std::string, yyjson::value> >);
+            static_assert(std::is_same_v<decltype(T::counts), ACCEPTANCE_MAP<std::string, std::int64_t> >);
+            static_assert(std::is_same_v<member_t<decltype(T::tags)>,
+                                         yyjson::nullable<ACCEPTANCE_MAP<std::string, std::string> > >);
+            static_assert(std::is_same_v<member_t<decltype(T::any)>, ACCEPTANCE_MAP<std::string, yyjson::value> >);
             if (arg == "three") value.counts = {{"a", 3}};
             if (arg == "negative") value.counts = {{"a", -1}};
-            if (arg == "c") value.tags.emplace(std::map<std::string, std::string>{{"x", "c"}});
+            if (arg == "c") value.tags.emplace(ACCEPTANCE_MAP<std::string, std::string>{{"x", "c"}});
             if (arg == "null") value.tags.emplace();
             if (arg == "any") value.any.emplace().emplace("x", yyjson::array{1});
+#elif defined(MAP_BOOLEANS)
+#ifdef ACCEPTANCE_FLAT_MAP
+            using flags_t =
+                std::flat_map<std::string, bool, std::less<std::string>, std::vector<std::string>, std::deque<bool> >;
+#else
+            using flags_t = ACCEPTANCE_MAP<std::string, bool>;
+#endif
+            static_assert(std::is_same_v<decltype(T::flags), flags_t>);
+            static_assert(std::is_same_v<decltype(member_t<decltype(T::open)>::extra), flags_t>);
+            if (arg == "flags") value.flags = {{"b", false}, {"a", true}};
+            if (arg == "open")
+            {
+                auto& open = value.open.emplace();
+                open.k = "s";
+                open.extra.emplace("x", false);
+            }
 #elif defined(MAP_EXTRA)
-            static_assert(std::is_same_v<decltype(decltype(T::open)::extra), std::map<std::string, std::int64_t> >);
             static_assert(
-                std::is_same_v<decltype(member_t<decltype(T::dep)>::extra), std::map<std::string, std::string> >);
+                std::is_same_v<decltype(decltype(T::open)::extra), ACCEPTANCE_MAP<std::string, std::int64_t> >);
+            static_assert(
+                std::is_same_v<decltype(member_t<decltype(T::dep)>::extra), ACCEPTANCE_MAP<std::string, std::string> >);
             if (arg == "extra") value.open.extra.emplace("n", 1);
             if (arg == "negative") value.open.extra.emplace("n", -1);
             if (arg == "dep") value.dep.emplace().extra = {{"x", "a"}, {"y", "b"}};
@@ -335,35 +356,37 @@ int main(int argc, char** argv)
                 return 0;
             }
 #elif defined(MAP_OBJECTS)
+            static_assert(std::is_same_v<decltype(T::children),
+                                         ACCEPTANCE_MAP<std::string, yyjson::indirect<acceptance::Root> > >);
             static_assert(
-                std::is_same_v<decltype(T::children), std::map<std::string, yyjson::indirect<acceptance::Root> > >);
-            static_assert(std::is_same_v<member_t<decltype(T::leaves)>, std::map<std::string, acceptance::Leaf> >);
+                std::is_same_v<member_t<decltype(T::leaves)>, ACCEPTANCE_MAP<std::string, acceptance::Leaf> >);
             static_assert(
-                std::is_same_v<member_t<decltype(T::rows)>, std::map<std::string, acceptance::Root_rows_value> >);
+                std::is_same_v<member_t<decltype(T::rows)>, ACCEPTANCE_MAP<std::string, acceptance::Root_rows_value> >);
             static_assert(std::is_same_v<member_t<decltype(T::node)>, acceptance::Node>);
             static_assert(std::is_same_v<decltype(acceptance::Node::value),
-                                         std::map<std::string, yyjson::indirect<acceptance::Node> > >);
+                                         ACCEPTANCE_MAP<std::string, yyjson::indirect<acceptance::Node> > >);
             if (arg == "tree") value.children["a"];
             if (arg == "row" || arg == "bad-row") value.rows.emplace()["r"].id = arg == "row" ? 1 : 10;
             if (arg == "node") value.node.emplace().value["a"]->value["b"];
 #elif defined(MAP_NESTED)
+            static_assert(std::is_same_v<decltype(T::grid),
+                                         ACCEPTANCE_MAP<std::string, ACCEPTANCE_MAP<std::string, std::int64_t> > >);
             static_assert(
-                std::is_same_v<decltype(T::grid), std::map<std::string, std::map<std::string, std::int64_t> > >);
+                std::is_same_v<member_t<decltype(T::lists)>, ACCEPTANCE_MAP<std::string, std::vector<std::int64_t> > >);
             static_assert(
-                std::is_same_v<member_t<decltype(T::lists)>, std::map<std::string, std::vector<std::int64_t> > >);
-            static_assert(
-                std::is_same_v<member_t<decltype(T::rows)>, std::vector<std::map<std::string, std::int64_t> > >);
+                std::is_same_v<member_t<decltype(T::rows)>, std::vector<ACCEPTANCE_MAP<std::string, std::int64_t> > >);
             if (arg == "pair") value.grid["a"]["b"] = 1;
             if (arg == "ten") value.grid["a"]["b"] = 10;
             if (arg == "list") value.lists.emplace()["a"] = {1, 2, 3};
             if (arg == "row") value.rows.emplace().emplace_back()["a"] = 1;
 #elif defined(MAP_ROOT)
-            static_assert(std::is_same_v<decltype(T::value), std::map<std::string, std::int64_t> >);
+            static_assert(std::is_same_v<decltype(T::value), ACCEPTANCE_MAP<std::string, std::int64_t> >);
             if (arg == "a") value.value["a"] = 1;
             if (arg == "ten") value.value["a"] = 10;
 #elif defined(NULLABLE_MAPS)
-            static_assert(std::is_same_v<decltype(T::labels),
-                                         yyjson::nullable<std::map<std::string, yyjson::nullable<std::string> > > >);
+            static_assert(
+                std::is_same_v<decltype(T::labels),
+                               yyjson::nullable<ACCEPTANCE_MAP<std::string, yyjson::nullable<std::string> > > >);
             if (arg == "items")
             {
                 auto& labels = value.labels.emplace();
@@ -372,30 +395,32 @@ int main(int argc, char** argv)
             }
             if (arg == "box") value.boxes.emplace()["x"].k = true;
 #elif defined(MAP_ROLE)
-            if (arg == "id") value.id = std::map<std::string, std::int64_t>{{"a", 8}};
+            if (arg == "id") value.id = ACCEPTANCE_MAP<std::string, std::int64_t>{{"a", 8}};
 #elif defined(MAP_COMPONENT)
             static_assert(std::is_same_v<decltype(T::d), acceptance::Counts>);
-            static_assert(std::is_same_v<decltype(acceptance::Counts::value), std::map<std::string, std::int64_t> >);
+            static_assert(
+                std::is_same_v<decltype(acceptance::Counts::value), ACCEPTANCE_MAP<std::string, std::int64_t> >);
             static_assert(std::is_same_v<decltype(acceptance::Names::value),
-                                         yyjson::nullable<std::map<std::string, std::string> > >);
+                                         yyjson::nullable<ACCEPTANCE_MAP<std::string, std::string> > >);
             using U = member_t<decltype(T::u)>;
             static_assert(std::is_same_v<std::variant_alternative_t<0, U>, acceptance::Counts>);
-            static_assert(
-                std::is_same_v<decltype(std::variant_alternative_t<1, U>::value), std::map<std::string, std::string> >);
+            static_assert(std::is_same_v<decltype(std::variant_alternative_t<1, U>::value),
+                                         ACCEPTANCE_MAP<std::string, std::string> >);
             if (arg == "ten") value.d.value["a"] = 10;
             if (arg == "n") value.n.value.emplace()["x"] = "y";
             if (arg == "u-int") value.u.emplace().emplace<0>().value["a"] = 1;
             if (arg == "u-string") value.u.emplace().emplace<1>().value["a"] = "x";
             if (arg == "u-empty") value.u.emplace().emplace<0>();
 #elif defined(MAP_NULL_ROOT)
-            static_assert(std::is_same_v<decltype(T::value), yyjson::nullable<std::map<std::string, std::string> > >);
+            static_assert(
+                std::is_same_v<decltype(T::value), yyjson::nullable<ACCEPTANCE_MAP<std::string, std::string> > >);
             if (arg == "a") value.value.emplace()["a"] = "b";
 #elif defined(DRAFT7_MAPS)
             static_assert(std::is_same_v<member_t<decltype(T::boxes)>, member_t<decltype(T::other)> >);
-            static_assert(std::is_same_v<member_t<decltype(T::digits)>, std::map<std::string, std::int64_t> >);
-            static_assert(std::is_same_v<member_t<decltype(T::any)>, std::map<std::string, yyjson::value> >);
+            static_assert(std::is_same_v<member_t<decltype(T::digits)>, ACCEPTANCE_MAP<std::string, std::int64_t> >);
+            static_assert(std::is_same_v<member_t<decltype(T::any)>, ACCEPTANCE_MAP<std::string, yyjson::value> >);
             static_assert(std::is_same_v<member_t<decltype(T::grid)>,
-                                         std::map<std::string, std::map<std::string, std::int64_t> > >);
+                                         ACCEPTANCE_MAP<std::string, ACCEPTANCE_MAP<std::string, std::int64_t> > >);
             if (arg == "box") value.boxes.emplace()["a"].k = true;
             if (arg == "digit") value.digits.emplace()["a"] = 10;
             if (arg == "ip") value.ips.emplace()["a"] = "bad";
@@ -403,8 +428,8 @@ int main(int argc, char** argv)
 #elif defined(DRAFT7_MAP_ROOT)
             if (arg == "box") value.value["a"].k = true;
 #elif defined(DRAFT7_MAP_EXTERNAL)
-            static_assert(std::is_same_v<member_t<decltype(T::m)>, std::map<std::string, std::string> >);
-            static_assert(std::is_same_v<member_t<decltype(T::n)>, std::map<std::string, std::int64_t> >);
+            static_assert(std::is_same_v<member_t<decltype(T::m)>, ACCEPTANCE_MAP<std::string, std::string> >);
+            static_assert(std::is_same_v<member_t<decltype(T::n)>, ACCEPTANCE_MAP<std::string, std::int64_t> >);
             if (arg == "m") value.m.emplace()["a"] = "s";
             if (arg == "n") value.n.emplace()["a"] = 1;
 #elif defined(MAP_KEEP_MAP)
@@ -415,8 +440,8 @@ int main(int argc, char** argv)
             if (arg == "explicit") item.a = false;
 #elif defined(MAP_META)
             static_assert(
-                std::is_same_v<member_t<decltype(T::rows)>, std::vector<std::map<std::string, std::string> > >);
-            if (arg == "x") value.tags = std::map<std::string, std::string>{{"a", "x"}};
+                std::is_same_v<member_t<decltype(T::rows)>, std::vector<ACCEPTANCE_MAP<std::string, std::string> > >);
+            if (arg == "x") value.tags = ACCEPTANCE_MAP<std::string, std::string>{{"a", "x"}};
 #endif
             write(value);
         }

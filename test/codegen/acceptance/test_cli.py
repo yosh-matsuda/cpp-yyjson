@@ -764,6 +764,144 @@ class GeneratorCLI(unittest.TestCase):
             self.assertIn("    ::std::optional<::std::map<::std::string, ::std::int64_t>> x{};\n", result.stdout)
             self.assertIn("::std::map<::std::string, ::std::int64_t> extra{};", result.stdout)
 
+    def test_map_container_types(self):
+        string = {"type": "string"}
+        flag = {"type": "boolean"}
+        digit = {"type": "integer", "minimum": 0, "maximum": 9}
+        flat_bool = ("::std::flat_map<::std::string, bool, ::std::less<::std::string>, ::std::vector<::std::string>, "
+                     "::std::deque<bool>>")
+        for container, other in (("unordered_map", "flat_map"), ("flat_map", "unordered_map")):
+            def m(value):
+                if container == "flat_map" and value == "bool":
+                    return flat_bool
+                return "::std::" + container + "<::std::string, " + value + ">"
+
+            for language, document, options, _ in self.languages(
+                    lambda ref: {"i": dictionary(digit), "u": dictionary(), "m": dictionary(dictionary(digit)),
+                                 "a": {"type": "array", "items": dictionary(digit)}, "r": dictionary({"$ref": ref + "S"}),
+                                 "o": {"type": "object", "properties": {"k": string}, "additionalProperties": digit},
+                                 "q": {"type": "object", "properties": {"k": string}},
+                                 "b": dictionary(flag), "n": dictionary(dictionary(flag)),
+                                 "x": {"type": "object", "properties": {"k": string}, "additionalProperties": flag},
+                                 "l": dictionary({"type": "array", "items": flag})},
+                    lambda _: {"S": obj({"n": digit}, "n")}):
+                for model in ("read", "write"):
+                    with self.subTest(container=container, language=language, model=model):
+                        result = self.invoke(document, *options, "--model=" + model, "--map=std::" + container)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        out = result.stdout
+                        for name, type_name in (("i", m("::std::int64_t")), ("u", m("::yyjson::value")),
+                                                ("m", m(m("::std::int64_t"))),
+                                                ("a", "::std::vector<" + m("::std::int64_t") + ">"),
+                                                ("r", m("::S")), ("b", m("bool")), ("n", m(m("bool"))),
+                                                ("l", m("::std::vector<bool>"))):
+                            self.assertIn("    ::std::optional<" + type_name + "> " + name + "{};\n", out)
+                        for struct, value in (("Root_o", "::std::int64_t"), ("Root_q", "::yyjson::value"),
+                                              ("Root_x", "bool")):
+                            body = out.split("struct " + struct + "\n", 1)[1].split("\n};", 1)[0]
+                            self.assertIn("    " + m(value) + " extra{};", body)
+                        self.assertNotIn("::std::map<", out)
+                        self.assertNotIn("::std::" + other + "<", out)
+                        if container == "unordered_map":
+                            self.assertNotIn("::std::deque<", out)
+
+            # Recursion, a named map, a nullable map and a map alternative are not draft-07 forms.
+            node = {"type": "object", "additionalProperties": {"$ref": "#/$defs/Node"}}
+            result = self.invoke({"$schema": DIALECT, "$defs": {"Node": node}, "$ref": "#/$defs/Node"},
+                                 "--map=std::" + container)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("struct Node\n{\n    " + m("::yyjson::indirect<::Node>") + " value{};\n};", result.stdout)
+            result = self.invoke({"$schema": DIALECT, **obj({"children": dictionary({"$ref": "#"})}, "children")},
+                                 "--map=std::" + container)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("    " + m("::yyjson::indirect<::Root>") + " children{};\n", result.stdout)
+            named = dictionary(flag, title="D")
+            nullable = {**dictionary(string), "type": ["object", "null"]}
+            components = {"D": named, "N": nullable,
+                          "U": {"oneOf": [dictionary(digit), obj({"s": string}, "s")]},
+                          "Root": obj({"d": {"$ref": "#/components/schemas/D"}, "n": {"$ref": "#/components/schemas/N"},
+                                       "p": nullable, "u": {"$ref": "#/components/schemas/U"}}, "n")}
+            for model in ("read", "write"):
+                with self.subTest(container=container, components=model):
+                    result = self.invoke(openapi("3.1.1", components), "--input=openapi", "--model=" + model,
+                                         "--map=std::" + container)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    out = result.stdout
+                    self.assertIn("struct D\n{\n    " + m("bool") + " value{};\n};", out)
+                    self.assertIn("struct N\n{\n    ::yyjson::nullable<" + m("::std::string") + "> value{};\n};", out)
+                    self.assertIn("    ::std::optional<::yyjson::nullable<" + m("::std::string") + ">> p{};\n", out)
+                    self.assertIn("struct U_0\n{\n    " + m("::std::int64_t") + " value{};\n};", out)
+                    self.assertNotIn("::std::map<", out)
+
+        # draft-07 keeps rejecting the forms that it does not support, with each container.
+        for document in ({"$schema": DRAFT7, "definitions": {"N": dictionary({"$ref": "#/definitions/N"})},
+                          **obj({"n": {"$ref": "#/definitions/N"}})},
+                         {"$schema": DRAFT7, **obj({"p": {**dictionary(string), "type": ["object", "null"]}})}):
+            default = self.invoke(document)
+            self.assertNotEqual(default.returncode, 0)
+            for container in ("std::unordered_map", "std::flat_map"):
+                with self.subTest(rejected=document, container=container):
+                    result = self.invoke(document, "--map=" + container)
+                    self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                     (default.returncode, "", default.stderr))
+
+    def test_map_container_includes(self):
+        string = {"type": "string"}
+        flat = ("#include <version>\n#if !defined(__cpp_lib_flat_map) || __cpp_lib_flat_map < 202207L\n"
+                "#error \"this header requires std::flat_map\"\n#else\n#include <flat_map>\n#endif\n")
+        common = "#include <optional>\n#include <string>\n#include <string_view>\n"
+        mapped = {"$schema": DIALECT, **obj({"m": dictionary(string), "v": {"type": "array", "items": string}})}
+        extras = {"$schema": DIALECT, "type": "object", "properties": {"s": string}}
+        flags = {"$schema": DIALECT, **obj({"b": dictionary({"type": "boolean"})})}
+        closed = {"$schema": DIALECT, **obj({"s": string})}
+        for document, options, prologue in [
+            (mapped, [], "#include <cstdint>\n#include <map>\n" + common + "#include <vector>\n"),
+            (mapped, ["--map=std::map"], "#include <cstdint>\n#include <map>\n" + common + "#include <vector>\n"),
+            (closed, [], "#include <cstdint>\n#include <map>\n" + common),
+            (closed, ["--map=std::map"], "#include <cstdint>\n#include <map>\n" + common),
+            (mapped, ["--map=std::unordered_map"],
+             "#include <cstdint>\n" + common + "#include <unordered_map>\n#include <vector>\n"),
+            (extras, ["--map=std::unordered_map"], "#include <cstdint>\n" + common + "#include <unordered_map>\n"),
+            (closed, ["--map=std::unordered_map"], "#include <cstdint>\n" + common),
+            (mapped, ["--map=std::flat_map"], "#include <cstdint>\n" + common + "#include <vector>\n" + flat),
+            (extras, ["--map=std::flat_map"], "#include <cstdint>\n" + common + flat),
+            (flags, ["--map=std::flat_map"],
+             "#include <cstdint>\n#include <deque>\n#include <functional>\n" + common + "#include <vector>\n" + flat),
+            (flags, ["--map=std::unordered_map"], "#include <cstdint>\n" + common + "#include <unordered_map>\n"),
+            (closed, ["--map=std::flat_map"], "#include <cstdint>\n" + common),
+        ]:
+            for model in ("read", "write"):
+                with self.subTest(document=document, options=options, model=model):
+                    result = self.invoke(document, *options, "--model=" + model)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertTrue(result.stdout.startswith(
+                        "#pragma once\n" + prologue + "#include <cpp_yyjson.hpp>\n\n"), result.stdout)
+                    if options == ["--map=std::map"]:
+                        self.assertEqual(result.stdout, self.invoke(document, "--model=" + model).stdout)
+        result = self.invoke(mapped, "--map=std::flat_map", "--cpp26")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(flat + "#include <cpp_yyjson.hpp>\n\n#if !FIELD_RFL_ANNOTATIONS\n", result.stdout)
+
+    def test_map_container_option_values(self):
+        document = {"$schema": DIALECT, **obj({"m": dictionary({"type": "string"})})}
+        usage = subprocess.run([self.exe, "--help"], capture_output=True, text=True, timeout=30)
+        self.assertIn("  --map=std::map|std::unordered_map|std::flat_map\n", usage.stdout)
+        for args in (["--map=map"], ["--map=unordered_map"], ["--map=std::multimap"], ["--map="], ["--map"],
+                     ["--map", "std::map"], ["--map=STD::MAP"], ["--map=std::map "], ["--map=::std::map"],
+                     ["--map=std::unordered_map", "--map=flat_map"]):
+            with self.subTest(args=args), self.temporary_directory() as work:
+                output = Path(work) / "model.hpp"
+                result = self.invoke(document, *args, "-o", str(output))
+                self.assertEqual((result.returncode, result.stdout), (2, ""))
+                self.assertRegex(result.stderr, r"^cpp-yyjson-codegen: unknown option --map")
+                self.assertFalse(output.exists())
+        default = self.invoke(document).stdout
+        last = self.invoke(document, "--map=std::flat_map", "--map=std::unordered_map")
+        self.assertEqual(last.returncode, 0, last.stderr)
+        self.assertIn("::std::unordered_map<::std::string, ::std::string>", last.stdout)
+        self.assertNotIn("flat_map", last.stdout)
+        self.assertEqual(self.invoke(document, "--map=std::unordered_map", "--map=std::map").stdout, default)
+
     def test_map_value_names_follow_generation_order(self):
         with self.temporary_directory() as directory:
             work = Path(directory).resolve()

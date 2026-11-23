@@ -187,9 +187,27 @@ def exercise(case, model, exe, report):
     return warnings, errors
 
 
-def build_probe(cxx, include, library, directory, defines, cpp26=False):
-    flags = ["-std=c++26", "-freflection"] if cpp26 else ["-std=c++20"]
-    return command([cxx, *flags, "-O0", "-I", directory, "-I", include, *defines,
+MAPS = ("std::map", "std::unordered_map", "std::flat_map")
+
+
+def standard_flags(cpp26=False, container=None):
+    if cpp26:
+        return ["-std=c++26", "-freflection"]
+    return ["-std=c++23" if container == "std::flat_map" else "-std=c++20"]
+
+
+def container_arguments(container):
+    """Return the generator options and the probe defines that select a dictionary container."""
+    if container is None:
+        return [], []
+    defines = ["-DACCEPTANCE_MAP=" + container]
+    if container == "std::flat_map":
+        defines.append("-DACCEPTANCE_FLAT_MAP")
+    return ["--map=" + container], defines
+
+
+def build_probe(cxx, include, library, directory, defines, cpp26=False, container=None):
+    return command([cxx, *standard_flags(cpp26, container), "-O0", "-I", directory, "-I", include, *defines,
                     HERE / "probe.cpp", library, "-o", directory / "probe"], directory)
 
 
@@ -206,6 +224,8 @@ def run_case(args, case, model, directory):
         cli.append("--model=" + model)
     if args.cpp26:
         cli.append("--cpp26")
+    map_options, map_defines = container_arguments(args.map)
+    cli += map_options
     if case.assert_formats:
         cli.append("--formats=assertion")
     for uri, (name, resource) in case.resources.items():
@@ -233,7 +253,7 @@ def run_case(args, case, model, directory):
     defines = ["-DLEGACY"] if legacy else []
     if case.probe:
         defines.append("-D" + case.probe)
-    p = build_probe(args.cxx, args.include, args.library, directory, defines, args.cpp26)
+    p = build_probe(args.cxx, args.include, args.library, directory, [*defines, *map_defines], args.cpp26, args.map)
     if p.returncode:
         report["compile_error"] = p.stderr
         return report, ["compile"]
@@ -256,7 +276,7 @@ def run_case(args, case, model, directory):
     return report, errors
 
 
-def main():
+def parse_arguments(argv=None):
     parser = argparse.ArgumentParser(description="Check generated C++ models against the acceptance cases.")
     parser.add_argument("--generator", type=Path, required=True)
     parser.add_argument("--library", type=Path, required=True, help="Bundled yyjson archive matching --include")
@@ -267,8 +287,16 @@ def main():
     parser.add_argument("--store", type=Path, help="Add acceptance cases from the pinned SchemaStore source tree")
     parser.add_argument("--json-schema", action="store_true", help="Run the JSON Schema cases only")
     parser.add_argument("--cpp26", action="store_true", help="Test C++26 annotations with a reflection-enabled GCC")
+    parser.add_argument("--map", choices=MAPS, help="Generate every dictionary with this container")
     parser.add_argument("--work-dir", type=Path, default=ROOT / "build")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.legacy and args.map:
+        parser.error("--map requires the candidate generator")
+    return parser, args
+
+
+def main():
+    parser, args = parse_arguments()
     selected = list(cases(legacy=args.legacy))
     if not args.legacy:
         selected.extend(generator_cases())

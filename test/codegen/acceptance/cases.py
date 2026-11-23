@@ -427,6 +427,18 @@ def map_cases():
                               ("negative", REJECT), ("collision", REJECT),
                               ("dep", {"open": {"name": ""}, "dep": {"x": "a", "y": "b"}}), ("dep-missing", REJECT)])
 
+    flag = {"type": "boolean"}
+    flags = {"flags": {}}
+    open_flags = {"type": "object", "properties": {"k": string}, "additionalProperties": flag}
+    yield schema_case("map-booleans", obj({"flags": dictionary(flag), "open": open_flags}, "flags"),
+                      [({}, False), (flags, True), ({"flags": {"a": True, "b": False}}, True), ({"flags": {"a": 1}}, False),
+                       ({"flags": {"a": None}}, False), ({"flags": {"a": "true"}}, False),
+                       ({**flags, "open": {"k": "s", "x": True}}, True), ({**flags, "open": {"x": False}}, True),
+                       ({**flags, "open": {"x": 0}}, False), ({**flags, "open": {"k": True}}, False)],
+                      probe="MAP_BOOLEANS", preserve=True,
+                      writes=[("", flags), ("flags", {"flags": {"a": True, "b": False}}),
+                              ("open", {**flags, "open": {"k": "s", "x": False}})])
+
     leaf = obj({"n": digit}, "n")
     schema = {"$defs": {"Leaf": leaf, "Node": dictionary({"$ref": "#/$defs/Node"})}, **obj({
         "rows": dictionary(obj({"id": digit, "label": string}, "id")),

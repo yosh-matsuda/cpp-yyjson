@@ -44,10 +44,10 @@ def exercise(work, prefix, generator, visibility=None):
     depfile = header.with_suffix(".hpp.d")
     exe = build / "run" / ("consumer.exe" if os.name == "nt" else "consumer")
 
-    def configure(options):
+    def configure(options, standard=""):
         command("cmake", "-Werror=dev", "-S", src, "-B", build, "-G", generator, "-DCMAKE_BUILD_TYPE=Debug",
                 f"-DPACKAGE_PREFIX={prefix}", f"-DSCHEMA={root}", f"-DGENERATION_OPTIONS={options}",
-                f"-DVISIBILITY={visibility or ''}")
+                f"-DVISIBILITY={visibility or ''}", f"-DCONSUMER_CXX_STANDARD={standard}")
 
     def compile(expected=0):
         return command("cmake", "--build", build, "--config", "Debug", expected=expected)
@@ -121,6 +121,27 @@ def exercise(work, prefix, generator, visibility=None):
     configure("INPUT;openapi")
     parity(compile(), ("--input=openapi",))
     command(exe, '{"item":{"n":3}}')
+
+    configure("INPUT;openapi;MAP;std::unordered_map")
+    parity(compile(), ("--input=openapi", "--map=std::unordered_map"))
+    text = header.read_text(encoding="utf-8")
+    assert "::std::unordered_map<" in text and "::std::map<" not in text, text
+    assert json.loads(command(exe, '{"item":{"n":3,"x":[1]}}')) == {"item": {"n": 3, "x": [1]}}
+    previous = snapshot(header), snapshot(depfile)
+    configure("INPUT;openapi;MAP;map")
+    parity(compile(expected=None), ("--input=openapi", "--map=map"), 2)
+    assert previous == (snapshot(header), snapshot(depfile)), "a rejected container replaced an output file"
+    # A standard library without std::flat_map stops at the guard of the header.
+    configure("INPUT;openapi;MAP;std::flat_map", "23")
+    try:
+        compile()
+    except RuntimeError as error:
+        assert "this header requires std::flat_map" in str(error), error
+    else:
+        assert json.loads(command(exe, '{"item":{"n":3,"x":[1]}}')) == {"item": {"n": 3, "x": [1]}}
+    direct(("--input=openapi", "--map=std::flat_map"))
+    assert header.read_bytes() == (work / "direct.hpp").read_bytes()
+    assert "::std::flat_map<" in header.read_text(encoding="utf-8")
 
     local = {"$schema": "http://json-schema.org/draft-07/schema#", "$id": "https://example.test/service",
              "type": "object", "definitions": {"Count": {"type": "integer", "minimum": 1, "maximum": 9}},

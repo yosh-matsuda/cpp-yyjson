@@ -1,14 +1,19 @@
+from concurrent.futures import ThreadPoolExecutor
+import contextlib
 from dataclasses import replace
+import io
 import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from cases import DIALECT, DRAFT7, Case, cases, generator_cases, obj, openapi
-from run import HERE, ROOT, build_probe, diagnostic_errors, exercise, has_diagnostic, observe, source_checks, validator
+from run import (HERE, ROOT, build_probe, command, container_arguments, diagnostic_errors, exercise, has_diagnostic,
+                 observe, parse_arguments, run_case, source_checks, standard_flags, validator)
 from schema_oracle import compare_schema
 
 
@@ -287,6 +292,201 @@ class Controls(unittest.TestCase):
             _, errors = exercise(self.case, "write", self.probes["write"], report)
         self.assertTrue(any(error.startswith("schema-read: validator error") for error in errors))
         self.assertEqual(report["operations"]["write negative"], {"status": "reject"})
+
+
+class RunnerArguments(unittest.TestCase):
+    required = ["--generator", "g", "--library", "l"]
+
+    def parse(self, *extra):
+        with contextlib.redirect_stderr(io.StringIO()) as stderr:
+            try:
+                return parse_arguments([*self.required, *extra])[1]
+            except SystemExit:
+                return stderr.getvalue()
+
+    def test_map_option(self):
+        self.assertIsNone(self.parse().map)
+        self.assertEqual(container_arguments(None), ([], []))
+        for container in ("std::map", "std::unordered_map"):
+            self.assertEqual(self.parse("--map", container).map, container)
+            self.assertEqual(container_arguments(container),
+                             (["--map=" + container], ["-DACCEPTANCE_MAP=" + container]))
+        self.assertEqual(container_arguments("std::flat_map"),
+                         (["--map=std::flat_map"], ["-DACCEPTANCE_MAP=std::flat_map", "-DACCEPTANCE_FLAT_MAP"]))
+        self.assertIn("invalid choice", self.parse("--map", "map"))
+        self.assertIn("--map requires the candidate generator", self.parse("--legacy", "--map", "std::map"))
+        for cpp26, container, flags in ((False, None, ["-std=c++20"]), (False, "std::map", ["-std=c++20"]),
+                                        (False, "std::unordered_map", ["-std=c++20"]),
+                                        (False, "std::flat_map", ["-std=c++23"]),
+                                        (True, "std::flat_map", ["-std=c++26", "-freflection"]),
+                                        (True, None, ["-std=c++26", "-freflection"])):
+            self.assertEqual(standard_flags(cpp26, container), flags)
+
+    def test_map_option_reaches_commands(self):
+        case = next(c for c in generator_cases() if c.name == "map-scalars")
+        for container in (None, "std::map", "std::flat_map"):
+            with self.subTest(container=container), tempfile.TemporaryDirectory() as work:
+                args = parse_arguments([*self.required, *(["--map", container] if container else [])])[1]
+                calls = []
+
+                def fake(cli, cwd):
+                    calls.append([str(a) for a in cli])
+                    generated = len(calls) == 1
+                    return subprocess.CompletedProcess(cli, 0 if generated else 1, "", "" if generated else "stop")
+
+                with patch("run.command", side_effect=fake):
+                    _, errors = run_case(args, case, "read", Path(work) / "case")
+                self.assertEqual(errors, ["compile"])
+                generation, compilation = calls
+                maps = [a for a in generation if a.startswith("--map")]
+                self.assertEqual(maps, ["--map=" + container] if container else [])
+                defines = [a for a in compilation if a.startswith("-DACCEPTANCE_")]
+                self.assertEqual(defines, container_arguments(container)[1])
+                self.assertIn("-std=c++23" if container == "std::flat_map" else "-std=c++20", compilation)
+
+
+@unittest.skipUnless(os.environ.get("CPPYYJSON_TEST_GENERATOR"), "set CPPYYJSON_TEST_GENERATOR to test the containers")
+class MapContainers(unittest.TestCase):
+    """Run the same models with each dictionary container through the public API."""
+
+    string = {"type": "string"}
+    item = obj({"name": string, "n": {"type": "integer", "minimum": 0, "default": 5}}, "name")
+    document = {"$schema": DIALECT, "$defs": {"Item": item}, **obj({
+        "items": {"type": "object", "additionalProperties": {"$ref": "#/$defs/Item"}},
+        "open": {"type": "object", "properties": {"k": string}, "required": ["k"],
+                 "additionalProperties": {"type": "integer", "minimum": 0}},
+        "flags": {"type": "object", "additionalProperties": {"type": "boolean"}}}, "items", "open", "flags")}
+    base = {"items": {"b": {"name": "x"}, "a": {"name": "y", "n": 7}}, "open": {"k": "s", "z": 2, "c": 1},
+            "flags": {"y": True, "x": False}}
+    empty = {"items": {}, "open": {"k": "s"}, "flags": {}}
+
+    @classmethod
+    def generate(cls, directory, document, *options):
+        directory.mkdir(parents=True)
+        generator = Path(os.environ["CPPYYJSON_TEST_GENERATOR"]).resolve(strict=True)
+        result = subprocess.run([generator, "-", "--namespace", "acceptance", "--root-name", "Root", *options],
+                                input=json.dumps(document), capture_output=True, text=True, timeout=30)
+        if result.returncode:
+            raise RuntimeError(result.stderr)
+        (directory / "model.hpp").write_text(result.stdout, encoding="utf-8")
+        return directory
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cxx = os.environ.get("CXX", "c++")
+        archive = Path(os.environ.get("CPPYYJSON_TEST_LIBRARY", ROOT / "build/Debug/libcpp_yyjson.a")).resolve()
+        cls.temp = tempfile.TemporaryDirectory(dir=archive.parent)
+        cls.addClassCleanup(cls.temp.cleanup)
+        check = subprocess.run([cls.cxx, "-std=c++23", "-fsyntax-only", "-x", "c++", "-"], text=True,
+                               capture_output=True, input="#include <version>\n#ifndef __cpp_lib_flat_map\n#error\n#endif\n")
+        cls.containers = ["std::map", "std::unordered_map"] + (["std::flat_map"] if not check.returncode else [])
+        work = Path(cls.temp.name)
+
+        def build(container, model):
+            directory = cls.generate(work / (container[5:] + "-" + model), cls.document, "--model=" + model,
+                                     "--map=" + container)
+            p = command([cls.cxx, *standard_flags(False, container), "-O0", "-I", directory, "-I", ROOT / "include",
+                         HERE / "container_probe.cpp", archive, "-o", directory / "probe"], directory)
+            if p.returncode:
+                raise RuntimeError(p.stderr)
+            return (container, model), directory / "probe"
+
+        with ThreadPoolExecutor() as pool:
+            jobs = [pool.submit(build, c, m) for c in cls.containers for m in ("read", "write")]
+            cls.probes = dict(job.result() for job in jobs)
+
+    def run_probe(self, container, model, op, arg=""):
+        p = command([self.probes[container, model], op, arg if isinstance(arg, str) else json.dumps(arg)],
+                    self.probes[container, model].parent)
+        self.assertIn(p.returncode, (0, 10), p.stderr)
+        return p.returncode, p.stdout
+
+    def pairs(self, text):
+        """Return the members of each object as a list, so that order and repetition stay visible."""
+        return json.loads(text, object_pairs_hook=list)
+
+    def check_members(self, container, value):
+        if isinstance(value, list) and all(isinstance(m, tuple) for m in value):
+            keys = [k for k, _ in value]
+            self.assertEqual(len(keys), len(set(keys)), keys)
+            for _, member in value:
+                self.check_members(container, member)
+
+    def test_read_and_write(self):
+        for container in self.containers:
+            for model in ("read", "write"):
+                with self.subTest(container=container, model=model):
+                    code, out = self.run_probe(container, model, "read", self.base)
+                    self.assertEqual(code, 0)
+                    self.assertEqual(json.loads(out), self.base)
+                    default = self.run_probe(container, model, "default", self.base)
+                    self.assertEqual(default, (0, "5" if model == "read" else "null"))
+                    root = dict(self.pairs(out))
+                    self.check_members(container, list(root.items()))
+                    open_keys = [k for k, _ in root["open"]]
+                    self.assertEqual(open_keys[0], "k")
+                    if container != "std::unordered_map":
+                        self.assertEqual(open_keys, ["k", "c", "z"])
+                        self.assertEqual([k for k, _ in root["items"]], ["a", "b"])
+                        self.assertEqual([k for k, _ in root["flags"]], ["x", "y"])
+                    self.assertEqual(self.run_probe(container, model, "strict", self.base), (code, out))
+
+    def test_rejections(self):
+        for container in self.containers:
+            for model in ("read", "write"):
+                with self.subTest(container=container, model=model):
+                    for op, arg in (("read", {**self.empty, "items": {"a": {"name": "y", "n": -1}}}),
+                                    ("read", {**self.empty, "open": {"k": "s", "c": -1}}),
+                                    ("read", {**self.empty, "items": {"a": {"name": "y", "x": 1}}}),
+                                    ("strict", {**self.empty, "flags": {"x": 1}}),
+                                    ("nested=-1", self.empty), ("extra=-1", self.empty)):
+                        self.assertEqual(self.run_probe(container, model, op, arg)[0], 10, (op, arg))
+                    code, out = self.run_probe(container, model, "nested=1", self.empty)
+                    self.assertEqual((code, json.loads(out)["items"]), (0, {"z": {"name": "", "n": 1}}))
+                    code, out = self.run_probe(container, model, "extra=1", self.empty)
+                    self.assertEqual((code, json.loads(out)["open"]), (0, {"k": "s", "z": 1}))
+
+    def test_repeated_keys(self):
+        # docs/validation.md leaves the member that a read takes unspecified, so any one of them passes.
+        for raw, path, candidates in (
+                ('{"items":{"a":{"name":"p"},"a":{"name":"q"}},"open":{"k":"s"},"flags":{}}', ("items", "a", "name"),
+                 ("p", "q")),
+                ('{"items":{},"open":{"k":"s","z":1,"z":2},"flags":{}}', ("open", "z"), (1, 2)),
+                ('{"items":{},"open":{"k":"s"},"flags":{"x":true,"x":false}}', ("flags", "x"), (True, False))):
+            for container in self.containers:
+                for model in ("read", "write"):
+                    with self.subTest(raw=raw, container=container, model=model):
+                        self.assertEqual(self.run_probe(container, model, "strict", raw)[0], 10)
+                        code, out = self.run_probe(container, model, "read", raw)
+                        self.assertEqual(code, 0)
+                        self.check_members(container, self.pairs(out))
+                        value = json.loads(out)
+                        for key in path:
+                            value = value[key]
+                        self.assertIn(value, candidates)
+
+    def test_schemas_do_not_depend_on_the_container(self):
+        for model in ("read", "write"):
+            for op in ("schema-read", "schema-write"):
+                expected = self.run_probe("std::map", model, op)
+                for container in self.containers[1:]:
+                    with self.subTest(container=container, model=model, op=op):
+                        self.assertEqual(self.run_probe(container, model, op), expected)
+
+    def test_headers_without_maps_need_no_new_standard(self):
+        closed = {"$schema": DIALECT, **obj({"s": self.string})}
+        work = Path(self.temp.name) / "c++20"
+        for container in ("std::unordered_map", "std::flat_map"):
+            with self.subTest(container=container):
+                directory = self.generate(work / container[5:], closed, "--map=" + container)
+                p = command([self.cxx, "-std=c++20", "-fsyntax-only", "-I", ROOT / "include", "-x", "c++",
+                             directory / "model.hpp"], directory)
+                self.assertEqual(p.returncode, 0, p.stderr)
+        directory = self.generate(work / "flat_map-used", self.document, "--map=std::flat_map")
+        p = command([self.cxx, "-std=c++20", "-fsyntax-only", "-I", ROOT / "include", "-x", "c++",
+                     directory / "model.hpp"], directory)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("this header requires std::flat_map", p.stderr)
 
 
 if __name__ == "__main__":

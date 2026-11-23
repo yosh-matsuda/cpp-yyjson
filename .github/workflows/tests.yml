@@ -201,6 +201,21 @@ jobs:
         fi
         build/acceptance-venv/bin/python test/codegen/acceptance/run.py "${flags[@]}" --store build/schemastore \
           --generator build/tools/codegen/Debug/cpp-yyjson-codegen --library build/Debug/libcpp_yyjson.a
+        maps=(std::flat_map)
+        cases=(--case map-booleans)
+        if [[ "$CXX" != g++-16 ]]; then
+          maps=(std::unordered_map std::flat_map)
+          cases=()
+          for name in map-scalars map-extra map-booleans map-objects map-nested map-root map-value-metadata \
+            openapi30-nullable-maps openapi30-map-role openapi31-map-component openapi31-map-null-root \
+            draft7-maps draft7-map-external; do
+            cases+=(--case "$name")
+          done
+        fi
+        for map in "${maps[@]}"; do
+          build/acceptance-venv/bin/python test/codegen/acceptance/run.py "${flags[@]}" --map "$map" "${cases[@]}" \
+            --generator build/tools/codegen/Debug/cpp-yyjson-codegen --library build/Debug/libcpp_yyjson.a
+        done
 
     - name: Upload compiler crash reports
       if: failure()

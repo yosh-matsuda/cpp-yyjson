@@ -32,12 +32,12 @@ Enable `CPPYYJSON_BUILD_CODEGEN` to build the candidate CLI. The option defaults
 cmake -S . -B build -DCPPYYJSON_BUILD_CODEGEN=ON
 cmake --build build --config Debug --target cpp_yyjson_codegen
 export CPPYYJSON_TEST_GENERATOR="$PWD/build/tools/codegen/Debug/cpp-yyjson-codegen"
-build/acceptance-venv/bin/python -m unittest discover -v -s test/codegen/acceptance -p test_cli.py
+build/acceptance-venv/bin/python -m unittest discover -v -s test/codegen/acceptance
 build/acceptance-venv/bin/python test/codegen/acceptance/run.py \
     --generator "$CPPYYJSON_TEST_GENERATOR" --library build/Debug/libcpp_yyjson.a
 ```
 
-Each output line gives one JSON record for one case and model. A failed operation gives a nonzero exit status. To run only the sentinel case, add `--case limit`. To test C++26 annotations with a reflection-enabled GCC, add `--cpp26 --cxx g++-16`.
+Each output line gives one JSON record for one case and model. A failed operation gives a nonzero exit status. To run only the sentinel case, add `--case limit`. To test C++26 annotations with a reflection-enabled GCC, add `--cpp26 --cxx g++-16`. To test another dictionary container, add `--map std::unordered_map` or `--map std::flat_map`. The runner then passes the option to the CLI and compiles the cases with that container. `std::flat_map` needs C++23, so the runner compiles with `-std=c++23` unless `--cpp26` is also given.
 
 The candidate reads JSON Schema 2020-12 object schemas, object references and root `anyOf` or `oneOf` unions of objects. Properties can hold strings, booleans, signed 64-bit integers or objects. The cases cover integer bounds, dependent keys, unknown keys, nullable fields, recursion and string formats. Unsupported property types, remote references and unsupported keywords on generated types stop generation. The [OpenAPI input examples](../../../docs/json-schema.md#generating-types-from-openapi) cover both dialects. Add `--json-schema` to run only the JSON Schema cases.
 
