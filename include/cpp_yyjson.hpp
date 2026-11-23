@@ -15386,7 +15386,7 @@ namespace yyjson
         }(std::make_index_sequence<struct_field_count<S>>{});
 
         // Whether the declared default of the field R of S is a sentinel: it violates the keywords of the field, or
-        // it does not write and read back.  A write always leaves out a field equal to a sentinel.
+        // it does not write and read back. An array can omit it only at the end.
         template <typename S, std::size_t R>
         bool sentinel_default();
 
@@ -25175,24 +25175,67 @@ namespace yyjson
                               YYJSON_WRITE_ERROR_INVALID_VALUE_TYPE);
         }
 
-        // The number of the positions of `t`, a struct annotated with `yyjson::as_array`, that the write writes: all
-        // but those at the end whose value an object would leave out, such as an empty `std::optional`.
+        template <typename S, std::size_t K>
+        inline constexpr bool position_has_default = [] {
+            constexpr auto r = struct_declared_index<S, K>;
+            static_assert(!presence_of<S, r>.defaulted || std::is_default_constructible_v<S>,
+                          "yyjson::default_ compares a field with the field of S(): S must be default constructible");
+            return field_has_default<S, r>;
+        }();
+
+        struct array_write_layout
+        {
+            std::size_t count;
+            std::size_t first_gap;
+        };
+
+        // Extra elements need all preceding positions, including any sentinels.
+        template <typename S>
+        array_write_layout array_positions_to_write(const S& s)
+        {
+            constexpr auto n = array_position_count<S>;
+            constexpr auto fixed = []<std::size_t... Ks>(std::index_sequence<Ks...>) {
+                return std::max({std::size_t{0},
+                                 (omittable<struct_field_type<S, Ks>> || position_has_default<S, Ks> ? 0 : Ks + 1)...});
+            }(std::make_index_sequence<n>{});
+            array_write_layout layout{n, n};
+            if constexpr (fixed < n)
+            {
+                const auto trim = [&] {
+                    if constexpr (has_extra_items<S>)
+                        return std::ranges::empty(struct_field<n>(s));
+                    else
+                        return true;
+                }();
+                all_indices<n - fixed>([&](auto i) {
+                    constexpr auto k = n - 1 - i();
+                    if (position_omitted<k>(s))
+                    {
+                        if (trim && layout.count == k + 1)
+                            --layout.count;
+                        else
+                            layout.first_gap = k;
+                    }
+                    else if constexpr (position_has_default<S, k>)
+                    {
+                        constexpr auto r = struct_declared_index<S, k>;
+                        if (trim && layout.count == k + 1 &&
+                            omitted_default<S, r>(writable_field(struct_field<k>(s)), true))
+                            --layout.count;
+                    }
+                    return true;
+                });
+            }
+            return layout;
+        }
+
         template <typename T>
         std::size_t written_position_count(const T& t)
         {
-            constexpr auto n = array_position_count<T>;
-            const auto omitted = [&]<std::size_t... Ks>(std::index_sequence<Ks...>) {
-                return std::array<bool, n + 1>{position_omitted<Ks>(t)..., false};
-            }(std::make_index_sequence<n>{});
-            auto count = std::size_t{0};
-            while (count != n && !omitted[count]) ++count;
-            for (auto k = count + 1; k < n; ++k)
-                if (!omitted[k]) [[unlikely]]
-                    throw_array_position_gap<T>(count);
-            if constexpr (has_extra_items<T>)
-                if (count != n && !std::ranges::empty(struct_field<n>(t))) [[unlikely]]
-                    throw_array_position_gap<T>(count);
-            return count;
+            const auto layout = array_positions_to_write(t);
+            if (layout.first_gap != array_position_count<T>) [[unlikely]]
+                throw_array_position_gap<T>(layout.first_gap);
+            return layout.count;
         }
 
         // f(setting) for each keyword and combinator of the whole array of S, a struct annotated with
@@ -25540,18 +25583,21 @@ namespace yyjson
         consteval bool array_struct_omits_early()
         {
             constexpr auto n = array_position_count<S>;
-            const auto omittable_at = []<std::size_t... Ks>(std::index_sequence<Ks...>) {
-                return std::array<bool, n + 1>{omittable<struct_field_type<S, Ks>>..., false};
-            }(std::make_index_sequence<n>{});
             auto omittable_seen = false;
-            for (std::size_t k = 0; k < n; ++k)
-            {
-                if (omittable_at[k])
+            return !all_indices<n>([&](auto k) {
+                if constexpr (omittable<struct_field_type<S, k()>>)
                     omittable_seen = true;
-                else if (omittable_seen)
-                    return true;
-            }
-            return false;
+                else if constexpr (!position_has_default<S, k()>)
+                    return !omittable_seen;
+                return true;
+            });
+        }
+
+        template <typename S>
+        consteval bool required_by_struct(std::size_t k)
+        {
+            return (struct_policies<S> & missing_keys_policy) != 0 ? !struct_field_absence<S>[k]
+                                                                   : struct_field_required<S>[k];
         }
 
         // The number of the positions of S, a struct annotated with `yyjson::as_array`, up to the last one that
@@ -25561,11 +25607,7 @@ namespace yyjson
         consteval std::size_t required_positions()
         {
             auto count = array_position_count<S>;
-            const auto required = [&](std::size_t k) {
-                return (struct_policies<S> & missing_keys_policy) != 0 ? !struct_field_absence<S>[k]
-                                                                       : struct_field_required<S>[k];
-            };
-            while (count != 0 && !required(count - 1)) --count;
+            while (count != 0 && !required_by_struct<S>(count - 1)) --count;
             return count;
         }
 
@@ -43339,7 +43381,7 @@ namespace yyjson
         inline constexpr bool may_read_back_value = [] {
             constexpr auto r = struct_declared_index<S, K>;
             using F = struct_field_type<S, K>;
-            if constexpr (transparent_struct<S> || as_array_struct<S> || adjacent_declared_field<S, r>)
+            if constexpr (transparent_struct<S> || adjacent_declared_field<S, r>)
                 return false;
             else if constexpr (!is_std_optional<F>::value && !transparent_chain_over_optional<F>())
                 return false;
@@ -43355,12 +43397,19 @@ namespace yyjson
             validated_struct<S> && !transparent_struct<S> && !as_array_struct<S> &&
             (struct_closed<S> || struct_property_names<S> || struct_property_counts<S> || has_struct_conditions<S> ||
              has_key_maps<S>);
-        // Whether a key of S that write leaves out can be missing for a read: of a field with `yyjson::required`,
-        // or under `yyjson::reject_missing_keys` on S.
+        // Whether the struct's read policies can require a key or position that write omits.
         template <typename S>
-        inline constexpr bool checks_missing_keys =
-            validated_struct<S> && !transparent_struct<S> && !as_array_struct<S> &&
-            (has_required_fields<S> || (struct_policies<S> & missing_keys_policy) != 0);
+        inline constexpr bool checks_missing_keys = [] {
+            if constexpr (!validated_struct<S> || transparent_struct<S> ||
+                          !(has_required_fields<S> || (struct_policies<S> & missing_keys_policy) != 0))
+                return false;
+            else if constexpr (as_array_struct<S>)
+                return []<std::size_t... Ks>(std::index_sequence<Ks...>) {
+                    return ((omittable<struct_field_type<S, Ks>> && required_by_struct<S>(Ks)) || ...);
+                }(std::make_index_sequence<array_position_count<S>>{});
+            else
+                return true;
+        }();
 
         // Whether two keys of the type K are equal if their written texts are equal.
         template <typename K>
@@ -44626,7 +44675,10 @@ namespace yyjson
                                    "out and a read gives the default value",
                                    type_name<S>(), struct_field_key<S, K>)));
             bad_cast_access::failure(e) = facts;
-            bad_cast_access::prepend_path(e, struct_field_key<S, K>);
+            if constexpr (as_array_struct<S>)
+                bad_cast_access::prepend_path(e, std::to_string(K));
+            else
+                bad_cast_access::prepend_path(e, struct_field_key<S, K>);
             throw e;
         }
 
@@ -44912,9 +44964,7 @@ namespace yyjson
         template <typename S, std::size_t K>
         CPPYYJSON_ALWAYS_INLINE inline void validate_written_key(const S& s)
         {
-            constexpr auto needed = (struct_policies<S> & missing_keys_policy) != 0 ? !struct_field_absence<S>[K]
-                                                                                    : struct_field_required<S>[K];
-            if constexpr (needed)
+            if constexpr (required_by_struct<S>(K))
                 if (!validated_field_written<S, K>(struct_field<K>(s))) [[unlikely]]
                     throw_missing_key(cast_target{}, struct_field_key<S, K>, type_name<S>());
         }
@@ -45024,19 +45074,26 @@ namespace yyjson
                 throw_validated_array_struct(s, count, kind);
         }
 
-        // The positions of `s`, a struct annotated with `yyjson::as_array`, up to the first that is left out, then
-        // the elements of `yyjson::extra_items` and the keywords of the whole array, unless write throws for a
-        // position that it leaves out before one that it writes.
+        // An interior gap has no JSON representation, so only its preceding fields can be checked.
         template <bool AsNull, typename S, typename... Written>
         void validate_array_struct(const S& s, WriteFlag flag, const Written&... written)
         {
             constexpr auto n = array_position_count<S>;
             constexpr auto with_json = sizeof...(Written) != 0;
             [[maybe_unused]] auto elements = written_elements(json_of(written...));
-            auto count = std::size_t{0};
+            const auto [count, gap] = array_positions_to_write(s);
             [&]<std::size_t... Ks>(std::index_sequence<Ks...>) {
                 (void)([&] {
-                    if (position_omitted<Ks>(s)) return false;
+                    if (Ks >= gap) return false;
+                    if (Ks >= count)
+                    {
+                        if constexpr (checks_missing_keys<S> && required_by_struct<S>(Ks))
+                            throw_missing_element<S, Ks>(cast_target{});
+                        if constexpr (may_read_back_value<S, Ks>)
+                            if (empty_against_default<S, Ks>(struct_field<Ks>(s))) [[unlikely]]
+                                throw_read_back_default<S, Ks>();
+                        return true;
+                    }
                     using F = struct_field_type<S, Ks>;
                     constexpr auto walks = validation_walks<F, AsNull> || constrained_field<S, Ks>;
                     if constexpr (with_json)
@@ -45054,24 +45111,10 @@ namespace yyjson
                     else if constexpr (walks)
                         validate_at([] { return std::to_string(Ks); },
                                     [&] { validate_written_field<AsNull, S, Ks>(struct_field<Ks>(s), flag); });
-                    ++count;
                     return true;
                 }() && ...);
             }(std::make_index_sequence<n>{});
-            if constexpr (has_extra_items<S> || checks_written_array<S>())
-            {
-                if (count != n)
-                {
-                    const auto gap = [&]<std::size_t... Ks>(std::index_sequence<Ks...>) {
-                        const bool later = ((Ks > count && !position_omitted<Ks>(s)) || ...);
-                        if constexpr (has_extra_items<S>)
-                            return later || !std::ranges::empty(struct_field<n>(s));
-                        else
-                            return later;
-                    }(std::make_index_sequence<n>{});
-                    if (gap) return;
-                }
-            }
+            if (gap != n) return;
             if constexpr (has_extra_items<S>)
                 [&] {
                     const auto& extra = struct_field<n>(s);

@@ -1836,7 +1836,7 @@ namespace r16
     };
     struct Row
     {
-        double x = inf;
+        double x = 0;
     };
     struct ToRow
     {

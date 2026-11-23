@@ -2387,7 +2387,7 @@ namespace yyjson
 
         // The fields are the elements at their positions, and the field of `yyjson::extra_items` takes the elements
         // after them.  A read takes an array that ends after the last required field and ignores the elements after
-        // the fields; a write leaves out the empty optional fields at the end and writes every default.
+        // the fields. A write omits trailing empty optionals and sentinel defaults.
         template <typename S>
         void generator::emit_array_struct(object_ref out)
         {
@@ -2402,7 +2402,20 @@ namespace yyjson
                     (
                         [&] {
                             emit_field_value<S, Ks>(prefix.emplace_back(empty_object));
-                            if (writing_ ? !yd::omittable<yd::struct_field_type<S, Ks>> : read_requires<S, Ks>())
+                            if (writing_)
+                            {
+                                if constexpr (yd::omittable<yd::struct_field_type<S, Ks>>)
+                                    return;
+                                else if constexpr (yd::position_has_default<S, Ks>)
+                                {
+                                    constexpr auto r = yd::struct_declared_index<S, Ks>;
+                                    if (yd::sentinel_default<S, r>() &&
+                                        yd::equals_default<S, r>(yd::writable_field(yd::stored_default<S, r>())))
+                                        return;
+                                }
+                                least = Ks + 1;
+                            }
+                            else if (read_requires<S, Ks>())
                                 least = Ks + 1;
                         }(),
                         ...);

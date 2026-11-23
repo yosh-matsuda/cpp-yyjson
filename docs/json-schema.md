@@ -312,6 +312,8 @@ Each schema gives `default` for each field, also for a required key. The value i
 
 The value of a `std::variant` field must be valid against the read schema of its alternative in `T()`. The check includes the settings of its `yyjson::alt`. If those settings have `yyjson::matches`, or if only another alternative takes the value, the field has no `default`.
 
+For an [`as_array` struct](conversions.md#a-struct-as-a-json-array), the write schema counts positions through the last field that the writer cannot omit. It excludes trailing empty optionals and positions that can equal a sentinel. A non-optional floating-point field with a NaN default still occupies its position: NaN does not equal itself. An ordinary default also occupies its position. An explicit `yyjson::min_items(n)` can raise the minimum.
+
 ## Names of types
 
 The schema puts each struct and each enumeration in `$defs`. The name of the definition comes from the name of the C++ type. Each `::` becomes `.`, and each other character outside `[A-Za-z0-9._-]` becomes `_`. For example, `ns::Box<int>` gives `ns.Box_int_`.

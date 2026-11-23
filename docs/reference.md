@@ -1764,7 +1764,7 @@ consteval explicit items(bool allowed);  // items<bool>, as yyjson::items(false)
 *   A missing element follows the rules of a missing key. Every read rejects `null` at the element of a field that cannot hold `null`, such as a `std::optional<int>`.
 *   The read ignores the elements after the fields. `yyjson::reject_unknown_keys` and `yyjson::items(false)` reject them, and `yyjson::strict` does not. `items(true)` is a compile error. On a type with a caster, `yyjson::items(false)` needs no `yyjson::as_array`. It rejects each element of the JSON array after those of `yyjson::prefix_items`.
 *   The field of `yyjson::extra_items` receives the elements after the fields. It is the last field that is not skipped, a range with `push_back` and `clear`. It takes [`yyjson::items(settings...)`](#constraints-of-elements) for its elements, and no other setting.
-*   `write` leaves out the empty `std::optional` fields at the end of the array. An empty `std::optional` before a written value makes every write of the struct throw [`yyjson::write_error`](#yyjsonwrite_error). The elements of the field of `yyjson::extra_items` are written values too. Use `yyjson::nullable<U>` to write `null`.
+*   `write` omits consecutive trailing fields that hold an empty `std::optional` or equal a declared [sentinel](#yyjsondefault_-yyjsondefault_from). Before a later element, `write` keeps a sentinel at its index. An empty `std::optional` before a written element throws [`yyjson::write_error`](#yyjsonwrite_error). The elements of `yyjson::extra_items` count too. Use `yyjson::nullable<U>` to write `null`.
 *   `read_into` and `merge_into` replace the whole value, as for an array.
 *   The struct takes [`yyjson::min_items`, `yyjson::max_items`, `yyjson::unique_items`, `yyjson::contains`, `yyjson::min_contains` and `yyjson::max_contains`](#constraints-of-elements). The read checks them on the elements of the JSON array: a `null` is an element, a missing element is not, and an element that the read ignores counts for `yyjson::min_items` and `yyjson::max_items`. The same rules apply when a field of the type of the struct takes these settings. The struct and the field also take the combinators of these settings. [`yyjson::validate`](#yyjsonvalidate-yyjsonwith_validation) checks them on the array that the write gives.
 
@@ -1776,7 +1776,7 @@ These are compile errors:
 *   `yyjson::items(false)` or the settings of the whole array without `yyjson::as_array`.
 *   `yyjson::extra_items` without `yyjson::as_array`, twice, or on a field that is not the last.
 *   `yyjson::extra_items` with another setting than `yyjson::items(settings...)`, or with `yyjson::items(false)`.
-*   A field that the write can leave out, such as a `std::optional`, before a field that the write always writes.
+*   A field that can be empty, such as a `std::optional`, before a non-omittable field without a declared default.
 *   `yyjson::unique_items` or the settings of `contains` on a struct without a field of `yyjson::extra_items` and without `yyjson::items(false)`, or on a field of its type.
 
 See [A struct as a JSON array](conversions.md#a-struct-as-a-json-array).

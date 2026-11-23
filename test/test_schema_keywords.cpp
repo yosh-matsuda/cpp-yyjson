@@ -208,6 +208,97 @@ TEST(Schema, KeyMapForm)
               R"("$ref":"#/$defs/schema_test.ExtraKeyed"})");
 }
 
+struct ArrayWindow
+{
+    int id = 0;
+    std::optional<int> start;
+    int end = -1;
+    std::optional<int> unit;
+    std::vector<int> extra;
+    bool operator==(const ArrayWindow&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<ArrayWindow> =
+    yyjson::annotate(yyjson::as_array, yyjson::field("end", yyjson::default_, yyjson::minimum(0)),
+                     yyjson::field("extra", yyjson::extra_items));
+
+struct BoundedPositions
+{
+    int start = 5;
+    int end = 0;
+    std::vector<int> extra;
+};
+inline int missing_end() { return -1; }
+template <>
+inline constexpr auto yyjson::annotations<BoundedPositions> =
+    yyjson::annotate(yyjson::as_array, yyjson::min_items(2), yyjson::field("start", yyjson::default_),
+                     yyjson::field("end", yyjson::default_from<missing_end>, yyjson::minimum(0)),
+                     yyjson::field("extra", yyjson::extra_items));
+
+TEST(Schema, ArraySentinelSuffix)
+{
+    const auto shortest = ArrayWindow{1, {}, -1, {}, {}};
+    EXPECT_EQ(yyjson::write(shortest, yyjson::with_validation), "[1]");
+    EXPECT_EQ(yyjson::write(shortest, yyjson::emit_defaults), "[1]");
+    EXPECT_EQ(yyjson::value(shortest).write(), "[1]");
+    EXPECT_EQ(yyjson::read<ArrayWindow>("[1]", yyjson::strict), shortest);
+    EXPECT_EQ(yyjson::read("[1]").cast<ArrayWindow>(yyjson::strict), shortest);
+    EXPECT_NO_THROW(yyjson::validate(shortest));
+    const auto out = definition<ArrayWindow>(true);
+    EXPECT_EQ(out["minItems"].as<int>(), 1);
+    EXPECT_FALSE(out["prefixItems"][2].contains("default"));
+    EXPECT_EQ(out["prefixItems"][2]["minimum"].as<int>(), 0);
+
+    const auto interior = ArrayWindow{1, 4, -1, 7, {}};
+    EXPECT_EQ(yyjson::write(interior), "[1,4,-1,7]");
+    EXPECT_EQ(yyjson::value(interior).write(), "[1,4,-1,7]");
+    EXPECT_THROW((void)yyjson::read<ArrayWindow>("[1,4,-1,7]"), yyjson::bad_cast);
+    EXPECT_THROW((void)yyjson::write(interior, yyjson::with_validation), yyjson::bad_cast);
+    try
+    {
+        yyjson::validate(interior);
+        FAIL() << "expected an invalid interior sentinel";
+    }
+    catch (const yyjson::bad_cast& e)
+    {
+        EXPECT_EQ(e.path(), "/2");
+    }
+    EXPECT_THROW((void)yyjson::write(ArrayWindow{1, {}, 9, {}, {}}), yyjson::write_error);
+    EXPECT_THROW((void)yyjson::write(ArrayWindow{1, 4, -1, {}, {7}}), yyjson::write_error);
+    EXPECT_EQ(yyjson::write(ArrayWindow{1, 4, 9, {}, {}}, yyjson::with_validation), "[1,4,9]");
+}
+
+TEST(Schema, ArraySuffixCounts)
+{
+    const auto short_row = BoundedPositions{5, -1, {}};
+    EXPECT_EQ(yyjson::write(short_row), "[5]");
+    EXPECT_THROW(yyjson::validate(short_row), yyjson::bad_cast);
+    EXPECT_THROW((void)yyjson::write(short_row, yyjson::with_validation), yyjson::bad_cast);
+    EXPECT_EQ(definition<BoundedPositions>(true)["minItems"].as<int>(), 2);
+    EXPECT_EQ(yyjson::write(BoundedPositions{5, -1, {7}}), "[5,-1,7]");
+    EXPECT_THROW(yyjson::validate(BoundedPositions{5, -1, {7}}), yyjson::bad_cast);
+    EXPECT_EQ(yyjson::write(BoundedPositions{5, 0, {7}}, yyjson::with_validation), "[5,0,7]");
+}
+
+struct NanPosition
+{
+    double value = std::numeric_limits<double>::quiet_NaN();
+};
+template <>
+inline constexpr auto yyjson::annotations<NanPosition> =
+    yyjson::annotate(yyjson::as_array, yyjson::field("value", yyjson::default_));
+
+TEST(Schema, NonReflexiveArrayDefault)
+{
+    EXPECT_THROW((void)yyjson::write(NanPosition{}), yyjson::write_error);
+    EXPECT_EQ(yyjson::write(NanPosition{}, yyjson::WriteFlag::InfAndNanAsNull), "[null]");
+    EXPECT_EQ(yyjson::write(NanPosition{3.5}, yyjson::with_validation), "[3.5]");
+    const auto out = definition<NanPosition>(true);
+    ASSERT_TRUE(out.contains("minItems"));
+    EXPECT_EQ(out["minItems"].as<int>(), 1);
+    EXPECT_FALSE(out["prefixItems"][0].contains("default"));
+}
+
 TEST(Schema, ArrayStructs)
 {
     using namespace schema_test::arrays;

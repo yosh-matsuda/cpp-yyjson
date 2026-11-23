@@ -562,6 +562,36 @@ struct VdMissingOmitted
 template <>
 inline constexpr auto yyjson::annotations<VdMissingOmitted> = yyjson::annotate(yyjson::reject_missing_keys);
 
+struct VdMissingPosition
+{
+    yyjson::with_caster<int, VdOmitZero> a;
+};
+template <>
+inline constexpr auto yyjson::annotations<VdMissingPosition> =
+    yyjson::annotate(yyjson::as_array, yyjson::reject_missing_keys);
+
+struct VdRequiredPosition
+{
+    yyjson::with_caster<int, VdOmitZero> a;
+};
+template <>
+inline constexpr auto yyjson::annotations<VdRequiredPosition> =
+    yyjson::annotate(yyjson::as_array, yyjson::field("a", yyjson::required));
+
+TEST(Validate, OmittedRequiredPositions)
+{
+    EXPECT_EQ(yyjson::write(VdMissingPosition{0}), "[]");
+    EXPECT_EQ(yyjson::write(VdRequiredPosition{0}), "[]");
+    expect_valid(VdMissingPosition{1});
+    expect_valid(VdRequiredPosition{1});
+    expect_invalid(VdMissingPosition{0},
+                   R"(a required element is missing; reading the field "a" of VdMissingPosition from the element 0)",
+                   "");
+    expect_invalid(VdRequiredPosition{0},
+                   R"(a required element is missing; reading the field "a" of VdRequiredPosition from the element 0)",
+                   "");
+}
+
 // a check of the keys of a struct without object keywords allocates no memory
 struct VdUnknownOnly
 {

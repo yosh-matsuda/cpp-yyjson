@@ -735,6 +735,16 @@ TEST(AsArray, Writing)
     EXPECT_EQ(value.write(), R"(["a",["b"]])");
 }
 
+TEST(AsArray, OmittedDefaultReadBack)
+{
+    const auto empty = Defaulted{1, 5, std::nullopt};
+    EXPECT_EQ(yyjson::write(empty), "[1,5]");
+    EXPECT_EQ(yyjson::read<Defaulted>("[1,5]", yyjson::strict).s, "made");
+    EXPECT_EQ(bad_cast_of([&] { yyjson::validate(empty); }).path(), "/2");
+    EXPECT_THROW((void)yyjson::write(empty, yyjson::with_validation), yyjson::bad_cast);
+    EXPECT_EQ(yyjson::write(Defaulted{1, 5, "made"}, yyjson::with_validation), R"([1,5,"made"])");
+}
+
 TEST(AsArray, Nesting)
 {
     const auto drawing = Drawing{{1, 2}, Point{3, 4}, {{0, "a", 1}, {1, {}, {}}}, {{"k", {"s", {1}}}}, Point{5, 6}};

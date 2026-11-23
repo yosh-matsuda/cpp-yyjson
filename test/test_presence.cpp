@@ -364,7 +364,6 @@ namespace
 template <>
 inline constexpr auto yyjson::annotations<PreSentinelNode> =
     yyjson::annotate(yyjson::field("child", yyjson::default_from<make_leaf>));
-// an array keeps the position of each field, so that it writes a sentinel
 struct PreSentinelArray
 {
     int a = 1;
@@ -760,8 +759,8 @@ TEST(Presence, Sentinel)
     const auto shallow = PreSentinelNode{0, std::make_unique<PreSentinelNode>(make_leaf())};
     EXPECT_EQ(std::string(yyjson::write(shallow, emit_defaults)), R"({"v":0,"child":{"v":1,"child":null}})");
 
-    EXPECT_EQ(write_all(PreSentinelArray()), R"([1,-1])");
-    EXPECT_THROW(yyjson::validate(PreSentinelArray()), yyjson::bad_cast);
+    EXPECT_EQ(write_all(PreSentinelArray()), R"([1])");
+    EXPECT_NO_THROW(yyjson::validate(PreSentinelArray()));
 }
 
 #if FIELD_RFL_ANNOTATIONS

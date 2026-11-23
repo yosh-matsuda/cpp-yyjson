@@ -36,6 +36,7 @@ TEST(Constraints, InfAndNanAsNullReadsTheSourceOfTheCaster)
 {
     expect_read_agrees<r16::Transparent>();
     expect_read_agrees<r16::Translated>();
+    EXPECT_EQ(yyjson::write(r16::ToRow{}, yyjson::WriteFlag::InfAndNanAsNull), "[null]");
     expect_read_agrees<r16::ToRow>();
     expect_read_agrees<r16::ToValues>();
     expect_read_agrees<r16::ToArray>();
