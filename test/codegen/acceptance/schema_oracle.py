@@ -119,12 +119,111 @@ def nullable_form(b, generated, path):
     return merged
 
 
+def kinds_of(s):
+    kinds = s.get("type")
+    return set(kinds) if isinstance(kinds, list) else {kinds} - {None}
+
+
+class UnionOverlap:
+    """Decide from the source alone whether a read of a oneOf can find one match where the source finds two.
+
+    That happens when one alternative reads an integer as std::int64_t and another one can hold the same integer
+    in a yyjson::value. The root is the 2020-12 oracle of a case, so an OpenAPI 3.0 case gives its common model.
+    Unions exist only in one document, so every schema here shares one resolution context.
+    """
+
+    def __init__(self, root, resources=None):
+        self.root, self.resources = root, resources
+
+    def schema(self, node):
+        node, _, annotations, _ = resolve(node, self.root, "", self.resources)
+        return node, {**node, **annotations}
+
+    def reaches(self, node, test, seen):
+        target, s = self.schema(node)
+        if id(target) in seen:
+            return False
+        seen.add(id(target))
+        children = [*s.get("properties", {}).values(), *s.get("oneOf", []), *s.get("anyOf", [])]
+        children += [s[key] for key in ("items", "additionalProperties") if isinstance(s.get(key), dict)]
+        return test(s) or any(self.reaches(child, test, seen) for child in children)
+
+    @staticmethod
+    def unbounded(s):
+        if "integer" not in kinds_of(s):
+            return False
+        return not (("minimum" in s or "exclusiveMinimum" in s) and ("maximum" in s or "exclusiveMaximum" in s))
+
+    @staticmethod
+    def open_object(s):
+        return "object" in kinds_of(s) and s.get("additionalProperties", True) in (True, {})
+
+    def narrows(self, node):
+        return self.reaches(node, self.unbounded, set())
+
+    def wide(self, node):
+        return self.reaches(node, self.open_object, set())
+
+    def extra_wide(self, s):
+        extra = s.get("additionalProperties", True)
+        return extra in (True, {}) or (isinstance(extra, dict) and self.wide(extra))
+
+    def holds(self, j, key):
+        """Whether alternative j can keep an integer outside std::int64_t somewhere below the key."""
+        properties = j.get("properties", {})
+        return self.wide(properties[key]) if key in properties else self.extra_wide(j)
+
+    def reach(self, i, j):
+        mine, theirs = i.get("properties", {}), j.get("properties", {})
+        if any(self.narrows(v) and self.holds(j, k) for k, v in mine.items()):
+            return True
+        extra = i.get("additionalProperties")
+        return isinstance(extra, dict) and self.narrows(extra) and (
+            self.extra_wide(j) or any(self.wide(v) for k, v in theirs.items() if k not in mine))
+
+    def domain(self, node):
+        """Return the kinds other than string and the allowed strings, or None for any value."""
+        _, s = self.schema(node)
+        kinds = kinds_of(s) or ({"object"} if "oneOf" in s or "anyOf" in s else set())
+        if not kinds:
+            return None
+        if "enum" in s:
+            return ({"null"} & kinds if None in s["enum"] else set(),
+                    {v for v in s["enum"] if isinstance(v, str)} if "string" in kinds else set())
+        return kinds - {"string"}, None if "string" in kinds else set()
+
+    @staticmethod
+    def disjoint(x, y):
+        if x is None or y is None or x[0] & y[0]:
+            return False
+        xs, ys = x[1], y[1]
+        if xs is None or ys is None:
+            return xs is not None and not xs or ys is not None and not ys
+        return not xs & ys
+
+    def separated(self, i, j):
+        mine, theirs = i.get("properties", {}), j.get("properties", {})
+        need_i, need_j = set(i.get("required", [])), set(j.get("required", []))
+        if j.get("additionalProperties") is False and need_i - theirs.keys():
+            return True
+        if i.get("additionalProperties") is False and need_j - mine.keys():
+            return True
+        return any(self.disjoint(self.domain(mine[k]), self.domain(theirs[k]))
+                   for k in (need_i | need_j) & mine.keys() & theirs.keys())
+
+    def __call__(self, alternatives):
+        alts = [self.schema(alt)[1] for alt in alternatives]
+        return any(self.reach(i, j) and not self.separated(i, j)
+                   for x, i in enumerate(alts) for y, j in enumerate(alts) if x != y)
+
+
 def compare_schema(case, generated, model, operation, validator):
     source = case.oracle
     root_path = "/components/schemas/Root" if "openapi" in case.document else ""
     visited = set()
     warnings = set()
     errors = []
+    overlap = UnionOverlap(source, case.resources)
 
     def visit(left, right, path, required=False, context=None, element=False):
         referenced = isinstance(left, dict) and "$ref" in left
@@ -234,6 +333,9 @@ def compare_schema(case, generated, model, operation, validator):
             if keyword not in a and keyword not in b:
                 continue
             alts, others = a.pop(keyword, []), b.pop(keyword, [])
+            if keyword == "oneOf" and len(alts) > 1 and overlap(alts):
+                warnings.update({(path + "/oneOf", "accepts-invalid", "read"),
+                                 (path + "/oneOf", "output-unchecked", "write")})
             if len(alts) != len(others):
                 errors.append(path + "/" + keyword + ": different alternatives")
             for i, (alt, other) in enumerate(zip(alts, others)):

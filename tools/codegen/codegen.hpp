@@ -153,6 +153,8 @@ namespace cpp_yyjson_codegen
                 unsigned height = 0;
             };
             std::map<location, target> targets;
+            // Each oneOf with two or more alternatives, which check_unions reads after the generation.
+            std::vector<std::pair<location, std::vector<object>>> unions;
             // Depth bookkeeping of docs/json-schema.md: the deepest noted level, the named_type nesting, and the
             // root-body $ref whose expansion is in progress.
             unsigned reached = 0, generating = 0;
@@ -716,10 +718,12 @@ namespace cpp_yyjson_codegen
                 if (!list || list->empty()) throw schema_error(s.at(keyword), "expected a nonempty array");
                 settings alts;
                 std::set<std::string> seen_types;
+                std::vector<object> sources_of_alts;
                 for (const auto& v : *list)
                 {
                     const auto index = std::to_string(alts.size());
                     const auto alt = schema_at(v, s.at(keyword) + "/" + index, language);
+                    sources_of_alts.push_back(alt);
                     std::string identity;
                     if (alt.get("$ref"))
                     {
@@ -745,6 +749,217 @@ namespace cpp_yyjson_codegen
                 declarations += "using " + name +
                                 " = ::yyjson::" + (keyword == "oneOf" ? "one_of_variant<" : "any_of_variant<") +
                                 join(alts) + ">;\n\n";
+                if (keyword == "oneOf" && alts.size() > 1) unions.emplace_back(s.at(keyword), sources_of_alts);
+            }
+
+            // The source values of a schema: the kinds other than string, and the strings, where nullopt allows any.
+            struct value_domain
+            {
+                std::set<std::string> kinds;
+                std::optional<std::set<std::string>> strings;
+            };
+
+            const object& follow(const object& s) { return s.get("$ref") ? concrete_target(s).schema : s; }
+
+            static std::set<std::string> kinds(const object& s)
+            {
+                std::set<std::string> found;
+                if (const auto* type = s.get("type"))
+                {
+                    if (const auto name = type->as_string())
+                        found.emplace(*name);
+                    else if (const auto list = type->as_array())
+                        for (const auto& v : *list)
+                            if (const auto item = v.as_string()) found.emplace(*item);
+                }
+                return found;
+            }
+
+            std::map<std::string, object, std::less<>> properties_of(const object& s) const
+            {
+                std::map<std::string, object, std::less<>> found;
+                if (const auto* props = s.get("properties"))
+                {
+                    const object properties(*props, s.at("properties"));
+                    for (const auto& [key, v] : properties.members)
+                        found.emplace(key, schema_at(v, properties.at(key), language));
+                }
+                return found;
+            }
+
+            std::optional<object> additional_schema(const object& s) const
+            {
+                const auto* ap = s.get("additionalProperties");
+                if (!ap || !ap->is_object()) return std::nullopt;
+                return schema_at(*ap, s.at("additionalProperties"), language);
+            }
+
+            // Returns the first schema below s, through references, unions, elements, and values, that passes test.
+            template <class Test>
+            std::optional<location> find(const object& node, const Test& test, std::set<location>& seen)
+            {
+                const auto& s = follow(node);
+                if (!seen.insert(s.path).second) return std::nullopt;
+                if (test(s)) return s.path;
+                std::vector<object> children;
+                for (auto& [key, v] : properties_of(s)) children.push_back(std::move(v));
+                for (const auto key : {"oneOf", "anyOf"})
+                    if (const auto* list = s.get(key))
+                    {
+                        std::size_t i = 0;
+                        for (const auto& v : *list->as_array())
+                            children.push_back(schema_at(v, s.at(key) + "/" + std::to_string(i++), language));
+                    }
+                if (const auto* items = s.get("items"); items && items->is_object())
+                    children.push_back(schema_at(*items, s.at("items"), language));
+                if (auto extra = additional_schema(s)) children.push_back(std::move(*extra));
+                for (const auto& child : children)
+                    if (auto found = find(child, test, seen)) return found;
+                return std::nullopt;
+            }
+
+            // An integer that std::int64_t can hold only in part, because a bound is missing.
+            std::optional<location> narrows(const object& s)
+            {
+                std::set<location> seen;
+                return find(
+                    s,
+                    [&](const object& t) {
+                        const bool v30 = language == dialect::openapi30;
+                        return kinds(t).contains("integer") &&
+                               !((t.get("minimum") || (!v30 && t.get("exclusiveMinimum"))) &&
+                                 (t.get("maximum") || (!v30 && t.get("exclusiveMaximum"))));
+                    },
+                    seen);
+            }
+
+            static bool open_extra(const object& s)
+            {
+                const auto* ap = s.get("additionalProperties");
+                return !ap || ap->is_true() || (ap->as_object() && ap->as_object()->size() == 0);
+            }
+
+            // Whether s reaches an object whose extra keys go into a yyjson::value, which keeps any integer.
+            bool wide(const object& s)
+            {
+                std::set<location> seen;
+                return find(
+                           s, [](const object& t) { return kinds(t).contains("object") && open_extra(t); }, seen)
+                    .has_value();
+            }
+
+            bool extra_wide(const object& s)
+            {
+                const auto extra = additional_schema(s);
+                return open_extra(s) || (extra && wide(*extra));
+            }
+
+            // Returns the integer of i that j can keep outside std::int64_t, below a key that both can match.
+            std::optional<location> reach(const object& i, const object& j)
+            {
+                const auto mine = properties_of(i), theirs = properties_of(j);
+                for (const auto& [key, v] : mine)
+                    if (auto at = narrows(v))
+                        if (const auto it = theirs.find(key); it != theirs.end() ? wide(it->second) : extra_wide(j))
+                            return at;
+                const auto extra = additional_schema(i);
+                auto at = extra ? narrows(*extra) : std::nullopt;
+                if (!at || extra_wide(j)) return at;
+                for (const auto& [key, v] : theirs)
+                    if (!mine.contains(key) && wide(v)) return at;
+                return std::nullopt;
+            }
+
+            // The required keys; in OpenAPI 3.0, the common model drops a key with an access mode.
+            std::set<std::string> required_of(const object& s, const std::map<std::string, object, std::less<>>& props)
+            {
+                std::set<std::string> found;
+                if (const auto* r = s.get("required"))
+                    for (const auto& v : *r->as_array())
+                    {
+                        const std::string key(*v.as_string());
+                        const auto& p = props.at(key);
+                        const auto access = [&](const char* k) { return p.get(k) && p.get(k)->is_true(); };
+                        if (language != dialect::openapi30 || !(access("readOnly") || access("writeOnly")))
+                            found.insert(key);
+                    }
+                return found;
+            }
+
+            std::optional<value_domain> domain(const object& node)
+            {
+                const auto& s = follow(node);
+                auto k = kinds(s);
+                if (k.empty() && (s.get("oneOf") || s.get("anyOf"))) k.emplace("object");
+                if (k.empty()) return std::nullopt;
+                if (s.nullable) k.emplace("null");
+                const bool text = k.erase("string") > 0;
+                if (const auto* e = s.get("enum"))
+                {
+                    value_domain d{{}, std::set<std::string>{}};
+                    for (const auto& item : *e->as_array())
+                        if (item.is_null() && k.contains("null"))
+                            d.kinds.emplace("null");
+                        else if (const auto str = item.as_string(); str && text)
+                            d.strings->emplace(*str);
+                    return d;
+                }
+                return value_domain{k, text ? std::nullopt : std::optional(std::set<std::string>{})};
+            }
+
+            static bool disjoint(const std::optional<value_domain>& x, const std::optional<value_domain>& y)
+            {
+                if (!x || !y || std::ranges::any_of(x->kinds, [&](const auto& k) { return y->kinds.contains(k); }))
+                    return false;
+                if (!x->strings || !y->strings)
+                    return (x->strings && x->strings->empty()) || (y->strings && y->strings->empty());
+                return std::ranges::none_of(*x->strings, [&](const auto& s) { return y->strings->contains(s); });
+            }
+
+            // Whether no value can match both i and j, by a key that one requires and the other cannot hold.
+            bool separated(const object& i, const object& j)
+            {
+                const auto mine = properties_of(i), theirs = properties_of(j);
+                auto need = required_of(i, mine);
+                const auto need_j = required_of(j, theirs);
+                const auto closed = [](const object& s) {
+                    return s.get("additionalProperties") && s.get("additionalProperties")->is_false();
+                };
+                const auto missing = [](const auto& keys, const auto& props) {
+                    return std::ranges::any_of(keys, [&](const auto& k) { return !props.contains(k); });
+                };
+                if ((closed(j) && missing(need, theirs)) || (closed(i) && missing(need_j, mine))) return true;
+                need.insert(need_j.begin(), need_j.end());
+                return std::ranges::any_of(need, [&](const auto& k) {
+                    return mine.contains(k) && theirs.contains(k) && disjoint(domain(mine.at(k)), domain(theirs.at(k)));
+                });
+            }
+
+            // A oneOf finds one match where the source finds two when one alternative reads an integer outside
+            // std::int64_t as invalid and another one keeps it in a yyjson::value. docs/json-schema.md explains it.
+            void check_unions()
+            {
+                for (const auto& [where, sources_of_alts] : unions)
+                {
+                    std::vector<const object*> alts;
+                    for (const auto& alt : sources_of_alts) alts.push_back(&follow(alt));
+                    [&] {
+                        for (std::size_t i = 0; i < alts.size(); ++i)
+                            for (std::size_t j = 0; j < alts.size(); ++j)
+                                if (const auto at = i == j ? std::nullopt : reach(*alts[i], *alts[j]);
+                                    at && !separated(*alts[i], *alts[j]))
+                                {
+                                    const auto pair = "alternatives " + std::to_string(std::min(i, j)) + " and " +
+                                                      std::to_string(std::max(i, j)) + " if the integer at " +
+                                                      at->text() + " is outside std::int64_t";
+                                    warn(where, "accepts-invalid", "read",
+                                         "the read accepts a value that matches " + pair);
+                                    warn(where, "output-unchecked", "write",
+                                         "the write can output a value that matches " + pair);
+                                    return;
+                                }
+                    }();
+                }
             }
 
             // Returns the struct of a draft-07 object at depth, and the number of property levels below it.
@@ -1257,6 +1472,7 @@ namespace cpp_yyjson_codegen
                 if (!opts.ns.empty()) header += "}\n\n";
                 for (const auto& [path, t] : targets)
                     if (t.state == target::fresh) check_unused_schema(t.schema, 0);
+                check_unions();
                 return {header + specializations, std::move(warnings)};
             }
         };

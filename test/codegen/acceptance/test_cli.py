@@ -1506,3 +1506,119 @@ class GeneratorCLI(unittest.TestCase):
                                                    "/components/schemas/" + name + "/properties/a/default",
                                                    "metadata-loss", "read"))
                     self.assertIn("std::optional<bool> a{};", result.stdout)
+
+    def overlap_diagnostics(self, document, pointer="/oneOf", *args, alone=True):
+        result = self.invoke(document, *args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        found = [has_diagnostic(result.stderr, "<stdin>", pointer, category, operation)
+                 for category, operation in (("accepts-invalid", "read"), ("output-unchecked", "write"))]
+        self.assertEqual(found[0], found[1], result.stderr)
+        self.assertLessEqual(result.stderr.count(pointer + ": "), 2, result.stderr)
+        if alone:
+            self.assertEqual(result.stderr.count("outside std::int64_t"), 2 if found[0] else 0, result.stderr)
+        return found[0], result.stderr
+
+    def test_oneof_overlap_outside_int64(self):
+        integer, string = {"type": "integer"}, {"type": "string"}
+        open_object = {"type": "object"}
+
+        def union(*alternatives, **defs):
+            return {"$defs": defs, "oneOf": list(alternatives)} if defs else {"oneOf": list(alternatives)}
+
+        found = {
+            "no lower bound": union(obj({"n": {**integer, "maximum": 5}}), open_object),
+            "no upper bound": union(obj({"n": {**integer, "minimum": 0}}), open_object),
+            "exclusive bound missing": union(obj({"n": {**integer, "exclusiveMinimum": 0}}), open_object),
+            "open alternative first": union(open_object, obj({"n": integer})),
+            "additionalProperties true": union(obj({"n": integer}), {"type": "object", "additionalProperties": True}),
+            "reference": union(obj({"n": {"$ref": "#/$defs/Box"}}), open_object, Box=obj({"v": integer})),
+            "array element": union(obj({"n": {"type": "array", "items": integer}}), open_object),
+            "map value": union(obj({"n": dictionary(integer)}), open_object),
+            "extra value": union({"type": "object", "additionalProperties": integer},
+                                 {"type": "object", "properties": {"m": open_object}, "additionalProperties": False}),
+            "extra value and unknown key": union({"type": "object", "additionalProperties": integer}, open_object),
+            "open value": union(obj({"n": obj({"v": integer})}), obj({"n": dictionary({})})),
+            "deep open object": union(obj({"n": {"type": "array", "items": obj({"v": integer})}}),
+                                      obj({"n": {"type": "array", "items": open_object}})),
+            "shared null": union(obj({"k": {"type": "null"}, "n": integer}, "k"),
+                                 {"type": "object", "properties": {"k": {"type": ["string", "null"],
+                                                                         "enum": ["x", None]}}, "required": ["k"]}),
+            "recursion": union({"$ref": "#/$defs/List"}, open_object,
+                               List=obj({"next": {"$ref": "#/$defs/List"}, "n": integer})),
+        }
+        quiet = {
+            "both bounds": union(obj({"n": {**integer, "minimum": 0, "maximum": 5}}), open_object),
+            "exclusive bounds": union(obj({"n": {**integer, "exclusiveMinimum": 0, "exclusiveMaximum": 5}}),
+                                      open_object),
+            "anyOf": {"anyOf": [obj({"n": integer}), open_object]},
+            "one alternative": union(obj({"n": integer})),
+            "closed alternatives": union(obj({"n": integer}), obj({"s": string})),
+            "both declare the integer": union(obj({"n": integer}, "n"),
+                                              {"type": "object", "properties": {"n": integer}}),
+            "closed by a required key": union(obj({"n": integer, "t": string}, "t"), obj({"n": open_object})),
+            "required key of the open side": union(obj({"n": integer}),
+                                                   {"type": "object", "properties": {"k": string}, "required": ["k"]}),
+            "enum": union(obj({"kind": {**string, "enum": ["a"]}, "n": integer}, "kind"),
+                          {"type": "object", "properties": {"kind": {**string, "enum": ["b"]}}, "required": ["kind"]}),
+            "enum required by the open side": union(
+                obj({"kind": {**string, "enum": ["a"]}, "n": integer}),
+                {"type": "object", "properties": {"kind": {**string, "enum": ["b"]}}, "required": ["kind"]}),
+            "types": union(obj({"kind": string, "n": integer}, "kind"),
+                           {"type": "object", "properties": {"kind": {"type": "boolean"}}, "required": ["kind"]}),
+            "null and string": union(obj({"k": {"type": "null"}, "n": integer}, "k"),
+                                     {"type": "object", "properties": {"k": {"type": ["string", "null"],
+                                                                             "enum": ["x"]}}, "required": ["k"]}),
+            "recursion": union({"$ref": "#/$defs/List"}, open_object,
+                               List=obj({"next": {"$ref": "#/$defs/List"}, "s": string})),
+        }
+        for expected, documents in ((True, found), (False, quiet)):
+            for label, document in documents.items():
+                with self.subTest(label=label):
+                    self.assertEqual(self.overlap_diagnostics(document)[0], expected)
+
+        document = found["no lower bound"]
+        flagged, stderr = self.overlap_diagnostics(document, "/oneOf", "--model=write")
+        self.assertTrue(flagged)
+        self.assertIn("alternatives 0 and 1", stderr)
+        self.assertIn("<stdin>#/oneOf/0/properties/n", stderr)
+        result = self.invoke(document, "--warnings-as-errors=accepts-invalid")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/oneOf", "accepts-invalid", "read", "error"))
+
+    def test_openapi_oneof_overlap_outside_int64(self):
+        ref = {"$ref": "#/components/schemas/A"}, {"$ref": "#/components/schemas/B"}
+        pointer = "/components/schemas/Root/oneOf"
+        for access, version, expected in ((None, "3.0.3", False), ("readOnly", "3.0.3", True),
+                                          ("writeOnly", "3.0.3", True), ("readOnly", "3.1.1", False)):
+            kind = lambda value: {"type": "string", "enum": [value], **({access: True} if access else {})}
+            schemas = {"A": obj({"kind": kind("a"), "n": {"type": "integer"}}, "kind"),
+                       "B": {"type": "object", "properties": {"kind": kind("b")}, "required": ["kind"]},
+                       "Root": {"oneOf": list(ref)}}
+            with self.subTest(access=access, version=version):
+                self.assertEqual(self.overlap_diagnostics(openapi(version, schemas), pointer, "--input=openapi")[0],
+                                 expected)
+        bounds = {"type": "integer", "minimum": 0, "exclusiveMinimum": True, "maximum": 9, "exclusiveMaximum": True}
+        for version, n, expected in (("3.1.1", {"type": "integer", "exclusiveMinimum": 0}, True),
+                                     ("3.0.3", bounds, False)):
+            schemas = {"A": obj({"n": n}), "B": {"type": "object"}, "Root": {"oneOf": list(ref)}}
+            with self.subTest(version=version):
+                self.assertEqual(self.overlap_diagnostics(openapi(version, schemas), pointer, "--input=openapi")[0],
+                                 expected)
+        null_or_a = {"type": "string", "nullable": True, "enum": ["a", None]}
+        null_or_bool = {"type": "boolean", "nullable": True}
+        nullable = {"A": obj({"k": null_or_a, "n": {"type": "integer"}}, "k"),
+                    "B": {"type": "object", "properties": {"k": null_or_bool}, "required": ["k"]},
+                    "Root": {"oneOf": list(ref)}}
+        self.assertTrue(self.overlap_diagnostics(openapi("3.0.3", nullable), pointer, "--input=openapi")[0])
+        schemas = {"A": obj({"n": {"type": "integer"}}), "B": {"type": "object"}, "Root": obj({}),
+                   "U": {"oneOf": list(ref)}}
+        self.assertTrue(self.overlap_diagnostics(openapi("3.1.1", schemas), "/components/schemas/U/oneOf",
+                                                 "--input=openapi")[0])
+        nested = {"I": {"type": "integer"}, "A": obj({"m": {"$ref": "#/components/schemas/I"}}, "m"),
+                  "B": obj({"s": {"type": "string"}}, "s"), "U": {"oneOf": list(ref)},
+                  "C": obj({"n": {"$ref": "#/components/schemas/U"}}), "D": {"type": "object"},
+                  "Root": {"oneOf": [{"$ref": "#/components/schemas/C"}, {"$ref": "#/components/schemas/D"}]}}
+        document = openapi("3.1.1", nested)
+        self.assertTrue(self.overlap_diagnostics(document, pointer, "--input=openapi")[0])
+        self.assertFalse(self.overlap_diagnostics(document, "/components/schemas/U/oneOf", "--input=openapi",
+                                                  alone=False)[0])

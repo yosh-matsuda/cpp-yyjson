@@ -195,6 +195,20 @@ int main(int argc, char** argv)
                 value.emplace<0>().n = -1;
             else
                 return 1;
+#elif defined(ONEOF_WIDE)
+            auto& open = value.emplace<1>();
+            if (arg == "big")
+                open.extra.emplace("n", std::uint64_t{1} << 63);
+            else if (arg == "small")
+                open.extra.emplace("n", 1);
+            else if (arg == "text")
+                open.s = "x";
+            else
+                return 1;
+#elif defined(ONEOF_SEPARATED)
+            auto& dog = value.emplace<1>();
+            dog.kind = "dog";
+            if (arg == "big") dog.extra.emplace("n", std::uint64_t{1} << 63);
 #elif defined(DEPENDENT)
             if (arg == "missing" || arg == "both") value.enabled = false;
             if (arg == "both") value.x_y = 3;

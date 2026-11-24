@@ -47,7 +47,7 @@ def source_checks(case):
                        for key in schema["definitions"]}
             registry = registry.with_resource(uri, Resource.from_contents({"$schema": DRAFT7, "definitions": aliases}))
     common = validator(case.oracle, case.assert_formats, cls, registry)
-    for data, valid in case.samples:
+    for data, valid, *_ in case.samples:
         if common.is_valid(data) != valid:
             raise ValueError(f"{case.name}: source oracle disagrees for {data}")
     roles = {}
@@ -57,7 +57,7 @@ def source_checks(case):
             exempt = "readOnly" if role == "request" else "writeOnly"
             required = [key for key in component["required"] if not component["properties"][key].get(exempt)]
             roles[role] = validator({**component, "required": required})
-            for value, valid in case.samples:
+            for value, valid, *_ in case.samples:
                 if roles[role].is_valid(value) != (valid and (role != case.role or "id" in value)):
                     raise ValueError(f"{case.name}: {role} oracle disagrees for {value}")
     return common, roles
@@ -109,12 +109,25 @@ def diagnostic_errors(stderr, document, expected, promoted=None):
     return errors
 
 
+WITNESS = {"accepts-invalid": False, "rejects-valid": True}
+
+
+def outcome(case, data, valid, why):
+    """Return whether C++ accepts a read sample. A diagnostic in why explains a difference from the source."""
+    if not why:
+        return valid
+    if WITNESS.get(why[0][1]) != valid:
+        raise ValueError(f"{case.name}: {why[0][1]} cannot explain a sample with source validity {valid}: {data}")
+    return not valid
+
+
 def exercise(case, model, exe, report):
     common, roles = source_checks(case)
     legacy = model == "legacy"
     errors = []
     warnings = set(case.warnings)
     checks = report["operations"] = {}
+    explained = {entry[2] for entry in (*case.samples, *case.writes) if len(entry) > 2}
 
     def check(op, arg, status="accept", expected=REJECT):
         key = f"{op} {arg}".rstrip()
@@ -129,13 +142,13 @@ def exercise(case, model, exe, report):
             errors.append(key)
         return result
 
-    def check_output(key, result):
+    def check_output(key, result, unchecked=False):
         if result["status"] != "accept":
             return
         valid = common.is_valid(result["value"])
         result["valid"] = valid
-        if not legacy and not valid:
-            errors.append("invalid output: " + key)
+        if not legacy and valid == unchecked:
+            errors.append(("valid" if unchecked else "invalid") + " output: " + key)
         if roles:
             result["valid_for"] = {role: schema.is_valid(result["value"]) for role, schema in roles.items()}
 
@@ -149,8 +162,8 @@ def exercise(case, model, exe, report):
             if not legacy and schema.get("$schema") != DIALECT:
                 errors.append(f"{op}: expected a JSON Schema 2020-12 document")
             regenerated = validator(schema, case.assert_formats)
-            for data, valid in case.samples:
-                if regenerated.is_valid(data) != valid and not legacy:
+            for data, valid, *why in case.samples:
+                if regenerated.is_valid(data) != outcome(case, data, valid, why) and not legacy:
                     errors.append(f"{op} {dump(data)}")
             if not legacy:
                 lost, mismatches = compare_schema(case, schema, model, op,
@@ -160,14 +173,15 @@ def exercise(case, model, exe, report):
         except (SchemaError, Unresolvable, KeyError, TypeError, ValueError) as e:
             errors.append(f"{op}: validator error: {e}")
 
-    for data, valid in case.samples:
+    for data, valid, *why in case.samples:
         arg = dump(data)
-        expected = "accept" if valid else "reject"
+        accepted = outcome(case, data, valid, why)
+        expected = "accept" if accepted else "reject"
         for op in ("read", "strict", "cast"):
             result = check(op, arg, None if model == "write" else expected)
             if roles:
                 result["valid_for"] = {role: schema.is_valid(data) for role, schema in roles.items()}
-        if valid:
+        if valid and accepted:
             preserve = model != "write" and (case.name in ("presence", "nested") or case.role or case.preserve)
             result = check("roundtrip", arg, None if model == "write" else "accept", data if preserve else REJECT)
             check_output("roundtrip " + arg, result)
@@ -181,9 +195,13 @@ def exercise(case, model, exe, report):
         for data, output in case.fields:
             check("field", dump(data), expected=output)
     if model in ("write", "legacy"):
-        for setup, output in case.writes:
+        for setup, output, *why in case.writes:
+            if why and (output is REJECT or why[0][1] != "output-unchecked"):
+                raise ValueError(f"{case.name}: only an accepted write can witness output-unchecked")
             checked = check("write", setup, "reject" if output is REJECT else "accept", output)
-            check_output("write " + setup, checked)
+            check_output("write " + setup, checked, bool(why))
+    if not legacy and explained - warnings:
+        errors.append(f"witnesses without a diagnostic: {sorted(explained - warnings)}")
     return warnings, errors
 
 

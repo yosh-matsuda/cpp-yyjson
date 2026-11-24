@@ -13,8 +13,8 @@ from unittest.mock import patch
 
 from cases import DIALECT, DRAFT7, Case, cases, generator_cases, obj, openapi
 from run import (HERE, ROOT, build_probe, command, container_arguments, diagnostic_errors, exercise, has_diagnostic,
-                 observe, parse_arguments, run_case, source_checks, standard_flags, validator)
-from schema_oracle import compare_schema
+                 observe, outcome, parse_arguments, run_case, source_checks, standard_flags, validator)
+from schema_oracle import UnionOverlap, compare_schema
 
 
 class Fixtures(unittest.TestCase):
@@ -27,7 +27,7 @@ class Fixtures(unittest.TestCase):
     def test_extra_constraint_between_samples(self):
         case = next(c for c in generator_cases() if c.name == "open")
         generated = {**case.oracle, "maxProperties": 2}
-        self.assertTrue(all(validator(generated).is_valid(v) == ok for v, ok in case.samples))
+        self.assertTrue(all(validator(generated).is_valid(v) == ok for v, ok, *_ in case.samples))
         self.assertTrue(compare_schema(case, generated, "read", "schema-read", validator)[1])
 
     def test_sentinel_is_not_schema_metadata(self):
@@ -226,6 +226,47 @@ class Fixtures(unittest.TestCase):
             _, errors = exercise(case, "write", None, {})
         self.assertIn("write overlap", errors)
         self.assertIn("write unique", errors)
+
+    def test_union_overlap(self):
+        integer, string, open_object = {"type": "integer"}, {"type": "string"}, {"type": "object"}
+        kind = lambda value, access=None: {**string, "enum": [value], **({access: True} if access else {})}
+        tagged = lambda access, *required: [
+            obj({"kind": kind("a", access), "n": integer}, *required),
+            {"type": "object", "properties": {"kind": kind("b", access)}, "required": list(required)}]
+        null_or = lambda kinds, **keys: {"type": [*kinds, "null"], **keys}
+        nullable = [obj({"k": null_or(["string"], enum=["a", None]), "n": integer}, "k"),
+                    {"type": "object", "properties": {"k": null_or(["boolean"])}, "required": ["k"]}]
+        root = {"$defs": {"List": obj({"next": {"$ref": "#/$defs/List"}, "n": integer})}}
+        for alternatives, expected in (
+                ([obj({"n": integer}), open_object], True),
+                ([obj({"n": {**integer, "minimum": 0, "maximum": 9}}), open_object], False),
+                ([obj({"n": {**integer, "minimum": 0, "exclusiveMaximum": 9}}), open_object], False),
+                ([obj({"n": {**integer, "exclusiveMinimum": 0}}), open_object], True),
+                ([obj({"n": integer}, "n"), {"type": "object", "properties": {"n": integer}}], False),
+                ([obj({"n": integer}), {**open_object, "properties": {"k": string}, "required": ["k"]}], False),
+                (tagged(None, "kind"), False),
+                (tagged("readOnly", "kind"), False),
+                (tagged(None), True),
+                (nullable, True),
+                ([{"$ref": "#/$defs/List"}, open_object], True)):
+            with self.subTest(alternatives=alternatives):
+                self.assertEqual(UnionOverlap(root)(alternatives), expected)
+
+    def test_union_witnesses(self):
+        case = next(c for c in generator_cases() if c.name == "oneOf-int64-overlap")
+        key = ("/oneOf", "accepts-invalid", "read")
+        self.assertTrue(outcome(case, {"n": 2**63}, False, [key]))
+        self.assertFalse(outcome(case, {"n": 2**63}, True, [("/n", "rejects-valid", "read")]))
+        with self.assertRaises(ValueError):
+            outcome(case, {"n": 2**63}, True, [key])
+
+        def schema_only(exe, op, arg):
+            return {"status": "accept", "value": case.oracle} if op.startswith("schema-") else {"status": "reject"}
+
+        for samples, failed in ((case.samples, False), ([({"n": 2**63}, False, ("/x", *key[1:]))], True)):
+            with self.subTest(failed=failed), patch("run.observe", side_effect=schema_only):
+                _, errors = exercise(replace(case, samples=samples), "read", None, {})
+                self.assertEqual(any(e.startswith("witnesses without a diagnostic") for e in errors), failed, errors)
 
     def test_diagnostic_identity(self):
         fields = ("api.json", "/properties/id/readOnly", "accepts-invalid", "read:response")

@@ -244,6 +244,27 @@ def generator_cases():
         yield schema_case(keyword + "-refs", schema, [({"n": 1}, keyword == "anyOf"), ({"n": -1}, True)],
                           probe="UNION_ASSIGN", writes=[("overlap", {"n": 1} if keyword == "anyOf" else REJECT),
                                                         ("unique", {"n": -1})])
+    # Closed reads n as std::int64_t and Open keeps any n, so a large n matches one C++ type and both sources.
+    integer = {"type": "integer"}
+    schema = {"$defs": {"Closed": obj({"n": integer}, "n"),
+                        "Open": {"type": "object", "properties": {"s": {"type": "string"}}}},
+              "oneOf": [{"$ref": "#/$defs/Closed"}, {"$ref": "#/$defs/Open"}]}
+    read, write = (("/oneOf", category, op) for category, op in (("accepts-invalid", "read"),
+                                                                 ("output-unchecked", "write")))
+    yield schema_case("oneOf-int64-overlap", schema,
+                      [({"n": 1}, False), ({"s": "x"}, True), ({"n": 1, "s": "x"}, True),
+                       ({"n": 2**63}, False, read), ({"n": -10**19}, False, read)],
+                      probe="ONEOF_WIDE", writes=[("small", REJECT), ("text", {"s": "x"}),
+                                                  ("big", {"n": 2**63}, write)])
+    # The kind keys exclude each other, so only the rejection of a large n by Cat remains.
+    animal = lambda kind, **more: {"type": "object", "required": ["kind"], "properties": {
+        "kind": {"type": "string", "enum": [kind]}, **more}}
+    schema = {"$defs": {"Cat": animal("cat", n=integer), "Dog": animal("dog")},
+              "oneOf": [{"$ref": "#/$defs/Cat"}, {"$ref": "#/$defs/Dog"}]}
+    yield schema_case("oneOf-int64-separated", schema,
+                      [({"kind": "cat", "n": 1}, True), ({"kind": "dog", "n": 2**63}, True), ({"kind": "bird"}, False),
+                       ({"kind": "cat", "n": 2**63}, True, ("/$defs/Cat/properties/n/type", "rejects-valid", "read"))],
+                      probe="ONEOF_SEPARATED", writes=[("big", {"kind": "dog", "n": 2**63})])
     present = obj({"enabled": {"type": "boolean", "default": False}, "x-y": {"type": "integer"}})
     present["dependentRequired"] = {"enabled": ["x-y"]}
     yield schema_case("dependent-default", present, [({}, True), ({"enabled": False}, False),
