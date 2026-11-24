@@ -125,6 +125,124 @@ namespace cpp_yyjson_codegen
             return {parsed_integer::fits, n};
         }
 
+        // A JSON number as digits * 10^exponent, exact at any length. digits holds no zero at either end.
+        struct decimal
+        {
+            bool negative = false;
+            std::string digits;
+            std::int64_t exponent = 0;
+        };
+
+        inline decimal decimal_of(std::string_view text)
+        {
+            // A power beyond this saturates. Every bound that a double keeps is far inside it.
+            constexpr std::int64_t limit = 1'000'000'000'000'000;
+            decimal d{text.starts_with('-')};
+            if (d.negative) text.remove_prefix(1);
+            const auto e = text.find_first_of("eE");
+            if (e != text.npos)
+            {
+                auto power = text.substr(e + 1);
+                const bool down = power.starts_with('-');
+                if (down || power.starts_with('+')) power.remove_prefix(1);
+                if (std::from_chars(power.data(), power.data() + power.size(), d.exponent).ec != std::errc() ||
+                    d.exponent > limit)
+                    d.exponent = limit;
+                if (down) d.exponent = -d.exponent;
+            }
+            d.digits = std::string(text.substr(0, e));
+            if (const auto dot = d.digits.find('.'); dot != d.digits.npos)
+            {
+                d.exponent -= static_cast<std::int64_t>(d.digits.size() - dot - 1);
+                d.digits.erase(dot, 1);
+            }
+            d.digits.erase(0, std::min(d.digits.find_first_not_of('0'), d.digits.size()));
+            while (!d.digits.empty() && d.digits.back() == '0')
+            {
+                d.digits.pop_back();
+                ++d.exponent;
+            }
+            if (d.digits.empty()) d.exponent = 0;
+            return d;
+        }
+
+        inline int compare(const decimal& a, const decimal& b)
+        {
+            const auto sign = [](const decimal& d) { return d.digits.empty() ? 0 : d.negative ? -1 : 1; };
+            if (sign(a) != sign(b)) return sign(a) < sign(b) ? -1 : 1;
+            const auto order = [](const decimal& d) { return d.exponent + static_cast<std::int64_t>(d.digits.size()); };
+            const auto magnitude = order(a) != order(b)   ? (order(a) < order(b) ? -1 : 1)
+                                   : a.digits != b.digits ? (a.digits < b.digits ? -1 : 1)
+                                                          : 0;
+            return sign(a) * magnitude;
+        }
+
+        // The shortest text that reads back as v, as a C++ literal of a double.
+        inline std::string real_literal(double v)
+        {
+            char buffer[32];
+            auto end = std::to_chars(std::begin(buffer), std::end(buffer), v, std::chars_format::scientific).ptr;
+            const auto shortest = decimal_of(std::string_view(buffer, end));
+            end = std::to_chars(std::begin(buffer), std::end(buffer), v).ptr;
+            std::string text(buffer, end);
+            // The fixed form prints every binary digit of a large whole double, not the shortest digits.
+            if (compare(decimal_of(text), shortest) != 0)
+                text = (shortest.negative ? "-" : "") + shortest.digits +
+                       std::string(static_cast<std::size_t>(shortest.exponent), '0');
+            if (text.find_first_of(".e") == text.npos) text += ".0";
+            return text;
+        }
+
+        struct parsed_number
+        {
+            decimal exact;
+            double real = 0;    // the value of a double field that reads the JSON number
+            bool finite = false;
+            bool kept = false;  // literal and bound hold exact
+            std::string literal;
+            yyjson::detail::bound_number bound;
+        };
+
+        // A 64-bit integer stays an integer, so that the reader compares an integer token with it exactly.
+        inline std::optional<parsed_number> number(value v)
+        {
+            const auto raw = v.as_raw();
+            if (!raw) return std::nullopt;
+            parsed_number n{decimal_of(*raw)};
+            const auto& d = n.exact;
+            const std::string text(*raw);
+            yyjson_val val;
+            n.finite = yyjson_read_number(text.c_str(), &val, 0, nullptr, nullptr) != nullptr;
+            if (n.finite) n.real = d.digits.empty() && d.negative ? -0.0 : yyjson_get_num(&val);
+            if (d.exponent >= 0 && d.exponent + static_cast<std::int64_t>(d.digits.size()) <= 20)
+            {
+                auto whole = (d.negative ? "-" : "") + (d.digits.empty() ? "0" : d.digits) +
+                             std::string(static_cast<std::size_t>(d.exponent), '0');
+                const auto end = whole.data() + whole.size();
+                if (std::from_chars(whole.data(), end, n.bound.sint).ec == std::errc())
+                {
+                    n.literal = int_literal(n.bound.sint);
+                    n.kept = true;
+                }
+                else if (!d.negative && std::from_chars(whole.data(), end, n.bound.uint).ec == std::errc())
+                {
+                    n.bound.kind = yyjson::detail::bound_number::kind_t::uint;
+                    n.literal = whole + "ULL";
+                    n.kept = true;
+                }
+            }
+            if (!n.kept && n.finite)
+            {
+                n.bound.kind = yyjson::detail::bound_number::kind_t::real;
+                n.bound.real = n.real;
+                n.literal = real_literal(n.real);
+                // The reader compares a 64-bit integer token with the binary value, which differs from this integer.
+                const bool binary = d.exponent >= 0 && n.real >= -0x1p63 && n.real < 0x1p64;
+                n.kept = !binary && compare(decimal_of(n.literal), d) == 0;
+            }
+            return n;
+        }
+
         struct field
         {
             std::string type, name, init;
@@ -431,6 +549,36 @@ namespace cpp_yyjson_codegen
                 return f;
             }
 
+            struct bound_keyword
+            {
+                const value* number;
+                bool exclusive;
+                location path;
+            };
+
+            // The bound of one side of a number, from minimum or maximum, or from its exclusive keyword.
+            bound_keyword bound_of(const object& s, bool lower) const
+            {
+                const std::string_view key = lower ? "minimum" : "maximum";
+                const auto ex = lower ? "exclusiveMinimum" : "exclusiveMaximum";
+                bound_keyword b{s.get(key), false, s.at(key)};
+                if (const auto* v = s.get(ex))
+                {
+                    if (language == dialect::openapi30)
+                    {
+                        if (!v->is_bool() || !b.number)
+                            throw schema_error(s.at(ex), "expected a boolean with a matching bound");
+                        b.exclusive = v->is_true();
+                    }
+                    else
+                    {
+                        if (b.number) throw schema_error(s.at(ex), "combined bounds are not supported");
+                        b = {v, true, s.at(ex)};
+                    }
+                }
+                return b;
+            }
+
             // Sets the type and the value settings of f. An element loses its metadata instead. valid tells whether
             // the default satisfies the settings of f, and flawed tells whether it breaks a pattern that f drops.
             void value_type(const object& s, const std::string& hint, bool element, unsigned depth, field& f,
@@ -492,29 +640,10 @@ namespace cpp_yyjson_codegen
                         auto low = std::numeric_limits<std::int64_t>::min();
                         auto high = std::numeric_limits<std::int64_t>::max();
                         bool bounded = true;
-                        for (const auto key : {std::string_view("minimum"), std::string_view("maximum")})
+                        for (const bool lower : {true, false})
                         {
-                            const bool lower = key == "minimum";
-                            const auto ex = lower ? "exclusiveMinimum" : "exclusiveMaximum";
-                            const auto* bound = s.get(key);
-                            bool exclusive = false;
-                            auto location = s.at(key);
-                            if (const auto* v = s.get(ex))
-                            {
-                                if (language == dialect::openapi30)
-                                {
-                                    if (!v->is_bool() || !bound)
-                                        throw schema_error(s.at(ex), "expected a boolean with a matching bound");
-                                    exclusive = v->is_true();
-                                }
-                                else
-                                {
-                                    if (bound) throw schema_error(s.at(ex), "combined bounds are not supported");
-                                    exclusive = true;
-                                    bound = v;
-                                    location = s.at(ex);
-                                }
-                            }
+                            const std::string_view key = lower ? "minimum" : "maximum";
+                            const auto [bound, exclusive, location] = bound_of(s, lower);
                             if (!bound)
                             {
                                 bounded = false;
@@ -540,6 +669,48 @@ namespace cpp_yyjson_codegen
                         }
                         if (!bounded)
                             warn(s.at("type"), "rejects-valid", "read", "integer values must fit in std::int64_t");
+                    }
+                    else if (kind == "number")
+                    {
+                        s.allow({"type", "default", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
+                                 "title", "description"});
+                        f.type = "double";
+                        const auto n = d ? number(*d) : std::optional<parsed_number>{};
+                        valid = !d || n;
+                        // The library checks a default as a double, so a default that it judges otherwise has no init.
+                        bool checked = valid;
+                        std::optional<std::pair<decimal, bool>> low;
+                        for (const bool lower : {true, false})
+                        {
+                            const std::string_view key = lower ? "minimum" : "maximum";
+                            const auto side = bound_of(s, lower);
+                            const auto exclusive = side.exclusive;
+                            const auto& location = side.path;
+                            if (!side.number) continue;
+                            const auto b = number(*side.number);
+                            if (!b) throw schema_error(location, "expected a number bound");
+                            if (!b->kept)
+                                throw schema_error(location, "expected a number bound that a double keeps as written");
+                            if (lower)
+                                low.emplace(b->exact, exclusive);
+                            else if (low)
+                            {
+                                const auto order = compare(low->first, b->exact);
+                                if (order > 0 || (order == 0 && (low->second || exclusive)))
+                                    throw schema_error(location, "empty number interval");
+                            }
+                            const auto outside = [&](auto order) {
+                                return lower ? order < 0 || (exclusive && order == 0)
+                                             : order > 0 || (exclusive && order == 0);
+                            };
+                            if (n && outside(compare(n->exact, b->exact))) valid = false;
+                            if (n && outside(yyjson::detail::compare_bound(n->real, b->bound))) checked = false;
+                            f.annotations.push_back(std::string("::yyjson::") + (exclusive ? "exclusive_" : "") +
+                                                    std::string(key) + "(" + b->literal + ")");
+                        }
+                        if (n && n->finite && checked == valid &&
+                            compare(decimal_of(real_literal(n->real)), n->exact) == 0)
+                            init = real_literal(n->real);
                     }
                     else
                     {
@@ -895,12 +1066,32 @@ namespace cpp_yyjson_codegen
                 return !ap || ap->is_true() || (ap->as_object() && ap->as_object()->size() == 0);
             }
 
-            // Whether s reaches an object whose extra keys go into a yyjson::value, which keeps any integer.
+            // Whether a double field of t accepts an integer outside std::int64_t, which a bound must leave in.
+            bool wide_number(const object& t) const
+            {
+                if (!kinds(t).contains("number")) return false;
+                const auto beyond = [&](bool lower) {
+                    const auto side = bound_of(t, lower);
+                    const auto b = side.number ? number(*side.number) : std::nullopt;
+                    if (!b) return true;
+                    const auto order =
+                        compare(b->exact, decimal_of(lower ? "-9223372036854775809" : "9223372036854775808"));
+                    return lower ? order < 0 || (order == 0 && !side.exclusive)
+                                 : order > 0 || (order == 0 && !side.exclusive);
+                };
+                return beyond(true) || beyond(false);
+            }
+
+            // Whether s reaches a yyjson::value of extra keys or a double, which keeps an integer outside std::int64_t.
             bool wide(const object& s)
             {
                 std::set<location> seen;
                 return find(
-                           s, [](const object& t) { return kinds(t).contains("object") && open_extra(t); }, seen)
+                           s,
+                           [&](const object& t) {
+                               return (kinds(t).contains("object") && open_extra(t)) || wide_number(t);
+                           },
+                           seen)
                     .has_value();
             }
 
@@ -949,6 +1140,7 @@ namespace cpp_yyjson_codegen
                 if (k.empty() && (s.get("oneOf") || s.get("anyOf"))) k.emplace("object");
                 if (k.empty()) return std::nullopt;
                 if (s.nullable) k.emplace("null");
+                if (k.contains("number")) k.emplace("integer");
                 const bool text = k.erase("string") > 0;
                 if (const auto* e = s.get("enum"))
                 {

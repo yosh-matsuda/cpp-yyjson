@@ -163,6 +163,7 @@ def generator_cases():
     yield from string_cases()
     yield from pattern_cases()
     yield from long_text_cases()
+    yield from number_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -693,6 +694,66 @@ def draft7_object_cases():
                writes=[("", {"pa": {"x": ""}}), ("b", {"pa": {"x": ""}, "pb": {"x": 5}}),
                        ("y", {"pa": {"x": "", "y": True}}), ("thing", {"pa": {"x": ""}, "t2": {"z": "a"}})],
                probe="OBJECT_EXTERNAL", preserve=True, resources=resources)
+
+
+def number_cases():
+    # Each sample compares with the bounds as its double does, so Python's comparisons agree with the reader.
+    number = {"type": "number"}
+    # OpenAPI 3.0 writes an exclusive bound as the inclusive keyword and a boolean.
+    exclusive = lambda key, v: {key: v}
+    exclusive30 = lambda key, v: {key[9].lower() + key[10:]: v, key: True}
+    properties = lambda maybe, bound=exclusive: {
+        "price": {**number, "minimum": 0, **bound("exclusiveMaximum", 1000)},
+        "ratio": {**number, "maximum": 1.5, "default": 0.5}, "big": number, "maybe": maybe,
+        "list": {"type": "array", "items": {**number, "minimum": -1.5}},
+        "map": dictionary({**number, **bound("exclusiveMinimum", 0)}),
+        "count": {**number, "minimum": -1e19, "maximum": 1e19},
+        # 2**64 is the double of 18446744073709552000, and its shortest text is not 18446744073709551616.
+        "far": {**number, "minimum": 18446744073709552000, "maximum": 18446744073709552000,
+                "default": 18446744073709552000},
+        "lost": {**number, "default": 2**64}, "huge": {**number, "maximum": 1e23}}
+    nullable = {"type": ["number", "null"], "exclusiveMinimum": -1}
+    oracle = obj(properties(nullable), "price")
+    draft7 = {"$schema": DRAFT7, **obj(properties({**number, "exclusiveMinimum": -1}), "price")}
+    sources = {"2020-12": {"$schema": DIALECT, **oracle},
+               "3.0.3": openapi("3.0.3", {"Root": obj(properties({**number, "nullable": True,
+                                                                   **exclusive30("exclusiveMinimum", -1)},
+                                                                  exclusive30), "price")}),
+               "3.1.1": openapi("3.1.1", {"Root": oracle}), "draft7": draft7}
+    one = {"price": 1}
+    samples = [({}, False), ({"price": 0}, True), ({"price": 0.0}, True), ({"price": -0.5}, False),
+               ({"price": 999.5}, True), ({"price": 1000}, False), ({"price": 1000.0}, False), ({"price": "1"}, False),
+               ({"price": True}, False), ({"price": None}, False), ({**one, "ratio": 1.5}, True),
+               ({**one, "ratio": 1.75}, False), ({**one, "ratio": 2}, False), ({**one, "big": 1e300}, True),
+               ({**one, "big": -1e300}, True), ({**one, "big": 2**64}, True), ({**one, "big": -(2**63) - 1}, True),
+               ({**one, "maybe": -1}, False), ({**one, "maybe": -0.5}, True), ({**one, "maybe": "x"}, False),
+               ({**one, "list": [-1.5, 0, 2]}, True), ({**one, "list": [-2]}, False),
+               ({**one, "list": [1, "a"]}, False), ({**one, "map": {"a": 0}}, False),
+               ({**one, "map": {"a": 0.25}}, True), ({**one, "count": 10**19}, True),
+               ({**one, "count": 10**19 + 1}, False), ({**one, "count": -2e19}, False),
+               ({**one, "count": -(10**19)}, True), ({**one, "far": 18446744073709552000}, True),
+               ({**one, "far": 2e19}, False), ({**one, "far": 1e19}, False), ({**one, "lost": 2**64}, True),
+               ({**one, "huge": 10**23}, True), ({**one, "huge": 1e24}, False), ({**one, "zzz": 1}, False)]
+    writes = [("", {"price": 0.0}), ("half", {"price": 0.5}), ("top", REJECT), ("ratio", {"price": 0.0, "ratio": 1.5}),
+              ("ratio-high", REJECT), ("maybe-low", REJECT), ("list", {"price": 0.0, "list": [-1.5]}),
+              ("list-low", REJECT), ("map-zero", REJECT), ("count", {"price": 0.0, "count": 1e19}),
+              ("count-high", REJECT), ("big", {"price": 0.0, "big": 1e300})]
+    for name, document in sources.items():
+        extra = [({**one, "maybe": None}, name != "draft7")]
+        null = [("maybe-null", {"price": 0.0, "maybe": None})] if name != "draft7" else []
+        yield Case("numbers-" + name, document, draft7 if name == "draft7" else oracle, samples + extra,
+                   probe="NUMBERS" if name != "draft7" else "DRAFT7_NUMBERS", writes=writes + null,
+                   fields=[({"price": 5}, [5.0, 0.5, 2.0**64]), ({"price": 0.1, "ratio": -3}, [0.1, -3.0, 2.0**64])])
+
+    # An integer token outside std::int64_t still matches the number of Open, so the two disagree only there.
+    schema = {"$defs": {"Closed": obj({"n": {"type": "integer"}}, "n"), "Open": obj({"n": number}, "n")},
+              "oneOf": [{"$ref": "#/$defs/Closed"}, {"$ref": "#/$defs/Open"}]}
+    read = ("/oneOf", "accepts-invalid", "read")
+    yield schema_case("oneOf-number-overlap", schema,
+                      [({"n": 1}, False), ({"n": 1.5}, True), ({"n": 2**63}, False, read),
+                       ({"n": -(10**19)}, False, read), ({"n": "x"}, False)],
+                      probe="ONEOF_NUMBER", writes=[("whole", REJECT), ("half", {"n": 1.5}),
+                                                    ("big", {"n": 1e19}, ("/oneOf", "output-unchecked", "write"))])
 
 
 def string_cases():

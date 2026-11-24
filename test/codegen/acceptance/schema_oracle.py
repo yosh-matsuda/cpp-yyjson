@@ -1,4 +1,6 @@
 import json
+import sys
+from decimal import Decimal
 from urllib.parse import unquote, urldefrag, urljoin
 
 from cases import DRAFT7
@@ -105,6 +107,37 @@ def dump(value):
     return json.dumps(value, sort_keys=True)
 
 
+def exact(number):
+    """The decimal value of a JSON number. A float stands for its shortest text, as JSON writes it."""
+    return Decimal(repr(number)) if isinstance(number, float) else number
+
+
+def json_numbers(value):
+    """The value with each whole float as the integer of its shortest text, which a JSON validator compares."""
+    if isinstance(value, float) and value.is_integer():
+        return int(exact(value))
+    if isinstance(value, list):
+        return [json_numbers(item) for item in value]
+    if isinstance(value, dict):
+        return {key: json_numbers(item) for key, item in value.items()}
+    return value
+
+
+def binary(number):
+    """The exact value of a double. A whole one is an int, which json_numbers keeps."""
+    return int(number) if isinstance(number, float) and number.is_integer() else number
+
+
+def read_bounds(schema):
+    """The schema with the bounds that the reader holds: a bound outside the 64-bit integers is a double."""
+    out = dict(schema)
+    for key in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"):
+        value = out.get(key)
+        if isinstance(value, float) or (type(value) is int and not -(2**63) <= value < 2**64):
+            out[key] = binary(float(value))
+    return out
+
+
 def nullable_form(b, generated, path):
     """Rewrite anyOf [X, {"type": "null"}] with siblings into the single schema of X that also admits null."""
     alts = b["anyOf"]
@@ -158,11 +191,23 @@ class UnionOverlap:
     def open_object(s):
         return "object" in kinds_of(s) and s.get("additionalProperties", True) in (True, {})
 
+    @staticmethod
+    def wide_number(s):
+        """Whether a double accepts an integer outside std::int64_t, below -2**63 or at 2**63 and above."""
+        if "number" not in kinds_of(s):
+            return False
+        low, high = -(2**63) - 1, 2**63
+        lower = (("minimum" not in s or exact(s["minimum"]) <= low) and
+                 exact(s.get("exclusiveMinimum", low - 1)) < low)
+        upper = (("maximum" not in s or exact(s["maximum"]) >= high) and
+                 exact(s.get("exclusiveMaximum", high + 1)) > high)
+        return lower or upper
+
     def narrows(self, node):
         return self.reaches(node, self.unbounded, set())
 
     def wide(self, node):
-        return self.reaches(node, self.open_object, set())
+        return self.reaches(node, lambda s: self.open_object(s) or self.wide_number(s), set())
 
     def extra_wide(self, s):
         extra = s.get("additionalProperties", True)
@@ -187,6 +232,8 @@ class UnionOverlap:
         kinds = kinds_of(s) or ({"object"} if "oneOf" in s or "anyOf" in s else set())
         if not kinds:
             return None
+        if "number" in kinds:
+            kinds = kinds | {"integer"}
         if "enum" in s:
             return ({"null"} & kinds if None in s["enum"] else set(),
                     {v for v in s["enum"] if isinstance(v, str)} if "string" in kinds else set())
@@ -235,16 +282,17 @@ def without_patterns(schema):
 
 
 def compare_schema(case, generated, model, operation, validator):
-    source = case.oracle
+    source, generated = json_numbers(case.oracle), json_numbers(generated)
+    resources = {uri: (base, json_numbers(schema)) for uri, (base, schema) in case.resources.items()}
     root_path = "/components/schemas/Root" if "openapi" in case.document else ""
     visited = set()
     warnings = set()
     errors = []
-    overlap = UnionOverlap(source, case.resources)
+    overlap = UnionOverlap(source, resources)
 
     def visit(left, right, path, required=False, context=None, element=False):
         referenced = isinstance(left, dict) and "$ref" in left
-        left, path, left_annotations, context = resolve(left, source, path, case.resources, context)
+        left, path, left_annotations, context = resolve(left, source, path, resources, context)
         property_path = path
         if root_path:
             path = resolve_openapi_path(case.document, path)
@@ -280,9 +328,12 @@ def compare_schema(case, generated, model, operation, validator):
                 del node["dependentRequired"]
             if "dependentRequired" in node:
                 node["dependentRequired"] = {k: sorted(v) for k, v in node["dependentRequired"].items()}
-            for key in ("minItems", "maxItems", "minLength", "maxLength"):
-                if isinstance(node.get(key), float) and node[key].is_integer():
-                    node[key] = int(node[key])
+
+        # A double field has the bounds of a double, which the source can leave out.
+        if "number" in kinds_of(a):
+            for k, limit in (("minimum", -sys.float_info.max), ("maximum", sys.float_info.max)):
+                if k not in a and b.get(k) == int(exact(limit)):
+                    b.pop(k)
 
         if a.get("type") == "integer" or (isinstance(a.get("type"), list) and "integer" in a["type"]):
             for k, limit in (("minimum", -(2**63)), ("maximum", 2**63 - 1)):
@@ -308,6 +359,11 @@ def compare_schema(case, generated, model, operation, validator):
             fits = validator({"type": kinds}).is_valid(value)
             if fits and "integer" in kinds and value is not None:
                 fits = -(2**63) <= value < 2**63
+            # The shortest text of the double must give the default, and the reader must judge it the same.
+            if fits and "number" in kinds and value is not None:
+                double = float(value) if abs(value) <= sys.float_info.max else None
+                fits = (double is not None and exact(double) == exact(value) and
+                        validator(read_bounds(left), case.assert_formats).is_valid(binary(double)) == source_valid)
             if not source_valid:
                 warnings.add((default_path, "schema-quality", "schema"))
             presence = default_path in case.presence_defaults

@@ -419,7 +419,8 @@ class GeneratorCLI(unittest.TestCase):
         string = {"type": "string"}
         for array, pointer in [
             ({"type": "array", "items": [string]}, "/items"), ({"type": "array", "items": True}, "/items"),
-            ({"type": "array"}, "/items"), ({"type": "array", "items": {"type": "number"}}, "/items/type"),
+            ({"type": "array"}, "/items"), ({"type": "array", "items": {"type": "number", "format": "double"}},
+                                             "/items/format"),
             ({"type": "array", "items": {}}, "/items"), ({"type": "array", "items": {"anyOf": [string]}}, "/items"),
             ({"type": "array", "items": string, "default": []}, "/default"),
             ({"type": "array", "items": string, "enum": [["a"]]}, "/enum"),
@@ -784,7 +785,7 @@ class GeneratorCLI(unittest.TestCase):
             (dictionary({"description": "d"}), "/additionalProperties", ""),
             (dictionary({"not": string}), "/additionalProperties", ""),
             (dictionary({"anyOf": [string]}), "/additionalProperties", ""),
-            (dictionary({"type": "number"}), "/additionalProperties/type", ""),
+            (dictionary({"type": "number", "multipleOf": 2}), "/additionalProperties/multipleOf", ""),
             (dictionary(string, default={}), "/default", "object defaults are not supported"),
             (dictionary(default={}), "/default", "object defaults are not supported"),
             (dictionary(string, minProperties=1), "/minProperties", ""),
@@ -800,8 +801,8 @@ class GeneratorCLI(unittest.TestCase):
              "expected a boolean or a schema"),
             ({"type": "object", "properties": {"a": string}, "additionalProperties": {"description": "d"}},
              "/additionalProperties", ""),
-            ({"type": "object", "properties": {"a": string}, "additionalProperties": {"type": "number"}},
-             "/additionalProperties/type", ""),
+            ({"type": "object", "properties": {"a": string}, "additionalProperties": {"type": "number", "enum": [1]}},
+             "/additionalProperties/enum", ""),
         ]:
             for language, document, options, base in self.languages(lambda _: {"x": schema}, lambda _: {}):
                 with self.subTest(schema=schema, language=language):
@@ -1335,6 +1336,169 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertEqual(has_diagnostic(result.stderr, "<stdin>", "/properties/x/default",
                                                 "schema-quality", "schema", "error"), invalid)
 
+    def invoke_text(self, text, *args):
+        return subprocess.run([self.exe, "-", *args], input=text, capture_output=True, text=True, timeout=30)
+
+    def test_number_types(self):
+        number = {"type": "number"}
+        for language, document, options, base in self.languages(
+                lambda _: {"p": number, "q": {**number, "minimum": 0}, "a": {"type": "array", "items": number},
+                           "m": dictionary(number)}, lambda _: {}):
+            with self.subTest(language=language):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("::std::optional<double> p{};", result.stdout)
+                self.assertIn("::std::optional<::std::vector<double>> a{};", result.stdout)
+                self.assertIn("::std::optional<::std::map<::std::string, double>> m{};", result.stdout)
+                self.assertIn("::yyjson::field(\"q\", ::yyjson::minimum(0))", result.stdout)
+                # A number outside the range of double fails the whole read, so no field warns about it.
+                self.assertNotIn("rejects-valid", result.stderr)
+        nullable = {"3.0.3": {**number, "nullable": True}, "3.1.1": {"type": ["number", "null"]},
+                    "2020-12": {"type": ["null", "number"]}}
+        for language, schema in nullable.items():
+            for document, options in self.number_documents(language, {"n": schema}):
+                with self.subTest(nullable=language):
+                    result = self.invoke(document, *options)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("::std::optional<::yyjson::nullable<double>> n{};", result.stdout)
+        for version in ("3.0.3", "3.1.1"):
+            schemas = {"Price": {**number, "minimum": 0.5, "default": 1},
+                       "Root": obj({"p": {"$ref": "#/components/schemas/Price"}})}
+            with self.subTest(component=version):
+                result = self.invoke(openapi(version, schemas), "--input=openapi")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("double", result.stdout)
+                self.assertIn("::yyjson::minimum(0.5)", result.stdout)
+        for kinds in (["integer", "number"], ["number", "string"]):
+            with self.subTest(kinds=kinds):
+                result = self.invoke(obj({"x": {"type": kinds}}))
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#/properties/x/type: unsupported property type", result.stderr)
+        for keyword, value in (("format", "double"), ("multipleOf", 0.5), ("enum", [1.5]), ("examples", [1.5])):
+            for language, document, options, base in self.languages(lambda _: {"x": {**number, keyword: value}},
+                                                                    lambda _: {}):
+                with self.subTest(keyword=keyword, language=language):
+                    result = self.invoke(document, *options)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn("<stdin>#" + base + "/properties/x/" + keyword + ": unsupported keyword",
+                                  result.stderr)
+
+    def number_documents(self, language, properties):
+        if language == "2020-12":
+            yield obj(properties), []
+        else:
+            yield openapi(language, {"Root": obj(properties)}), ["--input=openapi"]
+
+    def number_text(self, keywords, language="2020-12"):
+        prop = '{"type":"number",' + keywords + '}'
+        if language == "draft7":
+            return '{"$schema":"' + DRAFT7 + '","type":"object","properties":{"x":' + prop + '}}'
+        if language == "2020-12":
+            return '{"type":"object","properties":{"x":' + prop + '}}'
+        return ('{"openapi":"' + language + '","info":{"title":"t","version":"1"},"paths":{},'
+                '"components":{"schemas":{"Root":{"type":"object","properties":{"x":' + prop + '}}}}}')
+
+    def test_number_bounds(self):
+        kept = "expected a number bound that a double keeps as written"
+        for text, literal in [("0.5", "0.5"), ("5.0", "5"), ("5e0", "5"), ("-0.0", "0"), ("1e20", "1e+20"),
+                              ("-1e20", "-1e+20"), ("1e-300", "1e-300"), ("0.1", "0.1"),
+                              ("18446744073709552000", "18446744073709552000.0"),
+                              ("-18446744073709552000", "-18446744073709552000.0"),
+                              ("18446744073709551615", "18446744073709551615ULL"),
+                              ("12345678901234567000", "12345678901234567000ULL"),
+                              ("9223372036854775807", "9223372036854775807"),
+                              ("-9223372036854775808", "(-9223372036854775807LL - 1)"),
+                              ("1.7976931348623157e308", "1.7976931348623157e+308")]:
+            for key in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"):
+                with self.subTest(text=text, key=key):
+                    result = self.invoke_text(self.number_text('"' + key + '":' + text))
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    name = re.sub(r"([A-Z])", lambda m: "_" + m.group(1).lower(), key)
+                    self.assertIn("::yyjson::" + name + "(" + literal + ")", result.stdout)
+        for keywords, pointer, message in [
+            ('"minimum":1.00000000000000001', "minimum", kept),
+            ('"maximum":18446744073709551616', "maximum", kept),
+            ('"maximum":-18446744073709551615', "maximum", kept),
+            ('"exclusiveMinimum":-9223372036854776000', "exclusiveMinimum", kept),
+            ('"maximum":-9.223372036854776e18', "maximum", kept),
+            ('"minimum":1e400', "minimum", kept),
+            ('"maximum":-1e400', "maximum", kept),
+            ('"exclusiveMinimum":4.9e-325', "exclusiveMinimum", kept),
+            ('"minimum":"1"', "minimum", "expected a number bound"),
+            ('"minimum":2,"maximum":1', "maximum", "empty number interval"),
+            ('"exclusiveMinimum":1,"maximum":1', "maximum", "empty number interval"),
+            ('"minimum":0.5,"exclusiveMaximum":0.5', "exclusiveMaximum", "empty number interval"),
+            ('"minimum":1e20,"exclusiveMaximum":100000000000000000000', "exclusiveMaximum", "empty number interval"),
+            ('"minimum":18446744073709551615,"maximum":12345678901234567000', "maximum", "empty number interval"),
+            ('"minimum":1,"exclusiveMinimum":0', "exclusiveMinimum", "combined bounds are not supported"),
+        ]:
+            for language in ("2020-12", "3.1.1", "draft7"):
+                with self.subTest(keywords=keywords, language=language):
+                    result = self.invoke_text(self.number_text(keywords, language),
+                                              *(["--input=openapi"] if language == "3.1.1" else []))
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    base = "/components/schemas/Root" if language == "3.1.1" else ""
+                    self.assertIn("<stdin>#" + base + "/properties/x/" + pointer + ": " + message, result.stderr)
+        for keywords in ('"minimum":1,"maximum":1', '"minimum":0.5,"maximum":0.5',
+                         '"exclusiveMinimum":1,"exclusiveMaximum":1.0000000000000002',
+                         '"exclusiveMinimum":9007199254740995,"maximum":9007199254740996',
+                         '"minimum":1e20,"maximum":100000000000000000000', '"minimum":-1,"exclusiveMaximum":-0.5'):
+            with self.subTest(accepted=keywords):
+                result = self.invoke_text(self.number_text(keywords))
+                self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.invoke_text(self.number_text('"minimum":1,"exclusiveMinimum":true', "3.0.3"),
+                                  "--input=openapi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("::yyjson::exclusive_minimum(1)", result.stdout)
+        for keywords in ('"exclusiveMinimum":1', '"minimum":1,"exclusiveMinimum":1'):
+            with self.subTest(openapi30=keywords):
+                result = self.invoke_text(self.number_text(keywords, "3.0.3"), "--input=openapi")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("expected a boolean with a matching bound", result.stderr)
+
+    def test_number_defaults(self):
+        cannot = "the field cannot hold this default"
+        for keywords, init in [('"default":0', "0.0"), ('"default":-0', "-0.0"), ('"default":1e300', "1e+300"),
+                               ('"default":2.5', "2.5"), ('"default":0.1', "0.1"), ('"default":-3', "-3.0"),
+                               ('"default":18446744073709552000', "18446744073709552000.0"),
+                               ('"default":-9223372036854776000', "-9223372036854776000.0"),
+                               ('"default":1,"maximum":1', "1.0"), ('"default":0.5,"exclusiveMinimum":0', "0.5")]:
+            with self.subTest(keywords=keywords):
+                result = self.invoke_text(self.number_text(keywords), "--warnings-as-errors")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("double x{" + init + "};", result.stdout)
+        for keywords, invalid, held in [
+            ('"default":0.10000000000000001', False, False),
+            ('"default":1e400', False, False),
+            ('"default":-1e400,"minimum":0', True, False),
+            ('"default":4.9e-325,"exclusiveMinimum":0', False, False),
+            ('"default":9007199254740993', False, False),
+            ('"default":1000000000000000100,"maximum":1000000000000000100', False, False),
+            ('"default":9007199254740993,"maximum":9007199254740992', True, False),
+            ('"default":2,"maximum":1.5', True, True),
+            ('"default":1,"exclusiveMaximum":1', True, True),
+            ('"default":"1"', True, False),
+            ('"default":true', True, False),
+            ('"default":null', True, False),
+        ]:
+            with self.subTest(keywords=keywords):
+                result = self.invoke_text(self.number_text(keywords))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(has_diagnostic(result.stderr, "<stdin>", "/properties/x/default",
+                                                "schema-quality", "schema"), invalid)
+                self.assertEqual(cannot in result.stderr, not held)
+                self.assertEqual("::std::optional<double> x{};" in result.stdout, not held)
+        for document, options in self.number_documents("3.1.1", {"x": {"type": ["number", "null"], "default": None}}):
+            result = self.invoke(document, *options, "--warnings-as-errors")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("::yyjson::nullable<double> x{};", result.stdout)
+        result = self.invoke(obj({"x": {"type": "number", "default": 1.5}}, "x"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("double x{1.5};", result.stdout)
+        result = self.invoke(obj({"x": {"type": "number", "default": 1.5}}), "--model=write")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("::std::optional<double> x{};", result.stdout)
+
     def test_explicit_openapi_mode(self):
         doc = openapi("3.1.1", {"A-B": obj({}), "A_B": obj({}), "Unused": obj({})})
         self.assertIn("--input=openapi", self.invoke(doc).stderr)
@@ -1753,7 +1917,7 @@ class GeneratorCLI(unittest.TestCase):
         return found[0], result.stderr
 
     def test_oneof_overlap_outside_int64(self):
-        integer, string = {"type": "integer"}, {"type": "string"}
+        integer, string, number = {"type": "integer"}, {"type": "string"}, {"type": "number"}
         open_object = {"type": "object"}
 
         def union(*alternatives, **defs):
@@ -1779,6 +1943,17 @@ class GeneratorCLI(unittest.TestCase):
                                                                          "enum": ["x", None]}}, "required": ["k"]}),
             "recursion": union({"$ref": "#/$defs/List"}, open_object,
                                List=obj({"next": {"$ref": "#/$defs/List"}, "n": integer})),
+            "number holds the integer": union(obj({"n": integer}, "n"),
+                                              {"type": "object", "properties": {"n": number}}),
+            "number above int64": union(obj({"n": integer}, "n"),
+                                        {"type": "object", "properties": {"n": {**number, "minimum": 0,
+                                                                                "maximum": 2**63}}}),
+            "number below int64": union(obj({"n": integer}, "n"),
+                                        {"type": "object", "properties": {"n": {**number, "minimum": -1e19,
+                                                                                "maximum": 0}}}),
+            "number in a map": union(obj({"n": dictionary(integer)}, "n"), obj({"n": dictionary(number)})),
+            "number shares the integer": union(obj({"k": integer, "s": string}, "k"),
+                                               {"type": "object", "properties": {"k": number}, "required": ["k"]}),
         }
         quiet = {
             "both bounds": union(obj({"n": {**integer, "minimum": 0, "maximum": 5}}), open_object),
@@ -1804,6 +1979,14 @@ class GeneratorCLI(unittest.TestCase):
                                                                              "enum": ["x"]}}, "required": ["k"]}),
             "recursion": union({"$ref": "#/$defs/List"}, open_object,
                                List=obj({"next": {"$ref": "#/$defs/List"}, "s": string})),
+            "number within int64": union(obj({"n": integer}, "n"),
+                                         {"type": "object", "properties": {"n": {
+                                             **number, "minimum": -(2**63), "maximum": 2**63 - 1}}}),
+            "number below 2**63": union(obj({"n": integer}, "n"),
+                                        {"type": "object", "properties": {"n": {
+                                            **number, "minimum": 0, "exclusiveMaximum": 2**63}}}),
+            "number and string": union(obj({"k": string, "n": integer}, "k"),
+                                       {"type": "object", "properties": {"k": number}, "required": ["k"]}),
         }
         for expected, documents in ((True, found), (False, quiet)):
             for label, document in documents.items():

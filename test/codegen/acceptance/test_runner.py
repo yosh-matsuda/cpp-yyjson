@@ -227,6 +227,42 @@ class Fixtures(unittest.TestCase):
         self.assertIn("write overlap", errors)
         self.assertIn("write unique", errors)
 
+    def test_number_decimals(self):
+        base = next(c for c in generator_cases() if c.name == "numbers-2020-12")
+        low = {"type": "number", "minimum": -1.7976931348623157e308}
+        big = 18446744073709552000  # JSON writes the double 2**64 as 1.8446744073709552e19
+
+        def compare(source, generated):
+            document = {"$schema": DIALECT, **obj({"x": source})}
+            case = replace(base, oracle=document, document=document)
+            return compare_schema(case, {"$schema": DIALECT, **obj({"x": generated})}, "read", "schema-read",
+                                  validator)
+
+        self.assertEqual(compare({"type": "number", "maximum": big}, {**low, "maximum": float(big)}), (set(), []))
+        # The reader holds the bound as 2**64, so it rejects the default as the source does and keeps it.
+        warnings, errors = compare({"type": "number", "exclusiveMaximum": big, "default": big},
+                                   {**low, "exclusiveMaximum": float(big)})
+        self.assertEqual(errors, [])
+        self.assertNotIn(("/properties/x/default", "metadata-loss", "read"), warnings)
+        warnings, errors = compare({"type": "number", "default": 2**64}, {**low, "maximum": 1.7976931348623157e308})
+        self.assertEqual(errors, [])
+        self.assertIn(("/properties/x/default", "metadata-loss", "read"), warnings)
+        # A whole float stands for its shortest text: an integer bound, or a double bound that the reader keeps.
+        near = 1.0000000000000001e18
+        warnings, errors = compare({"type": "number", "maximum": near, "default": near},
+                                   {**low, "maximum": 1000000000000000100})
+        self.assertEqual(errors, [])
+        self.assertIn(("/properties/x/default", "metadata-loss", "read"), warnings)
+        self.assertEqual(compare({"type": "number", "maximum": 1e23, "default": 1e23},
+                                 {**low, "maximum": 1e23, "default": 1e23}), (set(), []))
+        uri = "https://example.test/numbers.json"
+        document = {"$schema": DRAFT7, **obj({"x": {"$ref": uri + "#/definitions/N"}})}
+        numbers = {"$schema": DRAFT7, "definitions": {"N": {"type": "number", "maximum": 1e23}}}
+        resources = {uri: ("numbers.json", numbers)}
+        case = replace(base, oracle=document, document=document, resources=resources)
+        self.assertEqual(compare_schema(case, {"$schema": DIALECT, **obj({"x": {**low, "maximum": 1e23}})}, "read",
+                                        "schema-read", validator), (set(), []))
+
     def test_union_overlap(self):
         integer, string, open_object = {"type": "integer"}, {"type": "string"}, {"type": "object"}
         kind = lambda value, access=None: {**string, "enum": [value], **({access: True} if access else {})}

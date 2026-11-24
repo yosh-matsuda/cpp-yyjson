@@ -15,7 +15,7 @@ from referencing import Registry, Resource
 from referencing.exceptions import Unresolvable
 
 from cases import DIALECT, DRAFT7, REJECT, cases, generator_cases
-from schema_oracle import compare_schema, resolve, token
+from schema_oracle import compare_schema, json_numbers, resolve, token
 from store_cases import store_cases
 
 
@@ -28,9 +28,21 @@ def dump(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
+class Validator:
+    """A validator that reads each whole float in the schema and in the instance as the JSON text that it stands for."""
+
+    def __init__(self, schema, assert_formats, cls, registry):
+        schema = json_numbers(schema)
+        cls.check_schema(schema)
+        self.cls = cls
+        self.inner = cls(schema, registry=registry, format_checker=cls.FORMAT_CHECKER if assert_formats else None)
+
+    def is_valid(self, instance):
+        return self.inner.is_valid(json_numbers(instance))
+
+
 def validator(schema, assert_formats=False, cls=Draft202012Validator, registry=Registry()):
-    cls.check_schema(schema)
-    return cls(schema, registry=registry, format_checker=cls.FORMAT_CHECKER if assert_formats else None)
+    return Validator(schema, assert_formats, cls, registry)
 
 
 def strings(value):
@@ -70,6 +82,7 @@ def source_checks(case):
     cls = {DIALECT: Draft202012Validator, DRAFT7: Draft7Validator, DRAFT7 + "#": Draft7Validator}[dialect]
     registry = Registry()
     for uri, (_, schema) in case.resources.items():
+        schema = json_numbers(schema)
         cls.check_schema(schema)
         canonical = schema.get("$id", uri)
         registry = registry.with_resource(canonical, Resource.from_contents(schema))
@@ -199,7 +212,7 @@ def exercise(case, model, exe, report):
                     errors.append(f"{op} {dump(data)}")
             if not legacy:
                 lost, mismatches = compare_schema(case, schema, model, op,
-                                                  lambda s, formats=False: validator(s, formats, type(common)))
+                                                  lambda s, formats=False: validator(s, formats, common.cls))
                 warnings.update(lost)
                 errors.extend(f"{op}: {msg}" for msg in mismatches)
         except (SchemaError, Unresolvable, KeyError, TypeError, ValueError) as e:

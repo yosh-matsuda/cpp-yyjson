@@ -122,6 +122,13 @@ int main(int argc, char** argv)
             std::cout << yyjson::write(std::tuple{v.miss, v.fit});
         }
 #endif
+#if defined(NUMBERS) || defined(DRAFT7_NUMBERS)
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tuple{v.price, v.ratio, v.far});
+        }
+#endif
 #ifdef LONG_TEXTS
         else if (op == "field")
         {
@@ -523,6 +530,32 @@ int main(int argc, char** argv)
             if (arg == "maybe-a") value.maybe.emplace("a");
             if (arg == "maybe-null") value.maybe.emplace();
             if (arg == "blank-x") value.blank = "x";
+#elif defined(NUMBERS) || defined(DRAFT7_NUMBERS)
+            static_assert(std::is_same_v<decltype(T::price), double>);
+            static_assert(std::is_same_v<decltype(T::big), std::optional<double> >);
+            static_assert(std::is_same_v<member_t<decltype(T::list)>, std::vector<double> >);
+            static_assert(std::is_same_v<member_t<decltype(T::map)>, ACCEPTANCE_MAP<std::string, double> >);
+#ifdef NUMBERS
+            static_assert(std::is_same_v<decltype(T::maybe), std::optional<yyjson::nullable<double> > >);
+            if (arg == "maybe-null") value.maybe.emplace();
+            if (arg == "maybe-low") value.maybe.emplace(-1.0);
+#else
+            if (arg == "maybe-low") value.maybe = -1.0;
+#endif
+            if (arg == "half") value.price = 0.5;
+            if (arg == "top") value.price = 1000;
+            if (arg == "ratio") value.ratio = 1.5;
+            if (arg == "ratio-high") value.ratio = 1.75;
+            if (arg == "list") value.list = std::vector<double>{-1.5};
+            if (arg == "list-low") value.list = std::vector<double>{-2};
+            if (arg == "map-zero") value.map = ACCEPTANCE_MAP<std::string, double>{{"a", 0.0}};
+            if (arg == "count") value.count = 1e19;
+            if (arg == "count-high") value.count = 2e19;
+            if (arg == "big") value.big = 1e300;
+#elif defined(ONEOF_NUMBER)
+            if (arg == "whole") value.emplace<1>().n = 1;
+            if (arg == "half") value.emplace<1>().n = 1.5;
+            if (arg == "big") value.emplace<1>().n = 1e19;
 #elif defined(STRING_DEFAULTS)
             if (arg == "brief") value.brief = "y";
             if (arg == "brief-ok") value.brief = "xy";
