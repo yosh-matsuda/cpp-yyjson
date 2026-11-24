@@ -22,6 +22,7 @@ class Case:
     resources: dict = field(default_factory=dict)
     fields: list = field(default_factory=list)  # (JSON input, probe output) for the read model
     no_pattern: bool = False
+    neutral: bool = False  # Generate again without $comment and compare every operation except the schemas.
 
 
 REJECT = object()
@@ -164,6 +165,7 @@ def generator_cases():
     yield from pattern_cases()
     yield from long_text_cases()
     yield from number_cases()
+    yield from comment_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -1018,3 +1020,107 @@ def long_text_cases():
                        ({"fill": 1}, False)],
                       probe="LONG_NUL_TEXTS", preserve=True, fields=[({}, ["x\0y", long])],
                       writes=[("", {}), ("wide", {"wide": long}), ("wide-bad", REJECT)])
+
+
+def comment_cases():
+    # A field and a type keep $comment. An element, a union, an alias, and a site that is not a field lose it.
+    both = ("schema-read", "schema-write")
+    lost = lambda *paths: tuple((path + "/$comment", "metadata-loss", op) for path in paths for op in both)
+    text = 'end */ "q" \\ line\nnext \0 \u00e9 ' + "c" * 1100
+    box = {**obj({"k": {"type": "boolean", "$comment": "k field"}}), "$comment": "box own"}
+    schema = obj({
+        "n": {"type": "integer", "minimum": 0, "maximum": 9, "$comment": "n field"},
+        "s": {"type": "string", "examples": ["a"], "$comment": "s field"},
+        "t": {"type": "string", "$comment": text},
+        "list": {"type": "array", "$comment": "list field", "items": {"type": "integer", "$comment": "item"}},
+        "boxes": {"type": "array", "items": {"$ref": "#/$defs/Box", "$comment": "element site"}},
+        "rows": {"type": "array", "items": {**obj({"r": {"type": "integer"}}), "$comment": "row own"}},
+        "map": dictionary({"type": "string", "$comment": "value"}, **{"$comment": "map field"}),
+        "any": dictionary({"$comment": "only"}),
+        "maybe": {"type": ["integer", "null"], "$comment": "maybe field"},
+        "ns": {**obj({"x": {"type": "integer"}}), "type": ["object", "null"], "$comment": "ns own"},
+        "nb": {"type": ["array", "null"], "items": {"type": "integer"}, "$comment": "nb field"},
+        "a": {"$ref": "#/$defs/Box", "$comment": "a site"},
+        "b": {"$ref": "#/$defs/Box", "$comment": "b site"},
+        "c": {"$ref": "#/$defs/Box"},
+        "bag": {"$ref": "#/$defs/Bag", "$comment": "bag site"},
+        "$comment": {"type": "string", "$comment": "named field"},
+        "open": {**obj({"o": {"type": "integer"}}), "additionalProperties": {"$comment": "open extra"}}})
+    schema.update({"$comment": text, "$defs": {
+        "Box": box, "Bag": dictionary({"type": "integer"}, **{"$comment": "bag own"}),
+        "Unused": {"type": "object", "title": "Unused", "$comment": "unused"}}})
+    full = {"n": 3, "s": "x", "t": "y", "list": [1], "boxes": [{"k": True}], "rows": [{"r": 1}], "map": {"a": "b"},
+            "any": {"z": [1]}, "maybe": None, "ns": {"x": 1}, "nb": None, "a": {"k": False}, "b": {}, "c": {},
+            "bag": {"x": 1}, "$comment": "named", "open": {"o": 1, "extra": True}}
+    yield schema_case("comment-json-schema", schema,
+                      [({}, True), (full, True), ({"n": 10}, False), ({"$comment": 1}, False), ({"a": {"k": 1}}, False),
+                       ({"bag": {"x": "y"}}, False), ({"ns": None}, True), ({"extra": 1}, False)],
+                      probe="COMMENTS", preserve=True, neutral=True,
+                      writes=[("", {}), ('{"n":3}', {"n": 3}), ("n-high", REJECT),
+                              ('{"$comment":"named","a":{"k":true}}', {"$comment": "named", "a": {"k": True}})],
+                      warnings=lost("/properties/list/items", "/properties/boxes/items",
+                                    "/properties/map/additionalProperties", "/properties/any/additionalProperties",
+                                    "/properties/open/additionalProperties"))
+
+    main = {**obj({"v": {"type": "integer"}}), "$comment": "main own"}
+    yield schema_case("comment-root-ref", {"$ref": "#/$defs/Main", "$comment": "root site", "$defs": {"Main": main}},
+                      [({}, True), ({"v": 1}, True), ({"v": "x"}, False), ({"w": 1}, False)],
+                      probe="COMMENTS", preserve=True, neutral=True, writes=[("", {}), ('{"v":1}', {"v": 1})],
+                      warnings=lost(""))
+
+    kind = lambda name: {"type": "string", "enum": [name]}
+    first = {**obj({"kind": kind("a"), "x": {"type": "integer"}}, "kind"), "$comment": "first own"}
+    second = {**obj({"kind": kind("b"), "y": {"type": "string"}}, "kind"), "$comment": "second own"}
+    union = {"$comment": "union own", "oneOf": [{"$ref": "#/$defs/First", "$comment": "alternative site"}, second],
+             "$defs": {"First": first}}
+    yield schema_case("comment-union", union,
+                      [({"kind": "a"}, True), ({"kind": "b", "y": "z"}, True), ({"kind": "a", "y": "z"}, False),
+                       ({}, False)],
+                      probe="COMMENTS", preserve=True, neutral=True,
+                      writes=[('{"kind":"a","x":1}', {"kind": "a", "x": 1}), ('{"kind":"b"}', {"kind": "b"})],
+                      warnings=lost("", "/oneOf/0"))
+
+    code = {"type": "string", "maxLength": 3, "$comment": "code own"}
+    schema = {"$schema": DRAFT7, "$comment": "root own", "definitions": {
+        "Code": code, "Box": box, "Unused": {"type": "string", "$comment": "unused"}}, **obj({
+            "code": {"$ref": "#/definitions/Code"},
+            "codes": {"type": "array", "items": {"$ref": "#/definitions/Code"}},
+            "box": {"$ref": "#/definitions/Box", "$comment": "ignored beside a draft-07 reference"},
+            "map": dictionary({"type": "integer", "$comment": "value"}, **{"$comment": "map field"}),
+            "any": dictionary({"$comment": "only"}),
+            "open": {**obj({"o": {"type": "boolean"}}), "additionalProperties": {"$comment": "open extra"}}})}
+    yield Case("comment-draft7", schema, schema,
+               [({}, True), ({"code": "abc", "codes": ["a"], "box": {"k": True}, "map": {"a": 1}}, True),
+                ({"code": "abcd"}, False), ({"codes": ["abcd"]}, False), ({"map": {"a": "x"}}, False),
+                ({"any": {"z": [1]}, "open": {"o": True, "extra": 1}}, True), ({"open": {"o": 1}}, False)],
+               probe="COMMENTS", preserve=True, neutral=True, writes=[("", {}), ('{"code":"ab"}', {"code": "ab"})],
+               warnings=lost("/definitions/Code", "/properties/map/additionalProperties",
+                             "/properties/any/additionalProperties", "/properties/open/additionalProperties"))
+
+    ref = lambda name, comment=None: {"$ref": "#/components/schemas/" + name,
+                                      **({"$comment": comment} if comment else {})}
+    other = {**obj({"kind": kind("b")}, "kind"), "$comment": "other own"}
+    components = {
+        "Box": box, "Other": other, "Code": code, "Al": ref("Code", "alias"),
+        "U": {"oneOf": [ref("Box", "alternative site"), ref("Other")], "$comment": "union own"},
+        "Root": obj({"al": ref("Al", "al site"), "u": ref("U", "u site"), "code": ref("Code", "code site"),
+                     "codes": {"type": "array", "items": ref("Code", "element site")}, "box": ref("Box")})}
+    oracle = {"$schema": DIALECT, **obj({
+        "al": code, "u": {"oneOf": [box, other], "$comment": "union own"}, "code": code,
+        "codes": {"type": "array", "items": code}, "box": box})}
+    root = "/components/schemas/"
+    yield Case("comment-openapi31", openapi("3.1.1", components), oracle,
+               [({}, True), ({"al": "abc", "u": {"k": True}, "code": "a", "codes": ["b"], "box": {}}, True),
+                ({"al": "abcd"}, False), ({"u": {"kind": "b"}}, True), ({"u": {"kind": "c"}}, False),
+                ({"codes": ["abcd"]}, False)],
+               probe="COMMENTS", preserve=True, neutral=True, writes=[("", {}), ('{"code":"ab"}', {"code": "ab"})],
+               warnings=lost(root + "Al", root + "U", root + "U/oneOf/0", root + "Root/properties/codes/items"))
+
+    components = {"Box": box, "Other": other,
+                  "Root": {"oneOf": [ref("Box", "alternative site"), ref("Other")], "$comment": "union own"}}
+    yield Case("comment-openapi31-union", openapi("3.1.1", components),
+               {"$schema": DIALECT, "oneOf": [box, other], "$comment": "union own"},
+               [({}, True), ({"k": True}, True), ({"kind": "b"}, True), ({"kind": "c"}, False)],
+               probe="COMMENTS", preserve=True, neutral=True,
+               writes=[('{"k":true}', {"k": True}), ('{"kind":"b"}', {"kind": "b"})],
+               warnings=lost(root + "Root", root + "Root/oneOf/0"))

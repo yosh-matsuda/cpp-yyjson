@@ -108,8 +108,8 @@ namespace cpp_yyjson_codegen
                     s.nullable = n->is_true() && s.get("type");
                     s.members.erase("nullable");
                 }
-                if (s.get("dependentRequired"))
-                    throw schema_error(s.at("dependentRequired"), "not an OpenAPI 3.0 keyword");
+                for (const auto key : {"dependentRequired", "$comment"})
+                    if (s.get(key)) throw schema_error(s.at(key), "not an OpenAPI 3.0 keyword");
             }
             if (language == dialect::openapi31 && s.get("$schema"))
             {

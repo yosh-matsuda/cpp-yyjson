@@ -13,7 +13,8 @@ from unittest.mock import patch
 
 from cases import DIALECT, DRAFT7, Case, cases, generator_cases, obj, openapi
 from run import (HERE, ROOT, build_probe, command, container_arguments, diagnostic_errors, exercise, has_diagnostic,
-                 observe, outcome, parse_arguments, run_case, source_checks, standard_flags, validator)
+                 neutral_document, neutral_errors, observe, outcome, parse_arguments, run_case, source_checks,
+                 standard_flags, validator, without_comments)
 from schema_oracle import UnionOverlap, compare_schema
 
 
@@ -156,6 +157,17 @@ class Fixtures(unittest.TestCase):
                 self.assertNotEqual(schema, generated())
                 self.assertTrue(compare(schema)[1])
 
+    def test_dependent_required_order(self):
+        integer = {"type": "integer"}
+        source = {"$schema": DIALECT, **obj({"x": integer, "a": integer, "b": integer}),
+                  "dependentRequired": {"x": ["b", "a"]}}
+        compare = lambda names: compare_schema(Case("deps", {}, source, []), {
+            "$schema": DIALECT, "$ref": "#/$defs/Root", "$defs": {"Root": {
+                **obj({"x": integer, "a": integer, "b": integer}), "dependentRequired": {"x": names}}}},
+            "read", "schema-read", validator)
+        self.assertEqual(compare(["a", "b"]), (set(), []))
+        self.assertTrue(compare(["a"])[1])
+
     def test_nullable_open_object(self):
         flag, word = {"type": "boolean"}, {"type": "string"}
         source = obj({"o": {"type": ["object", "null"], "properties": {"k": flag}, "additionalProperties": word}})
@@ -202,6 +214,128 @@ class Fixtures(unittest.TestCase):
         compare = lambda schema: compare_schema(component, schema, "read", "schema-read", validator)
         self.assertEqual(compare(regenerated({"$ref": "#/$defs/V"})), (set(), []))
         self.assertTrue(compare(regenerated({"type": "string"}))[1])
+
+    def check_comments(self, case, generated, lost, mutations):
+        compare = lambda schema: compare_schema(case, schema, "read", "schema-read", validator)
+        text = json.dumps(generated)
+        self.assertEqual(compare(generated), ({(p + "/$comment", "metadata-loss", "schema-read") for p in lost}, []))
+        for old, new in mutations:
+            with self.subTest(change=old):
+                self.assertEqual(text.count(old), 1)
+                self.assertTrue(compare(json.loads(text.replace(old, new)))[1])
+
+    def test_comments_of_fields_and_elements(self):
+        box = {**obj({"k": {"type": "boolean"}}), "$comment": "own"}
+        ref = lambda name, comment=None: {"$ref": "#/$defs/" + name, **({"$comment": comment} if comment else {})}
+        source = {"$schema": DIALECT, "$defs": {"Box": box}, **obj({
+            "a": ref("Box", "a"), "b": ref("Box", "b"), "c": ref("Box"),
+            "boxes": {"type": "array", "items": ref("Box", "site")},
+            "list": {"type": "array", "items": {"type": "boolean", "$comment": "item"}},
+            "any": {"type": "object", "additionalProperties": {"$comment": "only"}},
+            "ns": {**obj({}), "type": ["object", "null"], "$comment": "ns"},
+            "nb": {"type": ["array", "null"], "items": {"type": "boolean"}, "$comment": "nb"}})}
+        root = obj({"a": ref("Box", "a"), "b": ref("Box", "b"), "c": ref("Box"),
+                    "boxes": {"type": "array", "items": ref("Box")},
+                    "list": {"type": "array", "items": {"type": "boolean"}},
+                    "any": {"type": "object", "additionalProperties": {}},
+                    "ns": {"anyOf": [ref("Root_ns"), {"type": "null"}]},
+                    "nb": {"anyOf": [{"type": "array", "items": {"type": "boolean"}}, {"type": "null"}],
+                           "$comment": "nb"}})
+        generated = {"$schema": DIALECT, "$defs": {"Root": root, "Box": box, "Root_ns": {**obj({}), "$comment": "ns"}},
+                     "$ref": "#/$defs/Root"}
+        self.check_comments(
+            Case("comments", source, source, []), generated,
+            ("/properties/boxes/items", "/properties/list/items", "/properties/any/additionalProperties"),
+            [('"$comment": "b"', '"$comment": "a"'),
+             ('"c": {"$ref": "#/$defs/Box"}', '"c": ' + json.dumps(ref("Box", "c"))),
+             ('"items": {"$ref": "#/$defs/Box"}', '"items": ' + json.dumps(ref("Box", "site"))),
+             ('"items": {"type": "boolean"}}, "any"', '"items": {"type": "boolean", "$comment": "item"}}, "any"'),
+             ('"additionalProperties": {}', '"additionalProperties": {"$comment": "only"}'),
+             (', "$comment": "own"', ''), ('"$comment": "ns"', '"$comment": "other"'),
+             (', "$comment": "nb"', '')])
+
+    def test_comments_of_unions_and_aliases(self):
+        first = {**obj({"x": {"type": "boolean"}}), "$comment": "first"}
+        second = {**obj({"y": {"type": "string"}}), "$comment": "second"}
+        source = {"$schema": DIALECT, "$comment": "union", "$defs": {"First": first},
+                  "oneOf": [{"$ref": "#/$defs/First", "$comment": "site"}, second]}
+        generated = {"$schema": DIALECT, "$defs": {"First": first, "Root_1": second},
+                     "oneOf": [{"$ref": "#/$defs/First"}, {"$ref": "#/$defs/Root_1"}]}
+        self.check_comments(Case("union", source, source, []), generated, ("", "/oneOf/0"),
+                            [('{"$schema"', '{"$comment": "union", "$schema"'),
+                             ('[{"$ref": "#/$defs/First"}', '[{"$ref": "#/$defs/First", "$comment": "site"}'),
+                             (', "$comment": "second"', '')])
+
+        alias = {"$schema": DIALECT, "$ref": "#/$defs/First", "$comment": "alias", "$defs": {"First": first}}
+        generated = {"$schema": DIALECT, "$defs": {"First": first}, "$ref": "#/$defs/First"}
+        self.check_comments(Case("alias", alias, alias, []), generated, ("",),
+                            [('"$ref": "#/$defs/First"}', '"$ref": "#/$defs/First", "$comment": "alias"}')])
+
+        box = obj({"k": {"type": "boolean"}})
+        chain = {"$schema": DIALECT, **obj({"p": {"$ref": "#/$defs/A", "$comment": "p"}}),
+                 "$defs": {"A": {"$ref": "#/$defs/B", "$comment": "alias"}, "B": box}}
+        generated = {"$schema": DIALECT, **obj({"p": {"$ref": "#/$defs/A", "$comment": "p"}}),
+                     "$defs": {"A": {"$ref": "#/$defs/B"}, "B": box}}
+        self.check_comments(Case("chain", chain, chain, []), generated, ("/$defs/A",),
+                            [('{"$ref": "#/$defs/B"}', '{"$ref": "#/$defs/B", "$comment": "alias"}')])
+
+        document = openapi("3.0.3", {"Code": {"type": "string"}, "Root": obj(
+            {"c": {"$ref": "#/components/schemas/Code", "$comment": "ignored"}})})
+        oracle = {"$schema": DIALECT, **obj({"c": {"type": "string"}})}
+        generated = {"$schema": DIALECT, "$ref": "#/$defs/Root",
+                     "$defs": {"Root": obj({"c": {"$ref": "#/$defs/Code"}}), "Code": {"type": "string"}}}
+        self.check_comments(Case("openapi30", document, oracle, []), generated, (),
+                            [('{"$ref": "#/$defs/Code"}', '{"$ref": "#/$defs/Code", "$comment": "ignored"}')])
+
+        code = {"type": "string", "$comment": "own"}
+        component = lambda name, comment=None: {"$ref": "#/components/schemas/" + name,
+                                                **({"$comment": comment} if comment else {})}
+        document = openapi("3.1.1", {
+            "Code": code, "Al": component("Code", "alias"), "Box": obj({}),
+            "U": {"oneOf": [component("Box", "alternative")], "$comment": "union"},
+            "Root": obj({"al": component("Al", "al"), "u": component("U", "u"),
+                         "e": {"type": "array", "items": component("Code", "element")}})})
+        oracle = {"$schema": DIALECT, **obj({"al": code, "u": {"oneOf": [obj({})], "$comment": "union"},
+                                             "e": {"type": "array", "items": code}})}
+        generated = {"$schema": DIALECT, "$ref": "#/$defs/Root", "$defs": {
+            "Root": obj({"al": {"$ref": "#/$defs/Code", "$comment": "al"},
+                         "u": {"oneOf": [{"$ref": "#/$defs/Box"}], "$comment": "u"},
+                         "e": {"type": "array", "items": {"$ref": "#/$defs/Code"}}}),
+            "Code": code, "Box": obj({})}}
+        schemas = "/components/schemas/"
+        self.check_comments(Case("openapi", document, oracle, []), generated,
+                            (schemas + "Al", schemas + "U", schemas + "U/oneOf/0", schemas + "Root/properties/e/items"),
+                            [('"$comment": "al"', '"$comment": "alias"'), ('"$comment": "u"', '"$comment": "union"'),
+                             ('"items": {"$ref": "#/$defs/Code"}',
+                              '"items": {"$ref": "#/$defs/Code", "$comment": "own"}'),
+                             ('[{"$ref": "#/$defs/Box"}]', '[{"$ref": "#/$defs/Box", "$comment": "alternative"}]'),
+                             (', "$comment": "own"', '')])
+
+    def test_neutral_comparison(self):
+        schema = {"$comment": "x", "properties": {"$comment": {"type": "string", "$comment": "y"}},
+                  "items": [{"$comment": "z"}], "oneOf": [{"$comment": "w", "not": {"$comment": "v"}}],
+                  "$defs": {"A": {"$comment": "u"}}, "default": {"$comment": "data"}}
+        self.assertEqual(without_comments(schema), {"properties": {"$comment": {"type": "string"}}, "items": [{}],
+                                                    "oneOf": [{"not": {}}], "$defs": {"A": {}},
+                                                    "default": {"$comment": "data"}})
+        document = {**openapi("3.1.1", {"Root": {"$comment": "a", "type": "object"}}), "$comment": "kept"}
+        self.assertEqual(neutral_document(document)["components"]["schemas"], {"Root": {"type": "object"}})
+        self.assertEqual(neutral_document(document)["$comment"], "kept")
+
+        operations = {"schema-read": {"status": "accept", "value": {}}, "read {}": {"status": "accept"},
+                      "write a": {"status": "accept", "value": {"a": 1}, "valid": True}, "write": {"status": "reject"}}
+        same = lambda exe, op, arg: {key: value for key, value in operations[(op + " " + arg).rstrip()].items()
+                                     if key != "valid"}
+        with patch("run.observe", side_effect=same):
+            self.assertEqual(neutral_errors(operations, None), [])
+        for key, other in (("write a", {"status": "accept", "value": {"a": 2}}), ("write", {"status": "accept"}),
+                           ("read {}", {"status": "reject"})):
+            with self.subTest(key=key), patch("run.observe",
+                                              side_effect=lambda exe, op, arg: other if (op + " " + arg).rstrip() == key
+                                              else same(exe, op, arg)):
+                errors = neutral_errors(operations, None)
+                self.assertEqual(len(errors), 1)
+                self.assertTrue(errors[0].startswith("neutral: " + key + ":"))
 
     def test_selective_promotion(self):
         expected = {("/s", "metadata-loss", "read"), ("/s", "schema-quality", "schema")}

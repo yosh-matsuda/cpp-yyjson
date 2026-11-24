@@ -1307,6 +1307,78 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertIn("<stdin>#/$defs/Bad" + pointer + ":", invalid.stderr)
                 self.assertEqual(invalid.stdout, "")
 
+    def test_comments(self):
+        both = ("schema-read", "schema-write")
+        element = "the settings of an array element or a map value cannot hold this"
+        omitted = "the regenerated schema omits this comment"
+        result = self.invoke({**obj({"n": {"type": "integer", "$comment": "field */"},
+                                     "s": {"type": "string", "examples": ["e"], "$comment": "with examples"},
+                                     "list": {"type": "array", "items": {"type": "integer", "$comment": "item"}},
+                                     "any": dictionary({"$comment": "only"})}),
+                              "$comment": "root"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for pointer in ("/properties/list/items/$comment", "/properties/any/additionalProperties/$comment"):
+            for operation in both:
+                self.assertTrue(has_diagnostic(result.stderr, "<stdin>", pointer, "metadata-loss", operation), pointer)
+        self.assertEqual(result.stderr.count(element), 4)
+        self.assertNotIn("/properties/n/$comment", result.stderr)
+        for text in ("field */", "with examples", "root"):
+            self.assertIn(text, result.stdout)
+        # One setting holds both annotations, because a setting takes one schema_extend.
+        line = next(line for line in result.stdout.splitlines() if "with examples" in line)
+        self.assertEqual(line.count("schema_extend"), 1)
+        self.assertIn("examples", line)
+
+        union = {"$schema": DIALECT, "$comment": "union", "$defs": {"A": obj({})},
+                 "oneOf": [{"$ref": "#/$defs/A", "$comment": "site"}]}
+        alias = {"$schema": DIALECT, "$ref": "#/$defs/A", "$comment": "alias", "$defs": {"A": obj({})}}
+        for schema, pointers in ((union, ("/$comment", "/oneOf/0/$comment")), (alias, ("/$comment",))):
+            with self.subTest(pointers=pointers):
+                result = self.invoke(schema)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for pointer in pointers:
+                    for operation in both:
+                        self.assertTrue(has_diagnostic(result.stderr, "<stdin>", pointer, "metadata-loss", operation))
+                self.assertEqual(result.stderr.count(omitted), 2 * len(pointers))
+
+        # A draft-07 reference and an OpenAPI 3.0 reference ignore their siblings.
+        ignored = [({"$schema": DRAFT7, "definitions": {"A": obj({})},
+                     **obj({"a": {"$ref": "#/definitions/A", "$comment": 1}})}, ()),
+                   (openapi("3.0.3", {"A": obj({}), "Root": obj({"a": {"$ref": "#/components/schemas/A",
+                                                                        "$comment": 1}})}), ("--input=openapi",)),
+                   (openapi("3.1.1", {"Root": obj({"n": {"type": "integer", "$comment": "x"}})}),
+                    ("--input=openapi",))]
+        for schema, options in ignored:
+            with self.subTest(schema=schema):
+                result = self.invoke(schema, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("$comment", result.stderr)
+
+        a = {"A": obj({})}
+        invalid = [({**obj({"n": {"type": "integer", "$comment": 1}})}, (), "/properties/n/$comment",
+                    "expected a string"),
+                   ({"$schema": DRAFT7, **obj({"n": {"type": "integer", "$comment": []}})}, (),
+                    "/properties/n/$comment", "expected a string"),
+                   ({**obj({}), "$defs": {"Bad": {"type": "string", "$comment": 1}}}, (), "/$defs/Bad/$comment",
+                    "expected a string"),
+                   ({**obj({"a": {"$ref": "#/$defs/A", "$comment": None}}), "$defs": a}, (),
+                    "/properties/a/$comment", "expected a string"),
+                   ({**obj({}), "$comment": False}, (), "/$comment", "expected a string"),
+                   ({"$schema": DIALECT, "$defs": a, "oneOf": [{"$ref": "#/$defs/A"}], "$comment": 1}, (),
+                    "/$comment", "expected a string"),
+                   (openapi("3.0.3", {"Root": obj({"n": {"type": "integer", "$comment": "x"}})}), ("--input=openapi",),
+                    "/components/schemas/Root/properties/n/$comment", "not an OpenAPI 3.0 keyword"),
+                   (openapi("3.0.3", {"Root": dictionary({"$comment": "x"})}), ("--input=openapi",),
+                    "/components/schemas/Root/additionalProperties/$comment", "not an OpenAPI 3.0 keyword"),
+                   (openapi("3.0.3", {"Root": dictionary({"nullable": True})}), ("--input=openapi",),
+                    "/components/schemas/Root/additionalProperties", "expected a property with a type")]
+        for schema, options, pointer, message in invalid:
+            with self.subTest(pointer=pointer, schema=schema):
+                result = self.invoke(schema, *options)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("<stdin>#" + pointer + ": " + message, result.stderr)
+                self.assertEqual(result.stdout, "")
+
     def test_invalid_and_unrepresentable_defaults(self):
         for prop, invalid in [
             ({"type": "string", "default": 123}, True),
@@ -1929,6 +2001,8 @@ class GeneratorCLI(unittest.TestCase):
             "exclusive bound missing": union(obj({"n": {**integer, "exclusiveMinimum": 0}}), open_object),
             "open alternative first": union(open_object, obj({"n": integer})),
             "additionalProperties true": union(obj({"n": integer}), {"type": "object", "additionalProperties": True}),
+            "additionalProperties comment": union(obj({"n": integer}),
+                                                  {"type": "object", "additionalProperties": {"$comment": "c"}}),
             "reference": union(obj({"n": {"$ref": "#/$defs/Box"}}), open_object, Box=obj({"v": integer})),
             "array element": union(obj({"n": {"type": "array", "items": integer}}), open_object),
             "map value": union(obj({"n": dictionary(integer)}), open_object),
@@ -1936,6 +2010,7 @@ class GeneratorCLI(unittest.TestCase):
                                  {"type": "object", "properties": {"m": open_object}, "additionalProperties": False}),
             "extra value and unknown key": union({"type": "object", "additionalProperties": integer}, open_object),
             "open value": union(obj({"n": obj({"v": integer})}), obj({"n": dictionary({})})),
+            "comment value": union(obj({"n": obj({"v": integer})}), obj({"n": dictionary({"$comment": "c"})})),
             "deep open object": union(obj({"n": {"type": "array", "items": obj({"v": integer})}}),
                                       obj({"n": {"type": "array", "items": open_object}})),
             "shared null": union(obj({"k": {"type": "null"}, "n": integer}, "k"),

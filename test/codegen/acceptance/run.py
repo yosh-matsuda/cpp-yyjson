@@ -250,6 +250,47 @@ def exercise(case, model, exe, report):
     return warnings, errors
 
 
+def without_comments(schema):
+    """The schema without $comment in each subschema. A property named $comment stays."""
+    if isinstance(schema, list):
+        return [without_comments(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out = {key: value for key, value in schema.items() if key != "$comment"}
+    for key in ("items", "additionalProperties", "not", "if", "then", "else", "contains", "propertyNames",
+                "oneOf", "anyOf", "allOf", "prefixItems"):
+        if key in out:
+            out[key] = without_comments(out[key])
+    for key in ("properties", "patternProperties", "dependentSchemas", "$defs", "definitions"):
+        if isinstance(out.get(key), dict):
+            out[key] = {name: without_comments(value) for name, value in out[key].items()}
+    return out
+
+
+def neutral_document(document):
+    if "openapi" not in document:
+        return without_comments(document)
+    schemas = document["components"]["schemas"]
+    return {**document, "components": {**document["components"],
+                                       "schemas": {name: without_comments(s) for name, s in schemas.items()}}}
+
+
+def neutral_errors(operations, exe):
+    """Each operation other than a schema must give the same status and value without $comment."""
+    errors = []
+    for key, result in operations.items():
+        if key.startswith("schema-"):
+            continue
+        op, _, arg = key.partition(" ")
+        try:
+            other = observe(exe, op, arg)
+        except (ValueError, RuntimeError, subprocess.TimeoutExpired) as e:
+            other = {"status": "error", "reason": str(e)}
+        if [result.get("status"), dump(result.get("value"))] != [other.get("status"), dump(other.get("value"))]:
+            errors.append(f"neutral: {key}: {other} without $comment")
+    return errors
+
+
 MAPS = ("std::map", "std::unordered_map", "std::flat_map")
 
 
@@ -324,6 +365,24 @@ def run_case(args, case, model, directory):
         return report, ["compile"]
 
     warnings, errors = exercise(case, model, directory / "probe", report)
+    if case.neutral and not legacy:
+        neutral = directory / "neutral"
+        neutral.mkdir()
+        (neutral / document).write_text(dump(neutral_document(case.document)), encoding="utf-8")
+        for name, resource in case.resources.values():
+            (neutral / name).write_text(dump(without_comments(resource)), encoding="utf-8")
+        other = command(cli, neutral)
+        if other.returncode:
+            errors.append("neutral: generation")
+        else:
+            (neutral / "model.hpp").write_text(other.stdout, encoding="utf-8")
+            p = build_probe(args.cxx, args.include, args.library, neutral, [*defines, *map_defines], args.cpp26,
+                            args.map)
+            if p.returncode:
+                report["neutral_compile_error"] = p.stderr
+                errors.append("neutral: compile")
+            else:
+                errors.extend(neutral_errors(report["operations"], neutral / "probe"))
     if not legacy:
         errors.extend(diagnostic_errors(stderr, document, warnings))
         categories = {w[1] for w in warnings}

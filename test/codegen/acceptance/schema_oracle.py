@@ -35,8 +35,11 @@ def entry_context(root):
     return root, "", urldefrag(root.get("$id", ""))[0]
 
 
-def resolve(node, root, path, resources=None, context=None):
-    """Follow the $ref chain of node, which lies in context (owner, document, base)."""
+def resolve(node, root, path, resources=None, context=None, comments=None):
+    """Follow the $ref chain of node, which lies in context (owner, document, base).
+
+    Each 2020-12 $comment beside a $ref goes into comments as (path, text, whether the node is the first one).
+    """
     seen = set()
     annotations = {}
     owner, document, base = context or entry_context(root)
@@ -57,8 +60,10 @@ def resolve(node, root, path, resources=None, context=None):
             seen.add((base, document, pointer))
             node = pointed(owner, pointer)
             continue
-        if set(node) - {"$ref", "$schema", "$defs", "readOnly", "writeOnly", "default"}:
+        if set(node) - {"$ref", "$schema", "$defs", "readOnly", "writeOnly", "default", "$comment"}:
             raise ValueError(f"{path}: unsupported sibling of $ref")
+        if comments is not None and "$comment" in node:
+            comments.append((path, node["$comment"], not seen))
         for key in ("default", "readOnly", "writeOnly"):
             if key in node:
                 if key in annotations and json.dumps(annotations[key]) != json.dumps(node[key]):
@@ -152,6 +157,11 @@ def nullable_form(b, generated, path):
     return merged
 
 
+def any_value(schema):
+    """Whether a schema accepts every value: true, {}, or a schema that holds only $comment."""
+    return schema is True or (isinstance(schema, dict) and set(schema) <= {"$comment"})
+
+
 def kinds_of(s):
     kinds = s.get("type")
     return set(kinds) if isinstance(kinds, list) else {kinds} - {None}
@@ -189,7 +199,7 @@ class UnionOverlap:
 
     @staticmethod
     def open_object(s):
-        return "object" in kinds_of(s) and s.get("additionalProperties", True) in (True, {})
+        return "object" in kinds_of(s) and any_value(s.get("additionalProperties", True))
 
     @staticmethod
     def wide_number(s):
@@ -211,7 +221,7 @@ class UnionOverlap:
 
     def extra_wide(self, s):
         extra = s.get("additionalProperties", True)
-        return extra in (True, {}) or (isinstance(extra, dict) and self.wide(extra))
+        return any_value(extra) or (isinstance(extra, dict) and self.wide(extra))
 
     def holds(self, j, key):
         """Whether alternative j can keep an integer outside std::int64_t somewhere below the key."""
@@ -290,14 +300,36 @@ def compare_schema(case, generated, model, operation, validator):
     errors = []
     overlap = UnionOverlap(source, resources)
 
-    def visit(left, right, path, required=False, context=None, element=False):
+    def visit(left, right, path, required=False, context=None, element=False, field=False):
         referenced = isinstance(left, dict) and "$ref" in left
-        left, path, left_annotations, context = resolve(left, source, path, resources, context)
+        comments, right_comments = [], []
+        left, path, left_annotations, context = resolve(left, source, path, resources, context, comments)
         property_path = path
         if root_path:
-            path = resolve_openapi_path(case.document, path)
+            comments = []
+            path = resolve_openapi_path(case.document, path, comments)
             referenced |= path != property_path
-        right, _, right_annotations, _ = resolve(right, generated, "")
+        inline = not (isinstance(right, dict) and "$ref" in right)
+        right, _, right_annotations, _ = resolve(right, generated, "", comments=right_comments)
+        # The comment beside the first $ref is the site. The generator keeps it only on a field, and keeps no alias.
+        site = next(((at, text) for at, text, first in comments if first), None)
+        for at, text, first in comments:
+            if not first:
+                warnings.add((at + "/$comment", "metadata-loss", operation))
+        if any(not first for _, _, first in right_comments):
+            errors.append(path + ": a regenerated alias holds a comment")
+        union = isinstance(left, dict) and ("anyOf" in left or "oneOf" in left)
+        # An inline union has no target of its own, so its outer comment is the site.
+        right_site = (right.get("$comment") if inline and union and isinstance(right, dict)
+                      else next((text for _, text, first in right_comments if first), None))
+        if field:
+            if (site and site[1]) != right_site:
+                errors.append(f"{path}: expected the reference comment {site and site[1]!r}, got {right_site!r}")
+        else:
+            if site:
+                warnings.add((site[0] + "/$comment", "metadata-loss", operation))
+            if right_site is not None:
+                errors.append(f"{path}: a comment beside a reference that is not a field")
         pair = (id(left), context[1], context[2], id(right), required, element, json.dumps(left_annotations),
                 json.dumps(right_annotations))
         if pair in visited:
@@ -307,6 +339,11 @@ def compare_schema(case, generated, model, operation, validator):
             raise ValueError(f"{path}: expected a schema object")
         a = {**left, **left_annotations}
         b = {**right, **right_annotations}
+        if inline and union:
+            b.pop("$comment", None)
+        if union and "$comment" in a:
+            warnings.add((path + "/$comment", "metadata-loss", operation))
+            a.pop("$comment")
         if "anyOf" in b and "anyOf" not in a and isinstance(a.get("type"), list) and "null" in a["type"]:
             b = nullable_form(b, generated, path)
         if path == "" and a.get("$schema") in (DRAFT7, DRAFT7 + "#"):
@@ -328,6 +365,10 @@ def compare_schema(case, generated, model, operation, validator):
                 del node["dependentRequired"]
             if "dependentRequired" in node:
                 node["dependentRequired"] = {k: sorted(v) for k, v in node["dependentRequired"].items()}
+        # A value schema that holds only $comment is {}, and the map value cannot keep the comment.
+        if isinstance(a.get("additionalProperties"), dict) and any_value(a["additionalProperties"]):
+            warnings.add((path + "/additionalProperties/$comment", "metadata-loss", operation))
+            del a["additionalProperties"]
 
         # A double field has the bounds of a double, which the source can leave out.
         if "number" in kinds_of(a):
@@ -387,6 +428,12 @@ def compare_schema(case, generated, model, operation, validator):
                 if key in a and key not in b:
                     warnings.add((path + "/" + key, "metadata-loss", operation))
                     a.pop(key)
+            if "$comment" in a:
+                warnings.add((path + "/$comment", "metadata-loss", operation))
+                a.pop("$comment")
+            if "$comment" in b:
+                errors.append(path + ": an element holds a comment")
+                b.pop("$comment")
         for key in ("readOnly", "writeOnly"):
             if key in a and key not in b:
                 location = property_path if root_path and key in pointed(case.document, property_path) else path
@@ -396,7 +443,8 @@ def compare_schema(case, generated, model, operation, validator):
         if props.keys() != actual.keys():
             errors.append(path + "/properties: different keys")
         for key in sorted(props.keys() & actual.keys()):
-            visit(props[key], actual[key], path + "/properties/" + token(key), key in a.get("required", []), context)
+            visit(props[key], actual[key], path + "/properties/" + token(key), key in a.get("required", []), context,
+                  field=True)
         if "items" in a or "items" in b:
             items, other = a.pop("items", None), b.pop("items", None)
             if not isinstance(items, dict) or not isinstance(other, dict):
@@ -419,12 +467,7 @@ def compare_schema(case, generated, model, operation, validator):
             if len(alts) != len(others):
                 errors.append(path + "/" + keyword + ": different alternatives")
             for i, (alt, other) in enumerate(zip(alts, others)):
-                location = f"{path}/{keyword}/{i}"
-                if root_path and path == root_path:
-                    ref = case.document["components"]["schemas"]["Root"][keyword][i].get("$ref")
-                    if ref:
-                        location = ref[1:]
-                visit(alt, other, location, context=context)
+                visit(alt, other, f"{path}/{keyword}/{i}", context=context)
         if json.dumps(a, sort_keys=True) != json.dumps(b, sort_keys=True):
             errors.append(f"{path}: expected keywords {a}, got {b}")
 
@@ -432,12 +475,15 @@ def compare_schema(case, generated, model, operation, validator):
     return warnings, errors
 
 
-def resolve_openapi_path(document, path):
+def resolve_openapi_path(document, path, comments=None):
+    """Follow the $ref chain of an OpenAPI schema. A 3.1 $comment beside a $ref goes into comments, as in resolve."""
     seen = set()
     while True:
         schema = pointed(document, path)
         if "$ref" not in schema:
             return path
+        if comments is not None and "$comment" in schema and document["openapi"].startswith("3.1."):
+            comments.append((path, schema["$comment"], not seen))
         ref = schema["$ref"]
         if not ref.startswith("#/") or ref in seen:
             raise ValueError(f"{path}: unsupported or cyclic reference {ref}")

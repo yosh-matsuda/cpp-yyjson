@@ -134,6 +134,10 @@ Retrieval URIs and root `$id` values must be absolute, with no fragment or an em
 
 For string properties, JSON Schema and OpenAPI 3.1 input can include an `examples` array of strings. Both schema directions preserve the array, even if a string does not satisfy the property's constraints. Examples do not change which values the type accepts. The CLI rejects other example value types and does not accept `examples` in an OpenAPI 3.0 Schema Object.
 
+JSON Schema and OpenAPI 3.1 input can include `$comment` in each schema that the CLI reads, and the value must be a string. A comment does not change the generated type or the values that the type accepts. The regenerated schema keeps the comment of a struct and of a property, also when the property holds a `$ref`. An array element or a map value that is not a struct loses its own comment, and so does a union. A comment beside a `$ref` is lost, unless the `$ref` is the schema of a property. In each of these cases, the CLI reports `metadata-loss` for both schema directions.
+
+A value schema that holds only `$comment` accepts every value, like `{}`. The CLI rejects `$comment` in an OpenAPI 3.0 Schema Object. In OpenAPI 3.0 and draft-07 input, the CLI ignores a `$comment` beside a `$ref`.
+
 ## Generating a header with CMake
 
 The default installation contains the library only. To install the CLI with it, build cpp-yyjson with `CPPYYJSON_BUILD_CODEGEN=ON`:

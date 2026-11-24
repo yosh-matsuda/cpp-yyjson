@@ -642,6 +642,22 @@ int main(int argc, char** argv)
 #elif defined(PATTERN_ONEOF_DROPPED)
             if (arg == "x") value = yyjson::read<T>(R"({"kind":"x","v":"a"})");
             if (arg == "x-b") value = yyjson::read<T>(R"({"kind":"x","v":"b"})");
+#elif defined(COMMENTS)
+            if (arg.starts_with('{'))
+            {
+                try
+                {
+                    value = yyjson::read<T>(arg);
+                }
+                catch (const yyjson::bad_cast&)
+                {
+                    return 11;
+                }
+            }
+            if (arg == "n-high")
+                [](auto& v) {
+                    if constexpr (requires { v.n; }) v.n = 10;
+                }(value);
 #endif
             write(value);
         }
