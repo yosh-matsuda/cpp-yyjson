@@ -4,6 +4,7 @@
 #include <ranges>
 #include <set>
 #include <string>
+#include <vector>
 #include "reserved_names.hpp"
 
 namespace cpp_yyjson_codegen::detail
@@ -58,23 +59,26 @@ namespace cpp_yyjson_codegen::detail
         return name;
     }
 
+    // MSVC stops with C2026 at one literal over 16380 characters. A text longer than one piece also goes through a
+    // std::string_view, because the library otherwise copies each character in a constant evaluation.
+    inline constexpr std::size_t literal_piece = 1024;
+
     inline std::string literal(std::string_view text, std::string_view type = "::std::string_view")
     {
-        auto out = std::string("\"");
+        auto pieces = std::vector<std::string>(1);
         for (unsigned char c : text)
         {
+            auto code = std::string(1, static_cast<char>(c));
             if (c < 32 || c >= 127 || c == '"' || c == '\\' || c == '?')
-            {
-                out += '\\';
-                out += static_cast<char>('0' + (c >> 6));
-                out += static_cast<char>('0' + ((c >> 3) & 7));
-                out += static_cast<char>('0' + (c & 7));
-            }
-            else
-                out += static_cast<char>(c);
+                code = {'\\', static_cast<char>('0' + (c >> 6)), static_cast<char>('0' + ((c >> 3) & 7)),
+                        static_cast<char>('0' + (c & 7))};
+            if (pieces.back().size() + code.size() > literal_piece) pieces.emplace_back();
+            pieces.back() += code;
         }
+        auto out = std::string();
+        for (const auto& piece : pieces) out += (out.empty() ? "\"" : "\"\n        \"") + piece;
         out += '"';
-        if (text.find('\0') != text.npos)
+        if (pieces.size() > 1 || text.find('\0') != text.npos)
             return std::string(type) + "(" + out + ", " + std::to_string(text.size()) + ")";
         return out;
     }

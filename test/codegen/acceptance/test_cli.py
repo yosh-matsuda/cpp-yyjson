@@ -632,6 +632,67 @@ class GeneratorCLI(unittest.TestCase):
             self.assertTrue(has_diagnostic(result.stderr, str(work / "leaf.json"), "/$defs/Code/default",
                                            "schema-quality", "schema"))
 
+    def test_long_literals(self):
+        piece = 1024
+        string = {"type": "string"}
+        unit = 'é"\\?\n7'
+        key = "-" * 1100 + "k"
+        example = 'q"\\' * 500
+        texts = {
+            **{f"d{k}": "a" * k + unit * 300 for k in range(4)},
+            "title": "T" * 2000 + "é",
+            "pattern": "^(?:" + "|".join(f"w{i}" for i in range(400)) + ")$",
+            "default": '7"' * 600,
+            "enum": "é" * 300 + "z",
+            "key": key,
+            "bare": "b" * piece,
+            "split": "b" * (piece + 1),
+            "bare-escapes": "é" * (piece // 8),
+            "split-escapes": "é" * (piece // 8 + 1),
+            "nul": "a\0b",
+            "nul-default": "x\0y",
+            "long-nul": "p" * 1100 + "\0q",
+        }
+        schema = obj({
+            **{name: {**string, "description": texts[name]} for name in ("d0", "d1", "d2", "d3")},
+            "t": {**string, "title": texts["title"], "pattern": texts["pattern"]},
+            "f": {**string, "default": texts["default"]},
+            "g": {**string, "examples": [example]},
+            "e": {**string, "enum": ["s", texts["enum"]]},
+            key: string,
+            **{name: {**string, "description": texts[name]}
+               for name in ("bare", "split", "bare-escapes", "split-escapes", "nul", "long-nul")},
+            "z": {**string, "default": texts["nul-default"]},
+        })
+        schema["dependentRequired"] = {key: ["g"]}
+        result = self.invoke(schema, "--root-name", "Root")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        body = r'"((?:[^"\\\n]|\\[0-7]{3})*)"'
+        groups = []
+        for m in re.finditer(r'(?:(::std::string(?:_view)?)\()?(' + body + r'(?:\n {8}' + body + r')*)(?:, (\d+)\))?',
+                             result.stdout):
+            pieces = re.findall(body, m[2])
+            data = b"".join(re.sub(rb"\\([0-7]{3})", lambda o: bytes([int(o[1], 8)]), p.encode()) for p in pieces)
+            groups.append((pieces, data, m[1] if m[5] else None, m[5]))
+        for pieces, data, wrapper, size in groups:
+            with self.subTest(text=data[:40]):
+                self.assertTrue(all(len(p) <= piece for p in pieces), [len(p) for p in pieces])
+                if len(pieces) > 1:
+                    self.assertIsNotNone(wrapper)
+        for name, text in texts.items():
+            with self.subTest(name=name):
+                matches = [g for g in groups if g[1] == text.encode()]
+                self.assertTrue(matches)
+                for pieces, data, wrapper, size in matches:
+                    long = sum(map(len, pieces)) > piece
+                    self.assertEqual(wrapper is not None, long or "\0" in text)
+                    self.assertEqual(len(pieces) > 1, long)
+                    if wrapper:
+                        self.assertEqual(int(size), len(data))
+                        self.assertEqual(wrapper, "::std::string" if "default" in name else "::std::string_view")
+        self.assertTrue(any(data.startswith(b"{") and json.loads(data).get("examples") == [example]
+                            for _, data, _, _ in groups))
+
     def test_draft7_array_elements_follow_draft7_rules(self):
         for items, options, message in [
             ({"type": ["string", "null"]}, [], "/items/type: expected one draft-07 type name"),

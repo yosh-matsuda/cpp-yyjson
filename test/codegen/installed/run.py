@@ -33,7 +33,11 @@ def exercise(work, prefix, generator, visibility=None):
     shared = src / "shared"
     shared.mkdir()
     mid, leaf = shared / "mid.json", shared / "leaf input.json"
-    item = {"type": "object", "required": ["n"], "properties": {"n": {"type": "integer", "minimum": 1}}}
+    # MSVC stops with C2026 at one literal over 16380 characters, and its constant evaluation has a step limit.
+    notes = {"type": "object", "properties": {f"t{i}": {"type": "string", "description": "b" * 1024} for i in range(40)}}
+    item = {"type": "object", "required": ["n"],
+            "properties": {"n": {"type": "integer", "minimum": 1, "description": ('\u00e9"\\?\n7' + "a" * 20) * 800},
+                           "notes": notes}}
     write(leaf, {"$defs": {"Item": item, "Unused": False}})
     write(mid, {"$ref": "leaf%20input.json#/$defs/Item"})
     schema = {"type": "object", "properties": {"item": {"$ref": "../shared/mid.json"}}, "required": ["item"]}
@@ -76,6 +80,7 @@ def exercise(work, prefix, generator, visibility=None):
     parity(built, ("--input=json-schema", "--root-name", "Root"))
     assert f"{leaf}#/$defs/Item/properties/n/type: warning [rejects-valid] [read]" in built, built
     assert json.loads(command(exe, '{"item":{"n":1}}')) == {"item": {"n": 1}}
+    assert json.loads(command(exe, '{"item":{"n":1,"notes":{"t39":"x"}}}')) == {"item": {"n": 1, "notes": {"t39": "x"}}}
     previous = snapshot(header)
     compile()
     assert previous == snapshot(header), "no-op build rewrote the header"

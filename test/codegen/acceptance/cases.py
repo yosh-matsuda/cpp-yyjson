@@ -162,6 +162,7 @@ def generator_cases():
     yield from map_cases()
     yield from string_cases()
     yield from pattern_cases()
+    yield from long_text_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -921,3 +922,38 @@ def pattern_cases():
                       probe="PATTERN_ONEOF_DROPPED", no_pattern=True,
                       writes=[("x", {"kind": "x", "v": "a"}),
                               ("x-b", {"kind": "x", "v": "b"}, unchecked("/oneOf/0/properties/v"))])
+
+
+def long_text_cases():
+    # A text over 1024 characters reaches the header as a split literal. A 300000-character description passes
+    # the constant evaluation of GCC only when the literal does not become an array of characters.
+    key = "-" * 1100 + "k"
+    word = "v" * 2000
+    fill = 'f"\\?' * 400
+    schema = obj({
+        "note": {"type": "string", "description": ('\u00e9"\\?\n7' + "a" * 20) * 12000},
+        "code": {"type": "string", "title": "T" * 2000, "pattern": "^(?:" + "|".join(f"w{i}" for i in range(400)) + ")$"},
+        "level": {"type": "string", "enum": ["s", word]},
+        "fill": {"type": "string", "default": fill, "examples": ["e" * 1500]},
+        "mate": {"type": "string"},
+        key: {"type": "string"}})
+    schema["dependentRequired"] = {key: ["mate"]}
+    yield schema_case("long-texts", schema,
+                      [({}, True), ({"code": "w399"}, True), ({"code": "w400"}, False), ({"level": word}, True),
+                       ({"level": word[1:]}, False), ({"level": "s"}, True), ({key: "a"}, False),
+                       ({key: "a", "mate": "x"}, True), ({"k": "a"}, False)],
+                      probe="LONG_TEXTS", preserve=True, fields=[({}, [fill, None])],
+                      writes=[("", {}), ("level", {"level": word}), ("level-bad", REJECT), ("key", REJECT),
+                              ("key-mate", {key: "a", "mate": "x"})])
+
+    # A text with NUL is wrapped with its size at any length, so that the header keeps the bytes after NUL.
+    long = "p" * 1100 + "\0q"
+    schema = obj({
+        "note": {"type": "string", "description": "a\0b", "title": long},
+        "fill": {"type": "string", "default": "x\0y"},
+        "wide": {"type": "string", "default": long, "maxLength": 1102}})
+    yield schema_case("long-nul-texts", schema,
+                      [({}, True), ({"fill": "a\0"}, True), ({"wide": long[:-1] + "r"}, True), ({"wide": long + "r"}, False),
+                       ({"fill": 1}, False)],
+                      probe="LONG_NUL_TEXTS", preserve=True, fields=[({}, ["x\0y", long])],
+                      writes=[("", {}), ("wide", {"wide": long}), ("wide-bad", REJECT)])

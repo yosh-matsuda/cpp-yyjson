@@ -122,6 +122,20 @@ int main(int argc, char** argv)
             std::cout << yyjson::write(std::tuple{v.miss, v.fit});
         }
 #endif
+#ifdef LONG_TEXTS
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tuple{v.fill, v.k});
+        }
+#endif
+#ifdef LONG_NUL_TEXTS
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tuple{v.fill, v.wide});
+        }
+#endif
 #if defined(OBJECT_REF) || defined(TSD) || defined(TYPEWIZ)
         else if (op == "field")
         {
@@ -584,6 +598,14 @@ int main(int argc, char** argv)
             if (arg == "tag") value.tags = std::vector<std::string>{"A"};
             if (arg == "miss") value.miss = "XYZ";
             if (arg == "fit") value.fit = "abc";
+#elif defined(LONG_TEXTS)
+            if (arg == "level") value.level = std::string(2000, 'v');
+            if (arg == "level-bad") value.level = std::string(1999, 'v');
+            if (arg.starts_with("key")) value.k = "a";
+            if (arg == "key-mate") value.mate = "x";
+#elif defined(LONG_NUL_TEXTS)
+            if (arg == "wide") value.wide = std::string(1100, 'p') + std::string("\0q", 2);
+            if (arg == "wide-bad") value.wide = std::string(1100, 'p') + std::string("\0qr", 3);
 #elif defined(PATTERN_ONEOF_DROPPED)
             if (arg == "x") value = yyjson::read<T>(R"({"kind":"x","v":"a"})");
             if (arg == "x-b") value = yyjson::read<T>(R"({"kind":"x","v":"b"})");
