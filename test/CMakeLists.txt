@@ -156,6 +156,18 @@ target_compile_definitions(
     CPPYYJSON_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/external/yyjson_benchmark/data"
 )
 
+# the matcher of the code generator, which checks a default value against a pattern
+add_executable("${PROJECT_NAME}_test_codegen_regex" test_codegen_regex.cpp)
+target_include_directories("${PROJECT_NAME}_test_codegen_regex"
+                           PRIVATE "${PROJECT_SOURCE_DIR}/tools/codegen")
+target_link_libraries("${PROJECT_NAME}_test_codegen_regex"
+                      PRIVATE ${PROJECT_NAME} GTest::gtest GTest::gtest_main)
+target_compile_definitions(
+  "${PROJECT_NAME}_test_codegen_regex"
+  PRIVATE
+    CPPYYJSON_TEST_REGEX_CASES="${CMAKE_CURRENT_SOURCE_DIR}/codegen/regex/cases.json"
+)
+
 # the depth limit configures the backend as well, which is compiled here with it
 if(CPPYYJSON_USE_BUNDLED_YYJSON)
   add_executable("${PROJECT_NAME}_test_depth_limit" test_depth_limit.cpp
@@ -182,6 +194,7 @@ gtest_discover_tests("${PROJECT_NAME}_test_schema_units" DISCOVERY_MODE PRE_TEST
 gtest_discover_tests("${PROJECT_NAME}_test_schema_units_reversed" DISCOVERY_MODE
                      PRE_TEST)
 gtest_discover_tests("${PROJECT_NAME}_test_conformance" DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests("${PROJECT_NAME}_test_codegen_regex" DISCOVERY_MODE PRE_TEST)
 if(CPPYYJSON_USE_BUNDLED_YYJSON)
   gtest_discover_tests("${PROJECT_NAME}_test_depth_limit" DISCOVERY_MODE
                        PRE_TEST)

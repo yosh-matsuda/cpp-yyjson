@@ -1,0 +1,300 @@
+// Writes cases.json, the table that test_codegen_regex.cpp checks the matcher of the generator against.
+// Run it with node: node test/codegen/regex/make_cases.mjs
+// Each row gives the result of `new RegExp(pattern, "u").test(input)` in node and the result that the
+// matcher must give. A group that the matcher handles expects the result of node, and a syntax error of
+// node expects "unknown". A group that the matcher does not handle expects "unknown".
+import { writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const handled = true;
+const unhandled = false;
+const nested = (open, n) => open.repeat(n) + "a" + ")".repeat(n);
+
+const groups = [
+    // the search and the anchors
+    [handled, "abc", ["abc", "xabcx", "ab", "", "ABC"]],
+    [handled, "^abc", ["abc", "xabc", "abcx"]],
+    [handled, "abc$", ["abc", "abcx", "xabc", "abc\n"]],
+    [handled, "^$", ["", "a", "\n"]],
+    [handled, "x$", ["x", "x\n"]],
+    [handled, "^x", ["x", "\nx"]],
+    [handled, "", ["", "a"]],
+    [handled, "a|", ["", "b"]],
+    [handled, "|a", ["b"]],
+    [handled, "^(?:|a)$", ["", "a", "aa"]],
+    [handled, "b*$", ["aaa", ""]],
+    [handled, "(?:)", ["x"]],
+    [handled, "c", ["abc"]],
+    [handled, "^a|b$", ["ax", "xb", "xa", "bx"]],
+    [handled, "^(?:a|b)$", ["a", "b", "ab"]],
+    [handled, "(?:^|,)x", ["x", "a,x", "ax"]],
+    [handled, "x(?:$|,)", ["x", "x,a", "xa"]],
+    [handled, "a^", ["a", ""]],
+    [handled, "$a", ["a"]],
+
+    // the dot and the line terminators
+    [handled, "^.$", ["a", "\t", "\n", "\r", "\u2028", "\u2029", "\u0085", "\u{1F600}", "\u00e9"]],
+    [handled, "^..$", ["\u{1F600}", "ab", "a\n"]],
+    [handled, "^.{3}$", ["a\u{1F600}b", "abcd"]],
+    [handled, "^a.c$", ["abc", "a\nc", "a\u{10FFFF}c"]],
+
+    // the classes of characters that an escape gives
+    [handled, "^\\s$", [
+        "\t", "\n", "\v", "\f", "\r", " ", "\u00a0", "\u1680", "\u2000", "\u2005", "\u200a", "\u2028",
+        "\u2029", "\u202f", "\u205f", "\u3000", "\ufeff", "\u0085", "\u180e", "\u200b", "a",
+    ]],
+    [handled, "^\\S$", ["\t", "\ufeff", "\u0085", "\u180e", "a"]],
+    [handled, "^\\d$", ["0", "9", "a", "\u0663", "\uff10"]],
+    [handled, "^\\D$", ["0", "a", "\u0663"]],
+    [handled, "^\\w$", ["a", "Z", "0", "_", "\u00e9", "-", "\u017f", "\u212a"]],
+    [handled, "^\\W$", ["a", "\u00e9", "-"]],
+    [handled, "\\bfoo\\b", ["foo", "a foo b", "afoo", "foo_", "\u00e9foo", "foo\u00e9"]],
+    [handled, "\\Bo", ["foo", "o"]],
+    [handled, "^\\b$", [""]],
+    [handled, "\\B", ["", "a", "-"]],
+    [handled, "\\b", ["", "-", "a"]],
+    [handled, "^[\\b]$", ["\b", "b"]],
+
+    // the classes in brackets
+    [handled, "^[abc]$", ["a", "c", "d"]],
+    [handled, "^[^abc]$", ["a", "d", "\n", "\u{1F600}"]],
+    [handled, "^[a-z]+$", ["abc", "aBc"]],
+    [handled, "^[a-zA-Z0-9_-]+$", ["Ab_9-x", "a b", "a.b"]],
+    [handled, "^[]$", ["", "a"]],
+    [handled, "[]", ["", "a"]],
+    [handled, "^[^]$", ["a", "\n", "\u{1F600}", ""]],
+    [handled, "^[a-]$", ["-", "a", "b"]],
+    [handled, "^[-a]$", ["-", "a"]],
+    [handled, "^[a-b-c]$", ["-", "a", "b", "c", "B"]],
+    [handled, "^[\\-]$", ["-", "\\"]],
+    [handled, "^[\\d-]$", ["-", "5", "a"]],
+    [handled, "^[-\\d]$", ["-", "5"]],
+    [handled, "^[\\w\\s]$", [" ", "a", "-", "\ufeff"]],
+    [handled, "^[^\\d]$", ["5", "a"]],
+    [handled, "^[\\D]$", ["5", "a"]],
+    [handled, "^[^\\D]$", ["5", "a"]],
+    [handled, "^[\\S\\s]$", ["\n", "a"]],
+    [handled, "^[\\W\\d]$", ["5", "a", "-"]],
+    [handled, "^[--a]$", ["0", "-", "a", "b"]],
+    [handled, "^[\\]]$", ["]"]],
+    [handled, "^[[]$", ["["]],
+    [handled, "^[\\[]$", ["["]],
+    [handled, "^[\\^]$", ["^"]],
+    [handled, "^[a^]$", ["^", "a"]],
+    [handled, "^[^^]$", ["^", "a"]],
+    [handled, "^[.]$", [".", "a"]],
+    [handled, "^[$*+?(){}|/]+$", ["$*+?(){}|/", "a"]],
+    [handled, "^[\\u{1F600}-\\u{1F602}]$", ["\u{1F601}", "\u{1F603}"]],
+    [handled, "^[\u{1F600}-\u{1F602}]$", ["\u{1F601}", "\u{1F603}"]],
+    [handled, "^[\\uD83D\\uDE00-\\uD83D\\uDE02]$", ["\u{1F601}", "\u{1F603}"]],
+    [handled, "^[\\uD83D\\uDE00]$", ["\u{1F600}"]],
+    [handled, "^[\\u{D83D}\\u{DE00}]$", ["\u{1F600}"]],
+    [handled, "^[\\uD83D]$", ["\u{1F600}"]],
+    [handled, "^[\\0]$", ["\0", "0"]],
+    [handled, "^[\\x41-\\x43]$", ["B", "D"]],
+    [handled, "^[\\cJ]$", ["\n"]],
+    [handled, "^[\\t\\n]$", ["\t", "t"]],
+    [handled, "^[\\/]$", ["/"]],
+    [handled, "^[\\$]$", ["$"]],
+    [handled, "^[\\u0000-\\u{10FFFF}]$", ["\0", "\u{10FFFF}", "a"]],
+
+    // the escapes of one character
+    [handled, "^\\t\\n\\v\\f\\r$", ["\t\n\v\f\r"]],
+    [handled, "^\\cJ$", ["\n", "J"]],
+    [handled, "^\\cj$", ["\n"]],
+    [handled, "^\\ca\\cZ$", ["\u0001\u001a"]],
+    [handled, "^\\0$", ["\0", "0"]],
+    [handled, "^\\0a$", ["\0a"]],
+    [handled, "^\\x41$", ["A", "x41"]],
+    [handled, "^\\x4a$", ["J"]],
+    [handled, "^\\u0041$", ["A"]],
+    [handled, "^\\u{41}$", ["A"]],
+    [handled, "^\\u{0000041}$", ["A"]],
+    [handled, "^\\u{10FFFF}$", ["\u{10FFFF}"]],
+    [handled, "^\\u{1F600}$", ["\u{1F600}"]],
+    [handled, "^\\uD83D\\uDE00$", ["\u{1F600}"]],
+    [handled, "^\\u{D83D}\\u{DE00}$", ["\u{1F600}"]],
+    [handled, "^\\uD83D$", ["\u{1F600}"]],
+    [handled, "\\uDE00", ["\u{1F600}"]],
+    [handled, "^\\uD83D\\u0041$", ["\u{1F600}", "A"]],
+    [handled, "^\\/$", ["/"]],
+    [handled, "^/$", ["/"]],
+    [handled, "^\\.$", [".", "a"]],
+    [handled, "^\\$$", ["$"]],
+    [handled, "^\\(\\)\\[\\]\\{\\}\\|\\*\\+\\?\\\\\\^$", ["()[]{}|*+?\\^"]],
+    [handled, "^\u00e9\u{1F600}$", ["\u00e9\u{1F600}", "e\u{1F600}"]],
+    [handled, "^\"'`~!@#%&=,;:<>-$", ["\"'`~!@#%&=,;:<>-"]],
+
+    // the quantifiers
+    [handled, "^a*$", ["", "aaa", "ab"]],
+    [handled, "^a+$", ["", "a", "aa"]],
+    [handled, "^a?$", ["", "a", "aa"]],
+    [handled, "^a{2}$", ["a", "aa", "aaa"]],
+    [handled, "^a{2,}$", ["a", "aa", "aaaaa"]],
+    [handled, "^a{2,3}$", ["a", "aa", "aaa", "aaaa"]],
+    [handled, "^a{0}$", ["", "a"]],
+    [handled, "^a{0,0}$", ["", "a"]],
+    [handled, "^a{0,1}$", ["", "a", "aa"]],
+    [handled, "^a{3,3}$", ["aaa", "aa"]],
+    [handled, "^a{002}$", ["aa"]],
+    [handled, "^a*?$", ["aa"]],
+    [handled, "^a+?b$", ["aab", "b"]],
+    [handled, "^a??$", ["a", ""]],
+    [handled, "^a{2,3}?$", ["aaa", "a"]],
+    [handled, "^a{2}?$", ["aa"]],
+    [handled, "^a{2,}?$", ["aaaa"]],
+    [handled, "^(?:ab)+$", ["abab", "aba", ""]],
+    [handled, "^(?:a|bc)*$", ["abcabc", "ab", ""]],
+    [handled, "^(a*)*$", ["aaa", "", "b"]],
+    [handled, "^(?:a?){2}$", ["", "a", "aa", "aaa"]],
+    [handled, "^(?:a*)+$", ["", "aa"]],
+    [handled, "^(?:a*){2,}$", ["", "a"]],
+    [handled, "^(?:a|b)*c$", ["ababc", "c", "abab"]],
+    [handled, "^(?:(?:a{2}){2}){2}$", ["a".repeat(8), "a".repeat(7)]],
+    [handled, "^(?:)*$", ["", "a"]],
+    [handled, "^(?:){5}$", [""]],
+    [handled, "^(?:|a){3}$", ["", "aaa", "aaaa"]],
+    [handled, "^(?:){99999999999999999999}$", ["", "a"]],
+    [handled, "^(?:){0,99999999999999999999}$", [""]],
+    [handled, "^(?:^)+$", [""]],
+    [handled, "^(?:\\b)*a$", ["a"]],
+    [handled, "^(?:$)?a$", ["a"]],
+    [handled, "^(a(b)?)+$", ["aab", "ab", "b"]],
+    [handled, "^(?:(a)|b)+$", ["ab", "ba", "c"]],
+    [handled, "^[ab]{1,2}c{0,1}$", ["abc", "a", "abbc"]],
+    [handled, "^\\d{4}-\\d{2}-\\d{2}$", ["2024-01-02", "2024-1-2"]],
+    [handled, "^(?:https?|ftp)://[^\\s/$.?#].[^\\s]*$", ["https://x.com", "ftp:/x", "http://a b"]],
+    [handled, "^#[0-9a-fA-F]{6}$", ["#00ffAA", "#00ffA"]],
+    [handled, "^v?\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$", ["1.2.3", "v1.2.3-rc.1", "1.2"]],
+    [handled, "^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$", ["a@b.io", "a@b", "a b@c.io"]],
+    [handled, "^[A-Z][A-Za-z]*(?:\\.[A-Z][A-Za-z]*)*$", ["Foo.Bar", "Foo.bar"]],
+    [handled, "^(?:[01]?\\d|2[0-3]):[0-5]\\d$", ["23:59", "24:00", "7:05"]],
+
+    // syntax errors of the u mode
+    [handled, "a{", ["a{"]],
+    [handled, "a{2", ["a{2"]],
+    [handled, "a{,5}", ["a"]],
+    [handled, "a{2,3", ["aa"]],
+    [handled, "a{x}", ["a"]],
+    [handled, "{", ["{"]],
+    [handled, "}", ["}"]],
+    [handled, "]", ["]"]],
+    [handled, "a**", ["a"]],
+    [handled, "a+*", ["a"]],
+    [handled, "a???", ["a"]],
+    [handled, "*a", ["a"]],
+    [handled, "|*", ["a"]],
+    [handled, "a{2}{3}", ["a"]],
+    [handled, "a{3,2}", ["a"]],
+    [handled, "(", ["a"]],
+    [handled, ")", ["a"]],
+    [handled, "a)", ["a"]],
+    [handled, "(a", ["a"]],
+    [handled, "(?", ["a"]],
+    [handled, "(?:", ["a"]],
+    [handled, "(?:a", ["a"]],
+    [handled, "(?)", ["a"]],
+    [handled, "(?a)", ["a"]],
+    [handled, "(?i)a", ["a"]],
+    [handled, "[a", ["a"]],
+    [handled, "[", ["["]],
+    [handled, "[z-a]", ["a"]],
+    [handled, "[\\d-a]", ["a"]],
+    [handled, "[a-\\d]", ["a"]],
+    [handled, "[\\s-\\w]", ["a"]],
+    [handled, "[\\B]", ["a"]],
+    [handled, "[\\1]", ["a"]],
+    [handled, "[\\c1]", ["a"]],
+    [handled, "[\\c_]", ["a"]],
+    [handled, "[\\a]", ["a"]],
+    [handled, "[\\01]", ["a"]],
+    [handled, "\\-", ["-"]],
+    [handled, "\\q", ["q"]],
+    [handled, "\\a", ["a"]],
+    [handled, "\\e", ["e"]],
+    [handled, "\\_", ["_"]],
+    [handled, "\\ ", [" "]],
+    [handled, "\\c1", ["a"]],
+    [handled, "\\c", ["c"]],
+    [handled, "\\c_", ["a"]],
+    [handled, "\\01", ["a"]],
+    [handled, "\\00", ["a"]],
+    [handled, "\\1", ["a"]],
+    [handled, "\\8", ["8"]],
+    [handled, "\\x4", ["a"]],
+    [handled, "\\xg0", ["a"]],
+    [handled, "\\u004", ["a"]],
+    [handled, "\\u{110000}", ["a"]],
+    [handled, "\\u{}", ["a"]],
+    [handled, "\\u{41", ["A"]],
+    [handled, "\\u{4g}", ["a"]],
+    [handled, "\\", ["\\"]],
+    [handled, "^*", ["a"]],
+    [handled, "$+", ["a"]],
+    [handled, "\\b*", ["a"]],
+    [handled, "\\B?", ["a"]],
+    [handled, "^{2}", ["a"]],
+    [handled, "\\k", ["k"]],
+    [handled, "\\k<a>", ["a"]],
+
+    // the syntax that the matcher does not handle
+    [unhandled, "a(?=b)", ["ab", "ac"]],
+    [unhandled, "a(?!b)", ["ab", "ac"]],
+    [unhandled, "(?<=a)b", ["ab", "cb"]],
+    [unhandled, "(?<!a)b", ["ab", "cb"]],
+    [unhandled, "(?<n>a)", ["a", "b"]],
+    [unhandled, "(?<n>a)\\k<n>", ["aa", "ab"]],
+    [unhandled, "(a)\\1", ["aa", "ab"]],
+    [unhandled, "^\\p{L}$", ["a", "1"]],
+    [unhandled, "^\\P{L}$", ["a", "1"]],
+    [unhandled, "^[\\p{L}]$", ["a"]],
+    [unhandled, "^(?i:a)$", ["A"]],
+    [unhandled, "^(?-i:a)$", ["a"]],
+    [unhandled, "(?=", ["a"]],
+
+    // the limit of 10,000 states, which counts no accepting state
+    [handled, "a{10000}", ["a"]],
+    [unhandled, "a{10001}", ["a"]],
+    [handled, "(?:ab){5000}", ["ab"]],
+    [unhandled, "(?:ab){5000}c", ["ab"]],
+    [handled, "a{9998}b?", ["b"]],
+    [unhandled, "a{9999}b?", ["b"]],
+    [handled, "a{0,5000}", ["b"]],
+    [unhandled, "a{0,5001}", ["b"]],
+    [handled, "a{9998}|b", ["b"]],
+    [unhandled, "a{9999}|b", ["b"]],
+    [handled, "(?:a{100}){100}", ["a"]],
+    [unhandled, "(?:(?:a{100}){100}){2}", ["a"]],
+    [handled, "(?:(?:a{100000}){0}){2}", ["a"]],
+
+    // the limit of 100 nested groups
+    [handled, nested("(", 100), ["a", "b"]],
+    [unhandled, nested("(", 101), ["a"]],
+    [handled, nested("(?:", 100), ["a"]],
+    [unhandled, nested("(?:", 101), ["a"]],
+];
+
+const node_result = (pattern, input) => {
+    let re;
+    try {
+        re = new RegExp(pattern, "u");
+    } catch (e) {
+        if (e instanceof SyntaxError) return "syntax";
+        throw e;
+    }
+    return re.test(input);
+};
+
+const cases = [];
+for (const [supported, pattern, inputs] of groups) {
+    for (const input of inputs) {
+        const node = node_result(pattern, input);
+        const expect = !supported || node === "syntax" ? "unknown" : node ? "match" : "no_match";
+        cases.push({ pattern, input, node, expect });
+    }
+}
+
+const path = fileURLToPath(new URL("cases.json", import.meta.url));
+const rows = cases.map((c) => "    " + JSON.stringify(c));
+writeFileSync(path, `{\n  "node": ${JSON.stringify(process.version)},\n  "cases": [\n${rows.join(",\n")}\n  ]\n}\n`);
+console.log(`${cases.length} cases, node ${process.version}`);
