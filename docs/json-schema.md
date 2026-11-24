@@ -46,6 +46,14 @@ In 3.0, `nullable: true` extends only an explicit `type` in the same schema. An 
 
 A string can have `minLength` and `maxLength`. The CLI gives them as `yyjson::min_length` and `yyjson::max_length`, which count Unicode code points. The read and the validated write check both bounds. Each bound must be an integer from 0 to 4294967295. If `maxLength` is less than `minLength`, generation stops. Generation also stops if no value of an `enum` satisfies the bounds. A string default outside the bounds gives `schema-quality`. The bounds apply to a property, an array element and a map value.
 
+A string can have `pattern`. The CLI gives it as `yyjson::pattern`, and the read and the validated write check it with the [pattern matcher](validation.md#pattern-matcher) of the program. Thus the program must specialize `yyjson::pattern_matcher<>` before the first read of a type with a pattern. Otherwise the compilation stops with a static assertion. The pattern applies to a property, an array element and a map value. Generation stops for a pattern that is not a string or that holds a NUL character. It also stops for `enum` with `pattern`.
+
+The CLI checks a string default against the pattern with its own matcher. This matcher follows ECMA-262 with the `u` flag in each input format, so it matches code points. A default that does not match gives `schema-quality`. The matcher does not handle lookaround, named groups, backreferences, `\p` and modifier groups. It also stops above 10000 states, 100 nested groups or 1000000 steps of the match. If it cannot decide and the default satisfies the other constraints, generation stops. Then remove the default or use `--no-pattern`. The matcher of the program can follow another dialect, and then the read can disagree with the CLI about a default. For example, `std::regex` matches the bytes of UTF-8, so `^.$` does not match `"é"`.
+
+With `--no-pattern`, the CLI drops each pattern. It reports `accepts-invalid` for the read and `output-unchecked` for the write at each pattern. The program then needs no matcher. The other constraints alone decide whether a default is valid. A default that the matcher of the CLI rejects still gives `schema-quality`. Generation stops if an alternative of `oneOf` has a pattern below it, and no `required` key separates that alternative from another one. A key separates two alternatives as in the integer check above. Without the pattern, a value can match both alternatives, and the read then rejects it. The check does not look at the strings that a pattern accepts, so it can stop for a pattern that separates nothing.
+
+The CLI writes each pattern, title and description as one string literal. MSVC stops with error C2026 for a string literal longer than 16380 single-byte characters.
+
 An array with one `items` schema becomes `std::vector<E>`, where `E` is the element type. This rule applies to OpenAPI, JSON Schema 2020-12 and [draft-07](#draft-07-input) input. The element can be a scalar, an inline object, a `$ref` or another array. An inline object element becomes a struct, such as `Root_tags_item` for the elements of the property `tags` of `Root`. The CLI puts the constraints of a scalar element in `yyjson::items`. Use `minItems` and `maxItems` to constrain the length on read and validated write. Each bound must be an integer from 0 to 4294967295. Both models distinguish an absent array from `[]`. A nullable array or a nullable element uses `yyjson::nullable`.
 
 An element or map value `$ref` to an object that the CLI is still generating becomes `yyjson::indirect<T>`. An empty array or an empty map ends the recursion, so a required field of either kind can refer back to its own object. A recursive element or value reference to another kind of type stops generation.
@@ -96,7 +104,7 @@ For JSON Schema input, the CLI defaults to 2020-12. To select draft-07, declare 
 cpp-yyjson-codegen metadata.json --root-name Metadata --model=write -o metadata.hpp
 ```
 
-In draft-07, the root must have `type: object`. Scalar properties can have a single type: `string`, `integer`, `boolean` or `null`. The CLI accepts `required`, `additionalProperties`, titles, descriptions and scalar defaults. It supports signed 64-bit integer bounds, string length bounds and string enums within the same limits as its 2020-12 input.
+In draft-07, the root must have `type: object`. Scalar properties can have a single type: `string`, `integer`, `boolean` or `null`. The CLI accepts `required`, `additionalProperties`, titles, descriptions and scalar defaults. It supports signed 64-bit integer bounds, string length bounds, string patterns and string enums within the same limits as its 2020-12 input.
 
 An array property follows the [array rules of the OpenAPI section](#generating-types-from-openapi). The `items` schema can have one of the types above, `object` or `array`, or a `$ref` to a definition. The CLI copies a referenced scalar, array or map definition into the element settings. Thus it drops the title, description, examples and default of a scalar definition, and the title and description of an array or map definition. It reports `metadata-loss` at each of them. An element that refers back to an array or an object that contains it stops generation.
 
@@ -153,6 +161,7 @@ The function adds the header and its include directory to `example`. Use `#inclu
 | `NAMESPACE ns`, `ROOT_NAME name` | `--namespace ns`, `--root-name name` |
 | `RESOURCES uri file [uri file ...]` | One `--resource URI FILE` per draft-07 resource. Relative file paths start in the current source directory. |
 | `CPP26`, `FORMATS assertion` | `--cpp26`, `--formats=assertion` |
+| `NO_PATTERN` | `--no-pattern` |
 | `MAP std::unordered_map` | `--map=std::unordered_map`. `std::flat_map` needs C++23. |
 | `WARNINGS_AS_ERRORS` | `--warnings-as-errors` |
 | `WARNINGS_AS_ERRORS metadata-loss rejects-valid` | `--warnings-as-errors=metadata-loss,rejects-valid` |

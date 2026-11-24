@@ -33,7 +33,39 @@ def validator(schema, assert_formats=False, cls=Draft202012Validator, registry=R
     return cls(schema, registry=registry, format_checker=cls.FORMAT_CHECKER if assert_formats else None)
 
 
+def strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for item in value:
+            yield from strings(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield key
+            yield from strings(item)
+
+
+def nodes(value):
+    if isinstance(value, (list, dict)):
+        yield value
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from nodes(item)
+
+
+def check_printable(case):
+    """Keep a case with a pattern to the strings on which Python's re and ECMA-262 agree, as far as the oracle uses."""
+    found = [node for node in nodes([case.document, case.oracle]) if isinstance(node, dict)]
+    if not any(isinstance(node.get("pattern"), str) for node in found):
+        return
+    texts = [data for data, *_ in case.samples] + [out for _, out, *_ in case.writes if out is not REJECT]
+    texts += [node["default"] for node in found if "default" in node]
+    for text in strings(texts):
+        if any(not " " <= c <= "~" for c in text):
+            raise ValueError(f"{case.name}: a case with a pattern holds a string outside printable ASCII: {text!r}")
+
+
 def source_checks(case):
+    check_printable(case)
     dialect = case.oracle.get("$schema", DIALECT)
     cls = {DIALECT: Draft202012Validator, DRAFT7: Draft7Validator, DRAFT7 + "#": Draft7Validator}[dialect]
     registry = Registry()
@@ -246,6 +278,8 @@ def run_case(args, case, model, directory):
     cli += map_options
     if case.assert_formats:
         cli.append("--formats=assertion")
+    if case.no_pattern:
+        cli.append("--no-pattern")
     for uri, (name, resource) in case.resources.items():
         resource_data = dump(resource).encode()
         (directory / name).write_bytes(resource_data)

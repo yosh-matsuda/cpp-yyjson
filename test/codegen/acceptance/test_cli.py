@@ -53,7 +53,6 @@ class GeneratorCLI(unittest.TestCase):
             (obj({"node": {"$ref": "other.json"}}), "/properties/node/$ref"),
             (obj({"node": {"$ref": "#"}}, "node"), "/properties/node/$ref"),
             (obj({"a/b": {"type": "integer", "minimum": 2**63}}), "/properties/a~1b/minimum"),
-            (obj({"n": {"type": "string", "pattern": "x"}}), "/properties/n/pattern"),
         ]:
             with self.subTest(pointer=pointer):
                 result = self.invoke(schema)
@@ -422,7 +421,6 @@ class GeneratorCLI(unittest.TestCase):
             ({"type": "array", "items": [string]}, "/items"), ({"type": "array", "items": True}, "/items"),
             ({"type": "array"}, "/items"), ({"type": "array", "items": {"type": "number"}}, "/items/type"),
             ({"type": "array", "items": {}}, "/items"), ({"type": "array", "items": {"anyOf": [string]}}, "/items"),
-            ({"type": "array", "items": {**string, "pattern": "a"}}, "/items/pattern"),
             ({"type": "array", "items": string, "default": []}, "/default"),
             ({"type": "array", "items": string, "enum": [["a"]]}, "/enum"),
             ({"type": "array", "items": string, "uniqueItems": True}, "/uniqueItems"),
@@ -517,6 +515,123 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertTrue(has_diagnostic(result.stderr, "<stdin>", base + "/properties/s/default",
                                                "schema-quality", "schema"))
 
+    def test_string_pattern_boundaries(self):
+        string = {"type": "string"}
+        unknown = "cannot check the default against this pattern"
+        for schema, pointer, message in [
+            ({**string, "pattern": 1}, "/pattern", "expected a regular expression"),
+            ({**string, "pattern": "a\u0000b"}, "/pattern", "a pattern cannot hold a NUL character"),
+            ({**string, "enum": ["a"], "pattern": "a"}, "/enum", "enum with pattern is not supported"),
+            ({"type": "integer", "pattern": "a"}, "/pattern", "unsupported keyword"),
+            ({**string, "pattern": "(?=a)", "default": "a"}, "/pattern", unknown),
+            ({"type": "array", "items": {**string, "pattern": "(?=a)", "default": "a"}}, "/items/pattern", unknown),
+            (dictionary({**string, "pattern": "(?=a)", "default": "a"}), "/additionalProperties/pattern", unknown),
+        ]:
+            for language, document, options, base in self.languages(lambda _: {"x": schema}, lambda _: {}):
+                with self.subTest(schema=schema, language=language):
+                    result = self.invoke(document, *options)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn("<stdin>#" + base + "/properties/x" + pointer + ": " + message, result.stderr)
+                    self.assertEqual(result.stdout, "")
+        # An unknown match changes nothing that the generator decides, so it stops nothing.
+        for prop, quality in [
+            ({**string, "pattern": "(?=a)"}, False),
+            ({**string, "pattern": "(?=a)", "minLength": 2, "default": "a"}, True),
+            ({**string, "pattern": "(?=a)", "format": "ipv4", "default": "a"}, True),
+            ({"type": ["string", "null"], "pattern": "(?=a)", "default": None}, False),
+        ]:
+            with self.subTest(accepted=prop):
+                result = self.invoke(obj({"x": prop}), "--formats=assertion")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(r'::yyjson::pattern("(\077=a)")', result.stdout)
+                self.assertEqual(has_diagnostic(result.stderr, "<stdin>", "/properties/x/default", "schema-quality",
+                                                "schema"), quality)
+        for language, document, options, base in self.languages(
+                lambda _: {"a": {"type": "array", "items": {**string, "pattern": "^a"}},
+                           "m": dictionary({**string, "pattern": "^m"}),
+                           "q": {**string, "pattern": '"\\d?', "default": '"0'}}, lambda _: {}):
+            with self.subTest(accepted=language):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("::yyjson::items(::yyjson::pattern(\"^a\"))", result.stdout)
+                self.assertIn("::yyjson::additional_properties(::yyjson::pattern(\"^m\"))", result.stdout)
+                self.assertIn(r'::yyjson::pattern("\042\134d\077")', result.stdout)
+                self.assertNotIn("schema-quality", result.stderr)
+
+    def test_no_pattern(self):
+        string = {"type": "string"}
+        usage = subprocess.run([self.exe, "--help"], capture_output=True, text=True, timeout=30)
+        self.assertIn("  --no-pattern ", usage.stdout)
+        stop = "--no-pattern removes a pattern that can tell alternatives 0 and 1 apart"
+
+        def alternative(regex, kind=None):
+            properties = {"s": {**string, "pattern": regex}}
+            if kind is not None:
+                properties["kind"] = {**string, "enum": [kind]}
+            return obj(properties, *properties)
+        for schema, pointer in [
+            ({"oneOf": [alternative("^a"), alternative("b$")]}, "/oneOf/0/properties/s/pattern"),
+            ({"oneOf": [obj({"s": string}, "s"), alternative("^a")]}, "/oneOf/1/properties/s/pattern"),
+            ({"$defs": {"P": alternative("^a")}, "oneOf": [{"$ref": "#/$defs/P"}, obj({"s": string}, "s")]},
+             "/$defs/P/properties/s/pattern"),
+            (openapi("3.1.1", {"P": {"oneOf": [alternative("^a"), obj({"t": string}, "t")]},
+                               "Root": {"oneOf": [obj({"u": {"$ref": "#/components/schemas/P"}}, "u"),
+                                                  obj({"u": obj({"s": string}, "s")}, "u")]}}),
+             "/components/schemas/P/oneOf/0/properties/s/pattern"),
+            ({"oneOf": [obj({"s": {"type": "array", "items": {**string, "pattern": "^a"}}}, "s"),
+                        obj({"s": {"type": "array", "items": string}}, "s")]}, "/oneOf/0/properties/s/items/pattern"),
+        ]:
+            with self.subTest(schema=schema):
+                options = ["--input=openapi"] if "openapi" in schema else []
+                self.assertEqual(self.invoke(schema, *options).returncode, 0)
+                result = self.invoke(schema, *options, "--no-pattern")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + pointer + ": " + stop, result.stderr)
+                self.assertEqual(result.stdout, "")
+        separated = {"oneOf": [alternative("^a", "x"), alternative("^b", "y")]}
+        result = self.invoke(separated, "--no-pattern")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("::yyjson::pattern", result.stdout)
+        for operation, category in (("read", "accepts-invalid"), ("write", "output-unchecked")):
+            self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/oneOf/1/properties/s/pattern", category,
+                                           operation))
+        # Without a pattern, an unknown match decides nothing, and only a known violation is a schema-quality.
+        for prop, quality in [
+            ({**string, "pattern": "^a{10001}$", "default": "b"}, False),
+            ({**string, "pattern": "^a{10001}$", "minLength": 2, "default": "b"}, True),
+            ({**string, "pattern": "(?=a)", "default": "b"}, False),
+            ({**string, "pattern": "^a", "default": "b"}, True),
+        ]:
+            with self.subTest(dropped=prop):
+                result = self.invoke(obj({"x": prop}), "--no-pattern")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("::yyjson::pattern", result.stdout)
+                self.assertEqual(has_diagnostic(result.stderr, "<stdin>", "/properties/x/default", "schema-quality",
+                                                "schema"), quality)
+                self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/properties/x/pattern", "accepts-invalid",
+                                               "read"))
+        result = self.invoke(obj({"x": {"type": "array", "items": {**string, "pattern": "^a", "default": "b"}}}),
+                             "--no-pattern")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/properties/x/items/default", "schema-quality",
+                                       "schema"))
+        result = self.invoke(obj({"x": {**string, "pattern": "^a{10001}$", "default": "b"}}))
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/properties/x/pattern: cannot check the default against this pattern", result.stderr)
+
+    def test_external_scalar_pattern(self):
+        with self.temporary_directory() as directory:
+            work = Path(directory).resolve()
+            (work / "leaf.json").write_text(json.dumps(
+                {"$defs": {"Code": {"type": "string", "pattern": "^[A-Z]+$", "default": "ab"}}}))
+            ref = {"$ref": "leaf.json#/$defs/Code"}
+            (work / "root.json").write_text(json.dumps({"$schema": DIALECT, **obj({"a": ref, "b": ref}, "a")}))
+            result = subprocess.run([self.exe, "root.json"], cwd=work, text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("::yyjson::pattern(\"^[A-Z]+$\")", result.stdout)
+            self.assertTrue(has_diagnostic(result.stderr, str(work / "leaf.json"), "/$defs/Code/default",
+                                           "schema-quality", "schema"))
+
     def test_draft7_array_elements_follow_draft7_rules(self):
         for items, options, message in [
             ({"type": ["string", "null"]}, [], "/items/type: expected one draft-07 type name"),
@@ -609,7 +724,6 @@ class GeneratorCLI(unittest.TestCase):
             (dictionary({"not": string}), "/additionalProperties", ""),
             (dictionary({"anyOf": [string]}), "/additionalProperties", ""),
             (dictionary({"type": "number"}), "/additionalProperties/type", ""),
-            (dictionary({**string, "pattern": "a"}), "/additionalProperties/pattern", ""),
             (dictionary(string, default={}), "/default", "object defaults are not supported"),
             (dictionary(default={}), "/default", "object defaults are not supported"),
             (dictionary(string, minProperties=1), "/minProperties", ""),
@@ -1115,9 +1229,12 @@ class GeneratorCLI(unittest.TestCase):
     def test_unused_definitions(self):
         valid = self.invoke({**obj({}), "$defs": {"Unused": False, "UnusedArray": {"type": "array"},
                                                   "UnusedRef": {"$ref": "no-file.json"},
-                                                  "UnusedItems": {"type": "array", "items": False}}})
+                                                  "UnusedItems": {"type": "array", "items": False},
+                                                  "UnusedPattern": {"type": "string", "pattern": "(?<=a)"}}})
         self.assertEqual(valid.returncode, 0, valid.stderr)
         for bad, pointer in [({"type": "integer", "minimum": "1"}, "/minimum"),
+                             ({"type": "string", "pattern": 1}, "/pattern"),
+                             ({"type": "string", "pattern": "a\0b"}, "/pattern"),
                              ({"type": "array", "minItems": "1"}, "/minItems"),
                              ({"type": "array", "maxItems": -1}, "/maxItems"),
                              ({"type": "array", "items": 42}, "/items"), ({"type": "array", "items": []}, "/items"),

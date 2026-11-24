@@ -1078,6 +1078,7 @@ yyjson::read<Product>(R"({"code":"abc"})");
 *   An exception from the constructor, such as `std::regex_error`, goes out of the read.
 *   The specialization is one for the whole program. Each translation unit that reads a pattern must see the same specialization.
 *   The dialect of the patterns is that of the engine. JSON Schema names ECMA-262.
+*   `std::regex` in the example matches the bytes of UTF-8. Thus `.` matches one byte of a character outside ASCII. ECMA-262 with the `u` flag matches the whole character. `std::regex` also rejects some syntax of later editions of ECMA-262, such as named groups and lookbehind. Its constructor then throws `std::regex_error`.
 
 ### Formats
 

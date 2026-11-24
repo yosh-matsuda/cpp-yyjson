@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 #include "draft7.hpp"
+#include "ecma_regex.hpp"
 
 namespace cpp_yyjson_codegen
 {
@@ -31,6 +32,7 @@ namespace cpp_yyjson_codegen
         bool writing = false;
         bool cpp26 = false;
         bool assert_formats = false;
+        bool no_pattern = false;
         bool openapi = false;
         detail::resource_files resources;
     };
@@ -393,12 +395,12 @@ namespace cpp_yyjson_codegen
                     return f;
                 }
                 std::optional<std::string> init;
-                bool valid = true;
-                value_type(s, hint, false, depth, f, init, valid);
+                bool valid = true, flawed = false;
+                value_type(s, hint, false, depth, f, init, valid, flawed);
                 const auto* d = s.get("default");
                 if (default_member_init && init) *default_member_init = f.type + "{" + *init + "}";
                 set_presence(f, s, required, keep_presence, init, valid);
-                if (d && !valid)
+                if (d && (!valid || flawed))
                     warn(s.at("default"), "schema-quality", "schema", "the default does not satisfy its constraints");
                 if (d && (required || !init || !valid || opts.writing || keep_presence))
                     for (const auto op : {"schema-read", "schema-write"})
@@ -417,11 +419,11 @@ namespace cpp_yyjson_codegen
                     return f;
                 }
                 std::optional<std::string> init;
-                bool valid = true;
-                value_type(s, hint, true, depth, f, init, valid);
+                bool valid = true, flawed = false;
+                value_type(s, hint, true, depth, f, init, valid, flawed);
                 if (s.get("default"))
                 {
-                    if (!valid)
+                    if (!valid || flawed)
                         warn(s.at("default"), "schema-quality", "schema",
                              "the default does not satisfy its constraints");
                     lost(s, "default");
@@ -429,9 +431,10 @@ namespace cpp_yyjson_codegen
                 return f;
             }
 
-            // Sets the type and the value settings of f. An element loses its metadata instead.
+            // Sets the type and the value settings of f. An element loses its metadata instead. valid tells whether
+            // the default satisfies the settings of f, and flawed tells whether it breaks a pattern that f drops.
             void value_type(const object& s, const std::string& hint, bool element, unsigned depth, field& f,
-                            std::optional<std::string>& init, bool& valid)
+                            std::optional<std::string>& init, bool& valid, bool& flawed)
             {
                 const auto* type = s.get("type");
                 if (!type) throw schema_error(s.path, "expected a property with a type");
@@ -543,7 +546,7 @@ namespace cpp_yyjson_codegen
                         if (kind == "string")
                         {
                             s.allow({"type", "default", "title", "description", "format", "enum", "examples",
-                                     "minLength", "maxLength"});
+                                     "minLength", "maxLength", "pattern"});
                             if (const auto* examples = s.get("examples"))
                             {
                                 if (language == dialect::openapi30)
@@ -598,6 +601,7 @@ namespace cpp_yyjson_codegen
                                                                                         : "::yyjson::format(") +
                                                         literal(*text) + ")");
                             }
+                            if (s.get("pattern")) pattern_of(s, f, d, valid, flawed);
                         }
                         else if (kind == "boolean")
                         {
@@ -652,6 +656,35 @@ namespace cpp_yyjson_codegen
                     f.annotations.push_back("::yyjson::enum_(" + join(values) + ")");
                     valid &= !d || contains_default;
                 }
+            }
+
+            // The generator checks a default with its own matcher, and the program gives the matcher of a read.
+            void pattern_of(const object& s, field& f, const value* d, bool& valid, bool& flawed)
+            {
+                const auto text = s.get("pattern")->as_string();
+                if (!text) throw schema_error(s.at("pattern"), "expected a regular expression");
+                if (text->find('\0') != text->npos)
+                    throw schema_error(s.at("pattern"), "a pattern cannot hold a NUL character");
+                if (s.get("enum")) throw schema_error(s.at("enum"), "enum with pattern is not supported");
+                if (opts.no_pattern)
+                {
+                    warn(s.at("pattern"), "accepts-invalid", "read", "--no-pattern drops this pattern");
+                    warn(s.at("pattern"), "output-unchecked", "write", "--no-pattern drops this pattern");
+                }
+                else
+                    f.annotations.push_back("::yyjson::pattern(" + literal(*text) + ")");
+                if (!d || !d->is_string()) return;
+                const auto found = ecma::search(*text, *d->as_string());
+                if (found == ecma::result::no_match)
+                {
+                    if (opts.no_pattern)
+                        flawed = true;
+                    else
+                        valid = false;
+                }
+                // An unknown match decides nothing when the field drops the pattern or the default already fails.
+                if (found == ecma::result::unknown && !opts.no_pattern && valid)
+                    throw schema_error(s.at("pattern"), "cannot check the default against this pattern");
             }
 
             // Checks the keys of an array and adds its own settings; the caller converts the returned items.
@@ -958,6 +991,25 @@ namespace cpp_yyjson_codegen
                 });
             }
 
+            // A read without the pattern can match two alternatives that the source tells apart by the pattern.
+            void check_dropped_patterns(const std::vector<const object*>& alts)
+            {
+                const auto has_pattern = [](const object& t) { return t.get("pattern") != nullptr; };
+                for (std::size_t i = 0; i < alts.size(); ++i)
+                    for (std::size_t j = i + 1; j < alts.size(); ++j)
+                    {
+                        if (separated(*alts[i], *alts[j])) continue;
+                        for (const auto* alt : {alts[i], alts[j]})
+                        {
+                            std::set<location> seen;
+                            if (const auto at = find(*alt, has_pattern, seen))
+                                throw schema_error(*at + "/pattern",
+                                                   "--no-pattern removes a pattern that can tell alternatives " +
+                                                       std::to_string(i) + " and " + std::to_string(j) + " apart");
+                        }
+                    }
+            }
+
             // A oneOf finds one match where the source finds two when one alternative reads an integer outside
             // std::int64_t as invalid and another one keeps it in a yyjson::value. docs/json-schema.md explains it.
             void check_unions()
@@ -966,6 +1018,7 @@ namespace cpp_yyjson_codegen
                 {
                     std::vector<const object*> alts;
                     for (const auto& alt : sources_of_alts) alts.push_back(&follow(alt));
+                    if (opts.no_pattern) check_dropped_patterns(alts);
                     [&] {
                         for (std::size_t i = 0; i < alts.size(); ++i)
                             for (std::size_t j = 0; j < alts.size(); ++j)
@@ -1277,6 +1330,13 @@ namespace cpp_yyjson_codegen
                              key == "$ref")
                     {
                         if (!val.is_string()) throw schema_error(path, "expected a string");
+                    }
+                    else if (key == "pattern")
+                    {
+                        const auto text = val.as_string();
+                        if (!text) throw schema_error(path, "expected a regular expression");
+                        if (text->find('\0') != text->npos)
+                            throw schema_error(path, "a pattern cannot hold a NUL character");
                     }
                     else if (key == "required")
                         string_list(val, path, [](auto) { return true; });

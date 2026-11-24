@@ -16,6 +16,7 @@ namespace
         "  --root-name <name>       Set the root type name\n"
         "  --cpp26                  Use C++26 annotations on declarations\n"
         "  --formats=assertion      Check built-in string formats when reading and validating\n"
+        "  --no-pattern             Drop pattern; the program needs no regular expression matcher\n"
         "  --resource URI FILE      Register a local draft-07 resource (repeatable)\n"
         "  --warnings-as-errors[=class,...]\n"
         "                           Fail generation on the selected warnings\n"
@@ -77,6 +78,8 @@ int main(int argc, char** argv)
             opts.cpp26 = true;
         else if (arg == "--formats=assertion")
             opts.assert_formats = true;
+        else if (arg == "--no-pattern")
+            opts.no_pattern = true;
         else if (arg == "--warnings-as-errors")
             promote_all = true;
         else if (arg.starts_with("--warnings-as-errors="))

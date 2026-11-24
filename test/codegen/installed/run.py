@@ -156,6 +156,15 @@ def exercise(work, prefix, generator, visibility=None):
     command(exe, '{"n":1}', expected=2)
     command(exe, '{"n":2}')
 
+    # The consumer gives no pattern_matcher, so only NO_PATTERN lets it compile.
+    write(root, {"type": "object", "required": ["s"], "properties": {"s": {"type": "string", "pattern": "^a"}}})
+    configure("ROOT_NAME;Root")
+    assert "yyjson::pattern needs a regular expression engine" in compile(expected=None)
+    configure("ROOT_NAME;Root;NO_PATTERN")
+    parity(compile(), ("--root-name", "Root", "--no-pattern"))
+    assert "::yyjson::pattern" not in header.read_text(encoding="utf-8")
+    assert json.loads(command(exe, '{"s":"b"}')) == {"s": "b"}
+
     count_uri = "https://example.test/Count"
     limits_uri = "https://example.test/Limits"
     count, limits = shared / "count resource.json", shared / "limits resource.json"

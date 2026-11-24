@@ -2,6 +2,7 @@
 
 #include <cpp_yyjson_schema.hpp>
 #include <iostream>
+#include <regex>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -9,6 +10,14 @@
 #ifndef ACCEPTANCE_MAP
 #define ACCEPTANCE_MAP std::map
 #endif
+
+template <>
+struct yyjson::pattern_matcher<>
+{
+    std::regex regex;
+    explicit pattern_matcher(std::string_view pattern) : regex(pattern.begin(), pattern.end()) {}
+    bool operator()(std::string_view s) const { return std::regex_search(s.begin(), s.end(), regex); }
+};
 
 using T = acceptance::Root;
 
@@ -95,9 +104,23 @@ int main(int argc, char** argv)
             std::cout << yyjson::write(std::tuple{v.brief, v.ip, v.word, v.fit, v.none, v.edge, v.wide});
         }
 #endif
-#ifdef DRAFT7_STRINGS
+#if defined(DRAFT7_STRINGS) || defined(DRAFT7_PATTERNS)
         else if (op == "field")
             std::cout << yyjson::write(yyjson::read<T>(arg).code);
+#endif
+#ifdef STRING_PATTERN_DEFAULTS
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tuple{v.fit, v.miss, v.both, v.ip, v.near, v.none});
+        }
+#endif
+#ifdef STRING_NO_PATTERN
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tuple{v.miss, v.fit});
+        }
 #endif
 #if defined(OBJECT_REF) || defined(TSD) || defined(TYPEWIZ)
         else if (op == "field")
@@ -513,6 +536,57 @@ int main(int argc, char** argv)
             if (arg == "two") value.emplace<0>().s = "ab";
             if (arg == "three") value.emplace<1>().s = "abc";
             if (arg == "first-three") value.emplace<0>().s = "abc";
+#elif defined(STRING_PATTERNS)
+            static_assert(std::is_same_v<decltype(T::code), std::string>);
+            static_assert(std::is_same_v<decltype(T::note), std::optional<yyjson::nullable<std::string> > >);
+            static_assert(std::is_same_v<member_t<decltype(T::labels)>, ACCEPTANCE_MAP<std::string, std::string> >);
+            if (!arg.empty()) value.code = "AB";
+            if (arg == "lower") value.code = "ab";
+            if (arg == "note") value.note.emplace("nope");
+            if (arg == "note-bad") value.note.emplace("bad");
+            if (arg == "note-null") value.note.emplace();
+            if (arg == "tag") value.tags = std::vector<std::string>{"a"};
+            if (arg == "tag-bad") value.tags = std::vector<std::string>{"B"};
+            if (arg == "label") value.labels = ACCEPTANCE_MAP<std::string, std::string>{{"k", "7"}};
+            if (arg == "label-bad") value.labels = ACCEPTANCE_MAP<std::string, std::string>{{"k", "x"}};
+            if (arg == "quoted") value.quoted = R"("a\")";
+            if (arg == "quoted-bad") value.quoted = R"("a\b")";
+            if (arg == "brief") value.brief = "abc";
+            if (arg == "brief-bad") value.brief = "ac";
+#elif defined(STRING_PATTERN_DEFAULTS)
+            if (!arg.empty()) value.must = "1";
+            if (arg == "miss") value.miss = "XYZ";
+            if (arg == "miss-ok") value.miss = "abc";
+            if (arg == "ip") value.ip = "10.0.0.2";
+            if (arg == "none-null") value.none = yyjson::nullable<std::string>();
+            if (arg == "list") value.list = std::vector<std::string>{"Z"};
+#elif defined(OPENAPI_PATTERNS)
+            if (!arg.empty()) value.code = acceptance::Code{"AB"};
+            if (arg == "lower") value.code = acceptance::Code{"ab"};
+            if (arg == "alt") value.alt = acceptance::Code{"CD"};
+            if (arg == "alt-bad") value.alt = acceptance::Code{"c"};
+            if (arg == "note-bad") value.note.emplace("x");
+            if (arg == "list") value.list = std::vector<acceptance::Code>{acceptance::Code{"XY"}};
+            if (arg == "list-bad") value.list = std::vector<acceptance::Code>{acceptance::Code{"X"}};
+#elif defined(DRAFT7_PATTERNS)
+            if (arg == "code") value.code = "ab";
+            if (arg == "bad") value.code = "A";
+            if (arg == "list") value.list = std::vector<std::string>{"A"};
+            if (arg == "sibling") value.sibling = "y";
+#elif defined(PATTERN_ONEOF)
+            if (arg == "first") value.emplace<0>().s = "ac";
+            if (arg == "both") value.emplace<0>().s = "ab";
+            if (arg == "second") value.emplace<1>().s = "cb";
+            if (arg == "first-second") value.emplace<0>().s = "cb";
+#elif defined(STRING_NO_PATTERN)
+            if (!arg.empty()) value.code = "AB";
+            if (arg == "lower") value.code = "ab";
+            if (arg == "tag") value.tags = std::vector<std::string>{"A"};
+            if (arg == "miss") value.miss = "XYZ";
+            if (arg == "fit") value.fit = "abc";
+#elif defined(PATTERN_ONEOF_DROPPED)
+            if (arg == "x") value = yyjson::read<T>(R"({"kind":"x","v":"a"})");
+            if (arg == "x-b") value = yyjson::read<T>(R"({"kind":"x","v":"b"})");
 #endif
             write(value);
         }

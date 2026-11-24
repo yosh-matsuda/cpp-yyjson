@@ -217,6 +217,23 @@ class UnionOverlap:
                    for x, i in enumerate(alts) for y, j in enumerate(alts) if x != y)
 
 
+def without_patterns(schema):
+    """Remove the pattern of each subschema. A property named "pattern" stays."""
+    if not isinstance(schema, dict):
+        return schema
+    out = {key: value for key, value in schema.items() if key != "pattern" or not isinstance(value, str)}
+    for key in ("items", "additionalProperties"):
+        if key in out:
+            out[key] = without_patterns(out[key])
+    for key in ("properties", "$defs", "definitions"):
+        if isinstance(out.get(key), dict):
+            out[key] = {name: without_patterns(value) for name, value in out[key].items()}
+    for key in ("oneOf", "anyOf", "allOf"):
+        if isinstance(out.get(key), list):
+            out[key] = [without_patterns(value) for value in out[key]]
+    return out
+
+
 def compare_schema(case, generated, model, operation, validator):
     source = case.oracle
     root_path = "/components/schemas/Root" if "openapi" in case.document else ""
@@ -275,16 +292,23 @@ def compare_schema(case, generated, model, operation, validator):
                     if exclusive not in a:
                         warnings.add((path + "/type", "rejects-valid", "read"))
 
+        if case.no_pattern and isinstance(a.get("pattern"), str):
+            warnings.update({(path + "/pattern", "accepts-invalid", "read"),
+                             (path + "/pattern", "output-unchecked", "write")})
+            a.pop("pattern")
         if "default" in a:
             default_path = path + "/default"
-            valid = validator(left, case.assert_formats).is_valid(a["default"])
+            # The source decides the quality of a default. The model checks it without a pattern that it drops.
+            source_valid = validator(left, case.assert_formats).is_valid(a["default"])
+            kept = without_patterns(left) if case.no_pattern else left
+            valid = validator(kept, case.assert_formats).is_valid(a["default"])
             kinds = a.get("type")
             kinds = kinds if isinstance(kinds, list) else [kinds]
             value = a["default"]
             fits = validator({"type": kinds}).is_valid(value)
             if fits and "integer" in kinds and value is not None:
                 fits = -(2**63) <= value < 2**63
-            if not valid:
+            if not source_valid:
                 warnings.add((default_path, "schema-quality", "schema"))
             presence = default_path in case.presence_defaults
             if (presence or not fits) and not required and model != "write":

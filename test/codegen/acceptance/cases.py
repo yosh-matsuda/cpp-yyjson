@@ -21,6 +21,7 @@ class Case:
     source_bytes: bytes | None = None
     resources: dict = field(default_factory=dict)
     fields: list = field(default_factory=list)  # (JSON input, probe output) for the read model
+    no_pattern: bool = False
 
 
 REJECT = object()
@@ -160,6 +161,7 @@ def generator_cases():
     yield from array_cases()
     yield from map_cases()
     yield from string_cases()
+    yield from pattern_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -785,3 +787,137 @@ def string_cases():
                       probe="STRING_ONEOF",
                       writes=[("one", {"s": "a"}), ("two", REJECT), ("three", {"s": "abc"}),
                               ("first-three", {"s": "abc"})])
+
+
+def pattern_cases():
+    # Python's re and ECMA-262 differ on line terminators, so run.py keeps the strings of these cases printable ASCII.
+    ok = {"code": "AB"}
+    schema = obj({
+        "code": {"type": "string", "pattern": "^[A-Z]{2,3}$"},
+        "note": {"type": ["string", "null"], "pattern": "^n"},
+        "tags": {"type": "array", "items": {"type": "string", "pattern": "^[a-z]+$"}},
+        "labels": dictionary({"type": "string", "pattern": "^[0-9]*$"}),
+        "quoted": {"type": "string", "pattern": '^"[^"\\\\]*\\\\?"$'},
+        "brief": {"type": "string", "minLength": 2, "pattern": "b"}}, "code")
+    yield schema_case("string-patterns", schema,
+                      [({}, False), (ok, True), ({"code": "ABC"}, True), ({"code": "A"}, False),
+                       ({"code": "ABCD"}, False), ({"code": "ab"}, False), ({"code": "xAB"}, False),
+                       ({"code": None}, False), ({**ok, "note": None}, True), ({**ok, "note": "nice"}, True),
+                       ({**ok, "note": "bad"}, False), ({**ok, "tags": ["a", "bc"]}, True),
+                       ({**ok, "tags": ["a", "B"]}, False), ({**ok, "tags": [""]}, False),
+                       ({**ok, "labels": {"k": "12"}}, True), ({**ok, "labels": {"k": ""}}, True),
+                       ({**ok, "labels": {"k": "1a"}}, False), ({**ok, "quoted": '"x"'}, True),
+                       ({**ok, "quoted": '"x\\"'}, True), ({**ok, "quoted": '"a\\b"'}, False),
+                       ({**ok, "quoted": '"x"y'}, False), ({**ok, "brief": "ab"}, True), ({**ok, "brief": "cab"}, True),
+                       ({**ok, "brief": "b"}, False), ({**ok, "brief": "ac"}, False)],
+                      probe="STRING_PATTERNS", preserve=True,
+                      writes=[("", REJECT), ("code", ok), ("lower", REJECT), ("note", {**ok, "note": "nope"}),
+                              ("note-bad", REJECT), ("note-null", {**ok, "note": None}), ("tag", {**ok, "tags": ["a"]}),
+                              ("tag-bad", REJECT), ("label", {**ok, "labels": {"k": "7"}}), ("label-bad", REJECT),
+                              ("quoted", {**ok, "quoted": '"a\\"'}), ("quoted-bad", REJECT),
+                              ("brief", {**ok, "brief": "abc"}), ("brief-bad", REJECT)])
+
+    # A default that the pattern rejects stays as the sentinel of an optional read field, as a length violation does.
+    # An element default never reaches the model, so the regenerated schema loses it either way.
+    schema = obj({
+        "must": {"type": "string", "pattern": "^[0-9]+$", "default": "x"},
+        "fit": {"type": "string", "pattern": "^[a-z]+$", "default": "abc"},
+        "miss": {"type": "string", "pattern": "^[a-z]+$", "default": "ABC"},
+        "both": {"type": "string", "minLength": 4, "pattern": "^[a-z]+$", "default": "AB"},
+        "ip": {"type": "string", "format": "ipv4", "pattern": "^192\\.", "default": "10.0.0.1"},
+        "near": {"type": "string", "format": "ipv4", "pattern": "^192\\.", "default": "192.0.2.1"},
+        "none": {"type": ["string", "null"], "pattern": "^n", "default": None},
+        "list": {"type": "array", "items": {"type": "string", "pattern": "^[a-z]$", "default": "Z"}},
+        "map": dictionary({"type": "string", "pattern": "^[a-z]$", "default": "y"})}, "must")
+    must = {"must": "1"}
+    yield schema_case("string-pattern-defaults", schema,
+                      [({}, False), (must, True), ({"must": "x"}, False), ({**must, "fit": "xyz"}, True),
+                       ({**must, "fit": "X"}, False), ({**must, "miss": "abc"}, True), ({**must, "miss": "ABC"}, False),
+                       ({**must, "both": "abcd"}, True), ({**must, "both": "abc"}, False),
+                       ({**must, "ip": "192.0.2.1"}, True), ({**must, "ip": "10.0.0.1"}, False),
+                       ({**must, "ip": "192.0.2"}, False), ({**must, "none": "no"}, True),
+                       ({**must, "none": "x"}, False), ({**must, "list": ["a"]}, True), ({**must, "list": ["Z"]}, False),
+                       ({**must, "map": {"k": "y"}}, True), ({**must, "map": {"k": "yy"}}, False)],
+                      probe="STRING_PATTERN_DEFAULTS", preserve=True, assert_formats=True,
+                      fields=[(must, ["abc", "ABC", "AB", "10.0.0.1", "192.0.2.1", None])],
+                      writes=[("", REJECT), ("must", must), ("miss", REJECT), ("miss-ok", {**must, "miss": "abc"}),
+                              ("ip", REJECT), ("none-null", {**must, "none": None}), ("list", REJECT)])
+
+    code = {"type": "string", "pattern": "^[A-Z]{2}$"}
+    for version in ("3.0.3", "3.1.1"):
+        note = {"type": "string", "nullable": True} if version == "3.0.3" else {"type": ["string", "null"]}
+        ref = {"$ref": "#/components/schemas/Code"}
+        source = obj({"code": ref, "alt": ref, "note": {**note, "pattern": "^n"},
+                      "list": {"type": "array", "items": ref}}, "code")
+        common = obj({"code": code, "alt": code, "note": {"type": ["string", "null"], "pattern": "^n"},
+                      "list": {"type": "array", "items": code}}, "code")
+        yield Case("openapi-string-patterns-" + version, openapi(version, {"Code": code, "Root": source}), common,
+                   [({}, False), (ok, True), ({"code": "ab"}, False), ({"code": "ABC"}, False),
+                    ({**ok, "alt": "CD"}, True), ({**ok, "alt": "c"}, False), ({**ok, "note": None}, True),
+                    ({**ok, "note": "no"}, True), ({**ok, "note": "x"}, False), ({**ok, "list": ["XY"]}, True),
+                    ({**ok, "list": ["X"]}, False)],
+                   probe="OPENAPI_PATTERNS", preserve=True,
+                   writes=[("", REJECT), ("code", ok), ("lower", REJECT), ("alt", {**ok, "alt": "CD"}),
+                           ("alt-bad", REJECT), ("note-bad", REJECT), ("list", {**ok, "list": ["XY"]}),
+                           ("list-bad", REJECT)])
+
+    # draft-07 ignores the siblings of $ref, so "sibling" takes no pattern.
+    schema = {"$schema": DRAFT7, "definitions": {
+        "Code": {"type": "string", "pattern": "^[a-z]+$", "default": "Q"}, "Word": {"type": "string"}},
+        **obj({"code": {"$ref": "#/definitions/Code"},
+               "list": {"type": "array", "items": {"$ref": "#/definitions/Code"}},
+               "sibling": {"$ref": "#/definitions/Word", "pattern": "^x"}})}
+    yield Case("draft7-string-patterns", schema, schema,
+               [({}, True), ({"code": "Q"}, False), ({"code": "ab"}, True), ({"list": ["ab"]}, True),
+                ({"list": ["A"]}, False), ({"sibling": "y"}, True), ({"sibling": 1}, False)],
+               probe="DRAFT7_PATTERNS", preserve=True, fields=[({}, "Q")],
+               writes=[("", {}), ("code", {"code": "ab"}), ("bad", REJECT), ("list", REJECT),
+                       ("sibling", {"sibling": "y"})])
+
+    # Both alternatives accept "ab", so oneOf rejects it. Only the second alternative reads {"s": "cb"}.
+    def alternative(regex):
+        return obj({"s": {"type": "string", "pattern": regex}}, "s")
+    yield schema_case("string-pattern-oneof", {"oneOf": [alternative("^a"), alternative("b$")]},
+                      [({"s": "ab"}, False), ({"s": "ac"}, True), ({"s": "cb"}, True), ({"s": "cc"}, False)],
+                      probe="PATTERN_ONEOF",
+                      writes=[("first", {"s": "ac"}), ("both", REJECT), ("second", {"s": "cb"}),
+                              ("first-second", {"s": "cb"})])
+
+    # Without the patterns, the model accepts what only a pattern rejects. A default that only the pattern rejects
+    # becomes an ordinary default.
+    def witness(pointer):
+        return (pointer + "/pattern", "accepts-invalid", "read")
+
+    def unchecked(pointer):
+        return (pointer + "/pattern", "output-unchecked", "write")
+    schema = obj({
+        "code": {"type": "string", "pattern": "^[A-Z]+$"},
+        "tags": {"type": "array", "items": {"type": "string", "pattern": "^[a-z]+$"}},
+        "labels": dictionary({"type": "string", "pattern": "^[0-9]+$"}),
+        "miss": {"type": "string", "pattern": "^[a-z]+$", "default": "ABC"},
+        "fit": {"type": "string", "maxLength": 2, "pattern": "^x", "default": "xyz"}}, "code")
+    yield schema_case("string-pattern-dropped", schema,
+                      [(ok, True), ({"code": "ab"}, False, witness("/properties/code")), ({"code": 1}, False),
+                       ({**ok, "tags": ["a"]}, True), ({**ok, "tags": ["A"]}, False, witness("/properties/tags/items")),
+                       ({**ok, "labels": {"k": "x"}}, False, witness("/properties/labels/additionalProperties")),
+                       ({**ok, "miss": "abc"}, True), ({**ok, "miss": "ABC"}, False, witness("/properties/miss")),
+                       ({**ok, "fit": "xy"}, True), ({**ok, "fit": "xyz"}, False),
+                       ({**ok, "fit": "ab"}, False, witness("/properties/fit"))],
+                      probe="STRING_NO_PATTERN", preserve=True, no_pattern=True,
+                      fields=[(ok, ["ABC", "xyz"])],
+                      writes=[("", {"code": ""}, unchecked("/properties/code")), ("code", ok),
+                              ("lower", {"code": "ab"}, unchecked("/properties/code")),
+                              ("tag", {**ok, "tags": ["A"]}, unchecked("/properties/tags/items")),
+                              ("miss", {**ok, "miss": "XYZ"}, unchecked("/properties/miss")), ("fit", REJECT)])
+
+    # The singleton enums still tell the alternatives apart, so the generator keeps the oneOf.
+    schema = {"oneOf": [obj({"kind": {"type": "string", "enum": [kind]}, "v": {"type": "string", "pattern": regex}},
+                            "kind", "v") for kind, regex in (("x", "^a"), ("y", "^b"))]}
+    yield schema_case("string-pattern-dropped-oneof", schema,
+                      [({"kind": "x", "v": "a1"}, True), ({"kind": "y", "v": "b"}, True),
+                       ({"kind": "x", "v": "b1"}, False, witness("/oneOf/0/properties/v")),
+                       ({"kind": "y", "v": "a"}, False, witness("/oneOf/1/properties/v")),
+                       ({"kind": "z", "v": "a"}, False)],
+                      probe="PATTERN_ONEOF_DROPPED", no_pattern=True,
+                      writes=[("x", {"kind": "x", "v": "a"}),
+                              ("x-b", {"kind": "x", "v": "b"}, unchecked("/oneOf/0/properties/v"))])

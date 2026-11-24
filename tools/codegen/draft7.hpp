@@ -176,7 +176,7 @@ namespace cpp_yyjson_codegen::detail
             const auto kind = type ? type->as_string() : std::nullopt;
             if (kind == "array" || kind == "object") return {std::move(field), current, definition, name};
             field.allow({"type", "title", "description", "default", "enum", "examples", "format", "minimum", "maximum",
-                         "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength"});
+                         "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "pattern"});
             if (kind != "string" && kind != "boolean" && kind != "integer" && kind != "null")
                 throw schema_error(type ? field.at("type") : field.path, "expected a scalar draft-07 property type");
             if (const auto* fmt = field.get("format"); assert_formats && fmt)
