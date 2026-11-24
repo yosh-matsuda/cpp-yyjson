@@ -88,6 +88,17 @@ int main(int argc, char** argv)
         else if (op == "field")
             std::cout << yyjson::write(yyjson::read<T>(arg).plain.value().at(0).c);
 #endif
+#ifdef STRING_DEFAULTS
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tuple{v.brief, v.ip, v.word, v.fit, v.none, v.edge, v.wide});
+        }
+#endif
+#ifdef DRAFT7_STRINGS
+        else if (op == "field")
+            std::cout << yyjson::write(yyjson::read<T>(arg).code);
+#endif
 #if defined(OBJECT_REF) || defined(TSD) || defined(TYPEWIZ)
         else if (op == "field")
         {
@@ -456,6 +467,52 @@ int main(int argc, char** argv)
             static_assert(
                 std::is_same_v<member_t<decltype(T::rows)>, std::vector<ACCEPTANCE_MAP<std::string, std::string> > >);
             if (arg == "x") value.tags = ACCEPTANCE_MAP<std::string, std::string>{{"a", "x"}};
+#elif defined(STRINGS)
+            static_assert(std::is_same_v<decltype(T::code), std::string>);
+            static_assert(std::is_same_v<decltype(T::note), std::optional<yyjson::nullable<std::string> > >);
+            static_assert(std::is_same_v<member_t<decltype(T::labels)>, ACCEPTANCE_MAP<std::string, std::string> >);
+            if (!arg.empty()) value.code = "ab";
+            if (arg == "abcd") value.code = "abcd";
+            if (arg == "kanji") value.code = "\u65e5\u672c\u8a9e";
+            if (arg == "emoji") value.code = "\U0001F600";
+            if (arg == "emoji2") value.code = "\U0001F600\U0001F600";
+            if (arg == "note-null") value.note.emplace();
+            if (arg == "note-long") value.note.emplace("xyz");
+            if (arg == "tag") value.tags = std::vector<std::string>{"a"};
+            if (arg == "tag-empty") value.tags = std::vector<std::string>{""};
+            if (arg == "label-long") value.labels = ACCEPTANCE_MAP<std::string, std::string>{{"k", "xy"}};
+            if (arg == "level-a") value.level = "a";
+            if (arg == "level-bb") value.level = "bb";
+            if (arg == "maybe-a") value.maybe.emplace("a");
+            if (arg == "maybe-null") value.maybe.emplace();
+            if (arg == "blank-x") value.blank = "x";
+#elif defined(STRING_DEFAULTS)
+            if (arg == "brief") value.brief = "y";
+            if (arg == "brief-ok") value.brief = "xy";
+            if (arg == "ip") value.ip = "192.0.2.11";
+            if (arg == "ip-ok") value.ip = "192.0.2.1";
+            if (arg == "none") value.none = yyjson::nullable<std::string>("x");
+            if (arg == "none-null") value.none = yyjson::nullable<std::string>();
+#elif defined(OPENAPI_STRINGS)
+            if (!arg.empty()) value.code = acceptance::Code{"ab"};
+            if (arg == "abcd") value.code = acceptance::Code{"abcd"};
+            if (arg == "note") value.note.emplace("abc");
+            if (arg == "list") value.list = std::vector<acceptance::Code>{acceptance::Code{"abc"}};
+            if (arg == "list-short") value.list = std::vector<acceptance::Code>{acceptance::Code{"a"}};
+#elif defined(STRING_ROOT)
+            if (arg == "a") value.value = "a";
+            if (arg == "abc") value.value = "abc";
+#elif defined(DRAFT7_STRINGS)
+            if (arg == "code") value.code = "xy";
+            if (arg == "short") value.code = "y";
+            if (arg == "plain") value.plain = "ab";
+            if (arg == "list") value.list = std::vector<std::string>{"a"};
+            if (arg == "sibling") value.sibling = "a";
+#elif defined(STRING_ONEOF)
+            if (arg == "one") value.emplace<0>().s = "a";
+            if (arg == "two") value.emplace<0>().s = "ab";
+            if (arg == "three") value.emplace<1>().s = "abc";
+            if (arg == "first-three") value.emplace<0>().s = "abc";
 #endif
             write(value);
         }

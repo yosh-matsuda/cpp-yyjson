@@ -448,6 +448,11 @@ namespace cpp_yyjson_codegen
                 }
 
                 const auto* d = s.get("default");
+                std::int64_t min_length = 0, max_length = std::numeric_limits<std::uint32_t>::max();
+                const auto fits_length = [&](std::string_view text) {
+                    const auto n = yyjson::detail::code_points(text);
+                    return std::cmp_less_equal(min_length, n) && std::cmp_less_equal(n, max_length);
+                };
                 if (kind == "object")
                 {
                     if (d) throw schema_error(s.at("default"), "object defaults are not supported");
@@ -537,7 +542,8 @@ namespace cpp_yyjson_codegen
                     {
                         if (kind == "string")
                         {
-                            s.allow({"type", "default", "title", "description", "format", "enum", "examples"});
+                            s.allow({"type", "default", "title", "description", "format", "enum", "examples",
+                                     "minLength", "maxLength"});
                             if (const auto* examples = s.get("examples"))
                             {
                                 if (language == dialect::openapi30)
@@ -563,6 +569,20 @@ namespace cpp_yyjson_codegen
                             f.type = "::std::string";
                             valid = !d || d->is_string();
                             if (d && d->is_string()) init = literal(*d->as_string(), "::std::string");
+                            for (const std::string_view key : {"minLength", "maxLength"})
+                                if (const auto* v = s.get(key))
+                                {
+                                    const auto n = integer(*v);
+                                    if (n.kind != parsed_integer::fits || !std::in_range<std::uint32_t>(n.number))
+                                        throw schema_error(s.at(key), "expected an integer from 0 to 4294967295");
+                                    (key == "minLength" ? min_length : max_length) = n.number;
+                                    if (max_length < min_length)
+                                        throw schema_error(s.at(key), "empty string length interval");
+                                    f.annotations.push_back(std::string("::yyjson::") +
+                                                            (key == "minLength" ? "min_length" : "max_length") + "(" +
+                                                            int_literal(n.number) + ")");
+                                }
+                            if (d && d->is_string()) valid &= fits_length(*d->as_string());
                             if (const auto* fmt = s.get("format"))
                             {
                                 const auto text = fmt->as_string();
@@ -572,7 +592,7 @@ namespace cpp_yyjson_codegen
                                     const auto index = yyjson::detail::builtin_format_index(*text);
                                     if (index == std::size(yyjson::detail::builtin_formats))
                                         throw schema_error(s.at("format"), "no built-in checker for this format");
-                                    if (init) valid = yyjson::detail::builtin_formats[index].second(*d->as_string());
+                                    if (init) valid &= yyjson::detail::builtin_formats[index].second(*d->as_string());
                                 }
                                 f.annotations.push_back(std::string(opts.assert_formats ? "::yyjson::format_assertion("
                                                                                         : "::yyjson::format(") +
@@ -613,7 +633,7 @@ namespace cpp_yyjson_codegen
                     if (s.get("format")) throw schema_error(s.at("enum"), "enum with format is not supported");
                     settings values;
                     std::set<std::string> seen;
-                    bool contains_default = false;
+                    bool contains_default = false, reachable = false;
                     for (const auto& item : *list)
                     {
                         if (item.is_null() && nullable)
@@ -623,9 +643,12 @@ namespace cpp_yyjson_codegen
                         else
                             throw schema_error(s.at("enum"), "expected strings or a null allowed by the type");
                         if (!seen.insert(values.back()).second) throw schema_error(s.at("enum"), "duplicate value");
+                        reachable |= item.is_null() || fits_length(*item.as_string());
                         contains_default |= d && ((d->is_null() && item.is_null()) ||
                                                   (d->is_string() && d->as_string() == item.as_string()));
                     }
+                    // The library rejects an enum_ without a value that the length bounds admit at compile time.
+                    if (!reachable) throw schema_error(s.at("enum"), "no enum value satisfies the length bounds");
                     f.annotations.push_back("::yyjson::enum_(" + join(values) + ")");
                     valid &= !d || contains_default;
                 }
@@ -1268,7 +1291,7 @@ namespace cpp_yyjson_codegen
                     }
                     else if (key == "additionalProperties" || key == "items")
                         child(val, path);
-                    else if (key == "minItems" || key == "maxItems")
+                    else if (key == "minItems" || key == "maxItems" || key == "minLength" || key == "maxLength")
                     {
                         const auto n = integer(val);
                         if (n.kind != parsed_integer::fits || !std::in_range<std::uint32_t>(n.number))

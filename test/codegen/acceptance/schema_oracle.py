@@ -263,7 +263,7 @@ def compare_schema(case, generated, model, operation, validator):
                 del node["dependentRequired"]
             if "dependentRequired" in node:
                 node["dependentRequired"] = {k: sorted(v) for k, v in node["dependentRequired"].items()}
-            for key in ("minItems", "maxItems"):
+            for key in ("minItems", "maxItems", "minLength", "maxLength"):
                 if isinstance(node.get(key), float) and node[key].is_integer():
                     node[key] = int(node[key])
 

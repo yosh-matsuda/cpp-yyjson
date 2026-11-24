@@ -159,6 +159,7 @@ def generator_cases():
     yield from draft7_object_cases()
     yield from array_cases()
     yield from map_cases()
+    yield from string_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -689,3 +690,98 @@ def draft7_object_cases():
                writes=[("", {"pa": {"x": ""}}), ("b", {"pa": {"x": ""}, "pb": {"x": 5}}),
                        ("y", {"pa": {"x": "", "y": True}}), ("thing", {"pa": {"x": ""}, "t2": {"z": "a"}})],
                probe="OBJECT_EXTERNAL", preserve=True, resources=resources)
+
+
+def string_cases():
+    # Python counts code points, as JSON Schema does. Write a supplementary character as "😀", not as a surrogate pair.
+    ok = {"code": "ab"}
+    schema = obj({
+        "code": {"type": "string", "minLength": 2, "maxLength": 3},
+        "note": {"type": ["string", "null"], "maxLength": 2},
+        "tags": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "labels": dictionary({"type": "string", "maxLength": 1}),
+        "level": {"type": "string", "enum": ["a", "bb", "ccc", "dddd"], "minLength": 2, "maxLength": 3},
+        "maybe": {"type": ["string", "null"], "enum": [None, "a"], "minLength": 2},
+        "blank": {"type": "string", "minLength": 0, "maxLength": 0}}, "code")
+    yield schema_case("string-lengths", schema,
+                      [({}, False), ({"code": ""}, False), ({"code": "a"}, False), (ok, True), ({"code": "abc"}, True),
+                       ({"code": "abcd"}, False), ({"code": "日本語"}, True), ({"code": "日本語x"}, False),
+                       ({"code": "😀"}, False), ({"code": "😀😀"}, True), ({"code": "e\u0301"}, True),
+                       ({"code": "a\u0000b"}, True), ({"code": "a\u0000bc"}, False), ({"code": None}, False),
+                       ({"code": 12}, False), ({**ok, "note": None}, True), ({**ok, "note": "xy"}, True),
+                       ({**ok, "note": "xyz"}, False), ({**ok, "tags": ["a", "😀"]}, True), ({**ok, "tags": [""]}, False),
+                       ({**ok, "labels": {"k": "x"}}, True), ({**ok, "labels": {"k": ""}}, True),
+                       ({**ok, "labels": {"k": "xy"}}, False), ({**ok, "level": "bb"}, True),
+                       ({**ok, "level": "ccc"}, True), ({**ok, "level": "a"}, False), ({**ok, "level": "dddd"}, False),
+                       ({**ok, "level": "ee"}, False), ({**ok, "maybe": None}, True), ({**ok, "maybe": "a"}, False),
+                       ({**ok, "blank": ""}, True), ({**ok, "blank": "x"}, False)],
+                      probe="STRINGS", preserve=True,
+                      writes=[("", REJECT), ("ab", ok), ("abcd", REJECT), ("kanji", {"code": "日本語"}),
+                              ("emoji", REJECT), ("emoji2", {"code": "😀😀"}), ("note-null", {**ok, "note": None}),
+                              ("note-long", REJECT), ("tag", {**ok, "tags": ["a"]}), ("tag-empty", REJECT),
+                              ("label-long", REJECT), ("level-a", REJECT), ("level-bb", {**ok, "level": "bb"}),
+                              ("maybe-a", REJECT), ("maybe-null", {**ok, "maybe": None}), ("blank-x", REJECT)])
+
+    # A default outside the bounds stays as the sentinel of an optional read field. Length and format both decide.
+    schema = obj({
+        "brief": {"type": "string", "minLength": 2, "default": "x"},
+        "ip": {"type": "string", "format": "ipv4", "maxLength": 9, "default": "192.0.2.10"},
+        "word": {"type": "string", "format": "ipv4", "maxLength": 20, "default": "bad"},
+        "fit": {"type": "string", "maxLength": 3, "default": "abc"},
+        "edge": {"type": "string", "minLength": 2, "default": "ab"},
+        "wide": {"type": "string", "maxLength": 3, "default": "日本語"},
+        "none": {"type": ["string", "null"], "minLength": 2, "default": None}})
+    yield schema_case("string-length-defaults", schema,
+                      [({}, True), ({"brief": "x"}, False), ({"brief": "xy"}, True), ({"ip": "192.0.2.10"}, False),
+                       ({"ip": "192.0.2.1"}, True), ({"ip": "bad"}, False), ({"word": "bad"}, False),
+                       ({"word": "192.0.2.1"}, True), ({"fit": "ab"}, True), ({"fit": "abcd"}, False),
+                       ({"none": "x"}, False), ({"none": "xy"}, True), ({"edge": "a"}, False),
+                       ({"wide": "日本語x"}, False), ({"wide": "日本"}, True)],
+                      probe="STRING_DEFAULTS", preserve=True, assert_formats=True,
+                      fields=[({}, ["x", "192.0.2.10", "bad", "abc", None, "ab", "日本語"])],
+                      writes=[("", {}), ("brief", REJECT), ("brief-ok", {"brief": "xy"}), ("ip", REJECT),
+                              ("ip-ok", {"ip": "192.0.2.1"}), ("none", REJECT), ("none-null", {"none": None})])
+
+    code = {"type": "string", "minLength": 2, "maxLength": 3}
+    common = obj({"code": code, "note": {"type": ["string", "null"], "maxLength": 2},
+                  "list": {"type": "array", "items": code}}, "code")
+    for version in ("3.0.3", "3.1.1"):
+        note = {"type": "string", "nullable": True} if version == "3.0.3" else {"type": ["string", "null"]}
+        source = obj({"code": {"$ref": "#/components/schemas/Code"}, "note": {**note, "maxLength": 2},
+                      "list": {"type": "array", "items": {"$ref": "#/components/schemas/Code"}}}, "code")
+        yield Case("openapi-string-lengths-" + version, openapi(version, {"Code": code, "Root": source}), common,
+                   [({}, False), (ok, True), ({"code": "a"}, False), ({"code": "abcd"}, False),
+                    ({**ok, "note": None}, True), ({**ok, "note": "abc"}, False), ({**ok, "list": ["abc"]}, True),
+                    ({**ok, "list": ["a"]}, False)],
+                   probe="OPENAPI_STRINGS", preserve=True,
+                   writes=[("", REJECT), ("ab", ok), ("abcd", REJECT), ("note", REJECT),
+                           ("list", {**ok, "list": ["abc"]}), ("list-short", REJECT)])
+        root = {"type": "string", "minLength": 1, "maxLength": 2}
+        yield Case("openapi-string-root-" + version, openapi(version, {"Root": root}), root,
+                   [("", False), ("a", True), ("ab", True), ("abc", False), (None, False)],
+                   probe="STRING_ROOT", preserve=True, writes=[("", REJECT), ("a", "a"), ("abc", REJECT)])
+
+    # draft-07 ignores the siblings of $ref, so "sibling" takes no length.
+    schema = {"$schema": DRAFT7, "definitions": {
+        "Code": {"type": "string", "minLength": 2, "maxLength": 3.0, "default": "x"}, "Word": {"type": "string"}},
+        **obj({"code": {"$ref": "#/definitions/Code"}, "plain": {"type": "string", "maxLength": 1},
+               "list": {"type": "array", "items": {"$ref": "#/definitions/Code"}},
+               "sibling": {"$ref": "#/definitions/Word", "minLength": 2}})}
+    yield Case("draft7-string-lengths", schema, schema,
+               [({}, True), ({"code": "x"}, False), ({"code": "xy"}, True), ({"code": "xyzw"}, False),
+                ({"plain": "a"}, True), ({"plain": "ab"}, False), ({"list": ["ab"]}, True), ({"list": ["a"]}, False),
+                ({"sibling": "a"}, True), ({"sibling": 1}, False)],
+               probe="DRAFT7_STRINGS", preserve=True, fields=[({}, "x")],
+               writes=[("", {}), ("code", {"code": "xy"}), ("short", REJECT), ("plain", REJECT), ("list", REJECT),
+                       ("sibling", {"sibling": "a"})])
+
+    # Both alternatives accept a string of length 2, so oneOf rejects it. The first alternative cannot hold "abc",
+    # but only the second one reads its JSON, so the validated write accepts it.
+    def alternative(low, high):
+        return obj({"s": {"type": "string", "minLength": low, "maxLength": high}}, "s")
+    yield schema_case("string-length-oneof", {"oneOf": [alternative(1, 2), alternative(2, 3)]},
+                      [({"s": ""}, False), ({"s": "a"}, True), ({"s": "ab"}, False), ({"s": "abc"}, True),
+                       ({"s": "abcd"}, False)],
+                      probe="STRING_ONEOF",
+                      writes=[("one", {"s": "a"}), ("two", REJECT), ("three", {"s": "abc"}),
+                              ("first-three", {"s": "abc"})])

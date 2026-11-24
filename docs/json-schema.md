@@ -44,6 +44,8 @@ The CLI looks for an integer without one of the bounds below a property of each 
 
 In 3.0, `nullable: true` extends only an explicit `type` in the same schema. An `enum` still applies to `null`. A 3.0 reference ignores siblings of `$ref`. In 3.1, the CLI rejects sibling constraints it cannot represent.
 
+A string can have `minLength` and `maxLength`. The CLI gives them as `yyjson::min_length` and `yyjson::max_length`, which count Unicode code points. The read and the validated write check both bounds. Each bound must be an integer from 0 to 4294967295. If `maxLength` is less than `minLength`, generation stops. Generation also stops if no value of an `enum` satisfies the bounds. A string default outside the bounds gives `schema-quality`. The bounds apply to a property, an array element and a map value.
+
 An array with one `items` schema becomes `std::vector<E>`, where `E` is the element type. This rule applies to OpenAPI, JSON Schema 2020-12 and [draft-07](#draft-07-input) input. The element can be a scalar, an inline object, a `$ref` or another array. An inline object element becomes a struct, such as `Root_tags_item` for the elements of the property `tags` of `Root`. The CLI puts the constraints of a scalar element in `yyjson::items`. Use `minItems` and `maxItems` to constrain the length on read and validated write. Each bound must be an integer from 0 to 4294967295. Both models distinguish an absent array from `[]`. A nullable array or a nullable element uses `yyjson::nullable`.
 
 An element or map value `$ref` to an object that the CLI is still generating becomes `yyjson::indirect<T>`. An empty array or an empty map ends the recursion, so a required field of either kind can refer back to its own object. A recursive element or value reference to another kind of type stops generation.
@@ -94,7 +96,7 @@ For JSON Schema input, the CLI defaults to 2020-12. To select draft-07, declare 
 cpp-yyjson-codegen metadata.json --root-name Metadata --model=write -o metadata.hpp
 ```
 
-In draft-07, the root must have `type: object`. Scalar properties can have a single type: `string`, `integer`, `boolean` or `null`. The CLI accepts `required`, `additionalProperties`, titles, descriptions and scalar defaults. It supports signed 64-bit integer bounds and string enums within the same limits as its 2020-12 input.
+In draft-07, the root must have `type: object`. Scalar properties can have a single type: `string`, `integer`, `boolean` or `null`. The CLI accepts `required`, `additionalProperties`, titles, descriptions and scalar defaults. It supports signed 64-bit integer bounds, string length bounds and string enums within the same limits as its 2020-12 input.
 
 An array property follows the [array rules of the OpenAPI section](#generating-types-from-openapi). The `items` schema can have one of the types above, `object` or `array`, or a `$ref` to a definition. The CLI copies a referenced scalar, array or map definition into the element settings. Thus it drops the title, description, examples and default of a scalar definition, and the title and description of an array or map definition. It reports `metadata-loss` at each of them. An element that refers back to an array or an object that contains it stops generation.
 

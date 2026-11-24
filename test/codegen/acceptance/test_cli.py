@@ -422,7 +422,7 @@ class GeneratorCLI(unittest.TestCase):
             ({"type": "array", "items": [string]}, "/items"), ({"type": "array", "items": True}, "/items"),
             ({"type": "array"}, "/items"), ({"type": "array", "items": {"type": "number"}}, "/items/type"),
             ({"type": "array", "items": {}}, "/items"), ({"type": "array", "items": {"anyOf": [string]}}, "/items"),
-            ({"type": "array", "items": {**string, "minLength": 1}}, "/items/minLength"),
+            ({"type": "array", "items": {**string, "pattern": "a"}}, "/items/pattern"),
             ({"type": "array", "items": string, "default": []}, "/default"),
             ({"type": "array", "items": string, "enum": [["a"]]}, "/enum"),
             ({"type": "array", "items": string, "uniqueItems": True}, "/uniqueItems"),
@@ -460,6 +460,62 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertIn("#include <vector>", result.stdout)
                 self.assertIn("::std::vector<::std::int64_t>", result.stdout)
                 self.assertIn("::std::vector<::std::string>", result.stdout)
+
+    def test_string_length_boundaries(self):
+        string = {"type": "string"}
+        bound = "expected an integer from 0 to 4294967295"
+        for schema, pointer, message in [
+            ({**string, "minLength": -1}, "/minLength", bound),
+            ({**string, "minLength": 0.5}, "/minLength", bound),
+            ({**string, "minLength": "2"}, "/minLength", bound),
+            ({**string, "maxLength": 2**32}, "/maxLength", bound),
+            ({**string, "minLength": 2, "maxLength": 1}, "/maxLength", "empty string length interval"),
+            ({"type": "integer", "minLength": 1}, "/minLength", "unsupported keyword"),
+            ({**string, "enum": ["a", "b"], "minLength": 2}, "/enum", "no enum value satisfies the length bounds"),
+            ({**string, "enum": ["ab"], "maxLength": 1}, "/enum", "no enum value satisfies the length bounds"),
+            ({"type": "array", "items": {**string, "minLength": 3, "maxLength": 2}}, "/items/maxLength",
+             "empty string length interval"),
+            (dictionary({**string, "maxLength": -1}), "/additionalProperties/maxLength", bound),
+        ]:
+            for language, document, options, base in self.languages(lambda _: {"x": schema}, lambda _: {}):
+                with self.subTest(schema=schema, language=language):
+                    result = self.invoke(document, *options)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn("<stdin>#" + base + "/properties/x" + pointer + ": " + message, result.stderr)
+                    self.assertEqual(result.stdout, "")
+        for language, document, options, _ in self.languages(
+                lambda _: {}, lambda _: {"U": {**string, "minLength": "2"}}):
+            with self.subTest(unused=language):
+                result = self.invoke(document, *options)
+                if language == "draft7":
+                    # draft-07 reads only the definitions that a reference reaches.
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    continue
+                prefix = "/$defs/" if language == "2020-12" else "/components/schemas/"
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + prefix + "U/minLength: " + bound, result.stderr)
+        for language, document, options, base in self.languages(
+                lambda ref: {"x": {"$ref": ref + "S", "minLength": 2}}, lambda _: {"S": obj({})}):
+            with self.subTest(sibling=language):
+                result = self.invoke(document, *options)
+                if language in ("draft7", "3.0.3"):
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    continue
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + base + "/properties/x/minLength: unsupported keyword", result.stderr)
+        for language, document, options, base in self.languages(
+                lambda _: {"a": {"type": "array", "items": {**string, "minLength": 1}},
+                           "m": dictionary({**string, "maxLength": 2.0}),
+                           "s": {**string, "minLength": 2, "default": "x"},
+                           "n": {**string, "enum": ["a", "bb"], "minLength": 0, "maxLength": 1}}, lambda _: {}):
+            with self.subTest(accepted=language):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("::yyjson::items(::yyjson::min_length(1))", result.stdout)
+                self.assertIn("::yyjson::additional_properties(::yyjson::max_length(2))", result.stdout)
+                self.assertIn("::yyjson::min_length(0), ::yyjson::max_length(1)", result.stdout)
+                self.assertTrue(has_diagnostic(result.stderr, "<stdin>", base + "/properties/s/default",
+                                               "schema-quality", "schema"))
 
     def test_draft7_array_elements_follow_draft7_rules(self):
         for items, options, message in [
@@ -553,7 +609,7 @@ class GeneratorCLI(unittest.TestCase):
             (dictionary({"not": string}), "/additionalProperties", ""),
             (dictionary({"anyOf": [string]}), "/additionalProperties", ""),
             (dictionary({"type": "number"}), "/additionalProperties/type", ""),
-            (dictionary({**string, "minLength": 1}), "/additionalProperties/minLength", ""),
+            (dictionary({**string, "pattern": "a"}), "/additionalProperties/pattern", ""),
             (dictionary(string, default={}), "/default", "object defaults are not supported"),
             (dictionary(default={}), "/default", "object defaults are not supported"),
             (dictionary(string, minProperties=1), "/minProperties", ""),
