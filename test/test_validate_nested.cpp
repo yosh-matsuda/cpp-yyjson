@@ -450,6 +450,32 @@ TEST(Validate, UniqueWrittenNumbers)
 #endif
 }
 
+struct VdWrittenBound
+{
+    double d = 0;
+};
+template <>
+inline constexpr auto yyjson::annotations<VdWrittenBound> =
+    yyjson::annotate(yyjson::field("d", yyjson::maximum(72057594037927937)));
+struct VdWrittenConst
+{
+    yyjson::value v;
+};
+template <>
+inline constexpr auto yyjson::annotations<VdWrittenConst> =
+    yyjson::annotate(yyjson::field("v", yyjson::const_(yyjson::json_text("1000000000000000128"))));
+
+TEST(Validate, WrittenNumbersBeyondExactIntegers)
+{
+    // the check compares the double, and the shortest text of the double gives another integer
+    const auto bound = VdWrittenBound{72057594037927936.0};
+    EXPECT_EQ(std::string(yyjson::write(bound)), R"({"d":72057594037927940.0})");
+    expect_valid(bound);
+    const auto listed = VdWrittenConst{yyjson::value(1000000000000000128.0)};
+    EXPECT_EQ(std::string(yyjson::write(listed)), R"({"v":1000000000000000100.0})");
+    expect_valid(listed);
+}
+
 TEST(Validate, Presence)
 {
     using yyjson::emit_defaults, yyjson::with_validation;
