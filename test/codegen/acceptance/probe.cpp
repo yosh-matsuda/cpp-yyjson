@@ -174,6 +174,20 @@ int main(int argc, char** argv)
             std::cout << yyjson::write(std::tuple{v.fill, v.wide});
         }
 #endif
+#ifdef NULLABLE_UNION
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tuple{v.s, v.d, v.box, v.map});
+        }
+#endif
+#ifdef NULLABLE_STRUCT_DEFAULT
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tuple{v.a, v.b, v.c});
+        }
+#endif
 #ifdef DRAFT7_ROOT_REF
         else if (op == "field")
         {
@@ -542,6 +556,125 @@ int main(int argc, char** argv)
             if (arg == "n-high") value.n = yyjson::nullable<std::int64_t>(10);
             if (arg == "f-high") value.f = yyjson::nullable<double>(3.0);
             if (arg == "map-high") value.map.emplace().emplace().emplace("a", 10);
+#elif defined(NULLABLE_UNION)
+            using NB = yyjson::nullable<acceptance::Box>;
+            using Map = ACCEPTANCE_MAP<std::string, yyjson::nullable<std::int64_t>>;
+            constexpr bool read = std::is_same_v<decltype(T::s), yyjson::nullable<std::string>>;
+            static_assert(held<read, decltype(T::s), yyjson::nullable<std::string>>);
+            static_assert(std::is_same_v<decltype(T::n), yyjson::nullable<std::int64_t>>);
+            static_assert(held<read, decltype(T::d), yyjson::nullable<std::string>>);
+            static_assert(held<read, decltype(T::box), NB>);
+            static_assert(std::is_same_v<decltype(T::req), NB>);
+            static_assert(std::is_same_v<decltype(T::inner), std::optional<yyjson::nullable<acceptance::Root_inner>>>);
+            static_assert(std::is_same_v<decltype(T::list),
+                                         std::optional<yyjson::nullable<std::vector<yyjson::nullable<std::string>>>>>);
+            static_assert(held<read, decltype(T::map), yyjson::nullable<Map>>);
+            if (arg == "values")
+            {
+                value.s = yyjson::nullable<std::string>("a");
+                value.n = yyjson::nullable<std::int64_t>(9);
+                value.d = yyjson::nullable<std::string>("y");
+                value.box = NB(acceptance::Box{true});
+                value.req = NB(acceptance::Box{false});
+                value.inner.emplace().emplace().q = "z";
+                value.list.emplace().emplace() = {yyjson::nullable<std::string>(), "x"};
+                value.map = yyjson::nullable<Map>(Map{{"a", yyjson::nullable<std::int64_t>()}, {"b", 9}});
+            }
+            if (arg == "nulls")
+            {
+                value.s = yyjson::nullable<std::string>();
+                value.d = yyjson::nullable<std::string>();
+                value.box = NB();
+                value.inner.emplace();
+                value.list.emplace();
+                value.map = yyjson::nullable<Map>();
+            }
+            if (arg == "s-long") value.s = yyjson::nullable<std::string>("ab");
+            if (arg == "n-high") value.n = yyjson::nullable<std::int64_t>(10);
+            if (arg == "d-bad") value.d = yyjson::nullable<std::string>("z");
+            if (arg == "map-high") value.map = yyjson::nullable<Map>(Map{{"a", 10}});
+            if (arg == "list-long") value.list.emplace().emplace() = {"a", "b", "c"};
+#elif defined(DRAFT7_NULLABLE_UNION)
+            using NB = yyjson::nullable<acceptance::Box>;
+            using NR = yyjson::nullable<acceptance::Row>;
+            static_assert(std::is_same_v<decltype(T::box), std::optional<NB>>);
+            static_assert(std::is_same_v<decltype(T::req), NB>);
+            static_assert(std::is_same_v<decltype(T::mode), std::optional<yyjson::nullable<std::string>>>);
+            static_assert(std::is_same_v<decltype(T::maybe), std::optional<yyjson::nullable<std::int64_t>>>);
+            static_assert(std::is_same_v<decltype(T::maybe2), std::optional<yyjson::nullable<std::int64_t>>>);
+            static_assert(std::is_same_v<decltype(T::row), std::optional<NR>>);
+            static_assert(std::is_same_v<decltype(T::rows), std::optional<std::vector<NR>>>);
+            static_assert(std::is_same_v<decltype(T::boxes), std::optional<std::vector<NB>>>);
+            static_assert(std::is_same_v<decltype(T::dict),
+                                         std::optional<ACCEPTANCE_MAP<std::string, yyjson::nullable<std::string>>>>);
+            static_assert(std::is_same_v<decltype(T::list), std::optional<yyjson::nullable<std::vector<std::string>>>>);
+            static_assert(std::is_same_v<decltype(T::labels),
+                                         std::optional<yyjson::nullable<ACCEPTANCE_MAP<std::string, std::string>>>>);
+            if (arg == "values")
+            {
+                value.box.emplace(acceptance::Box{true});
+                value.req = NB(acceptance::Box{false});
+                value.mode.emplace("off");
+                value.maybe.emplace(9);
+                value.maybe2.emplace(0);
+                value.row.emplace().emplace().q = "a";
+                auto& rows = value.rows.emplace();
+                rows.emplace_back();
+                rows.emplace_back().emplace().q = "b";
+                value.boxes.emplace() = {NB(), NB(acceptance::Box{true})};
+                auto& dict = value.dict.emplace();
+                dict.emplace("a", yyjson::nullable<std::string>());
+                dict.emplace("b", "x");
+            }
+            if (arg == "nulls")
+            {
+                value.box.emplace();
+                value.mode.emplace();
+                value.maybe.emplace();
+                value.maybe2.emplace();
+                value.row.emplace();
+            }
+            if (arg == "mode-bad") value.mode.emplace("x");
+            if (arg == "maybe-high") value.maybe.emplace(10);
+            if (arg == "dict-long") value.dict.emplace().emplace("a", "xy");
+#elif defined(OPENAPI31_NULLABLE_UNION)
+            using Map = ACCEPTANCE_MAP<std::string, std::int64_t>;
+            static_assert(std::is_same_v<decltype(T::s), std::optional<yyjson::nullable<acceptance::S>>>);
+            static_assert(std::is_same_v<decltype(T::a), std::optional<yyjson::nullable<acceptance::A>>>);
+            static_assert(std::is_same_v<decltype(T::m), std::optional<yyjson::nullable<acceptance::M>>>);
+            static_assert(std::is_same_v<decltype(T::b), std::optional<yyjson::nullable<acceptance::Box>>>);
+            if (arg == "values")
+            {
+                value.s.emplace(acceptance::S{"ab"});
+                value.a.emplace(acceptance::A{{"x"}});
+                value.m.emplace(acceptance::M{Map{{"a", 9}}});
+                value.b.emplace(acceptance::Box{true});
+            }
+            if (arg == "nulls")
+            {
+                value.s.emplace();
+                value.a.emplace();
+                value.m.emplace();
+                value.b.emplace();
+            }
+            if (arg == "s-long") value.s.emplace(acceptance::S{"abc"});
+            if (arg == "m-high") value.m.emplace(acceptance::M{Map{{"a", 10}}});
+#elif defined(NULLABLE_STRUCT_DEFAULT)
+            using A = yyjson::nullable<acceptance::Root_a>;
+            using B = yyjson::nullable<acceptance::Root_b>;
+            constexpr bool read = std::is_same_v<decltype(T::c), std::string>;
+            static_assert(held<read, decltype(T::a), A>);
+            static_assert(held<read, decltype(T::b), B>);
+            if (arg == "values")
+            {
+                value.a = A(acceptance::Root_a{"x"});
+                value.b = B(acceptance::Root_b{"y"});
+            }
+            if (arg == "nulls")
+            {
+                value.a = A();
+                value.b = B();
+            }
 #elif defined(ARRAY_KEEP)
             auto& item = value.emplace<0>().list.emplace_back();
             if (arg == "explicit") item.a = false;

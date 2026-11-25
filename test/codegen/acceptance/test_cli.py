@@ -1114,7 +1114,7 @@ class GeneratorCLI(unittest.TestCase):
                 ({"definitions": {"D": {"type": ["object", "string"]}}, **obj({"x": {"$ref": "#/definitions/D"}})},
                  "/definitions/D/type", listed),
                 ({**box, "type": ["object", "null"]}, "/type", "expected a draft-07 object schema"),
-                (obj({"x": {**box, "type": ["object", "null"], "default": None}}), "/properties/x/default",
+                (obj({"x": {**box, "type": ["object", "null"], "default": {}}}), "/properties/x/default",
                  "object defaults are not supported"),
                 (obj({"x": {"type": ["array", "null"], "items": string, "default": ["a"]}}),
                  "/properties/x/default", "nonempty array defaults are not supported")]:
@@ -1123,6 +1123,243 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn("<stdin>#" + pointer + ": " + message, result.stderr)
                 self.assertEqual(result.stdout, "")
+
+    def nullable_union_document(self, keyword="anyOf", null_first=False):
+        null = {"type": "null"}
+
+        def union(x, **outer):
+            return {keyword: [null, x] if null_first else [x, null], **outer}
+        box = {"$ref": "#/$defs/Box"}
+        definition = obj({"k": {"type": "boolean"}, "f": {"type": "boolean", "default": False}}, "k")
+        return {"$schema": DIALECT, "$defs": {"Box": definition}, **obj({
+            "s": union({"type": "string", "minLength": 1}, title="S", default=None),
+            "n": union({"type": "integer", "minimum": 0}), "d": union({"type": "string"}, default="x"),
+            "e": union({"type": "string", "enum": ["a", "b"]}), "box": union(box, title="B", default=None),
+            "req": union(box), "inner": union(obj({"q": {"type": "string"}})),
+            "list": union({"type": "array", "items": union({"type": "string"})}),
+            "map": union(dictionary(union({"type": "integer"})), default={})}, "n", "req")}
+
+    def test_nullable_unions(self):
+        map_type = "::std::map<::std::string, ::yyjson::nullable<::std::int64_t>>"
+        common = ["    ::std::optional<::yyjson::nullable<::std::string>> e{};\n",
+                  "    ::std::optional<::yyjson::nullable<::Root_inner>> inner{};\n",
+                  "    ::std::optional<::yyjson::nullable<::std::vector<::yyjson::nullable<::std::string>>>> list{};\n",
+                  "    ::yyjson::nullable<::std::int64_t> n{};\n", "    ::yyjson::nullable<::Box> req{};\n"]
+        read = ["    ::yyjson::nullable<::Box> box{};\n", "    ::yyjson::nullable<::std::string> d{\"x\"};\n",
+                "    ::yyjson::nullable<" + map_type + "> map{" + map_type + "{}};\n",
+                "    ::yyjson::nullable<::std::string> s{};\n", "    bool f{false};\n",
+                '    ::yyjson::field("box", ::yyjson::title("B"), ::yyjson::default_),\n',
+                '    ::yyjson::field("d", ::yyjson::default_),\n',
+                '    ::yyjson::field("e", ::yyjson::enum_("a", "b", nullptr)),\n',
+                '    ::yyjson::field("map", ::yyjson::default_),\n',
+                '    ::yyjson::field("n", ::yyjson::minimum(0), ::yyjson::required),\n',
+                '    ::yyjson::field("req", ::yyjson::required),\n',
+                '    ::yyjson::field("s", ::yyjson::title("S"), ::yyjson::min_length(1), ::yyjson::default_));\n']
+        write = ["    ::std::optional<::yyjson::nullable<::Box>> box{};\n",
+                 "    ::std::optional<::yyjson::nullable<::std::string>> d{};\n",
+                 "    ::std::optional<::yyjson::nullable<" + map_type + ">> map{};\n",
+                 "    ::std::optional<::yyjson::nullable<::std::string>> s{};\n"]
+        outputs = {}
+        for keyword in ("anyOf", "oneOf"):
+            for null_first in (False, True):
+                for model, lines in (("read", read), ("write", write)):
+                    with self.subTest(keyword=keyword, null_first=null_first, model=model):
+                        result = self.invoke(self.nullable_union_document(keyword, null_first), "--model=" + model)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        for line in common + lines:
+                            self.assertIn(line, result.stdout)
+                        self.assertEqual(result.stdout.count("struct Box\n"), 1)
+                        self.assertEqual(result.stdout.count("struct Root_inner\n"), 1)
+                        # As with a type list, only the write model loses the default.
+                        for pointer in ("/properties/s/default", "/properties/d/default"):
+                            self.assertEqual(has_diagnostic(result.stderr, "<stdin>", pointer, "metadata-loss",
+                                                            "schema-read"), model == "write", result.stderr)
+                        self.assertNotIn("accepts-invalid", result.stderr)
+                        outputs.setdefault(model, set()).add(result.stdout)
+        self.assertEqual([len(texts) for texts in outputs.values()], [1, 1])
+
+        # The alternatives of an outer oneOf overlap only where both accept null.
+        for value, overlap in (({"type": "boolean"}, False), ({"type": "null"}, True)):
+            with self.subTest(value=value):
+                document = {"$schema": DIALECT, "oneOf": [
+                    obj({"k": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "n": {"type": "integer"}}, "k"),
+                    {"type": "object", "properties": {"k": value}, "required": ["k"]}]}
+                self.assertEqual(self.overlap_diagnostics(document, alone=False)[0], overlap)
+
+        schemas = {"Box": obj({"k": {"type": "boolean"}}), "Root": obj({"x": {"anyOf": [
+            {"$ref": "#/components/schemas/Box"}, {"type": "null"}], "readOnly": True}})}
+        result = self.invoke(openapi("3.1.1", schemas), "--input=openapi", "--model=write")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("    ::std::optional<::yyjson::nullable<::Box>> x{};\n", result.stdout)
+        self.assertIn('::yyjson::field("x", ::yyjson::read_only)', result.stdout)
+
+    def test_nullable_union_metadata(self):
+        null = {"type": "null"}
+        document = {"$schema": DIALECT, "$defs": {"Box": {**obj({}), "title": "Inner"}}, **obj({
+            "a": {"anyOf": [{"type": "string", "default": "in", "title": "T1", "description": "D1"},
+                            {**null, "$comment": "c"}], "title": "T2", "$comment": "outer"},
+            "b": {"type": "array", "items": {"anyOf": [{"type": "integer", "title": "I"}, null], "description": "O"}},
+            "c": {"oneOf": [null, {"$ref": "#/$defs/Box"}], "description": "R"},
+            "e": {"anyOf": [{"type": "string", "examples": ["x"]}, null], "description": "E"}})}
+        result = self.invoke(document)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('::yyjson::field("a", ::yyjson::title("T2"), ::yyjson::description("D1"), '
+                      '::yyjson::schema_extend("{\\042$comment\\042:\\042outer\\042}"))', result.stdout)
+        self.assertIn('::yyjson::field("c", ::yyjson::description("R"))', result.stdout)
+        self.assertIn('::yyjson::field("e", ::yyjson::description("E"), '
+                      '::yyjson::schema_extend("{\\042examples\\042:[\\042x\\042]}"))', result.stdout)
+        self.assertIn('::yyjson::title("Inner")', result.stdout)
+        for pointer in ("/properties/a/anyOf/0/default", "/properties/a/anyOf/0/title",
+                        "/properties/a/anyOf/1/$comment", "/properties/b/items/description",
+                        "/properties/b/items/anyOf/0/title"):
+            for op in ("schema-read", "schema-write"):
+                self.assertTrue(has_diagnostic(result.stderr, "<stdin>", pointer, "metadata-loss", op),
+                                pointer + "\n" + result.stderr)
+        self.assertEqual(result.stderr.count("metadata-loss"), 10, result.stderr)
+
+    def test_nullable_union_rejections(self):
+        null = {"type": "null"}
+        string = {"type": "string"}
+        rejects = "expected an alternative that rejects null"
+        defs = {"M": {"type": ["string", "null"]}, "A": {"$ref": "#/$defs/M"}, "Box": obj({}),
+                "Self": obj({"next": {"anyOf": [{"$ref": "#/$defs/Self"}, null]}}),
+                "U": {"anyOf": [string, null]}, "O": {"oneOf": [obj({}), obj({"z": string})]}}
+
+        def doc(x, **outer):
+            return {"$schema": DIALECT, "$defs": defs, **obj({"x": {**x, **outer}})}
+
+        def union(x, keyword="anyOf"):
+            return {keyword: [x, null]}
+        x0 = "/properties/x/anyOf/0"
+        for schema, pointer, message in [
+                (doc(union({})), x0, rejects),
+                (doc(union({"$comment": "any"})), x0, rejects),
+                (doc(union({"type": ["string", "null"]})), x0, rejects),
+                (doc(union(null)), x0, rejects),
+                (doc(union({"$ref": "#/$defs/M"})), x0, rejects),
+                (doc(union({"$ref": "#/$defs/A"})), x0, rejects),
+                (doc(union(union(string))), x0, rejects),
+                (doc(union({"$ref": "#/$defs/U"})), x0, rejects),
+                (doc(union({"description": "no type"})), x0, rejects),
+                (doc(union({"minLength": 1})), x0, "expected a property with a type"),
+                (doc(union(string), minLength=1), "/properties/x/minLength", "unsupported keyword"),
+                (doc(union(string), type="string"), "/properties/x/type", "unsupported keyword"),
+                (doc({"anyOf": [string, {**null, "title": "t"}]}), "/properties/x/anyOf/1/title",
+                 "unsupported keyword"),
+                (doc({"anyOf": [string, null], "oneOf": [string, null]}), "/properties/x",
+                 "expected a property with a type"),
+                (doc({"anyOf": [string, {"type": "integer"}, null]}), "/properties/x",
+                 "expected a property with a type"),
+                (doc(union({"$ref": "#/$defs/Box"}), default={}), "/properties/x/default",
+                 "expected a null default beside a nullable reference"),
+                (doc(union({"$ref": "#/$defs/O"}, "oneOf"), default={}), "/properties/x/default",
+                 "expected a null default beside a nullable reference"),
+                (doc(union(obj({})), default={}), "/properties/x/default", "object defaults are not supported"),
+                (doc(union({**obj({}), "default": None})), x0 + "/default", "object defaults are not supported"),
+                (doc(union({"type": "array", "items": string}), default=["a"]), "/properties/x/default",
+                 "nonempty array defaults are not supported"),
+                # The outer schema replaces these keys of X, so X must still hold valid ones.
+                (doc(union({**string, "title": 1}), title="t"), x0 + "/title", "expected a string"),
+                (doc(union({**string, "description": 1})), x0 + "/description", "expected a string"),
+                (doc(union({**string, "$comment": 1}), **{"$comment": "c"}), x0 + "/$comment", "expected a string"),
+                (doc(union({**string, "examples": "a"}), examples=["b"]), x0 + "/examples", "expected an array"),
+                (doc(union({**string, "examples": [1]})), x0 + "/examples/0", "only string examples are supported"),
+                (doc(union({"type": "array", "items": string, "default": ["a"]})), x0 + "/default",
+                 "nonempty array defaults are not supported"),
+                (doc(union({**dictionary(string), "default": {"a": "b"}}), default=None), x0 + "/default",
+                 "nonempty map defaults are not supported"),
+                ({"$schema": DIALECT, "$defs": defs, **obj({"x": {"$ref": "#/$defs/Self"}})},
+                 "/$defs/Self/properties/next/anyOf/0/$ref", "unsupported recursive reference"),
+                ({"$schema": DIALECT, "anyOf": [obj({}), null]}, "/anyOf/1", "expected an object alternative"),
+                ({"$schema": DIALECT, "$defs": {"D": union(string)}, **obj({"x": {"$ref": "#/$defs/D"}})},
+                 "/$defs/D", "expected an object schema")]:
+            with self.subTest(schema=schema, pointer=pointer):
+                result = self.invoke(schema)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + pointer + ": " + message, result.stderr)
+                self.assertEqual(result.stdout, "")
+
+        # A default that X rejects gets the message that X alone gives.
+        for x, default in (({"type": "string"}, 5), ({"type": "integer", "minimum": 0}, 1.5),
+                           ({"type": "string", "enum": ["a"]}, "b")):
+            with self.subTest(x=x, default=default):
+                alone = self.invoke(doc(x, default=default))
+                beside = self.invoke(doc(union(x), default=default))
+                self.assertEqual(beside.returncode, alone.returncode, alone.stderr + beside.stderr)
+                lines = [[line for line in r.stderr.splitlines() if "#/properties/x/default:" in line]
+                         for r in (alone, beside)]
+                self.assertTrue(lines[0])
+                self.assertEqual(lines[1], lines[0])
+
+        for version, schema, pointer, message in [
+                ("3.1.1", {"D": union(string)}, "/components/schemas/D/anyOf/0", "expected an object alternative"),
+                ("3.0.3", {"R": obj({"x": union(string)})}, "/components/schemas/R/properties/x/anyOf/1/type",
+                 "expected an OpenAPI 3.0 type name")]:
+            with self.subTest(version=version):
+                result = self.invoke(openapi(version, schema), "--input=openapi")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + pointer + ": " + message, result.stderr)
+
+    def test_draft7_nullable_unions(self):
+        null = {"type": "null"}
+
+        def ref(name):
+            return {"$ref": "#/definitions/" + name}
+        definitions = {"Box": obj({"k": {"type": "boolean"}}, "k"),
+                       "Mode": {"type": "string", "enum": ["on", "off"], "title": "Mode", "default": "on"},
+                       "Maybe": {"anyOf": [{"type": "integer", "minimum": 0}, null]},
+                       "Row": {"oneOf": [null, obj({"q": {"type": "string"}})]}}
+        document = {"$schema": DRAFT7, "definitions": definitions, **obj({
+            "box": {"anyOf": [ref("Box"), null], "title": "B", "default": None}, "req": {"oneOf": [null, ref("Box")]},
+            "mode": {"anyOf": [ref("Mode"), null], "title": "Outer"}, "maybe": ref("Maybe"), "maybe2": ref("Maybe"),
+            "row": ref("Row"), "rows": {"type": "array", "items": ref("Row")},
+            "boxes": {"type": "array", "items": {"anyOf": [ref("Box"), null]}}}, "req")}
+        result = self.invoke(document)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = result.stdout
+        for line in ("    ::yyjson::nullable<::Box> box{};\n", "    ::yyjson::nullable<::Box> req{};\n",
+                     "    ::std::optional<::yyjson::nullable<::std::string>> mode{};\n",
+                     "    ::std::optional<::yyjson::nullable<::std::int64_t>> maybe{};\n",
+                     "    ::std::optional<::yyjson::nullable<::std::int64_t>> maybe2{};\n",
+                     "    ::std::optional<::yyjson::nullable<::Row>> row{};\n",
+                     "    ::std::optional<::std::vector<::yyjson::nullable<::Row>>> rows{};\n",
+                     "    ::std::optional<::std::vector<::yyjson::nullable<::Box>>> boxes{};\n",
+                     '    ::yyjson::field("box", ::yyjson::title("B"), ::yyjson::default_),\n',
+                     '    ::yyjson::field("mode", ::yyjson::title("Outer"), ::yyjson::enum_("on", "off", nullptr)),\n',
+                     '    ::yyjson::field("maybe", ::yyjson::minimum(0)),\n'):
+            self.assertIn(line, out)
+        self.assertEqual(out.count("struct Box\n"), 1)
+        self.assertEqual(out.count("struct Row\n"), 1)
+        for pointer in ("/definitions/Mode/default", "/definitions/Mode/title"):
+            for op in ("schema-read", "schema-write"):
+                self.assertTrue(has_diagnostic(result.stderr, "<stdin>", pointer, "metadata-loss", op), result.stderr)
+
+        rejects = "expected an alternative that rejects null"
+        for definition, outer, pointer, message in [
+                ({}, {}, "/properties/x/anyOf/0", rejects),
+                ({"type": ["string", "null"]}, {}, "/properties/x/anyOf/0", rejects),
+                (null, {}, "/properties/x/anyOf/0", rejects),
+                ({"anyOf": [{"type": "string"}, null]}, {}, "/properties/x/anyOf/0", rejects),
+                (obj({}), {"default": {}}, "/properties/x/default", "object defaults are not supported"),
+                ({**obj({}), "default": {}}, {}, "/definitions/D/default", "object defaults are not supported"),
+                ({"type": "string"}, {"maxLength": 1}, "/properties/x/maxLength", "unsupported keyword")]:
+            with self.subTest(definition=definition, outer=outer):
+                schema = {"$schema": DRAFT7, "definitions": {"D": definition},
+                          **obj({"x": {"anyOf": [ref("D"), null], **outer}})}
+                result = self.invoke(schema)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + pointer + ": " + message, result.stderr)
+        schema = {"$schema": DRAFT7, "definitions": {"D": {"anyOf": [ref("D"), null]}}, **obj({"x": ref("D")})}
+        result = self.invoke(schema)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/definitions/D/anyOf/0: " + rejects, result.stderr)
+        # An inline array or map of a definition is found in a cycle, as the type list ["array", "null"] is.
+        for container in ({"type": "array", "items": ref("D")}, dictionary(ref("D"))):
+            with self.subTest(container=container):
+                schema = {"$schema": DRAFT7, "definitions": {"D": {"anyOf": [container, null]}}, **obj({"x": ref("D")})}
+                result = self.invoke(schema)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#/definitions/D/anyOf/0: unsupported recursive reference", result.stderr)
 
     def test_map_container_includes(self):
         string = {"type": "string"}
@@ -1958,6 +2195,36 @@ class GeneratorCLI(unittest.TestCase):
         with self.subTest(unused=levels):
             self.expect_nesting(prefix + '"type":"object","$defs":{"U":' + deep + "}}", 1,
                                 "<stdin>#/$defs/U" + x * 101)
+
+    def test_null_union_nesting(self):
+        # The other alternative of a union with null adds one level, as each alternative of a union does.
+        null = {"type": "null"}
+        string = {"type": "string"}
+        x = "/properties/x"
+        for language, defs, base in ((DIALECT, "$defs", "#/$defs/"), (DRAFT7, "definitions", "#/definitions/")):
+            def doc(root, **definitions):
+                return {"$schema": language, defs: definitions, **root}
+            ref = {"$ref": base + "Sub"}
+            for levels, code in ((99, 0), (100, 1)):
+                with self.subTest(language=language, inline=levels):
+                    self.expect_nesting(doc(wrap(levels, {"anyOf": [string, null]})), code,
+                                        "<stdin>#" + x * levels + "/anyOf/0")
+            # A reuse deeper than the first use counts the levels inside the definition. Draft-07 makes the
+            # struct at its first use, so the error can point inside the definition.
+            limit = 96 if language == DIALECT else 97
+            for levels, code in ((limit, 0), (limit + 1, 1)):
+                for shallow in ("a", "z"):
+                    with self.subTest(language=language, reuse=levels, shallow=shallow):
+                        root = obj({shallow: ref, "b": wrap(levels, ref)})
+                        at = "<stdin>#/properties/b" + x * levels + "/$ref" if language == DIALECT else ""
+                        self.expect_nesting(doc(root, Sub=obj({"u": {"oneOf": [null, string]}})), code, at)
+        for levels, code in ((96, 0), (97, 1)):
+            for shallow in ("a", "z"):
+                with self.subTest(beside_reference=levels, shallow=shallow):
+                    union = {"anyOf": [{"$ref": "#/$defs/Sub"}, null]}
+                    root = obj({shallow: {"$ref": "#/$defs/Sub"}, "b": wrap(levels, union)})
+                    self.expect_nesting({"$schema": DIALECT, "$defs": {"Sub": obj({"s": string})}, **root}, code,
+                                        "<stdin>#/properties/b" + x * levels + "/anyOf/0/$ref")
 
     def test_array_nesting(self):
         def items(levels, leaf):

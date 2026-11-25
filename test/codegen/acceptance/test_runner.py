@@ -246,6 +246,59 @@ class Fixtures(unittest.TestCase):
                     errors = [str(e)]
                 self.assertEqual(bool(errors), name != "whole", errors)
 
+    def test_nullable_unions(self):
+        null = {"type": "null"}
+        box = obj({"k": {"type": "boolean"}})
+        source = {"$schema": DIALECT, "$defs": {"Box": box}, **obj({
+            "s": {"anyOf": [{"type": "string", "maxLength": 1, "title": "T"}, null], "title": "S"},
+            "b": {"oneOf": [null, {"$ref": "#/$defs/Box"}], "description": "R"},
+            "l": {"type": "array", "items": {"anyOf": [{"type": "integer", "title": "I"}, null]}}})}
+        case = Case("n2", source, source, [])
+        good = {"s": {"type": ["string", "null"], "maxLength": 1, "title": "S"},
+                "b": {"anyOf": [{"$ref": "#/$defs/Box"}, null], "description": "R"},
+                "l": {"type": "array", "items": {"type": ["integer", "null"]}}}
+
+        def generated(**properties):
+            return {"$schema": DIALECT, "$defs": {"Box": box}, **obj({**good, **properties})}
+        for op in ("schema-read", "schema-write"):
+            lost, errors = compare_schema(case, generated(), "read", op, validator)
+            self.assertEqual(errors, [])
+            self.assertEqual(set(lost), {("/properties/s/anyOf/0/title", "metadata-loss", op),
+                                         ("/properties/l/items/anyOf/0/title", "metadata-loss", op)})
+        for name, properties in (
+                ("constraint", {"s": {"type": ["string", "null"], "title": "S"}}),
+                ("inner title", {"s": {"type": ["string", "null"], "maxLength": 1, "title": "T"}}),
+                ("scalar null", {"s": {"type": "string", "maxLength": 1, "title": "S"}}),
+                ("reference null", {"b": {"$ref": "#/$defs/Box", "description": "R"}}),
+                ("description", {"b": {"anyOf": [{"$ref": "#/$defs/Box"}, null]}}),
+                ("element null", {"l": {"type": "array", "items": {"type": "integer"}}})):
+            with self.subTest(mutation=name):
+                try:
+                    errors = compare_schema(case, generated(**properties), "read", "schema-read", validator)[1]
+                except ValueError as e:
+                    errors = [str(e)]
+                self.assertTrue(errors)
+
+    def test_named_nullable_unions(self):
+        # An object with dependentRequired is a struct, and an element keeps no comment beside its reference.
+        null = {"type": "null"}
+        dependent = {"type": "object", "dependentRequired": {"a": ["b"]}, "title": "Inner"}
+        box = obj({"k": {"type": "boolean"}})
+        source = {"$schema": DIALECT, "$defs": {"Box": box}, **obj({
+            "d": {"anyOf": [dependent, null], "title": "Outer"},
+            "l": {"type": "array", "items": {"anyOf": [{"$ref": "#/$defs/Box"}, null], "$comment": "c"}}})}
+        case = Case("n2-named", source, source, [])
+        items = {"anyOf": [{"$ref": "#/$defs/Box"}, null]}
+
+        def generated(**element):
+            return {"$schema": DIALECT, "$defs": {"Box": box, "D": dependent}, **obj({
+                "d": {"anyOf": [{"$ref": "#/$defs/D"}, null], "title": "Outer"}, "l": {"type": "array", "items": {**items, **element}}})}
+        lost, errors = compare_schema(case, generated(), "read", "schema-read", validator)
+        self.assertEqual(errors, [])
+        self.assertEqual(set(lost), {("/properties/l/items/$comment", "metadata-loss", "schema-read")})
+        errors = compare_schema(case, generated(**{"$comment": "c"}), "read", "schema-read", validator)[1]
+        self.assertIn("/properties/l/items: an element holds a comment", errors)
+
     def test_referenced_scalar_elements(self):
         def source(dialect, defs):
             return {"$schema": dialect, defs: {"V": {"type": "string", "title": "V"}},
@@ -466,6 +519,8 @@ class Fixtures(unittest.TestCase):
         null_or = lambda kinds, **keys: {"type": [*kinds, "null"], **keys}
         nullable = [obj({"k": null_or(["string"], enum=["a", None]), "n": integer}, "k"),
                     {"type": "object", "properties": {"k": null_or(["boolean"])}, "required": ["k"]}]
+        null_union = lambda k, other: [obj({"k": k, "n": integer}, "k"),
+                                       {"type": "object", "properties": {"k": other}, "required": ["k"]}]
         root = {"$defs": {"List": obj({"next": {"$ref": "#/$defs/List"}, "n": integer})}}
         for alternatives, expected in (
                 ([obj({"n": integer}), open_object], True),
@@ -484,7 +539,9 @@ class Fixtures(unittest.TestCase):
                 ([obj({"n": integer}, "n"), obj({"l": {"type": "array", "items": True}}, "l")], False),
                 ([obj({"l": {"type": "array", "items": integer}}), obj({"l": {"type": "array", "items": True}})],
                  True),
-                ([obj({"n": {**integer, "minimum": 0, "maximum": 9}}, "n"), obj({"n": {"title": "N"}}, "n")], False)):
+                ([obj({"n": {**integer, "minimum": 0, "maximum": 9}}, "n"), obj({"n": {"title": "N"}}, "n")], False),
+                (null_union({"anyOf": [string, {"type": "null"}]}, {"type": "boolean"}), False),
+                (null_union({"oneOf": [{"type": "null"}, string]}, {"type": "null"}), True)):
             with self.subTest(alternatives=alternatives):
                 self.assertEqual(UnionOverlap(root)(alternatives), expected)
 

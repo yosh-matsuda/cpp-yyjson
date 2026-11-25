@@ -760,6 +760,104 @@ def draft7_nullable_cases():
                writes=[("", base), ("values", values), ("nulls", nulls), ("s-null", {**base, "s": None}),
                        ("s-bad", REJECT), ("n-high", REJECT), ("f-high", REJECT), ("map-high", REJECT)],
                probe="DRAFT7_NULLABLE", preserve=True)
+    yield from nullable_union_cases()
+
+
+def lost_metadata(*pointers):
+    return tuple((pointer, "metadata-loss", op) for pointer in pointers for op in ("schema-read", "schema-write"))
+
+
+def nullable_union_cases():
+    # Each kind beside {"type": "null"} in anyOf or oneOf, in either order.
+    null = {"type": "null"}
+    box = obj({"k": {"type": "boolean"}}, "k")
+    schema = {"$schema": DIALECT, "$defs": {"Box": box}, **obj({
+        "s": {"anyOf": [{"type": "string", "maxLength": 1}, null], "title": "S", "default": None},
+        "n": {"oneOf": [null, {"type": "integer", "minimum": 0, "maximum": 9}]},
+        "d": {"anyOf": [{"type": "string", "enum": ["x", "y"]}, null], "default": "x"},
+        "box": {"anyOf": [{"$ref": "#/$defs/Box"}, null], "default": None},
+        "req": {"oneOf": [{"$ref": "#/$defs/Box"}, null]},
+        "inner": {"anyOf": [obj({"q": {"type": "string"}}), null]},
+        "list": {"anyOf": [{"type": "array", "items": {"anyOf": [{"type": "string"}, null]}, "maxItems": 2}, null]},
+        "map": {"oneOf": [null, {"type": "object", "additionalProperties": {
+            "anyOf": [{"type": "integer", "minimum": 0, "maximum": 9}, null]}}], "default": {}}}, "n", "req")}
+    base = {"n": None, "req": None}
+    values = {"s": "a", "n": 9, "d": "y", "box": {"k": True}, "req": {"k": False}, "inner": {"q": "z"},
+              "list": [None, "x"], "map": {"a": None, "b": 9}}
+    nulls = {**base, "s": None, "d": None, "box": None, "inner": None, "list": None, "map": None}
+    yield Case("nullable-union", schema, schema,
+               [({}, False), ({"n": None}, False), ({"req": None}, False), (base, True), (values, True),
+                (nulls, True), ({**base, "s": "ab"}, False), ({**base, "n": 10}, False), ({**base, "n": "1"}, False),
+                ({**base, "d": "z"}, False), ({**base, "box": {}}, False), ({**base, "req": {"k": 1}}, False),
+                ({**base, "inner": {"z": 1}}, False), ({**base, "list": [1]}, False),
+                ({**base, "list": ["a", "b", "c"]}, False), ({**base, "map": {"a": 10}}, False),
+                ({**base, "map": {"a": "x"}}, False)],
+               writes=[("", base), ("values", values), ("nulls", nulls), ("s-long", REJECT), ("n-high", REJECT),
+                       ("d-bad", REJECT), ("map-high", REJECT), ("list-long", REJECT)],
+               fields=[(base, [None, "x", None, {}]), (values, ["a", "y", {"k": True}, {"a": None, "b": 9}])],
+               probe="NULLABLE_UNION")
+
+    def ref(name):
+        return {"$ref": "#/definitions/" + name}
+    definitions = {"Box": box, "Mode": {"type": "string", "enum": ["on", "off"], "title": "Mode", "default": "on"},
+                   "Maybe": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 9}, null]},
+                   "Row": {"oneOf": [null, obj({"q": {"type": "string"}})]}}
+    schema = {"$schema": DRAFT7, "definitions": definitions, **obj({
+        "box": {"anyOf": [ref("Box"), null], "title": "B"}, "req": {"oneOf": [null, ref("Box")]},
+        "mode": {"anyOf": [ref("Mode"), null], "title": "Outer"}, "maybe": ref("Maybe"), "maybe2": ref("Maybe"),
+        "row": ref("Row"), "rows": {"type": "array", "items": ref("Row")},
+        "boxes": {"type": "array", "items": {"anyOf": [ref("Box"), null]}},
+        "dict": {"type": "object", "additionalProperties": {"anyOf": [{"type": "string", "maxLength": 1}, null]}},
+        "list": {"anyOf": [{"type": "array", "items": {"type": "string"}, "maxItems": 2}, null]},
+        "labels": {"oneOf": [null, {"type": "object", "additionalProperties": {"type": "string"}}]}}, "req")}
+    base = {"req": None}
+    values = {"box": {"k": True}, "req": {"k": False}, "mode": "off", "maybe": 9, "maybe2": 0, "row": {"q": "a"},
+              "rows": [None, {"q": "b"}], "boxes": [None, {"k": True}], "dict": {"a": None, "b": "x"}}
+    nulls = {**base, "box": None, "mode": None, "maybe": None, "maybe2": None, "row": None}
+    yield Case("draft7-nullable-union", schema, schema,
+               [({}, False), (base, True), (values, True), (nulls, True), ({**base, "box": {}}, False),
+                ({**base, "mode": "x"}, False), ({**base, "maybe": 10}, False), ({**base, "maybe2": -1}, False),
+                ({**base, "row": {"z": 1}}, False), ({**base, "rows": [1]}, False), ({**base, "rows": None}, False),
+                ({**base, "boxes": [{}]}, False), ({**base, "boxes": None}, False),
+                ({**base, "dict": {"a": "xy"}}, False), ({**base, "dict": {"a": 1}}, False),
+                ({**base, "dict": None}, False), ({**base, "list": None, "labels": None}, True),
+                ({**base, "list": ["a", "b"], "labels": {"a": "b"}}, True), ({**base, "list": ["a", "b", "c"]}, False),
+                ({**base, "list": [1]}, False), ({**base, "labels": {"a": 1}}, False)],
+               writes=[("", base), ("values", values), ("nulls", nulls), ("mode-bad", REJECT),
+                       ("maybe-high", REJECT), ("dict-long", REJECT)],
+               warnings=lost_metadata("/definitions/Mode/default", "/definitions/Mode/title"),
+               probe="DRAFT7_NULLABLE_UNION", preserve=True)
+
+    # T names each component, as the $ref of JSON Schema does. The oracle holds the component schemas inline.
+    components = {"S": {"type": "string", "maxLength": 2, "title": "Short"},
+                  "A": {"type": "array", "items": {"type": "string"}, "description": "Names"},
+                  "M": {**dictionary({"type": "integer", "minimum": 0, "maximum": 9}), "title": "Counts"}, "Box": box}
+    union = lambda name, keyword="anyOf": {keyword: [{"$ref": "#/components/schemas/" + name}, null], "title": name}
+    source = obj({"s": union("S"), "a": union("A"), "m": union("M", "oneOf"), "b": union("Box")})
+    oracle = obj({key: {keyword: [components[name], null], "title": name}
+                  for key, keyword, name in (("s", "anyOf", "S"), ("a", "anyOf", "A"), ("m", "oneOf", "M"),
+                                             ("b", "anyOf", "Box"))})
+    values = {"s": "ab", "a": ["x"], "m": {"a": 9}, "b": {"k": True}}
+    nulls = {"s": None, "a": None, "m": None, "b": None}
+    yield Case("openapi31-nullable-union", openapi("3.1.1", {**components, "Root": source}), oracle,
+               [({}, True), (values, True), (nulls, True), ({"s": "abc"}, False), ({"a": [1]}, False),
+                ({"m": {"a": 10}}, False), ({"b": {}}, False)],
+               writes=[("", {}), ("values", values), ("nulls", nulls), ("s-long", REJECT), ("m-high", REJECT)],
+               probe="OPENAPI31_NULLABLE_UNION")
+
+    # A struct beside null takes a null default in both forms.
+    inner = obj({"q": {"type": "string"}})
+    for language, name in ((DIALECT, "nullable-struct-default"), (DRAFT7, "draft7-nullable-struct-default")):
+        schema = {"$schema": language, **obj({
+            "a": {**inner, "type": ["object", "null"], "default": None},
+            "b": {"anyOf": [inner, null], "default": None}, "c": {"type": "string", "default": "z"}})}
+        values = {"a": {"q": "x"}, "b": {"q": "y"}}
+        yield Case(name, schema, schema,
+                   [({}, True), ({"a": None, "b": None}, True), (values, True), ({"a": {"z": 1}}, False),
+                    ({"b": {"q": 1}}, False), ({"b": {"z": 1}}, False)],
+                   writes=[("", {}), ("values", values), ("nulls", {"a": None, "b": None})],
+                   fields=[({}, [None, None, "z"]), (values, [{"q": "x"}, {"q": "y"}, "z"])],
+                   probe="NULLABLE_STRUCT_DEFAULT")
 
 
 def container_properties(nullable, ref):

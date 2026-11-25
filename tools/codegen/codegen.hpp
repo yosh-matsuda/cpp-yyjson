@@ -559,6 +559,131 @@ namespace cpp_yyjson_codegen
                 return *t;
             }
 
+            struct null_shape
+            {
+                std::string keyword;
+                std::size_t index;  // the alternative other than null
+            };
+
+            // An anyOf or a oneOf of two alternatives, where one is {"type": "null"}. It checks no other key.
+            std::optional<null_shape> null_union_shape(const object& s) const
+            {
+                if (language == dialect::openapi30) return std::nullopt;
+                const auto* any = s.get("anyOf");
+                if (!any == !s.get("oneOf")) return std::nullopt;
+                const auto list = (any ? any : s.get("oneOf"))->as_array();
+                if (!list || list->size() != 2) return std::nullopt;
+                const auto is_null = [](value v) {
+                    const auto o = v.as_object();
+                    if (!o) return false;
+                    for (const auto& [key, type] : *o)
+                        if (std::string_view(key) == "type") return type.as_string() == "null";
+                    return false;
+                };
+                if (!is_null((*list)[0]) && !is_null((*list)[1])) return std::nullopt;
+                return null_shape{any ? "anyOf" : "oneOf", is_null((*list)[1]) ? 0u : 1u};
+            }
+
+            struct null_union
+            {
+                object outer, x;
+            };
+
+            // Splits a union with null into the outer schema and the other alternative, and checks their keys.
+            std::optional<null_union> null_union_of(const object& s)
+            {
+                const auto shape = null_union_shape(s);
+                if (!shape) return std::nullopt;
+                s.allow({shape->keyword, "title", "description", "$comment", "default", "examples"});
+                const auto list = *s.get(shape->keyword)->as_array();
+                const auto at = [&](std::size_t i) { return s.at(shape->keyword) + "/" + std::to_string(i); };
+                const object null(list[1 - shape->index], at(1 - shape->index));
+                null.allow({"type", "$comment"});
+                drop_comment(null, omitted);
+                return null_union{s, schema_at(list[shape->index], at(shape->index), language)};
+            }
+
+            static void reject_null(const object& x, const object& schema, bool shape)
+            {
+                const auto* type = schema.get("type");
+                bool accepts = schema.nullable || schema.untyped_nullable || shape;
+                if (!type)
+                    accepts |= any_value(schema);
+                else if (const auto list = type->as_array())
+                    accepts |= std::ranges::any_of(*list, [](value v) { return v.as_string() == "null"; });
+                else
+                    accepts |= type->as_string() == "null";
+                if (accepts) throw schema_error(x.path, "expected an alternative that rejects null");
+            }
+
+            // A struct alternative keeps its own metadata, so only the outer default and examples go into the copy.
+            object nullable_copy(const null_union& u, object x, bool composite)
+            {
+                // The copy drops these keys, so they get the checks that they would get in place.
+                for (const auto key : {"title", "description"})
+                    if (const auto* v = x.get(key); v && !v->is_string())
+                        throw schema_error(x.at(key), "expected a string");
+                comment(x);
+                checked_examples(x);
+                if (x.get("default"))
+                {
+                    if (composite) throw schema_error(x.at("default"), "object defaults are not supported");
+                    if (const auto* type = x.get("type"); type && (type->as_string() == "array" || dictionary(x)))
+                    {
+                        std::optional<std::string> init;
+                        bool valid = true;
+                        container_default(x, {}, type->as_string() == "array", false, 0, init, valid);
+                    }
+                    lost(x, "default", "the regenerated schema omits the default of an alternative");
+                    x.members.erase("default");
+                }
+                for (const auto& [key, v] : u.outer.members)
+                {
+                    if (key == "anyOf" || key == "oneOf" || (composite && key != "default" && key != "examples"))
+                        continue;
+                    if (x.get(key))
+                    {
+                        lost(x, key, "the outer schema replaces this annotation");
+                        x.members.erase(key);
+                    }
+                    x.members.emplace(key, v);
+                    x.origins.insert_or_assign(key, u.outer.at(key));
+                }
+                x.nullable = x.null_branch = true;
+                return x;
+            }
+
+            // Sets the type nullable<T> of a union with null, where T is the type of the other alternative.
+            void null_union_type(const null_union& u, const std::string& hint, bool element, unsigned depth, field& f,
+                                 std::optional<std::string>& init, bool& valid, bool& flawed)
+            {
+                const auto* d = u.outer.get("default");
+                if (u.x.get("$ref"))
+                {
+                    std::set<location> seen;
+                    const target* t = &resolve(u.x);
+                    while (t && t->schema.get("$ref"))
+                        t = seen.insert(t->schema.path).second ? &resolve(t->schema) : nullptr;
+                    // A cycle of aliases reaches reference(), which reports it.
+                    if (t && !t->schema.get("anyOf") && !t->schema.get("oneOf"))
+                        reject_null(u.x, t->schema, false);
+                    if (t && null_union_shape(t->schema)) reject_null(u.x, t->schema, true);
+                    if (d && !d->is_null())
+                        throw schema_error(u.outer.at("default"), "expected a null default beside a nullable reference");
+                    if (u.outer.get("examples")) throw schema_error(u.outer.at("examples"), "unsupported keyword");
+                    f.type = "::yyjson::nullable<" + reference(u.x, true, depth + 1) + ">";
+                    drop_comment(u.x, omitted);
+                    metadata(u.outer, f.annotations, element);
+                    if (d) init = "";
+                    return;
+                }
+                reject_null(u.x, u.x, null_union_shape(u.x).has_value());
+                note(depth + 1, u.x.path);
+                const bool composite = u.x.get("type") && u.x.get("type")->as_string() == "object" && !dictionary(u.x);
+                value_type(nullable_copy(u, u.x, composite), hint, element, depth + 1, f, init, valid, flawed);
+                if (composite) metadata(u.outer, f.annotations, element);
+            }
+
             void set_presence(field& f, const object& s, bool required, bool keep_presence,
                               const std::optional<std::string>& init, bool valid)
             {
@@ -589,6 +714,14 @@ namespace cpp_yyjson_codegen
             {
                 note(depth, s.path);
                 field f;
+                if (const auto u = null_union_of(s))
+                {
+                    std::optional<std::string> init;
+                    bool valid = true, flawed = false;
+                    null_union_type(*u, hint, false, depth, f, init, valid, flawed);
+                    apply_default(f, s, required, keep_presence, init, valid, flawed);
+                    return f;
+                }
                 if (s.get("$ref"))
                 {
                     f.type = reference(s, required, depth);
@@ -631,15 +764,18 @@ namespace cpp_yyjson_codegen
             {
                 note(depth, s.path);
                 field f;
-                if (s.get("$ref"))
+                std::optional<std::string> init;
+                bool valid = true, flawed = false;
+                if (const auto u = null_union_of(s))
+                    null_union_type(*u, hint, true, depth, f, init, valid, flawed);
+                else if (s.get("$ref"))
                 {
                     f.type = reference(s, false, depth);
                     drop_comment(s);
                     return f;
                 }
-                std::optional<std::string> init;
-                bool valid = true, flawed = false;
-                value_type(s, hint, true, depth, f, init, valid, flawed);
+                else
+                    value_type(s, hint, true, depth, f, init, valid, flawed);
                 if (s.get("default"))
                 {
                     if (!valid || flawed)
@@ -680,11 +816,10 @@ namespace cpp_yyjson_codegen
                 return b;
             }
 
-            // Returns the examples member of a schema_extend, or nothing when the schema has none or is an element.
-            std::string examples(const object& s, bool element)
+            const value* checked_examples(const object& s) const
             {
                 const auto* examples = s.get("examples");
-                if (!examples) return {};
+                if (!examples) return nullptr;
                 if (language == dialect::openapi30) throw schema_error(s.at("examples"), "not an OpenAPI 3.0 keyword");
                 const auto list = examples->as_array();
                 if (!list) throw schema_error(s.at("examples"), "expected an array");
@@ -696,6 +831,14 @@ namespace cpp_yyjson_codegen
                                            "only string examples are supported");
                     ++i;
                 }
+                return examples;
+            }
+
+            // Returns the examples member of a schema_extend, or nothing when the schema has none or is an element.
+            std::string examples(const object& s, bool element)
+            {
+                const auto* examples = checked_examples(s);
+                if (!examples) return {};
                 if (element)
                 {
                     lost(s, "examples");
@@ -752,9 +895,12 @@ namespace cpp_yyjson_codegen
                     }
                     else
                     {
-                        if (d) throw schema_error(s.at("default"), "object defaults are not supported");
+                        if (d && !(nullable && d->is_null()))
+                            throw schema_error(s.at("default"), "object defaults are not supported");
+                        auto copy = s;
+                        copy.members.erase("default");
                         const auto name = unique_name(hint, names, opts.ns.empty());
-                        structure(s, name, depth);
+                        structure(copy, name, depth);
                         f.type = qualified(name);
                     }
                 }
@@ -928,7 +1074,7 @@ namespace cpp_yyjson_codegen
                     bool contains_default = false, reachable = false;
                     for (const auto& item : *list)
                     {
-                        if (item.is_null() && nullable)
+                        if (item.is_null() && nullable && !s.null_branch)
                             values.emplace_back("nullptr");
                         else if (const auto str = item.as_string(); str && str->find('\0') == str->npos)
                             values.push_back(literal(*str));
@@ -938,6 +1084,13 @@ namespace cpp_yyjson_codegen
                         reachable |= item.is_null() || fits_length(*item.as_string());
                         contains_default |= d && ((d->is_null() && item.is_null()) ||
                                                   (d->is_string() && d->as_string() == item.as_string()));
+                    }
+                    // The null alternative of the union adds null to the values of this enum.
+                    if (s.null_branch)
+                    {
+                        values.emplace_back("nullptr");
+                        reachable = true;
+                        contains_default |= d && d->is_null();
                     }
                     // The library rejects an enum_ without a value that the length bounds admit at compile time.
                     if (!reachable) throw schema_error(s.at("enum"), "no enum value satisfies the length bounds");
@@ -1285,6 +1438,13 @@ namespace cpp_yyjson_codegen
             std::optional<value_domain> domain(const object& node)
             {
                 const auto& s = follow(node);
+                if (const auto shape = null_union_shape(s))
+                {
+                    const auto x = (*s.get(shape->keyword)->as_array())[shape->index];
+                    auto d = domain(schema_at(x, s.at(shape->keyword) + "/" + std::to_string(shape->index), language));
+                    if (d) d->kinds.emplace("null");
+                    return d;
+                }
                 auto k = kinds(s);
                 if (k.empty() && (s.get("oneOf") || s.get("anyOf"))) k.emplace("object");
                 if (k.empty()) return std::nullopt;
@@ -1383,12 +1543,15 @@ namespace cpp_yyjson_codegen
             std::string draft7_struct(const draft7_registry& draft7, const draft7_registry::resolved& prop,
                                       const location& site, const std::string& hint, unsigned depth, unsigned& height)
             {
-                if (prop.schema.get("default"))
+                if (const auto* d = prop.schema.get("default");
+                    d && !(draft7_registry::kind(prop.schema).second && d->is_null()))
                     throw schema_error(prop.schema.at("default"), "object defaults are not supported");
+                auto schema = prop.schema;
+                schema.members.erase("default");
                 if (prop.definition.empty())
                 {
                     const auto name = unique_name(hint, names, opts.ns.empty());
-                    height = structure(prop.schema, name, depth, &draft7, prop.owner);
+                    height = structure(schema, name, depth, &draft7, prop.owner);
                     return qualified(name);
                 }
                 const auto key = std::pair{prop.owner, prop.definition};
@@ -1401,7 +1564,7 @@ namespace cpp_yyjson_codegen
                 }
                 const auto name = unique_name(prop.name, names, opts.ns.empty());
                 draft7_objects.emplace(key, std::pair{name, std::optional<unsigned>{}});
-                height = structure(prop.schema, name, depth, &draft7, prop.owner);
+                height = structure(schema, name, depth, &draft7, prop.owner);
                 draft7_objects[key].second = height;
                 return qualified(name);
             }
@@ -1412,7 +1575,8 @@ namespace cpp_yyjson_codegen
                                 const location& site, const std::string& hint, bool element, unsigned depth,
                                 unsigned& height, std::optional<std::string>* init = nullptr, bool* valid = nullptr)
             {
-                const auto [kind, nullable] = draft7_registry::kind(target.schema);
+                const auto [kind, listed] = draft7_registry::kind(target.schema);
+                const bool nullable = listed || target.schema.nullable;
                 field f;
                 height = 0;
                 std::int64_t min_items = 0;
@@ -1456,12 +1620,68 @@ namespace cpp_yyjson_codegen
                                const draft7_registry::resource* owner, const std::string& hint, unsigned depth,
                                unsigned& height)
             {
-                if (!child.get("$ref") && !child.get("type") && !any_value(child))
+                if (!child.get("$ref") && !child.get("type") && !any_value(child) && !null_union_shape(child))
                     throw schema_error(child.path, "expected a property with a type");
                 const auto at = child.get("$ref") ? child.at("$ref") : child.path;
                 note(depth, at);
+                const auto outer = draft7.follow(child, owner);
+                if (const auto u = null_union_of(outer.schema))
+                {
+                    std::optional<std::string> init;
+                    bool valid = true, flawed = false;
+                    return draft7_null_union(draft7, outer, *u, hint, true, depth, height, init, valid, flawed);
+                }
                 const auto target = draft7.property(child, opts.assert_formats, owner);
                 return draft7_nested(draft7, target, at, hint, true, depth, height);
+            }
+
+            // Converts a draft-07 union with null at depth without presence, as null_union_type() does. An element
+            // reports its default here, and a property receives the checked default in init and valid.
+            field draft7_null_union(const draft7_registry& draft7, const draft7_registry::resolved& outer,
+                                    const null_union& u, const std::string& hint, bool element, unsigned depth,
+                                    unsigned& height, std::optional<std::string>& init, bool& valid, bool& flawed)
+            {
+                const auto site = u.x.get("$ref") ? u.x.at("$ref") : u.x.path;
+                auto x = draft7.follow(u.x, outer.owner);
+                const auto* type = x.schema.get("type");
+                if (type || any_value(x.schema) || null_union_shape(x.schema))
+                    reject_null(u.x, x.schema, null_union_shape(x.schema).has_value());
+                const auto* d = u.outer.get("default");
+                field f;
+                height = 0;
+                // The alternative adds one level, as in a union of JSON Schema 2020-12.
+                note(depth + 1, site);
+                // An inline struct, array or map of a shared definition is shared too, under its name.
+                if (x.definition.empty() && !outer.definition.empty())
+                {
+                    const auto keyword = u.outer.get("anyOf") ? "/anyOf/" : "/oneOf/";
+                    x.definition = outer.definition + keyword + u.x.path.pointer.substr(u.x.path.pointer.rfind('/') + 1);
+                    x.name = outer.name;
+                }
+                if (type && type->as_string() == "object" && !dictionary(x.schema))
+                {
+                    if (d && !d->is_null())
+                        throw schema_error(u.outer.at("default"), "object defaults are not supported");
+                    if (u.outer.get("examples")) throw schema_error(u.outer.at("examples"), "unsupported keyword");
+                    f.type = "::yyjson::nullable<" + draft7_struct(draft7, x, site, hint, depth + 1, height) + ">";
+                    metadata(u.outer, f.annotations, element);
+                    if (d && element) lost(u.outer, "default");
+                    if (d) init = "";
+                }
+                else
+                {
+                    draft7.property(x.schema, opts.assert_formats, x.owner);
+                    x.schema = nullable_copy(u, std::move(x.schema), false);
+                    if (draft7_registry::kind(x.schema).first == "object" || type->as_string() == "array")
+                        f = draft7_nested(draft7, x, site, hint, element, depth + 1, height,
+                                          element ? nullptr : &init, element ? nullptr : &valid);
+                    else if (element)
+                        f = this->element(x.schema, hint, depth + 1);
+                    else
+                        value_type(x.schema, hint, false, depth + 1, f, init, valid, flawed);
+                }
+                ++height;
+                return f;
             }
 
             // Converts a draft-07 array at depth without presence. Height receives the number of levels below it.
@@ -1580,6 +1800,21 @@ namespace cpp_yyjson_codegen
                         {
                             if (depth >= 100) throw schema_error(prop.path, "schema nesting exceeds 100 levels");
                             const auto site = prop.get("$ref") ? prop.at("$ref") : prop.path;
+                            const auto outer = draft7->follow(prop, owner);
+                            if (const auto u = null_union_of(outer.schema))
+                            {
+                                std::optional<std::string> init;
+                                bool valid = true, flawed = false;
+                                unsigned below = 0;
+                                auto f = draft7_null_union(*draft7, outer, *u, name + "_" + member, false, depth + 1,
+                                                           below, init, valid, flawed);
+                                apply_default(f, u->outer, needed, false, init, valid, flawed);
+                                height = std::max(height, below + 1);
+                                if (member != key) f.annotations.push_back("::yyjson::rename(" + literal(key) + ")");
+                                f.name = member;
+                                fields.push_back(std::move(f));
+                                continue;
+                            }
                             auto target = draft7->property(std::move(prop), opts.assert_formats, owner);
                             const auto kind = draft7_registry::kind(target.schema).first;
                             unsigned below = 0;
@@ -1867,7 +2102,8 @@ namespace cpp_yyjson_codegen
                     if (!next.schema) parsed.emplace(schema_at(*next.raw, next.path, language));
                     const auto& s = next.schema ? *next.schema : *parsed;
                     bool keep = next.keep;
-                    if (const auto* one = s.get("oneOf"); one && one->as_array() && one->as_array()->size() > 1)
+                    if (const auto* one = s.get("oneOf");
+                        one && one->as_array() && one->as_array()->size() > 1 && !null_union_shape(s))
                         keep = true;
                     if (!(keep ? presence_objects : visited).insert(s.path).second) continue;
                     if (next.depth > 100) throw schema_error(s.path, "schema nesting exceeds 100 levels");

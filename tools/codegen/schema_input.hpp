@@ -33,6 +33,9 @@ namespace cpp_yyjson_codegen
             std::map<std::string, value, std::less<>> members;
             bool nullable = false;
             bool untyped_nullable = false;  // an OpenAPI 3.0 nullable without a type
+            bool null_branch = false;       // the alternative of a union with null, whose enum also takes null
+            // The source of each key that a copy took from another schema.
+            std::map<std::string, location, std::less<>> origins;
 
             explicit object(location where) : path(std::move(where)) {}
             object(value v, location where) : path(std::move(where))
@@ -46,7 +49,11 @@ namespace cpp_yyjson_codegen
                 }
             }
 
-            location at(std::string_view key) const { return path + ("/" + pointer_token(key)); }
+            location at(std::string_view key) const
+            {
+                if (const auto it = origins.find(key); it != origins.end()) return it->second;
+                return path + ("/" + pointer_token(key));
+            }
             const value* get(std::string_view key) const
             {
                 const auto it = members.find(key);

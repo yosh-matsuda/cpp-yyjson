@@ -168,6 +168,18 @@ def nullable_form(b, generated, path):
     return merged
 
 
+def null_union(s):
+    """Return (keyword, index of the other alternative) for anyOf or oneOf of two where one is {"type": "null"}."""
+    if not isinstance(s, dict) or ("anyOf" in s) == ("oneOf" in s):
+        return None
+    keyword = "anyOf" if "anyOf" in s else "oneOf"
+    alts = s[keyword]
+    is_null = lambda alt: isinstance(alt, dict) and alt.get("type") == "null"
+    if len(alts) != 2 or not any(map(is_null, alts)):
+        return None
+    return keyword, 0 if is_null(alts[1]) else 1
+
+
 def any_value(schema):
     """Whether a schema accepts every value: true, {}, or a schema that holds only $comment."""
     return schema is True or (isinstance(schema, dict) and set(schema) <= {"$comment"})
@@ -265,6 +277,9 @@ class UnionOverlap:
     def domain(self, node):
         """Return the kinds other than string and the allowed strings, or None for any value."""
         _, s = self.schema(node)
+        if shape := null_union(s):
+            found = self.domain(s[shape[0]][shape[1]])
+            return found and (found[0] | {"null"}, found[1])
         kinds = kinds_of(s) or ({"object"} if "oneOf" in s or "anyOf" in s else set())
         if not kinds:
             return None
@@ -326,7 +341,105 @@ def compare_schema(case, generated, model, operation, validator):
     errors = []
     overlap = UnionOverlap(source, resources)
 
-    def visit(left, right, path, required=False, context=None, element=False, field=False):
+    def default_quality(left, a):
+        """Whether the source and the model accept the default, and whether a field can hold it as the source gives it."""
+        # The source decides the quality of a default. The model checks it without a pattern that it drops.
+        source_valid = validator(left, case.assert_formats).is_valid(a["default"])
+        kept = without_patterns(left) if case.no_pattern else left
+        valid = validator(kept, case.assert_formats).is_valid(a["default"])
+        kinds = a.get("type")
+        kinds = kinds if isinstance(kinds, list) else [kinds]
+        value = a["default"]
+        fits = any_fits(value) if "type" not in a else validator({"type": kinds}).is_valid(value)
+        if fits and "integer" in kinds and value is not None:
+            fits = -(2**63) <= value < 2**63
+        # The shortest text of the double must give the default, and the reader must judge it the same.
+        if fits and "number" in kinds and value is not None:
+            double = float(value) if abs(value) <= sys.float_info.max else None
+            fits = (double is not None and exact(double) == exact(value) and
+                    validator(read_bounds(left), case.assert_formats).is_valid(binary(double)) == source_valid)
+        return source_valid, valid, fits
+
+    def compare_default(a, b, default_path, quality, field, required):
+        source_valid, valid, fits = quality
+        if not source_valid:
+            warnings.add((default_path, "schema-quality", "schema"))
+        presence = default_path in case.presence_defaults
+        # Only an optional field of the read model holds a default. The root and an alternative are no field.
+        member = field and not required and model != "write"
+        if (presence or not fits) and member:
+            warnings.add((default_path, "metadata-loss", "read"))
+        if "default" not in b:
+            if member and valid and fits and not presence:
+                errors.append(default_path + ": missing representable default")
+            warnings.add((default_path, "metadata-loss", operation))
+            a.pop("default")
+        elif not member or presence or not fits:
+            errors.append(default_path + ": regenerated a default that no field holds")
+        elif not valid:
+            errors.append(default_path + ": regenerated an invalid sentinel")
+
+    def visit_null_union(left, right, path, shape, required, context, element, field):
+        """Compare anyOf or oneOf [X, {"type": "null"}] with the schema of nullable<T>, where X gives T."""
+        keyword, index = shape
+        x_path, null_path = f"{path}/{keyword}/{index}", f"{path}/{keyword}/{1 - index}"
+        if "$comment" in left[keyword][1 - index]:
+            warnings.add((null_path + "/$comment", "metadata-loss", operation))
+        outer = {key: value for key, value in left.items() if key != keyword}
+        x = left[keyword][index]
+        target, target_path, _, target_context = resolve(x, source, x_path, resources, context)
+        kinds = target.get("type") if isinstance(target.get("type"), list) else [target.get("type")]
+        dictionary = ("object" in kinds
+                      and not any(target.get(key) for key in ("properties", "required", "dependentRequired"))
+                      and target.get("additionalProperties") is not False)
+        draft7 = source.get("$schema") in (DRAFT7, DRAFT7 + "#")
+        # The oracle of an OpenAPI case holds a component inline, and the document gives its $ref.
+        component = bool(root_path) and resolve_openapi_path(case.document, x_path) != x_path
+        if ("$ref" in x and not draft7) or component or ("object" in kinds and not dictionary):
+            # T names X, so the outer schema carries only the annotations of the field.
+            b = dict(right)
+            alts = b.pop("anyOf", [])
+            if len(alts) != 2 or {"type": "null"} not in alts:
+                errors.append(path + ": expected anyOf of a named type and null")
+                return
+            visit(x, alts[1 - alts.index({"type": "null"})], x_path, True, context, element)
+            if "default" in outer:
+                if outer["default"] is not None:
+                    raise ValueError(path + "/default: expected a null default")
+                compare_default(outer, b, path + "/default", (True, True, True), field, required)
+            if element:
+                for key in ("title", "description", "examples"):
+                    if key in outer and key not in b:
+                        warnings.add((path + "/" + key, "metadata-loss", operation))
+                        outer.pop(key)
+                if "$comment" in outer:
+                    warnings.add((path + "/$comment", "metadata-loss", operation))
+                    outer.pop("$comment")
+                if "$comment" in b:
+                    errors.append(path + ": an element holds a comment")
+                    b.pop("$comment")
+            if dump(outer) != dump(b):
+                errors.append(f"{path}: expected keywords {outer}, got {b}")
+            return
+        # T is the type of X, so X takes the outer annotations and null.
+        copy = dict(target)
+        origins = {}
+        if "default" in copy:
+            warnings.add((target_path + "/default", "metadata-loss", operation))
+            del copy["default"]
+        for key, value in outer.items():
+            if key in copy:
+                warnings.add((target_path + "/" + key, "metadata-loss", operation))
+            copy[key], origins[key] = value, path
+        if not isinstance(copy.get("type"), str):
+            raise ValueError(x_path + ": expected one type beside null")
+        copy["type"] = [copy["type"], "null"]
+        if "enum" in copy:
+            copy["enum"] = [*copy["enum"], None]
+        visit(copy, right, target_path, required, target_context, element, field, origins)
+
+    def visit(left, right, path, required=False, context=None, element=False, field=False, origins=None):
+        origin = lambda key: (origins or {}).get(key, path) + "/" + key
         referenced = isinstance(left, dict) and "$ref" in left
         comments, right_comments = [], []
         left, path, left_annotations, context = resolve(left, source, path, resources, context, comments)
@@ -337,6 +450,11 @@ def compare_schema(case, generated, model, operation, validator):
             referenced |= path != property_path
         inline = not (isinstance(right, dict) and "$ref" in right)
         right, _, right_annotations, _ = resolve(right, generated, "", comments=right_comments)
+        if shape := null_union(left):
+            if comments or right_comments or left_annotations or right_annotations:
+                raise ValueError(path + ": unsupported reference beside a union with null")
+            visit_null_union(left, right, path, shape, required, context, element, field)
+            return
         # The comment beside the first $ref is the site. The generator keeps it only on a field, and keeps no alias.
         site = next(((at, text) for at, text, first in comments if first), None)
         for at, text, first in comments:
@@ -418,38 +536,7 @@ def compare_schema(case, generated, model, operation, validator):
                              (path + "/pattern", "output-unchecked", "write")})
             a.pop("pattern")
         if "default" in a:
-            default_path = path + "/default"
-            # The source decides the quality of a default. The model checks it without a pattern that it drops.
-            source_valid = validator(left, case.assert_formats).is_valid(a["default"])
-            kept = without_patterns(left) if case.no_pattern else left
-            valid = validator(kept, case.assert_formats).is_valid(a["default"])
-            kinds = a.get("type")
-            kinds = kinds if isinstance(kinds, list) else [kinds]
-            value = a["default"]
-            fits = any_fits(value) if "type" not in a else validator({"type": kinds}).is_valid(value)
-            if fits and "integer" in kinds and value is not None:
-                fits = -(2**63) <= value < 2**63
-            # The shortest text of the double must give the default, and the reader must judge it the same.
-            if fits and "number" in kinds and value is not None:
-                double = float(value) if abs(value) <= sys.float_info.max else None
-                fits = (double is not None and exact(double) == exact(value) and
-                        validator(read_bounds(left), case.assert_formats).is_valid(binary(double)) == source_valid)
-            if not source_valid:
-                warnings.add((default_path, "schema-quality", "schema"))
-            presence = default_path in case.presence_defaults
-            # Only an optional field of the read model holds a default. The root and an alternative are no field.
-            member = field and not required and model != "write"
-            if (presence or not fits) and member:
-                warnings.add((default_path, "metadata-loss", "read"))
-            if "default" not in b:
-                if member and valid and fits and not presence:
-                    errors.append(default_path + ": missing representable default")
-                warnings.add((default_path, "metadata-loss", operation))
-                a.pop("default")
-            elif not member or presence or not fits:
-                errors.append(default_path + ": regenerated a default that no field holds")
-            elif not valid:
-                errors.append(default_path + ": regenerated an invalid sentinel")
+            compare_default(a, b, origin("default"), default_quality(left, a), field, required)
 
         # An inline element that is not a struct, or one behind a draft-07 reference, has no member for its annotations.
         draft7 = source.get("$schema") in (DRAFT7, DRAFT7 + "#")
@@ -459,10 +546,10 @@ def compare_schema(case, generated, model, operation, validator):
         if element and ("object" not in kinds or dictionary) and (not referenced or draft7):
             for key in ("title", "description", "examples"):
                 if key in a and key not in b:
-                    warnings.add((path + "/" + key, "metadata-loss", operation))
+                    warnings.add((origin(key), "metadata-loss", operation))
                     a.pop(key)
             if "$comment" in a:
-                warnings.add((path + "/$comment", "metadata-loss", operation))
+                warnings.add((origin("$comment"), "metadata-loss", operation))
                 a.pop("$comment")
             if "$comment" in b:
                 errors.append(path + ": an element holds a comment")
