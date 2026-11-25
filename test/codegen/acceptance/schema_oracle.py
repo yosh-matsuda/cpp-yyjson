@@ -181,6 +181,20 @@ def null_union(s):
     return keyword, 0 if is_null(alts[1]) else 1
 
 
+def split_types(b, path):
+    """Split the type list of an anyOf that the library writes as one schema into one alternative for each type.
+
+    The order of the list is the order of the alternatives. The bounds of the one number type go back to it.
+    """
+    bounds = {k: b[k] for k in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum") if k in b}
+    numbers = [t for t in b["type"] if t in ("integer", "number")]
+    if bounds and len(numbers) != 1:
+        raise ValueError(f"{path}: expected bounds of one number type")
+    out = {k: v for k, v in b.items() if k != "type" and k not in bounds}
+    out["anyOf"] = [{"type": t, **(bounds if t in numbers else {})} for t in b["type"]]
+    return out
+
+
 def any_value(schema):
     """Whether a schema accepts every value: true, {}, or a schema that holds only $comment."""
     return schema is True or (isinstance(schema, dict) and set(schema) <= {"$comment"})
@@ -275,13 +289,24 @@ class UnionOverlap:
         return isinstance(extra, dict) and self.narrows(extra) and (
             self.extra_wide(j) or any(self.wide(v) for k, v in theirs.items() if k not in mine))
 
-    def domain(self, node):
+    def domain(self, node, seen=frozenset()):
         """Return the kinds other than string and the allowed strings, or None for any value."""
-        _, s = self.schema(node)
+        target, s = self.schema(node)
         if shape := null_union(s):
-            found = self.domain(s[shape[0]][shape[1]])
+            found = self.domain(s[shape[0]][shape[1]], seen)
             return found and (found[0] | {"null"}, found[1])
-        kinds = kinds_of(s) or ({"object"} if "oneOf" in s or "anyOf" in s else set())
+        kinds = kinds_of(s)
+        if not kinds and ("oneOf" in s or "anyOf" in s):
+            # A union accepts what one of its alternatives accepts.
+            if id(target) in seen:
+                return None
+            found = (set(), set())
+            for alt in s.get("oneOf", s.get("anyOf")):
+                each = self.domain(alt, seen | {id(target)})
+                if each is None:
+                    return None
+                found = (found[0] | each[0], None if found[1] is None or each[1] is None else found[1] | each[1])
+            return found
         if not kinds:
             return None
         if "number" in kinds:
@@ -310,7 +335,36 @@ class UnionOverlap:
         return any(self.disjoint(self.domain(mine[k]), self.domain(theirs[k]))
                    for k in (need_i | need_j) & mine.keys() & theirs.keys())
 
+    def json_kinds(self, node, seen=frozenset()):
+        """Return the JSON kinds of a schema, where integer counts as number, or None when they are unknown."""
+        target, s = self.schema(node)
+        if "type" in s:
+            return {"number" if k == "integer" else k for k in (s["type"] if isinstance(s["type"], list)
+                                                                  else [s["type"]])}
+        alts = s.get("anyOf", s.get("oneOf"))
+        if not alts or id(target) in seen:
+            return None
+        found = set()
+        for alt in alts:
+            each = self.json_kinds(alt, seen | {id(target)})
+            if each is None:
+                return None
+            found |= each
+        return found
+
+    def distinct(self, alternatives):
+        """Whether no two alternatives accept a value of the same JSON kind, so no value matches two."""
+        found = []
+        for alt in alternatives:
+            each = self.json_kinds(alt)
+            if each is None or any(each & other for other in found):
+                return False
+            found.append(each)
+        return True
+
     def __call__(self, alternatives):
+        if self.distinct(alternatives):
+            return False
         alts = [self.schema(alt)[1] for alt in alternatives]
         return any(self.reach(i, j) and not self.separated(i, j)
                    for x, i in enumerate(alts) for y, j in enumerate(alts) if x != y)
@@ -486,6 +540,8 @@ def compare_schema(case, generated, model, operation, validator):
         b = {**right, **right_annotations}
         if inline and union:
             b.pop("$comment", None)
+        if "anyOf" in a and "type" not in a and "anyOf" not in b and isinstance(b.get("type"), list):
+            b = split_types(b, path)
         if union and "$comment" in a:
             warnings.add((path + "/$comment", "metadata-loss", operation))
             a.pop("$comment")

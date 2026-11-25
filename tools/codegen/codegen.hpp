@@ -603,6 +603,199 @@ namespace cpp_yyjson_codegen
                 return null_union{s, schema_at(list[shape->index], at(shape->index), language)};
             }
 
+            // The keyword of an anyOf or a oneOf with a nonempty list, without a type or a $ref beside it.
+            static std::optional<std::string> union_list(const object& s)
+            {
+                const auto* any = s.get("anyOf");
+                if (!any == !s.get("oneOf") || s.get("type") || s.get("$ref") || s.untyped_nullable)
+                    return std::nullopt;
+                const auto list = (any ? any : s.get("oneOf"))->as_array();
+                if (!list || list->empty()) return std::nullopt;
+                return any ? "anyOf" : "oneOf";
+            }
+
+            // A union of two or more alternatives other than a union with null, which kind_union() converts.
+            std::optional<std::string> union_shape(const object& s) const
+            {
+                const auto keyword = union_list(s);
+                if (!keyword || s.get(*keyword)->as_array()->size() < 2 || null_union_shape(s)) return std::nullopt;
+                return keyword;
+            }
+
+            using kind_set = std::set<std::string, std::less<>>;
+            // The kinds of each union that a walk finished. A cut at a cycle makes the whole walk unknown, so a
+            // finished result holds in each context.
+            std::map<location, kind_set> union_kinds;
+            // A draft-07 file can sit under two URIs, and each URI resolves its relative references differently.
+            using draft7_site = std::pair<const draft7_registry::resource*, location>;
+            std::map<draft7_site, kind_set> draft7_union_kinds;
+
+            // The kinds of a type, where integer counts as number, or nothing when the type is not a name or a list.
+            static std::optional<kind_set> type_kinds(const object& s)
+            {
+                const auto* type = s.get("type");
+                kind_set found;
+                const auto add = [&](value v) {
+                    const auto name = v.as_string();
+                    if (name) found.emplace(*name == "integer" ? "number" : *name);
+                    return name.has_value();
+                };
+                if (type->is_string())
+                    add(*type);
+                else if (const auto list = type->as_array(); !list || list->empty() || !std::ranges::all_of(*list, add))
+                    return std::nullopt;
+                if (s.nullable) found.emplace("null");
+                return found;
+            }
+
+            // The JSON kinds that a schema accepts, or nothing when they are unknown. Active holds the unions that
+            // the walk is inside, so a cycle of unions is unknown.
+            std::optional<kind_set> kinds_of(const object& s, std::set<location>& active)
+            {
+                if (s.get("$ref"))
+                {
+                    std::set<location> seen;
+                    const target* t = &resolve(s);
+                    while (t->schema.get("$ref"))
+                    {
+                        if (!seen.insert(t->schema.path).second) return std::nullopt;
+                        t = &resolve(t->schema);
+                    }
+                    return kinds_of(t->schema, active);
+                }
+                if (s.get("type")) return type_kinds(s);
+                const auto keyword = union_list(s);
+                if (!keyword) return std::nullopt;
+                if (const auto it = union_kinds.find(s.path); it != union_kinds.end()) return it->second;
+                if (!active.insert(s.path).second) return std::nullopt;
+                // Each alternative adds a level, so a deeper walk cannot give a type.
+                if (active.size() > 100) throw schema_error(s.path, "schema nesting exceeds 100 levels");
+                kind_set found;
+                std::size_t i = 0;
+                for (const auto& v : *s.get(*keyword)->as_array())
+                {
+                    const auto k = kinds_of(schema_at(v, s.at(*keyword) + "/" + std::to_string(i++), language), active);
+                    if (!k) return std::nullopt;
+                    found.insert(k->begin(), k->end());
+                }
+                active.erase(s.path);
+                return union_kinds[s.path] = found;
+            }
+
+            // Parses the alternatives of a union and rejects one of unknown kinds or of a kind of an earlier one.
+            template <class Kinds>
+            std::vector<object> distinct_alternatives(const object& s, const std::string& keyword, const Kinds& kinds)
+            {
+                std::vector<object> alts;
+                kind_set taken;
+                for (const auto& v : *s.get(keyword)->as_array())
+                {
+                    alts.push_back(schema_at(v, s.at(keyword) + "/" + std::to_string(alts.size()), language));
+                    std::set<location> active{s.path};
+                    const auto k = kinds(alts.back(), active);
+                    if (!k) throw schema_error(alts.back().path, "expected an alternative of known JSON types");
+                    for (const auto& kind : *k)
+                        if (!taken.insert(kind).second)
+                            throw schema_error(alts.back().path, "expected alternatives of distinct JSON types");
+                }
+                return alts;
+            }
+
+            // Whether s is a oneOf of alternatives of known and distinct kinds, which needs no overlap check.
+            bool distinct_one_of(const object& s)
+            {
+                if (union_shape(s) != "oneOf") return false;
+                try
+                {
+                    distinct_alternatives(s, "oneOf", [&](const object& alt, std::set<location>& active) {
+                        return kinds_of(alt, active);
+                    });
+                    return true;
+                }
+                catch (const schema_error&)
+                {
+                    return false;
+                }
+            }
+
+            // Returns the alternative of a variant: the type, or alt<type, settings...> when it has settings. A
+            // setting that holds a std::string_view cannot be a template argument, so a variable holds it.
+            std::string alternative(const field& a, const std::string& hint)
+            {
+                if (a.annotations.empty()) return a.type;
+                settings args;
+                for (const auto& setting : a.annotations)
+                {
+                    if (setting.find("::std::string_view(") == std::string::npos)
+                    {
+                        args.push_back(setting);
+                        continue;
+                    }
+                    const auto name = unique_name(hint + "_setting", names, opts.ns.empty());
+                    declarations += "inline constexpr auto " + name + " = " + setting + ";\n\n";
+                    args.push_back("&" + qualified(name));
+                }
+                return "::yyjson::alt<" + a.type + ", " + join(args) + ">";
+            }
+
+            // Reports the default of an alternative, which the field cannot hold.
+            void alternative_default(const object& alt, bool valid, bool flawed)
+            {
+                if (!alt.get("default")) return;
+                if (!valid || flawed)
+                    warn(alt.at("default"), "schema-quality", "schema", "the default does not satisfy its constraints");
+                lost(alt, "default", "the regenerated schema omits the default of an alternative");
+            }
+
+            static std::string variant_of(const std::string& keyword, const settings& alts)
+            {
+                return std::string("::yyjson::") + (keyword == "oneOf" ? "one_of_variant<" : "any_of_variant<") +
+                       join(alts) + ">";
+            }
+
+            // Converts the alternatives of a union of distinct JSON kinds at depth + 1 and returns its variant.
+            std::string kind_variant(const object& s, const std::string& keyword, const std::string& hint,
+                                     unsigned depth)
+            {
+                const auto alts = distinct_alternatives(
+                    s, keyword, [&](const object& alt, std::set<location>& active) { return kinds_of(alt, active); });
+                settings types;
+                for (std::size_t i = 0; i < alts.size(); ++i)
+                {
+                    const auto& alt = alts[i];
+                    const auto name = hint + "_" + std::to_string(i);
+                    note(depth + 1, alt.path);
+                    field a;
+                    std::optional<std::string> init;
+                    bool valid = true, flawed = false;
+                    if (const auto u = null_union_of(alt))
+                        null_union_type(*u, name, false, depth + 1, a, init, valid, flawed);
+                    else if (alt.get("$ref"))
+                    {
+                        a.type = reference(alt, true, depth + 1);
+                        drop_comment(alt, omitted);
+                    }
+                    else
+                        value_type(alt, name, false, depth + 1, a, init, valid, flawed);
+                    alternative_default(alt, valid, flawed);
+                    types.push_back(alternative(a, name));
+                }
+                return variant_of(keyword, types);
+            }
+
+            // Sets the variant of an inline union of distinct JSON kinds. The outer schema keeps its title,
+            // description, and examples on the field; the generated schema of a variant cannot hold its $comment.
+            void kind_union(const object& s, const std::string& keyword, const std::string& hint, bool element,
+                            unsigned depth, field& f)
+            {
+                s.allow({keyword, "title", "description", "$comment", "examples"});
+                drop_comment(s, omitted);
+                auto outer = s;
+                outer.members.erase("$comment");
+                metadata(outer, f.annotations, element, examples(s, element));
+                f.type = kind_variant(s, keyword, hint, depth);
+            }
+
             static void reject_null(const object& x, const object& schema, bool shape)
             {
                 const auto* type = schema.get("type");
@@ -668,6 +861,13 @@ namespace cpp_yyjson_codegen
                     if (t && !t->schema.get("anyOf") && !t->schema.get("oneOf"))
                         reject_null(u.x, t->schema, false);
                     if (t && null_union_shape(t->schema)) reject_null(u.x, t->schema, true);
+                    if (t && union_shape(t->schema))
+                    {
+                        std::set<location> active;
+                        const auto k = kinds_of(t->schema, active);
+                        if (!k || k->contains("null"))
+                            throw schema_error(u.x.path, "expected an alternative that rejects null");
+                    }
                     if (d && !d->is_null())
                         throw schema_error(u.outer.at("default"), "expected a null default beside a nullable reference");
                     if (u.outer.get("examples")) throw schema_error(u.outer.at("examples"), "unsupported keyword");
@@ -719,6 +919,7 @@ namespace cpp_yyjson_codegen
                     std::optional<std::string> init;
                     bool valid = true, flawed = false;
                     null_union_type(*u, hint, false, depth, f, init, valid, flawed);
+                    if (default_member_init && init) *default_member_init = f.type + "{" + *init + "}";
                     apply_default(f, s, required, keep_presence, init, valid, flawed);
                     return f;
                 }
@@ -855,6 +1056,9 @@ namespace cpp_yyjson_codegen
                             std::optional<std::string>& init, bool& valid, bool& flawed)
             {
                 const auto* type = s.get("type");
+                // The null alternative beside a union makes a nullable copy, which keeps the old rejection.
+                if (const auto keyword = s.nullable ? std::nullopt : union_shape(s))
+                    return kind_union(s, *keyword, hint, element, depth, f);
                 if (!type && !any_value(s)) throw schema_error(s.path, "expected a property with a type");
                 if (!type)
                 {
@@ -1218,7 +1422,8 @@ namespace cpp_yyjson_codegen
                     drop_comment(t.schema, omitted);
                 }
                 else if (t.schema.get("oneOf") || t.schema.get("anyOf"))
-                    union_type(t.schema, t.name, t.schema.get("oneOf") ? "oneOf" : "anyOf", depth);
+                    union_type(t.schema, t.name, t.schema.get("oneOf") ? "oneOf" : "anyOf", depth,
+                               &t.default_member_init);
                 else
                     transparent(t.schema, t.name, depth, &t.default_member_init);
                 --generating;
@@ -1227,9 +1432,12 @@ namespace cpp_yyjson_codegen
                 t.state = target::done;
             }
 
-            void union_type(object s, const std::string& name, const std::string& keyword, unsigned depth)
+            void union_type(object s, const std::string& name, const std::string& keyword, unsigned depth,
+                            std::optional<std::string>* default_member_init)
             {
                 note(depth, s.path);
+                // A 3.0 nullable extends only a type, as in a property.
+                if (s.untyped_nullable) throw schema_error(s.path, "expected a property with a type");
                 if (opts.openapi && s.get("discriminator"))
                 {
                     const object disc(*s.get("discriminator"), s.at("discriminator"));
@@ -1244,10 +1452,30 @@ namespace cpp_yyjson_codegen
                         warn(disc.path, "metadata-loss", op, "the regenerated schema omits the discriminator hint");
                     s.members.erase("discriminator");
                 }
-                s.allow({keyword, "$comment"});
-                drop_comment(s, omitted);
                 const auto list = s.get(keyword)->as_array();
                 if (!list || list->empty()) throw schema_error(s.at(keyword), "expected a nonempty array");
+                // The alternatives of a union of objects may overlap. A cycle of aliases reaches reference().
+                const auto object_alternative = [&](value v, std::size_t i) {
+                    auto alt = schema_at(v, s.at(keyword) + "/" + std::to_string(i), language);
+                    std::set<location> seen;
+                    const object* end = &alt;
+                    while (end->get("$ref"))
+                    {
+                        if (!seen.insert(end->path).second) return true;
+                        end = &resolve(*end).schema;
+                    }
+                    return plain_object(*end);
+                };
+                bool objects = true;
+                for (std::size_t i = 0; i < list->size(); ++i) objects &= object_alternative((*list)[i], i);
+                // A named union of mixed kinds is a transparent struct, which keeps the metadata as a scalar does.
+                if (!objects && list->size() > 1 && (opts.openapi || s.path != sources.entry()))
+                {
+                    transparent(s, name, depth, default_member_init);
+                    return;
+                }
+                s.allow({keyword, "$comment"});
+                drop_comment(s, omitted);
                 settings alts;
                 std::set<std::string> seen_types;
                 std::vector<object> sources_of_alts;
@@ -1443,16 +1671,42 @@ namespace cpp_yyjson_codegen
 
             std::optional<value_domain> domain(const object& node)
             {
+                std::set<location> seen;
+                return domain(node, seen);
+            }
+
+            // Seen holds the unions that the walk is inside, so a cycle of unions gives an unknown domain.
+            std::optional<value_domain> domain(const object& node, std::set<location>& seen)
+            {
                 const auto& s = follow(node);
                 if (const auto shape = null_union_shape(s))
                 {
                     const auto x = (*s.get(shape->keyword)->as_array())[shape->index];
-                    auto d = domain(schema_at(x, s.at(shape->keyword) + "/" + std::to_string(shape->index), language));
+                    auto d =
+                        domain(schema_at(x, s.at(shape->keyword) + "/" + std::to_string(shape->index), language), seen);
                     if (d) d->kinds.emplace("null");
                     return d;
                 }
                 auto k = kinds(s);
-                if (k.empty() && (s.get("oneOf") || s.get("anyOf"))) k.emplace("object");
+                if (const auto keyword = k.empty() ? union_list(s) : std::nullopt)
+                {
+                    if (!seen.insert(s.path).second) return std::nullopt;
+                    value_domain d{{}, std::set<std::string>{}};
+                    std::size_t i = 0;
+                    for (const auto& v : *s.get(*keyword)->as_array())
+                    {
+                        const auto alt =
+                            domain(schema_at(v, s.at(*keyword) + "/" + std::to_string(i++), language), seen);
+                        if (!alt) return std::nullopt;
+                        d.kinds.insert(alt->kinds.begin(), alt->kinds.end());
+                        if (!alt->strings)
+                            d.strings.reset();
+                        else if (d.strings)
+                            d.strings->insert(alt->strings->begin(), alt->strings->end());
+                    }
+                    seen.erase(s.path);
+                    return d;
+                }
                 if (k.empty()) return std::nullopt;
                 if (s.nullable) k.emplace("null");
                 if (k.contains("number")) k.emplace("integer");
@@ -1626,7 +1880,8 @@ namespace cpp_yyjson_codegen
                                const draft7_registry::resource* owner, const std::string& hint, unsigned depth,
                                unsigned& height)
             {
-                if (!child.get("$ref") && !child.get("type") && !any_value(child) && !null_union_shape(child))
+                if (!child.get("$ref") && !child.get("type") && !any_value(child) && !null_union_shape(child) &&
+                    !union_shape(child))
                     throw schema_error(child.path, "expected a property with a type");
                 const auto at = child.get("$ref") ? child.at("$ref") : child.path;
                 note(depth, at);
@@ -1637,6 +1892,8 @@ namespace cpp_yyjson_codegen
                     bool valid = true, flawed = false;
                     return draft7_null_union(draft7, outer, *u, hint, true, depth, height, init, valid, flawed);
                 }
+                if (const auto keyword = union_shape(outer.schema))
+                    return draft7_union(draft7, outer, *keyword, hint, true, depth, height);
                 const auto target = draft7.property(child, opts.assert_formats, owner);
                 return draft7_nested(draft7, target, at, hint, true, depth, height);
             }
@@ -1664,6 +1921,27 @@ namespace cpp_yyjson_codegen
                     x.definition = outer.definition + keyword + u.x.path.pointer.substr(u.x.path.pointer.rfind('/') + 1);
                     x.name = outer.name;
                 }
+                // A reference to a union of distinct JSON kinds gives nullable<variant>, as a 2020-12 reference does.
+                if (const auto inner = u.x.get("$ref") ? union_shape(x.schema) : std::nullopt)
+                {
+                    std::set<draft7_site> active;
+                    const auto kinds = draft7_kinds(draft7, u.x, outer.owner, active);
+                    if (!kinds || kinds->contains("null"))
+                        throw schema_error(u.x.path, "expected an alternative that rejects null");
+                    if (d && !d->is_null())
+                        throw schema_error(u.outer.at("default"),
+                                           "expected a null default beside a nullable reference");
+                    if (u.outer.get("examples")) throw schema_error(u.outer.at("examples"), "unsupported keyword");
+                    x.schema.allow({*inner, "title", "description", "$comment", "examples"});
+                    x.schema = nullable_copy(u, std::move(x.schema), false);
+                    x.schema.members.erase("default");
+                    f = draft7_union(draft7, x, *inner, hint, element, depth + 1, height, comment(u.outer) != nullptr);
+                    f.type = "::yyjson::nullable<" + f.type + ">";
+                    if (d && element) lost(u.outer, "default");
+                    if (d) init = "";
+                    ++height;
+                    return f;
+                }
                 if (type && type->as_string() == "object" && !dictionary(x.schema))
                 {
                     if (d && !d->is_null())
@@ -1687,6 +1965,90 @@ namespace cpp_yyjson_codegen
                         value_type(x.schema, hint, false, depth + 1, f, init, valid, flawed);
                 }
                 ++height;
+                return f;
+            }
+
+            // The JSON kinds that a draft-07 schema accepts, or nothing when they are unknown, as kinds_of() gives.
+            std::optional<kind_set> draft7_kinds(const draft7_registry& draft7, const object& s,
+                                                 const draft7_registry::resource* owner, std::set<draft7_site>& active)
+            {
+                const auto r = draft7.follow(s, owner);
+                const auto& x = r.schema;
+                if (x.get("type")) return type_kinds(x);
+                const auto keyword = union_list(x);
+                if (!keyword) return std::nullopt;
+                const draft7_site site{r.owner, x.path};
+                if (const auto it = draft7_union_kinds.find(site); it != draft7_union_kinds.end()) return it->second;
+                if (!active.insert(site).second) return std::nullopt;
+                if (active.size() > 100) throw schema_error(x.path, "schema nesting exceeds 100 levels");
+                kind_set found;
+                std::size_t i = 0;
+                for (const auto& v : *x.get(*keyword)->as_array())
+                {
+                    const auto alt = schema_at(v, x.at(*keyword) + "/" + std::to_string(i++), language);
+                    const auto k = draft7_kinds(draft7, alt, r.owner, active);
+                    if (!k) return std::nullopt;
+                    found.insert(k->begin(), k->end());
+                }
+                active.erase(site);
+                return draft7_union_kinds[site] = found;
+            }
+
+            // Converts a draft-07 union of distinct JSON kinds at depth without presence, as kind_union() does.
+            // Height receives the number of levels below it.
+            // A union with null keeps its outer comment, which keep_comment then holds.
+            field draft7_union(const draft7_registry& draft7, const draft7_registry::resolved& outer,
+                               const std::string& keyword, const std::string& hint, bool element, unsigned depth,
+                               unsigned& height, bool keep_comment = false)
+            {
+                const auto& s = outer.schema;
+                s.allow({keyword, "title", "description", "$comment", "examples"});
+                const auto alts = distinct_alternatives(s, keyword, [&](const object& alt, std::set<location>&) {
+                    std::set<draft7_site> active{{outer.owner, s.path}};
+                    return draft7_kinds(draft7, alt, outer.owner, active);
+                });
+                field f;
+                auto copy = s;
+                if (!keep_comment)
+                {
+                    drop_comment(s, omitted);
+                    copy.members.erase("$comment");
+                }
+                metadata(copy, f.annotations, element, examples(s, element));
+                settings types;
+                height = 0;
+                for (std::size_t i = 0; i < alts.size(); ++i)
+                {
+                    const auto& alt = alts[i];
+                    const auto site = alt.get("$ref") ? alt.at("$ref") : alt.path;
+                    const auto name = hint + "_" + std::to_string(i);
+                    note(depth + 1, site);
+                    auto x = draft7.follow(alt, outer.owner);
+                    // An inline struct, array or map of a shared definition is shared too, under its name.
+                    if (x.definition.empty() && !outer.definition.empty())
+                    {
+                        x.definition = outer.definition + "/" + keyword + "/" + std::to_string(i);
+                        x.name = outer.name + "_" + std::to_string(i);
+                    }
+                    field a;
+                    unsigned below = 0;
+                    std::optional<std::string> init;
+                    bool valid = true, flawed = false;
+                    if (const auto u = null_union_of(x.schema))
+                        a = draft7_null_union(draft7, x, *u, name, false, depth + 1, below, init, valid, flawed);
+                    else if (const auto inner = union_shape(x.schema))
+                        a = draft7_union(draft7, x, *inner, name, false, depth + 1, below);
+                    else if (const auto kind = draft7_registry::kind(x.schema).first;
+                             kind == "object" || kind == "array")
+                        a = draft7_nested(draft7, x, site, name, false, depth + 1, below, &init, &valid);
+                    else
+                        value_type(draft7.property(x.schema, opts.assert_formats, x.owner).schema, name, false,
+                                   depth + 1, a, init, valid, flawed);
+                    alternative_default(x.schema, valid, flawed);
+                    types.push_back(alternative(a, name));
+                    height = std::max(height, below + 1);
+                }
+                f.type = variant_of(keyword, types);
                 return f;
             }
 
@@ -1816,6 +2178,18 @@ namespace cpp_yyjson_codegen
                                 auto f = draft7_null_union(*draft7, outer, *u, name + "_" + member, false, depth + 1,
                                                            below, init, valid, flawed);
                                 apply_default(f, u->outer, needed, keep, init, valid, flawed);
+                                height = std::max(height, below + 1);
+                                if (member != key) f.annotations.push_back("::yyjson::rename(" + literal(key) + ")");
+                                f.name = member;
+                                fields.push_back(std::move(f));
+                                continue;
+                            }
+                            if (const auto keyword = union_shape(outer.schema))
+                            {
+                                unsigned below = 0;
+                                auto f = draft7_union(*draft7, outer, *keyword, name + "_" + member, false, depth + 1,
+                                                      below);
+                                apply_default(f, outer.schema, needed, keep, std::nullopt, true, false);
                                 height = std::max(height, below + 1);
                                 if (member != key) f.annotations.push_back("::yyjson::rename(" + literal(key) + ")");
                                 f.name = member;
@@ -2115,8 +2489,8 @@ namespace cpp_yyjson_codegen
                     if (!next.schema) parsed.emplace(schema_at(*next.raw, next.path, language));
                     const auto& s = next.schema ? *next.schema : *parsed;
                     bool keep = next.keep;
-                    if (const auto* one = s.get("oneOf");
-                        one && one->as_array() && one->as_array()->size() > 1 && !null_union_shape(s))
+                    if (const auto* one = s.get("oneOf"); one && one->as_array() && one->as_array()->size() > 1 &&
+                                                          !null_union_shape(s) && !distinct_one_of(s))
                         keep = true;
                     if (!(keep ? presence_objects : visited).insert(s.path).second) continue;
                     if (next.depth > 100) throw schema_error(s.path, "schema nesting exceeds 100 levels");

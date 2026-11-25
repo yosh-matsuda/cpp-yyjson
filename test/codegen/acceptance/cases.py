@@ -181,6 +181,7 @@ def generator_cases():
     yield from comment_cases()
     yield from any_cases()
     yield from unique_cases()
+    yield from kind_union_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -1594,3 +1595,85 @@ def unique_cases():
                presence_defaults=tuple(f"/definitions/{name}/properties/a/default" for name in reached),
                writes=[("", {}), ("tags-dup", REJECT), ("boxes", {"boxes": [{}, {"a": False}]}),
                        ("boxes-dup", REJECT)])
+
+
+def kind_union_cases():
+    # Alternatives of distinct JSON kinds give a variant. Integer and number count as one kind.
+    null, string, boolean = {"type": "null"}, {"type": "string"}, {"type": "boolean"}
+    digit = {"type": "integer", "minimum": 0, "maximum": 9}
+    item = obj({"k": {"type": "boolean", "default": False}})
+    schema = obj({
+        "a": {"anyOf": [{"type": "string", "minLength": 1}, digit], "title": "A", "description": "Either",
+              "$comment": "C"},
+        "b": {"oneOf": [boolean, {"type": "array", "items": {"type": "string", "maxLength": 1}}, null]},
+        "p": {"anyOf": [boolean, {"type": "integer"}]},
+        "c": {"type": "array", "items": {"oneOf": [string, item]}},
+        "m": {"type": "object", "additionalProperties": {
+            "oneOf": [{"type": "number", "maximum": 5}, {"type": "string", "enum": ["x", "y"]}]}}}, "a")
+    base = {"a": "x"}
+    values = {"a": 3, "b": ["q"], "p": True, "c": ["s", {"k": True}], "m": {"u": 2.5, "v": "y"}}
+    yield schema_case("kind-union", schema,
+                      [({}, False), (base, True), (values, True), ({"a": ""}, False), ({"a": 10}, False),
+                       ({"a": 1.5}, False), ({"a": None}, False), ({"a": True}, False), ({**base, "b": None}, True),
+                       ({**base, "b": []}, True), ({**base, "b": ["ab"]}, False), ({**base, "b": 1}, False),
+                       ({**base, "p": 2}, True), ({**base, "p": 1.5}, False), ({**base, "p": "x"}, False),
+                       ({**base, "p": None}, False), ({**base, "c": [{}]}, True), ({**base, "c": [1]}, False),
+                       ({**base, "c": [{"k": 1}]}, False), ({**base, "m": {"u": 6}}, False),
+                       ({**base, "m": {"u": "z"}}, False), ({**base, "m": {"u": None}}, False)],
+                      probe="KIND_UNION", preserve=True,
+                      writes=[("", base), ("values", values), ("b-null", {**base, "b": None}), ("a-empty", REJECT),
+                              ("a-high", REJECT), ("b-long", REJECT), ("m-high", REJECT), ("m-bad", REJECT)],
+                      # The index of a, b, and p, and k of the first item of c, which takes its default.
+                      fields=[(base, [0, -1, -1, None]), ({"a": 3, "b": None, "p": True, "c": [{}]}, [1, 2, 0, False]),
+                              ({**base, "b": [], "p": 1}, [0, 1, 1, None]), ({**base, "p": 1.0}, [0, -1, 1, None])])
+
+    def ref(name):
+        return {"$ref": "#/definitions/" + name}
+    byte = {"type": "integer", "minimum": 0, "maximum": 255}
+    definitions = {"Color": {"anyOf": [{"type": "string", "enum": ["red", "blue"]}, byte, obj({"r": byte}, "r")]},
+                   "Box": obj({"k": boolean}, "k")}
+    schema = {"$schema": DRAFT7, "definitions": definitions, **obj({
+        "fg": ref("Color"), "bg": ref("Color"),
+        "list": {"type": "array", "items": {"oneOf": [ref("Box"), {"type": "string", "maxLength": 2}]}},
+        "nested": {"anyOf": [null, boolean, {"anyOf": [string, {"type": "number"}]}]},
+        "map": {"type": "object", "additionalProperties": {
+            "anyOf": [{"type": ["string", "null"]}, {"type": "integer", "minimum": 0}]}}}, "fg")}
+    base = {"fg": "red"}
+    values = {"fg": {"r": 1}, "bg": 255, "list": [{"k": True}, "ab"], "nested": "s",
+              "map": {"a": None, "b": "x", "c": 3}}
+    yield Case("draft7-kind-union", schema, schema,
+               [({}, False), (base, True), (values, True), ({"fg": "green"}, False), ({"fg": 256}, False),
+                ({"fg": {}}, False), ({"fg": None}, False), ({**base, "list": [1]}, False),
+                ({**base, "list": ["abc"]}, False), ({**base, "list": [{"k": 1}]}, False),
+                ({**base, "nested": 1.5}, True), ({**base, "nested": None}, True), ({**base, "nested": False}, True),
+                ({**base, "nested": []}, False), ({**base, "map": {"a": -1}}, False),
+                ({**base, "map": {"a": True}}, False)],
+               probe="DRAFT7_KIND_UNION", preserve=True,
+               writes=[("", base), ("values", values), ("fg-bad", REJECT), ("map-neg", REJECT), ("list-long", REJECT)])
+
+    # A component of mixed kinds is a struct that holds the variant, so it keeps its title.
+    components = {"Color": {"anyOf": [{"type": "string", "enum": ["red", "blue"]}, byte], "title": "Color"},
+                  "Maybe": {"oneOf": [string, null]}, "Box": obj({"k": boolean}, "k")}
+    either = {"anyOf": [string, {"type": "integer"}]}
+    source = obj({"color": {"$ref": "#/components/schemas/Color"}, "maybe": {"$ref": "#/components/schemas/Maybe"},
+                  "id": {**either, "readOnly": True},
+                  "boxes": {"type": "array", "items": {"oneOf": [{"$ref": "#/components/schemas/Box"}, boolean]}}})
+    oracle = obj({"color": components["Color"], "maybe": components["Maybe"], "id": source["properties"]["id"],
+                  "boxes": {"type": "array", "items": {"oneOf": [components["Box"], boolean]}}})
+    values = {"color": 7, "maybe": None, "id": "i", "boxes": [{"k": True}, False]}
+    yield Case("openapi31-kind-union", openapi("3.1.1", {**components, "Root": source}), oracle,
+               [({}, True), (values, True), ({"color": "green"}, False), ({"color": 256}, False),
+                ({"maybe": 1}, False), ({"id": None}, False), ({"boxes": [{}]}, False), ({"boxes": [None]}, False)],
+               writes=[("", {}), ("values", values), ("color-bad", REJECT)],
+               probe="OPENAPI31_KIND_UNION", preserve=True,
+               warnings=(("/components/schemas/Root/properties/id/anyOf/1/type", "rejects-valid", "read"),))
+
+    # In OpenAPI 3.0, an alternative admits null with nullable.
+    source = obj({"v": {"anyOf": [{"type": "string", "nullable": True, "maxLength": 2}, {"type": "integer",
+                                                                                       "minimum": 0}]}})
+    oracle = obj({"v": {"anyOf": [{"type": ["string", "null"], "maxLength": 2}, {"type": "integer", "minimum": 0}]}})
+    yield Case("openapi30-kind-union", openapi("3.0.3", {"Root": source}), oracle,
+               [({}, True), ({"v": None}, True), ({"v": "ab"}, True), ({"v": 3}, True), ({"v": "abc"}, False),
+                ({"v": -1}, False), ({"v": True}, False)],
+               writes=[("", {}), ("null", {"v": None}), ("three", {"v": 3}), ("long", REJECT)],
+               probe="OPENAPI30_KIND_UNION", preserve=True)

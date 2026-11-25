@@ -253,6 +253,23 @@ class GeneratorCLI(unittest.TestCase):
             self.assertEqual(cycle.returncode, 1)
             self.assertIn(str(leaf) + "#/definitions/D/$ref: cyclic", cycle.stderr)
 
+    def test_kind_union_resource_aliases(self):
+        # One file under two URIs resolves its relative reference to two leaves, so each URI has its own kinds.
+        with self.temporary_directory() as directory:
+            path = Path(directory).resolve()
+            mid, leaf_a, leaf_b = path / "mid.json", path / "leaf_a.json", path / "leaf_b.json"
+            mid.write_text(json.dumps({"definitions": {"U": {"anyOf": [{"$ref": "leaf.json#/definitions/X"},
+                                                                       {"type": "string"}]}}}))
+            leaf_a.write_text(json.dumps({"definitions": {"X": {"type": "integer"}}}))
+            leaf_b.write_text(json.dumps({"definitions": {"X": {"type": ["integer", "null"]}}}))
+            args = ["--resource", "https://a/mid.json", mid, "--resource", "https://b/mid.json", mid,
+                    "--resource", "https://a/leaf.json", leaf_a, "--resource", "https://b/leaf.json", leaf_b]
+            x = {"anyOf": [{"$ref": "https://a/mid.json#/definitions/U"}, {"type": "null"}]}
+            y = {"anyOf": [{"$ref": "https://b/mid.json#/definitions/U"}, {"type": "null"}]}
+            result = self.invoke({"$schema": DRAFT7, **obj({"x": x, "y": y})}, *args)
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertIn("<stdin>#/properties/y/anyOf/0: expected an alternative that rejects null", result.stderr)
+
     def test_resource_ids_only_in_schema_positions(self):
         with self.temporary_directory() as directory:
             path = Path(directory).resolve() / "data.json"
@@ -1273,8 +1290,8 @@ class GeneratorCLI(unittest.TestCase):
                  "unsupported keyword"),
                 (doc({"anyOf": [string, null], "oneOf": [string, null]}), "/properties/x",
                  "expected a property with a type"),
-                (doc({"anyOf": [string, {"type": "integer"}, null]}), "/properties/x",
-                 "expected a property with a type"),
+                (doc({"anyOf": [string, {**string, "minLength": 1}, null]}), "/properties/x/anyOf/1",
+                 "expected alternatives of distinct JSON types"),
                 (doc(union({"$ref": "#/$defs/Box"}), default={}), "/properties/x/default",
                  "expected a null default beside a nullable reference"),
                 (doc(union({"$ref": "#/$defs/O"}, "oneOf"), default={}), "/properties/x/default",
@@ -1317,13 +1334,143 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertEqual(lines[1], lines[0])
 
         for version, schema, pointer, message in [
-                ("3.1.1", {"D": union(string)}, "/components/schemas/D/anyOf/0", "expected an object alternative"),
                 ("3.0.3", {"R": obj({"x": union(string)})}, "/components/schemas/R/properties/x/anyOf/1/type",
                  "expected an OpenAPI 3.0 type name")]:
             with self.subTest(version=version):
                 result = self.invoke(openapi(version, schema), "--input=openapi")
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn("<stdin>#" + pointer + ": " + message, result.stderr)
+
+    def test_kind_union_rejections(self):
+        string, integer, null = {"type": "string"}, {"type": "integer"}, {"type": "null"}
+        distinct, known = "expected alternatives of distinct JSON types", "expected an alternative of known JSON types"
+
+        def doc(x, **outer):
+            return {"$schema": DIALECT, **obj({"x": {**x, **outer}})}
+
+        def draft7(x, definitions):
+            return {"$schema": DRAFT7, "definitions": definitions, **obj({"x": x})}
+
+        def ref(name):
+            return {"$ref": "#/components/schemas/" + name}
+        x1 = "/properties/x/anyOf/1"
+        recursive = {"anyOf": [string, {"type": "array", "items": {"$ref": "#/definitions/U"}}]}
+        root = "/components/schemas/Root/properties/x"
+        for schema, pointer, message in [
+                (doc({"anyOf": [string, {**string, "minLength": 1}]}), x1, distinct),
+                # Integer and number are one kind.
+                (doc({"anyOf": [integer, {"type": "number"}]}), x1, distinct),
+                (doc({"anyOf": [string, null, null]}), "/properties/x/anyOf/2", distinct),
+                (doc({"anyOf": [{"type": ["string", "null"]}, integer, null]}), "/properties/x/anyOf/2", distinct),
+                (doc({"anyOf": [string, {"minLength": 1}]}), x1, known),
+                (doc({"anyOf": [string, {"type": []}]}), x1, known),
+                # A union beside null keeps the rejection of a union with null.
+                (doc({"anyOf": [{"anyOf": [string, integer]}, null]}), "/properties/x/anyOf/0",
+                 "expected a property with a type"),
+                (doc({"anyOf": [string, integer]}, default="a"), "/properties/x/default", "unsupported keyword"),
+                ({"$schema": DIALECT, "$defs": {"U": {"oneOf": [string, integer, null]}},
+                  **obj({"x": {"anyOf": [{"$ref": "#/$defs/U"}, null]}})},
+                 "/properties/x/anyOf/0", "expected an alternative that rejects null"),
+                ({"$schema": DIALECT, "$defs": {"D": {"anyOf": [string, integer]}},
+                  **obj({"x": {"$ref": "#/$defs/D"}})}, "/$defs/D", "expected an object schema"),
+                (draft7({"anyOf": [string, {**string, "maxLength": 2}]}, {}), x1, distinct),
+                (draft7({"anyOf": [string, {}]}, {}), x1, known),
+                (draft7({"anyOf": [string, integer], "default": 1}, {}), "/properties/x/default",
+                 "unsupported keyword"),
+                (draft7({"$ref": "#/definitions/U"}, {"U": recursive}), "/definitions/U/anyOf/1",
+                 "unsupported recursive reference"),
+                (draft7({"$ref": "#/definitions/U"}, {"U": {"anyOf": [string, {"$ref": "#/definitions/V"}]},
+                                                      "V": {"oneOf": [integer, {"$ref": "#/definitions/U"}]}}),
+                 "/definitions/U/anyOf/1", known),
+                (draft7({"anyOf": [{"$ref": "#/definitions/U"}, null]}, {"U": {"anyOf": [string, integer, null]}}),
+                 "/properties/x/anyOf/0", "expected an alternative that rejects null"),
+                (draft7({"anyOf": [{"$ref": "#/definitions/U"}, null], "default": "a"},
+                        {"U": {"anyOf": [string, integer]}}),
+                 "/properties/x/default", "expected a null default beside a nullable reference")]:
+            with self.subTest(schema=schema, pointer=pointer):
+                result = self.invoke(schema)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + pointer + ": " + message, result.stderr)
+                self.assertEqual(result.stdout, "")
+        for version, components, pointer, message in [
+                ("3.0.3", {"Root": obj({"x": {"anyOf": [string, integer], "nullable": True}})}, root,
+                 "expected a property with a type"),
+                # A 3.0 nullable extends only a type, so a named union of objects cannot take it.
+                ("3.0.3", {"W": {"oneOf": [obj({"a": string}), obj({"b": integer})], "nullable": True},
+                           "Root": obj({"x": ref("W")})}, "/components/schemas/W", "expected a property with a type"),
+                ("3.0.3", {"Root": obj({"x": {"anyOf": [{**string, "nullable": True},
+                                                         {**integer, "nullable": True}]}})},
+                 root + "/anyOf/1", distinct),
+                ("3.1.1", {"Root": obj({"x": {"anyOf": [string, integer], "default": "a"}})}, root + "/default",
+                 "unsupported keyword"),
+                ("3.1.1", {"U": {"anyOf": [string, {"type": "array", "items": ref("U")}]},
+                           "Root": obj({"x": ref("U")})}, "/components/schemas/U/anyOf/1/items/$ref",
+                 "unsupported recursive reference"),
+                # A cycle of unions leaves the kinds of an alternative unknown.
+                ("3.1.1", {"U": {"anyOf": [string, ref("V")]}, "V": {"oneOf": [integer, ref("U")]},
+                           "Root": obj({"x": ref("U")})}, "/components/schemas/U/anyOf/1", known),
+                ("3.1.1", {"U": {"oneOf": [string, integer, null]}, "Root": obj({"x": {"anyOf": [ref("U"), null]}})},
+                 root + "/anyOf/0", "expected an alternative that rejects null"),
+                ("3.1.1", {"U": {"anyOf": [string, {**string, "minLength": 1}]}, "Root": obj({"x": ref("U")})},
+                 "/components/schemas/U/anyOf/1", distinct)]:
+            with self.subTest(version=version, pointer=pointer):
+                result = self.invoke(openapi(version, components), "--input=openapi")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + pointer + ": " + message, result.stderr)
+                self.assertEqual(result.stdout, "")
+
+    def test_kind_union_references(self):
+        string, integer, null = {"type": "string"}, {"type": "integer"}, {"type": "null"}
+        variant = "::yyjson::any_of_variant<::std::string, ::std::int64_t>"
+        x = {"anyOf": [{"$ref": "#/definitions/U"}, null], "default": None}
+        result = self.invoke({"$schema": DRAFT7, "definitions": {"U": {"anyOf": [string, integer]}}, **obj({"x": x})})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("    ::yyjson::nullable<" + variant + "> x{};\n", result.stdout)
+        self.assertIn('    ::yyjson::field("x", ::yyjson::default_));\n', result.stdout)
+        # The field keeps the outer comment of a union with null, and an element reports its lost default.
+        x = {"anyOf": [{"$ref": "#/definitions/U"}, null], "$comment": "O"}
+        items = {"anyOf": [{"$ref": "#/definitions/U"}, null], "default": None}
+        result = self.invoke({"$schema": DRAFT7, "definitions": {"U": {"anyOf": [string, integer]}},
+                              **obj({"x": x, "y": {"type": "array", "items": items}})})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(r'::yyjson::field("x", ::yyjson::schema_extend("{\042$comment\042:\042O\042}"))', result.stdout)
+        self.assertNotIn("/properties/x/$comment", result.stderr)
+        for operation in ("schema-read", "schema-write"):
+            self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/properties/y/items/default", "metadata-loss",
+                                           operation), result.stderr)
+        # A transparent component passes its default to the field, as a component with a type list does.
+        components = {"M": {"oneOf": [string, null], "default": "abc"},
+                      "Root": obj({"m": {"$ref": "#/components/schemas/M"}})}
+        result = self.invoke(openapi("3.1.1", components), "--input=openapi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("    ::M m{::yyjson::nullable<::std::string>{\"abc\"}};\n", result.stdout)
+        # Each union of a chain refers to the previous one twice, so a walk without a memo takes 2^59 steps.
+        definitions = {"U0": {"anyOf": [string, integer]}}
+        for i in range(1, 60):
+            definitions[f"U{i}"] = {"anyOf": [{"$ref": f"#/definitions/U{i - 1}"}] * 2}
+        x = {"anyOf": [{"$ref": "#/definitions/U59"}, {"type": "boolean"}]}
+        result = self.invoke({"$schema": DRAFT7, "definitions": definitions, **obj({"x": x})})
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/definitions/U59/anyOf/1: expected alternatives of distinct JSON types", result.stderr)
+        for i in range(60, 105):
+            definitions[f"U{i}"] = {"anyOf": [{"$ref": f"#/definitions/U{i - 1}"}] * 2}
+        x = {"anyOf": [{"$ref": "#/definitions/U104"}, {"type": "boolean"}]}
+        result = self.invoke({"$schema": DRAFT7, "definitions": definitions, **obj({"x": x})})
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/definitions/U5: schema nesting exceeds 100 levels", result.stderr)
+
+    def test_kind_union_metadata(self):
+        # The field drops the outer comment, and the alternative drops its default.
+        x = {"anyOf": [{"type": "string", "minLength": 2, "default": "a"}, {"type": "integer"}], "$comment": "c"}
+        result = self.invoke({"$schema": DIALECT, **obj({"x": x})})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("$comment", result.stdout)
+        lost = ("schema-read", "schema-write")
+        for pointer, category, operations in (("/properties/x/$comment", "metadata-loss", lost),
+                                              ("/properties/x/anyOf/0/default", "metadata-loss", lost),
+                                              ("/properties/x/anyOf/0/default", "schema-quality", ("schema",))):
+            for operation in operations:
+                self.assertTrue(has_diagnostic(result.stderr, "<stdin>", pointer, category, operation), result.stderr)
 
     def test_draft7_nullable_unions(self):
         null = {"type": "null"}
@@ -2633,6 +2780,9 @@ class GeneratorCLI(unittest.TestCase):
             "number in a map": union(obj({"n": dictionary(integer)}, "n"), obj({"n": dictionary(number)})),
             "number shares the integer": union(obj({"k": integer, "s": string}, "k"),
                                                {"type": "object", "properties": {"k": number}, "required": ["k"]}),
+            "union shares the string": union(obj({"k": {"anyOf": [string, {"type": "boolean"}]}, "n": integer}, "k"),
+                                             {"type": "object", "properties": {"k": {**string, "enum": ["x"]}},
+                                              "required": ["k"]}),
         }
         quiet = {
             "both bounds": union(obj({"n": {**integer, "minimum": 0, "maximum": 5}}), open_object),
@@ -2666,6 +2816,9 @@ class GeneratorCLI(unittest.TestCase):
                                             **number, "minimum": 0, "exclusiveMaximum": 2**63}}}),
             "number and string": union(obj({"k": string, "n": integer}, "k"),
                                        {"type": "object", "properties": {"k": number}, "required": ["k"]}),
+            "union without the string": union(obj({"k": {"anyOf": [{"type": "boolean"}, {"type": "null"}, number]},
+                                                   "n": integer}, "k"),
+                                              {"type": "object", "properties": {"k": string}, "required": ["k"]}),
         }
         for expected, documents in ((True, found), (False, quiet)):
             for label, document in documents.items():

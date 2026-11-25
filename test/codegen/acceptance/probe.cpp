@@ -181,6 +181,16 @@ int main(int argc, char** argv)
             std::cout << yyjson::write(std::tuple{v.s, v.d, v.box, v.map});
         }
 #endif
+#ifdef KIND_UNION
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            const auto index = [](const auto& f) { return f ? static_cast<std::int64_t>(f->index()) : -1; };
+            std::optional<bool> k;
+            if (v.c && !v.c->empty() && v.c->front().index() == 1) k = std::get<1>(v.c->front()).k;
+            std::cout << yyjson::write(std::tuple{static_cast<std::int64_t>(v.a.index()), index(v.b), index(v.p), k});
+        }
+#endif
 #ifdef NULLABLE_STRUCT_DEFAULT
         else if (op == "field")
         {
@@ -477,6 +487,91 @@ int main(int argc, char** argv)
             if (arg == "tags-dup") value.tags = std::vector<std::string>{"a", "a"};
             if (arg == "boxes") value.boxes.emplace(2).back().a = false;
             if (arg == "boxes-dup") value.boxes.emplace(2, acceptance::Box{.a = true});
+#elif defined(KIND_UNION)
+            using A = yyjson::any_of_variant<yyjson::alt<std::string, yyjson::min_length(1)>,
+                                             yyjson::alt<std::int64_t, yyjson::minimum(0), yyjson::maximum(9)>>;
+            using B = yyjson::one_of_variant<
+                bool, yyjson::alt<std::vector<std::string>, yyjson::items(yyjson::max_length(1))>, std::nullptr_t>;
+            using C = yyjson::one_of_variant<std::string, acceptance::Root_c_item_1>;
+            using M = yyjson::one_of_variant<yyjson::alt<double, yyjson::maximum(5)>,
+                                             yyjson::alt<std::string, yyjson::enum_("x", "y")>>;
+            static_assert(std::is_same_v<decltype(T::a), A>);
+            static_assert(std::is_same_v<decltype(T::b), std::optional<B>>);
+            static_assert(std::is_same_v<decltype(T::p), std::optional<yyjson::any_of_variant<bool, std::int64_t>>>);
+            static_assert(std::is_same_v<decltype(T::c), std::optional<std::vector<C>>>);
+            static_assert(std::is_same_v<decltype(T::m), std::optional<ACCEPTANCE_MAP<std::string, M>>>);
+            value.a.emplace<0>("x");
+            if (arg == "values")
+            {
+                value.a.emplace<1>(3);
+                value.b.emplace().emplace<1>(std::vector<std::string>{"q"});
+                value.p.emplace().emplace<0>(true);
+                value.c.emplace() = {C(std::in_place_index<0>, "s"), C(acceptance::Root_c_item_1{.k = true})};
+                auto& m = value.m.emplace();
+                m.emplace("u", M(std::in_place_index<0>, 2.5));
+                m.emplace("v", M(std::in_place_index<1>, "y"));
+            }
+            if (arg == "b-null") value.b.emplace().emplace<2>(nullptr);
+            if (arg == "a-empty") value.a.emplace<0>("");
+            if (arg == "a-high") value.a.emplace<1>(10);
+            if (arg == "b-long") value.b.emplace().emplace<1>(std::vector<std::string>{"ab"});
+            if (arg == "m-high") value.m.emplace().emplace("u", M(std::in_place_index<0>, 6.0));
+            if (arg == "m-bad") value.m.emplace().emplace("v", M(std::in_place_index<1>, "z"));
+#elif defined(DRAFT7_KIND_UNION)
+            using Color = yyjson::any_of_variant<yyjson::alt<std::string, yyjson::enum_("red", "blue")>,
+                                                 yyjson::alt<std::int64_t, yyjson::minimum(0), yyjson::maximum(255)>,
+                                                 acceptance::Color_2>;
+            using Item = yyjson::one_of_variant<acceptance::Box, yyjson::alt<std::string, yyjson::max_length(2)>>;
+            using Nested = yyjson::any_of_variant<std::nullptr_t, bool, yyjson::any_of_variant<std::string, double>>;
+            using Value =
+                yyjson::any_of_variant<yyjson::nullable<std::string>, yyjson::alt<std::int64_t, yyjson::minimum(0)>>;
+            static_assert(std::is_same_v<decltype(T::fg), Color>);
+            static_assert(std::is_same_v<decltype(T::bg), std::optional<Color>>);
+            static_assert(std::is_same_v<decltype(T::list), std::optional<std::vector<Item>>>);
+            static_assert(std::is_same_v<decltype(T::nested), std::optional<Nested>>);
+            static_assert(std::is_same_v<decltype(T::map), std::optional<ACCEPTANCE_MAP<std::string, Value>>>);
+            value.fg.emplace<0>("red");
+            if (arg == "values")
+            {
+                value.fg.emplace<2>(acceptance::Color_2{.r = 1});
+                value.bg.emplace().emplace<1>(255);
+                value.list.emplace() = {Item(acceptance::Box{.k = true}), Item(std::in_place_index<1>, "ab")};
+                value.nested.emplace().emplace<2>(std::in_place_index<0>, "s");
+                auto& map = value.map.emplace();
+                map.emplace("a", Value(std::in_place_index<0>));
+                map.emplace("b", Value(std::in_place_index<0>, "x"));
+                map.emplace("c", Value(std::in_place_index<1>, 3));
+            }
+            if (arg == "fg-bad") value.fg.emplace<0>("green");
+            if (arg == "map-neg") value.map.emplace().emplace("a", Value(std::in_place_index<1>, -1));
+            if (arg == "list-long") value.list.emplace() = {Item(std::in_place_index<1>, "abc")};
+#elif defined(OPENAPI31_KIND_UNION)
+            using Boxes = std::vector<yyjson::one_of_variant<acceptance::Box, bool>>;
+            static_assert(std::is_same_v<
+                          decltype(acceptance::Color::value),
+                          yyjson::any_of_variant<yyjson::alt<std::string, yyjson::enum_("red", "blue")>,
+                                                 yyjson::alt<std::int64_t, yyjson::minimum(0), yyjson::maximum(255)>>>);
+            static_assert(std::is_same_v<decltype(acceptance::Maybe::value), yyjson::nullable<std::string>>);
+            static_assert(std::is_same_v<decltype(T::color), std::optional<acceptance::Color>>);
+            static_assert(std::is_same_v<decltype(T::maybe), std::optional<acceptance::Maybe>>);
+            using Id = yyjson::any_of_variant<std::string, std::int64_t>;
+            static_assert(std::is_same_v<decltype(T::id), std::optional<Id>>);
+            static_assert(std::is_same_v<decltype(T::boxes), std::optional<Boxes>>);
+            if (arg == "values")
+            {
+                value.color.emplace().value.emplace<1>(7);
+                value.maybe.emplace();
+                value.id = Id(std::in_place_index<0>, "i");
+                value.boxes.emplace() = {Boxes::value_type(acceptance::Box{.k = true}), Boxes::value_type(false)};
+            }
+            if (arg == "color-bad") value.color.emplace().value.emplace<0>("green");
+#elif defined(OPENAPI30_KIND_UNION)
+            using V = yyjson::any_of_variant<yyjson::alt<yyjson::nullable<std::string>, yyjson::max_length(2)>,
+                                             yyjson::alt<std::int64_t, yyjson::minimum(0)>>;
+            static_assert(std::is_same_v<decltype(T::v), std::optional<V>>);
+            if (arg == "null") value.v.emplace();
+            if (arg == "three") value.v.emplace().emplace<1>(3);
+            if (arg == "long") value.v.emplace().emplace<0>("abc");
 #elif defined(NULLABLE_ARRAYS)
             static_assert(std::is_same_v<member_t<decltype(T::list)>, std::vector<yyjson::nullable<std::int64_t>>>);
             if (arg == "items" || arg == "ten" || arg == "empty")

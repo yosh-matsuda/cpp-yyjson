@@ -279,6 +279,29 @@ class Fixtures(unittest.TestCase):
                     errors = [str(e)]
                 self.assertTrue(errors)
 
+    def test_kind_unions(self):
+        # The library writes a variant of bare kinds as one type list, in the order of the alternatives.
+        boolean, digit = {"type": "boolean"}, {"type": "integer", "minimum": 0, "maximum": 9}
+        source = {"$schema": DIALECT, **obj({"p": {"anyOf": [boolean, digit], "title": "P"}})}
+        case = Case("kinds", source, source, [])
+
+        def generated(**p):
+            return {"$schema": DIALECT, **obj({"p": {"title": "P", **p}})}
+        good = {"type": ["boolean", "integer"], "minimum": 0, "maximum": 9}
+        self.assertEqual(compare_schema(case, generated(**good), "read", "schema-read", validator), (set(), []))
+        for name, p in (("order", {**good, "type": ["integer", "boolean"]}),
+                        ("extra type", {**good, "type": ["boolean", "integer", "string"]}),
+                        ("bound", {**good, "maximum": 10}),
+                        ("two numbers", {**good, "type": ["boolean", "integer", "number"]}),
+                        ("title", {k: v for k, v in good.items()})):
+            with self.subTest(mutation=name):
+                schema = generated(**p) if name != "title" else {"$schema": DIALECT, **obj({"p": p})}
+                try:
+                    errors = compare_schema(case, schema, "read", "schema-read", validator)[1]
+                except ValueError as e:
+                    errors = [str(e)]
+                self.assertTrue(errors)
+
     def test_named_nullable_unions(self):
         # An object with dependentRequired is a struct, and an element keeps no comment beside its reference.
         null = {"type": "null"}
@@ -521,7 +544,9 @@ class Fixtures(unittest.TestCase):
                     {"type": "object", "properties": {"k": null_or(["boolean"])}, "required": ["k"]}]
         null_union = lambda k, other: [obj({"k": k, "n": integer}, "k"),
                                        {"type": "object", "properties": {"k": other}, "required": ["k"]}]
-        root = {"$defs": {"List": obj({"next": {"$ref": "#/$defs/List"}, "n": integer})}}
+        root = {"$defs": {"List": obj({"next": {"$ref": "#/$defs/List"}, "n": integer}),
+                          "U": {"anyOf": [string, {"$ref": "#/$defs/U"}]}}}
+        either = {"anyOf": [string, integer]}
         for alternatives, expected in (
                 ([obj({"n": integer}), open_object], True),
                 ([obj({"n": {**integer, "minimum": 0, "maximum": 9}}), open_object], False),
@@ -541,7 +566,17 @@ class Fixtures(unittest.TestCase):
                  True),
                 ([obj({"n": {**integer, "minimum": 0, "maximum": 9}}, "n"), obj({"n": {"title": "N"}}, "n")], False),
                 (null_union({"anyOf": [string, {"type": "null"}]}, {"type": "boolean"}), False),
-                (null_union({"oneOf": [{"type": "null"}, string]}, {"type": "null"}), True)):
+                (null_union({"oneOf": [{"type": "null"}, string]}, {"type": "null"}), True),
+                # Alternatives of distinct JSON kinds never match one value.
+                ([obj({"n": integer}), {"type": "array"}], False),
+                ([{**open_object, "additionalProperties": integer}, {"type": "array", "items": string}], False),
+                ([string, {"anyOf": [integer, open_object]}], False),
+                # An integer is a number, so 1 matches both alternatives.
+                ([{"type": ["integer", "object"], "properties": {"n": integer}}, {"type": "number"}], True),
+                # A union accepts the kinds of its alternatives, and a cycle accepts any value.
+                (null_union(either, integer), True),
+                (null_union(either, {"type": "boolean"}), False),
+                (null_union({"$ref": "#/$defs/U"}, {"type": "boolean"}), True)):
             with self.subTest(alternatives=alternatives):
                 self.assertEqual(UnionOverlap(root)(alternatives), expected)
 
