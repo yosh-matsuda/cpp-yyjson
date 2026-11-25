@@ -97,9 +97,10 @@ def source_checks(case):
         registry = registry.with_resource(canonical, Resource.from_contents(schema))
         if canonical != uri:
             # The pinned validator uses the URI of a pointer lookup as the base for the next reference.
-            aliases = {key: {"$ref": canonical + "#/definitions/" + quote(token(key), safe="")}
-                       for key in schema["definitions"]}
-            registry = registry.with_resource(uri, Resource.from_contents({"$schema": DRAFT7, "definitions": aliases}))
+            aliases = {container: {key: {"$ref": canonical + f"#/{container}/" + quote(token(key), safe="")}
+                                   for key in schema[container]}
+                       for container in ("definitions", "$defs") if isinstance(schema.get(container), dict)}
+            registry = registry.with_resource(uri, Resource.from_contents({"$schema": DRAFT7, **aliases}))
     common = validator(case.oracle, case.assert_formats, cls, registry)
     for data, valid, *_ in case.samples:
         if common.is_valid(sample_value(data)) != valid:

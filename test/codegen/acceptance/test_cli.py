@@ -76,7 +76,7 @@ class GeneratorCLI(unittest.TestCase):
     def test_draft7_subset_stops_before_ref_resolution(self):
         for node, pointer in [
             ({"$ref": "missing.json", "maxProperties": 0}, "/$ref"),
-            ({"definitions": []}, "/definitions"), ({"$defs": {}}, "/$defs"),
+            ({"definitions": []}, "/definitions"), ({"$defs": []}, "/$defs"),
             ({"dependentRequired": {"x": ["y"]}}, "/dependentRequired"),
             ({"dependencies": {}}, "/dependencies"), ({"$id": "relative"}, "/$id"),
             ({"$id": "urn:id#anchor"}, "/$id"), ({"$id": 3}, "/$id"),
@@ -208,6 +208,46 @@ class GeneratorCLI(unittest.TestCase):
         self.assertEqual(self.invoke(legacy).returncode, 0)
         modern = {**obj({"x": {"$ref": "#/$defs/a", "enum": ["no"]}}), "$defs": defs}
         self.assertIn("<stdin>#/properties/x/enum:", self.invoke(modern).stderr)
+
+    def test_draft7_root_defs(self):
+        # Draft-07 does not know $defs, but a pointer can select an entry of the root $defs.
+        box = obj({"n": {"type": "integer"}})
+        for defs, props, pointer in [
+            ({"d": box}, {"x": {"$ref": "#/$defs/d/properties/n"}}, "/properties/x/$ref"),
+            ({"d": 7}, {"x": {"$ref": "#/$defs/d"}}, "/$defs/d"),
+            ({}, {"x": {"type": "object", "properties": {}, "$defs": {}}}, "/properties/x/$defs"),
+        ]:
+            with self.subTest(defs=defs, props=props):
+                result = self.invoke({"$schema": DRAFT7, "$defs": defs, **obj(props)})
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("<stdin>#" + pointer + ":", result.stderr)
+        self.assertEqual(self.invoke({"$schema": DRAFT7, "$defs": {"d": box, "unused": 7},
+                                      **obj({"x": {"$ref": "#/$defs/d"}})}).returncode, 0)
+        # Draft-07 ignores each sibling of a root $ref, so only the selected entry must be a schema.
+        for ref, defs, code in [("#/definitions/T", 7, 0), ("#/$defs/T", {"T": box, "u": 7}, 0),
+                                ("#/$defs/u", {"u": 7}, 1)]:
+            with self.subTest(ref=ref, defs=defs):
+                result = self.invoke({"$schema": DRAFT7, "$ref": ref, "definitions": {"T": box}, "$defs": defs})
+                self.assertEqual(result.returncode, code, result.stderr)
+        with self.temporary_directory() as directory:
+            resource = Path(directory).resolve() / "defs.json"
+            uri = "https://example.test/defs.json"
+            for defs, entry, pointer in [
+                ({"N": {"type": "string"}, "U": {"$id": "urn:nested"}}, obj({}), "/$defs/U/$id"),
+                ({"N": {"type": "string"}}, {"$ref": "#/definitions/T", "definitions": {"T": box},
+                                             "$defs": {"R": {"$id": "urn:r"}}}, "/$defs/R/$id"),
+            ]:
+                with self.subTest(defs=defs, entry=entry):
+                    resource.write_text(json.dumps({"$defs": defs}))
+                    result = self.invoke({"$schema": DRAFT7, **entry}, "--resource", uri, resource)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn("#" + pointer + ":", result.stderr)
+            # Only the root $defs holds definitions, so a nested $defs stays an unknown keyword.
+            resource.write_text(json.dumps({"$defs": {"N": {"type": "string"}},
+                                            "definitions": {"U": {"$defs": {"z": {"$id": "urn:z"}}}}}))
+            result = self.invoke({"$schema": DRAFT7, **obj({"x": {"$ref": uri + "#/$defs/N"}})},
+                                 "--resource", uri, resource)
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_draft7_refs_never_fall_back_to_neighboring_files(self):
         with self.temporary_directory() as directory:

@@ -389,6 +389,26 @@ int main(int argc, char** argv)
             if (arg == "b") value.pb.emplace().x = 5;
             if (arg == "y") value.pa.y = true;
             if (arg == "thing") value.t2.emplace().z = "a";
+#elif defined(DEFS7)
+            using A = member_t<decltype(T::a)>;
+            using B = member_t<decltype(T::b)>;
+            static_assert(!std::is_same_v<A, B>);
+            static_assert(std::is_same_v<A, member_t<decltype(T::d)>>);
+            static_assert(std::is_same_v<B, member_t<decltype(T::c)>>);
+            static_assert(std::is_same_v<decltype(A::x), std::int64_t>);
+            static_assert(std::is_same_v<decltype(B::y), std::string>);
+            static_assert(std::is_same_v<member_t<decltype(T::n1)>, std::int64_t>);
+            static_assert(std::is_same_v<member_t<decltype(T::n2)>, std::string>);
+            if (arg == "full")
+            {
+                value.a.emplace().x = 1;
+                value.b.emplace().y = "s";
+                value.c.emplace().y = "t";
+                value.d.emplace().x = 2;
+                value.n1 = 0;
+                value.n2 = "u";
+            }
+            if (arg == "n1-low") value.n1 = -1;
 #elif defined(TRIM)
             static_assert(std::is_same_v<decltype(decltype(T::description)::translate), std::string>);
             if (arg == "color") value.description.color = "red";

@@ -74,6 +74,13 @@ namespace cpp_yyjson_codegen::detail
                     item.definitions.emplace(defs.at(name).pointer, std::pair{name, node});
                 }
             }
+            // Draft-07 does not know $defs, but a pointer can select its entry. follow checks the selected entry.
+            if (const auto* v = root.get("$defs"); v && v->is_object())
+            {
+                const object defs(*v, root.at("$defs"));
+                for (const auto& [name, node] : defs.members)
+                    item.definitions.emplace(defs.at(name).pointer, std::pair{name, node});
+            }
             return &item;
         }
 
@@ -83,6 +90,7 @@ namespace cpp_yyjson_codegen::detail
             if (depth > 100) throw schema_error(schema.path, "schema nesting exceeds 100 levels");
             if (depth && schema.get("$id"))
                 throw schema_error(schema.at("$id"), "nested draft-07 identifiers are not supported with --resource");
+            if (!depth) check_defs(schema);
             const auto child = [&](value v, const location& path) {
                 if (v.is_object()) check_nested_ids(object(v, path), depth + 1);
             };
@@ -107,6 +115,17 @@ namespace cpp_yyjson_codegen::detail
                 }
         }
 
+        // Only the root $defs holds definitions, so a $defs at another depth stays unchecked, as an unknown keyword.
+        static void check_defs(const object& root)
+        {
+            if (const auto* defs = root.get("$defs"); defs && defs->is_object())
+            {
+                const object entries(*defs, root.at("$defs"));
+                for (const auto& [key, node] : entries.members)
+                    if (node.is_object()) check_nested_ids(object(node, entries.at(key)), 1);
+            }
+        }
+
     public:
         draft7_registry(const draft7_registry&) = delete;
         draft7_registry& operator=(const draft7_registry&) = delete;
@@ -122,6 +141,7 @@ namespace cpp_yyjson_codegen::detail
                 for (const auto& [key, node] : entries.members)
                     if (node.is_object()) check_nested_ids(object(node, entries.at(key)), 1);
             }
+            if (!files.empty() && root.get("$ref")) check_defs(root);
             checked.insert(root.path.document);
             for (const auto& [uri, path] : files)
             {

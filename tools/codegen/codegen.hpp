@@ -2401,11 +2401,13 @@ namespace cpp_yyjson_codegen
             void draft7_structure(object& root, const std::string& name)
             {
                 if (root.get("$ref")) return draft7_root_reference(root, name);
-                root.allow({"$id", "definitions", "type", "properties", "required", "additionalProperties", "title",
-                            "description", "$comment", "examples", "default"});
+                root.allow({"$id", "definitions", "$defs", "type", "properties", "required", "additionalProperties",
+                            "title", "description", "$comment", "examples", "default"});
                 if (!plain_object(root))
                     throw schema_error(root.get("type") ? root.at("type") : root.path,
                                        "expected a draft-07 object schema");
+                if (const auto* defs = root.get("$defs"); defs && !defs->is_object())
+                    throw schema_error(root.at("$defs"), "expected an object");
                 const draft7_registry resource(root, sources, opts.resources);
                 if (root.members.erase("$id"))
                 {
@@ -2413,6 +2415,7 @@ namespace cpp_yyjson_codegen
                         warn(root.at("$id"), "metadata-loss", op, "the regenerated schema omits the draft-07 URI");
                 }
                 root.members.erase("definitions");
+                root.members.erase("$defs");
                 draft7_discover(resource, root, resource.root());
                 if (dictionary(root)) return draft7_root_map(resource, {root, resource.root(), "", ""}, root.path, name);
                 forwards += "struct " + name + ";\n";

@@ -738,6 +738,25 @@ def draft7_object_cases():
                fields=[({"name": "a"}, ["a", 3]), ({"name": "b", "size": 5}, ["b", 5])],
                probe="DRAFT7_ROOT_REF", preserve=True)
 
+    # A pointer can select an entry of the root $defs, which draft-07 does not know. The same key in definitions and
+    # in $defs gives two types, and a chain can cross from one container to the other.
+    alias, canonical = "https://example.test/d/alias.json", "https://example.test/canon/defs.json"
+    resources = {alias: ("defs.json", {"$schema": DRAFT7, "$id": canonical,
+                                       "$defs": {"N": {"type": "integer", "minimum": 0}},
+                                       "definitions": {"N": {"type": "string"}}})}
+    schema = {"$schema": DRAFT7, "$defs": {"Box": obj({"x": {"type": "integer"}}, "x"),
+                                           "Alias": {"$ref": "#/definitions/Box"}, "unused": 7},
+              "definitions": {"Box": obj({"y": {"type": "string"}}, "y"), "Back": {"$ref": "#/$defs/Box"}},
+              **obj({"a": {"$ref": "#/$defs/Box"}, "b": {"$ref": "#/definitions/Box"},
+                     "c": {"$ref": "#/$defs/Alias"}, "d": {"$ref": "#/definitions/Back"},
+                     "n1": {"$ref": alias + "#/$defs/N"}, "n2": {"$ref": canonical + "#/definitions/N"}})}
+    full = {"a": {"x": 1}, "b": {"y": "s"}, "c": {"y": "t"}, "d": {"x": 2}, "n1": 0, "n2": "u"}
+    yield Case("draft7-defs", schema, schema,
+               [({}, True), (full, True), ({"a": {"y": "s"}}, False), ({"b": {"x": 1}}, False),
+                ({"c": {"x": 1}}, False), ({"d": {"y": "s"}}, False), ({"n1": -1}, False), ({"n1": "s"}, False),
+                ({"n2": 1}, False)],
+               writes=[("", {}), ("full", full), ("n1-low", REJECT)], probe="DEFS7", preserve=True, resources=resources)
+
 
 def draft7_nullable_cases():
     # Each kind beside null, in either order, as a property, an element, a map value and a shared definition.
