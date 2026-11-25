@@ -2369,6 +2369,23 @@ namespace yyjson
             emit_defaults_scope& operator=(const emit_defaults_scope&) = delete;
             ~emit_defaults_scope() { write_emit_defaults = outer_; }
         };
+
+        // Whether `yyjson::unique_items` in the check before a write without the format bits of a flag also takes
+        // two numbers as equal when write gives the same number for them.  A search of duplicates sets the second.
+        inline constinit thread_local bool checks_written_numbers = false;
+        inline constinit thread_local bool compares_written_numbers = false;
+
+        class flag_scope
+        {
+            bool& flag_;
+            bool outer_;
+
+        public:
+            flag_scope(bool& flag, bool on) noexcept : flag_(flag), outer_(std::exchange(flag, on)) {}
+            flag_scope(const flag_scope&) = delete;
+            flag_scope& operator=(const flag_scope&) = delete;
+            ~flag_scope() { flag_ = outer_; }
+        };
     }  // namespace detail
 
     namespace detail
@@ -20513,7 +20530,13 @@ namespace yyjson
                 static_assert(std::equality_comparable<U>,
                               "yyjson compares a value of this type, which it does not write by its parts, with "
                               "operator==, as yyjson::default_ and yyjson::default_from do");
-                return a == b;
+                if constexpr (std::is_class_v<U>)
+                {
+                    const flag_scope typed(compares_written_numbers, false);
+                    return a == b;
+                }
+                else
+                    return a == b;
             }
             else if constexpr (is_std_optional<U>::value || nullable_value<U>)
                 return !a.has_value() || !b.has_value() ? a.has_value() == b.has_value() : equal(*a, *b);
@@ -20569,6 +20592,7 @@ namespace yyjson
                 static_assert(std::equality_comparable<U>,
                               "yyjson compares a value of this type, which it does not write by its parts, with "
                               "operator==, as yyjson::default_ and yyjson::default_from do");
+                const flag_scope typed(compares_written_numbers, false);
                 return a == b;
             }
         }
@@ -21200,6 +21224,7 @@ namespace yyjson
         template <typename R>
         std::size_t first_duplicate(const R& r)
         {
+            const flag_scope written(compares_written_numbers, checks_written_numbers);
             using reference = std::ranges::range_reference_t<const R>;
             using E = std::remove_cvref_t<reference>;
             constexpr bool floating = std::floating_point<E>;
@@ -21293,6 +21318,7 @@ namespace yyjson
         template <typename V>
         bool tuple_has_duplicate(const V& v)
         {
+            const flag_scope written(compares_written_numbers, checks_written_numbers);
             constexpr auto n = std::tuple_size_v<V>;
             return [&]<std::size_t... K>(std::index_sequence<K...>) {
                 const auto equals_earlier = [&]<std::size_t J>(std::integral_constant<std::size_t, J>) {
@@ -21826,6 +21852,7 @@ namespace yyjson
         template <typename Node>
         std::size_t json_duplicate(const std::vector<Node>& nodes)
         {
+            const flag_scope written(compares_written_numbers, checks_written_numbers);
             for (std::size_t j = 1; j < nodes.size(); ++j)
                 for (std::size_t i = 0; i < j; ++i)
                     if (json_compare::keyword_equal(nodes[i], nodes[j])) return j;
@@ -25714,6 +25741,7 @@ namespace yyjson
         template <typename S>
         std::size_t array_struct_duplicate(const S& t, std::size_t count)
         {
+            const flag_scope written(compares_written_numbers, checks_written_numbers);
             using E = uniform_array_struct_t<S>;
             constexpr auto n = array_position_count<S>;
             if constexpr (std::same_as<E, void>)
@@ -29987,16 +30015,70 @@ namespace yyjson
             return d >= 0.0 && d < 0x1p64 && d == std::trunc(d) && static_cast<std::uint64_t>(d) == u;
         }
 
+        // The number of the text that write gives for the real `v` without the format bits of a flag, or nothing
+        // for a format of the value that this does not follow.
+        template <typename V>
+        std::optional<double> written_real_of(V* v) noexcept
+        {
+            const auto d = real_of(v);
+            const auto format = v->tag >> 32;
+            if (format == 0) return d;
+#if YYJSON_VERSION_HEX >= 0x000B00
+            if (format == YYJSON_WRITE_FP_TO_FLOAT &&
+                !(std::fabs(d) > static_cast<double>(std::numeric_limits<float>::max())))
+                return written_real(static_cast<float>(d));
+#endif
+            return std::nullopt;
+        }
+        // Whether the integer `i` is the number of the shortest text of the real `w`, which write gives, exactly.
+        template <std::integral I>
+        bool same_written_number(const I i, const double w) noexcept
+        {
+            if (std::fabs(w) < 0x1p53) return same_number(i, w);
+            if (!std::isfinite(w) || (w < 0) != std::cmp_less(i, 0)) return false;
+            const auto [digits, exponent] = shortest_decimal_of(std::fabs(w));
+            if (exponent < 0) return false;
+            auto m = digits;
+            for (auto k = 0; k < exponent; ++k)
+            {
+                if (m > std::numeric_limits<std::uint64_t>::max() / 10) return false;
+                m *= 10;
+            }
+            const auto u = static_cast<std::uint64_t>(i);
+            return m == (std::cmp_less(i, 0) ? std::uint64_t{0} - u : u);
+        }
+        // Whether a real and another number, which `numbers_equal` tells apart, are the same number in the text.
+        template <typename A, typename B>
+        bool written_numbers_equal(A* a, B* b) noexcept
+        {
+            const auto sa = subtype_of(a);
+            const auto sb = subtype_of(b);
+            if (sa != YYJSON_SUBTYPE_REAL && sb != YYJSON_SUBTYPE_REAL) return false;
+            if (sb != YYJSON_SUBTYPE_REAL) return written_numbers_equal(b, a);
+            const auto w = written_real_of(b);
+            if (!w.has_value()) return false;
+            if (sa == YYJSON_SUBTYPE_REAL)
+            {
+                const auto x = written_real_of(a);
+                return x.has_value() && *x == *w;
+            }
+            return sa == YYJSON_SUBTYPE_UINT ? same_written_number(uint_of(a), *w) : same_written_number(sint_of(a), *w);
+        }
+
+        // Whether `a` and `b` are the same number, and in a search of duplicates under `checks_written_numbers`
+        // also whether write gives the same number for them in the text.
         template <typename A, typename B>
         bool numbers_equal(A* a, B* b) noexcept
         {
             const auto sa = subtype_of(a);
             const auto sb = subtype_of(b);
-            if (sa == YYJSON_SUBTYPE_REAL && sb == YYJSON_SUBTYPE_REAL) return real_of(a) == real_of(b);
+            if (sa == YYJSON_SUBTYPE_REAL && sb == YYJSON_SUBTYPE_REAL)
+                return real_of(a) == real_of(b) || (compares_written_numbers && written_numbers_equal(a, b));
             if (sa == YYJSON_SUBTYPE_REAL) return numbers_equal(b, a);
             if (sb == YYJSON_SUBTYPE_REAL)
-                return sa == YYJSON_SUBTYPE_UINT ? same_number(uint_of(a), real_of(b))
-                                                 : same_number(sint_of(a), real_of(b));
+                return (sa == YYJSON_SUBTYPE_UINT ? same_number(uint_of(a), real_of(b))
+                                                  : same_number(sint_of(a), real_of(b))) ||
+                       (compares_written_numbers && written_numbers_equal(a, b));
             if (sa == sb) return uint_of(a) == uint_of(b);
             const auto i = sa == YYJSON_SUBTYPE_SINT ? sint_of(a) : sint_of(b);
             return i >= 0 && static_cast<std::uint64_t>(i) == (sa == YYJSON_SUBTYPE_UINT ? uint_of(a) : uint_of(b));
@@ -30020,7 +30102,7 @@ namespace yyjson
                         if (type_of(v) == YYJSON_TYPE_RAW) return read_raw_number(raw_of(v), n);
                         if (type_of(v) != YYJSON_TYPE_NUM) return false;
                         const auto subtype = subtype_of(v);
-                        n.tag = YYJSON_TYPE_NUM | subtype;
+                        n.tag = YYJSON_TYPE_NUM | subtype | (v->tag >> 32 << 32);
                         if (subtype == YYJSON_SUBTYPE_REAL)
                             n.uni.f64 = real_of(v);
                         else
@@ -33706,6 +33788,8 @@ namespace yyjson
             constexpr std::string_view text = Schema::values[I].string();
             static const auto constant = [&]() -> std::optional<T> {
                 const auto scope = exact_policy_scope(policies_of<strict_t>);
+                const flag_scope written(checks_written_numbers, false);
+                const flag_scope compared(compares_written_numbers, false);
                 try
                 {
                     return cast_text<T>(text, ReadFlag::NoFlag);
@@ -45949,6 +46033,7 @@ namespace yyjson
         void validate_root(const T& t, WriteFlag flag)
         {
             const independent_checks_for<T> independent;
+            const flag_scope written(checks_written_numbers, (to_underlying(flag) & real_format_bits) == 0);
             if constexpr (writes_floating_point<T>)
                 if (writes_non_finite_as_null(flag)) [[unlikely]]
                 {
@@ -46787,6 +46872,8 @@ namespace yyjson
             std::uint8_t policies_ = std::exchange(read_policies, 0);
             std::vector<reader::detail::absent_key>* absent_before_ =
                 std::exchange(reader::detail::absent_before, nullptr);
+            const flag_scope written_{checks_written_numbers, false};
+            const flag_scope compared_{compares_written_numbers, false};
 
         public:
             fresh_call_scope() = default;
@@ -46822,6 +46909,7 @@ namespace yyjson
             try
             {
                 const emit_defaults_scope scope;
+                const flag_scope written(checks_written_numbers, true);
                 validate_written_field<false, S, struct_read_index<S, R>>(d, WriteFlag::NoFlag);
             }
             catch (const bad_cast&)

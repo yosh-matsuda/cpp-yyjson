@@ -2286,6 +2286,7 @@ namespace yyjson
                     try
                     {
                         const auto scope = yd::emit_defaults_scope();
+                        const auto written = yd::flag_scope(yd::checks_written_numbers, true);
                         yd::validate_object_field<false, S, K>(*s, WriteFlag::NoFlag);
                     }
                     catch (const yyjson::bad_cast&)

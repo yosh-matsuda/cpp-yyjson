@@ -235,6 +235,13 @@ namespace schema_test
         int d = 3;
     };
 
+    // defaults whose two numbers write gives as the same number, 1000000000000000100
+    struct UniqueWrittenDefault
+    {
+        std::vector<std::variant<std::int64_t, double>> a{std::int64_t{1000000000000000100}, 1000000000000000128.0};
+        std::tuple<std::int64_t, double> b{1000000000000000100, 1000000000000000128.0};
+    };
+
     // a field whose default `write` gives because the struct counts its members
     struct Counted
     {
@@ -883,6 +890,9 @@ inline constexpr auto yyjson::annotations<schema_test::DefaultSentinel> =
                      yyjson::field("b", yyjson::default_, yyjson::emit_defaults, yyjson::minimum(0)),
                      yyjson::field("c", yyjson::default_, yyjson::minimum(0)),
                      yyjson::field("d", yyjson::default_from<schema_test::negative>, yyjson::minimum(0)));
+template <>
+inline constexpr auto yyjson::annotations<schema_test::UniqueWrittenDefault> = yyjson::annotate(
+    yyjson::field("a", yyjson::default_, yyjson::unique_items), yyjson::field("b", yyjson::unique_items));
 template <>
 inline constexpr auto yyjson::annotations<schema_test::Called> =
     yyjson::annotate(yyjson::field("a", yyjson::default_from<schema_test::counted_seven>));

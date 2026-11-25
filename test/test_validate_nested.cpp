@@ -364,6 +364,92 @@ TEST(Validate, UniqueWrittenJson)
 #endif
 }
 
+struct VdNumberBox
+{
+    std::variant<std::int64_t, double> v;
+};
+struct VdUniqueNumbers
+{
+    std::vector<std::variant<std::int64_t, double>> numbers;
+    std::vector<VdNumberBox> boxes;
+    std::vector<yyjson::value> values;
+};
+template <>
+inline constexpr auto yyjson::annotations<VdUniqueNumbers> =
+    yyjson::annotate(yyjson::field("numbers", yyjson::unique_items), yyjson::field("boxes", yyjson::unique_items),
+                     yyjson::field("values", yyjson::unique_items));
+struct VdUniqueMixed
+{
+    std::int64_t a = 0;
+    double b = 0;
+};
+struct VdUniqueFloats
+{
+    std::vector<std::variant<std::int64_t, float>> ints;
+    std::vector<std::variant<float, double>> reals;
+};
+template <>
+inline constexpr auto yyjson::annotations<VdUniqueFloats> =
+    yyjson::annotate(yyjson::field("ints", yyjson::unique_items), yyjson::field("reals", yyjson::unique_items));
+template <>
+inline constexpr auto yyjson::annotations<VdUniqueMixed> =
+    yyjson::annotate(yyjson::as_array, yyjson::items(false), yyjson::unique_items);
+
+TEST(Validate, UniqueWrittenNumbers)
+{
+    using N = std::variant<std::int64_t, double>;
+    const auto at = [](std::string_view key, std::string_view path) {
+        return std::format(R"(the item is equal to an earlier item at {}; reading an element of the value at the )"
+                           R"(key "{}" of VdUniqueNumbers)",
+                           path, key);
+    };
+    // 1000000000000000128.0 is written as 1000000000000000100.0, the number of the integer before it
+    constexpr auto i = std::int64_t{1000000000000000100};
+    constexpr auto d = 1000000000000000128.0;
+    const auto numbers = VdUniqueNumbers{.numbers = {N{i}, N{d}}, .boxes = {}, .values = {}};
+    EXPECT_EQ(std::string(yyjson::write(numbers)),
+              R"({"numbers":[1000000000000000100,1000000000000000100.0],"boxes":[],"values":[]})");
+    expect_invalid(numbers, at("numbers", "/numbers/1"), "/numbers/1", read_leg::skipped);
+    // a read compares the double that the text rounds to
+    EXPECT_EQ(yyjson::read<VdUniqueNumbers>(std::string(yyjson::write(numbers))).numbers.size(), 2);
+    expect_invalid(VdUniqueNumbers{.numbers = {N{-i}, N{-d}}, .boxes = {}, .values = {}}, at("numbers", "/numbers/1"),
+                   "/numbers/1", read_leg::skipped);
+    expect_invalid(VdUniqueNumbers{.numbers = {}, .boxes = {{N{i}}, {N{d}}}, .values = {}},
+                   R"(the item is equal to an earlier item at /boxes/1; reading an element of the value at the key )"
+                   R"("boxes" of VdUniqueNumbers)",
+                   "/boxes/1", read_leg::skipped);
+    expect_invalid(VdUniqueNumbers{.numbers = {}, .boxes = {}, .values = {yyjson::value(i), yyjson::value(d)}},
+                   at("values", "/values/1"), "/values/1", read_leg::skipped);
+    const auto mixed = VdUniqueMixed{i, d};
+    EXPECT_EQ(std::string(validation_error([&] { yyjson::validate(mixed); }).what()),
+              "the item is equal to an earlier item at /1; reading an element of VdUniqueMixed");
+    // the two doubles are equal, and the texts are not
+    expect_invalid(VdUniqueNumbers{.numbers = {N{std::int64_t{1000000000000000128}}, N{d}}, .boxes = {}, .values = {}},
+                   at("numbers", "/numbers/1"), "/numbers/1");
+    // the texts differ
+    expect_valid(VdUniqueNumbers{
+        .numbers = {N{std::int64_t{9223372036854775807}}, N{9223372036854775808.0}}, .boxes = {}, .values = {}});
+    expect_valid(
+        VdUniqueNumbers{.numbers = {N{std::int64_t{0}}, N{1e20}, N{1.0000000000000002e20}}, .boxes = {}, .values = {}});
+    EXPECT_NO_THROW(
+        yyjson::validate(VdUniqueNumbers{.numbers = {N{i}, N{1000000000000000256.0}}, .boxes = {}, .values = {}}));
+#if YYJSON_VERSION_HEX >= 0x000B00
+    // a float is written with the shortest text of the float: 100000000000.0 and 0.1
+    const auto floats = [](std::string_view key) {
+        return std::format(R"(the item is equal to an earlier item at /{}/1; reading an element of the value at the )"
+                           R"(key "{}" of VdUniqueFloats)",
+                           key, key);
+    };
+    expect_invalid(VdUniqueFloats{.ints = {std::int64_t{100000000000}, 1e11F}, .reals = {}}, floats("ints"), "/ints/1");
+    expect_invalid(VdUniqueFloats{.ints = {}, .reals = {0.1F, 0.1}}, floats("reals"), "/reals/1");
+#endif
+#if YYJSON_VERSION_HEX >= 0x000C00
+    // under a flag of the format of the reals, only the doubles compare
+    const auto fixed = static_cast<yyjson::WriteFlag>(YYJSON_WRITE_FP_TO_FIXED(3));
+    EXPECT_NO_THROW((void)yyjson::write(numbers, fixed, yyjson::with_validation));
+#endif
+}
+
 TEST(Validate, Presence)
 {
     using yyjson::emit_defaults, yyjson::with_validation;

@@ -257,6 +257,15 @@ TEST(Schema, WriteRequired)
         EXPECT_FALSE((sd::write_requires<DefaultSentinel, 3>(emit)));
     }
     EXPECT_EQ(std::string(yyjson::write(DefaultSentinel{-1, 5, -1, -5}, yyjson::emit_defaults)), R"({"b":5})");
+    // the check before a write rejects both defaults, so neither is a `default` of the schema
+    auto unique = UniqueWrittenDefault{};
+    unique.b = {1, 2.0};
+    EXPECT_EQ(std::string(yyjson::write(unique, yyjson::emit_defaults)), R"({"b":[1,2.0]})");
+    EXPECT_NO_THROW(yyjson::validate(unique, yyjson::emit_defaults));
+    EXPECT_THROW(yyjson::validate(UniqueWrittenDefault{}), yyjson::bad_cast);
+    for (const bool writing : {false, true})
+        for (const auto* key : {"a", "b"})
+            EXPECT_FALSE(definition<UniqueWrittenDefault>(writing)["properties"][key].contains("default")) << key;
     const auto counted = yyjson::read(yyjson::write(Counted{}));
     EXPECT_EQ(counted.as_object()->size(), 2);
 }

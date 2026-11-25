@@ -422,9 +422,11 @@ TEST(Validate, WrittenJsonOfFormats)
     yyjson::value floats = yyjson::read("[]");
     floats.as_array()->emplace_back(0.1F);
     floats.as_array()->emplace_back(0.1);
-    expect_invalid_text(
+    // the float and the double are both written as 0.1
+    expect_invalid(
         VdUniqueDom{floats},
-        R"(the item is equal to an earlier item at /a/1 (line 1, column 11, pos 10); reading an element of the value at the key "a" of VdUniqueDom)");
+        R"(the item is equal to an earlier item at /a/1; reading an element of the value at the key "a" of VdUniqueDom)",
+        "/a/1");
     // with a format, read checks the written JSON
     const auto one_place = static_cast<yyjson::WriteFlag>(YYJSON_WRITE_FP_TO_FIXED(1));
     expect_valid(VdTextConst{});
