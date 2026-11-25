@@ -574,6 +574,17 @@ def map_cases():
                [({}, True), ({"a": {"k": True}}, True), ({"a": {}}, False), (None, False), ([], False)],
                probe="DRAFT7_MAP_ROOT", preserve=True, writes=[("", {}), ("box", {"a": {"k": True}})])
 
+    # Draft-07 ignores each sibling of a root $ref, so the map definition alone decides the root type.
+    counts = {**dictionary({"type": "integer", "minimum": 0}), "default": {}}
+    schema = {"$schema": DRAFT7, "$ref": "#/definitions/Counts", "type": "array", "default": [],
+              "properties": {"ghost": {"type": "string"}}, "definitions": {"Counts": counts}}
+    yield Case("draft7-root-ref-map", schema, schema,
+               [({}, True), ({"a": 1}, True), ({"a": -1}, False), ({"a": "s"}, False), ([], False),
+                ({"ghost": 1}, True), ({"ghost": "s"}, False)],
+               probe="DRAFT7_ROOT_REF_MAP", preserve=True, writes=[("", {}), ("one", {"a": 1})],
+               warnings=tuple(("/definitions/Counts/default", "metadata-loss", op)
+                              for op in ("schema-read", "schema-write")))
+
     # A map value in another document refers to that document, and not to the same name in the entry document.
     location = "https://example.test/maps/values.json"
     values = {"$schema": DRAFT7, "definitions": {"V": string, "M": dictionary({"$ref": "#/definitions/V"})}}
@@ -699,6 +710,19 @@ def draft7_object_cases():
                writes=[("", {"pa": {"x": ""}}), ("b", {"pa": {"x": ""}, "pb": {"x": 5}}),
                        ("y", {"pa": {"x": "", "y": True}}), ("thing", {"pa": {"x": ""}, "t2": {"z": "a"}})],
                probe="OBJECT_EXTERNAL", preserve=True, resources=resources)
+
+    # Draft-07 ignores each sibling of a root $ref, the $id and the title too, so the root is the definition.
+    target = {**obj({"name": {"type": "string"}, "size": {"type": "integer", "minimum": 1, "default": 3}}, "name"),
+              "title": "Target title", "description": "The referenced object"}
+    schema = {"$schema": DRAFT7, "$id": "https://example.test/entry.json", "$ref": "#/definitions/Target",
+              "title": "Entry title", "type": "array", "properties": {"ghost": {"type": "string"}},
+              "required": ["ghost"], "default": 5, "definitions": {"Target": target}}
+    yield Case("draft7-root-ref", schema, schema,
+               [({"name": "a"}, True), ({}, False), ({"name": "a", "size": 2}, True),
+                ({"name": "a", "size": 0}, False), ({"name": "a", "ghost": "g"}, False), ([], False)],
+               writes=[("", {"name": ""}), ("size", {"name": "", "size": 4}), ("default", {"name": "", "size": 3})],
+               fields=[({"name": "a"}, ["a", 3]), ({"name": "b", "size": 5}, ["b", 5])],
+               probe="DRAFT7_ROOT_REF", preserve=True)
 
 
 def draft7_nullable_cases():

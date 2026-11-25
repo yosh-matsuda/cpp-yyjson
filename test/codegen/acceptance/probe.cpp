@@ -174,6 +174,13 @@ int main(int argc, char** argv)
             std::cout << yyjson::write(std::tuple{v.fill, v.wide});
         }
 #endif
+#ifdef DRAFT7_ROOT_REF
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tuple{v.name, v.size});
+        }
+#endif
 #if defined(OBJECT_REF) || defined(TSD) || defined(TYPEWIZ)
         else if (op == "field")
         {
@@ -346,6 +353,10 @@ int main(int argc, char** argv)
             if (arg == "may") value.may.emplace().size = 2;
             if (arg == "tag") value.must.tag = "t";
             if (arg == "left") value.left.emplace().box.size = 3;
+#elif defined(DRAFT7_ROOT_REF)
+            static_assert(std::is_same_v<T, acceptance::Target>);
+            if (arg == "size") value.size = 4;
+            if (arg == "default") value.size = 3;
 #elif defined(OBJECT_EXTERNAL)
             static_assert(!std::is_same_v<decltype(T::pa), member_t<decltype(T::pb)>>);
             static_assert(std::is_same_v<decltype(T::t1), decltype(T::t2)>);
@@ -658,6 +669,9 @@ int main(int argc, char** argv)
             if (arg == "any") value.any.emplace().emplace("a", yyjson::array{nullptr});
 #elif defined(DRAFT7_MAP_ROOT)
             if (arg == "box") value.value["a"].k = true;
+#elif defined(DRAFT7_ROOT_REF_MAP)
+            static_assert(std::is_same_v<decltype(T::value), ACCEPTANCE_MAP<std::string, std::int64_t> >);
+            if (arg == "one") value.value["a"] = 1;
 #elif defined(DRAFT7_MAP_EXTERNAL)
             static_assert(std::is_same_v<member_t<decltype(T::m)>, ACCEPTANCE_MAP<std::string, std::string> >);
             static_assert(std::is_same_v<member_t<decltype(T::n)>, ACCEPTANCE_MAP<std::string, std::int64_t> >);

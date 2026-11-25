@@ -15,7 +15,7 @@ from cases import DIALECT, DRAFT7, Case, cases, generator_cases, obj, openapi
 from run import (HERE, ROOT, build_probe, command, container_arguments, diagnostic_errors, exercise, has_diagnostic,
                  neutral_document, neutral_errors, observe, outcome, parse_arguments, run_case, source_checks,
                  standard_flags, validator, without_comments)
-from schema_oracle import UnionOverlap, compare_schema
+from schema_oracle import UnionOverlap, compare_schema, resolve
 
 
 class Fixtures(unittest.TestCase):
@@ -119,6 +119,21 @@ class Fixtures(unittest.TestCase):
         self.assertEqual(compare(generated("string", "integer", required=()), optional), (set(), []))
         for kind in ("string", "integer"):
             self.assertTrue(compare(generated(kind, kind, shared=True, required=()), optional)[1])
+
+    def test_draft7_root_reference_ignores_root_id(self):
+        base = "https://example.test/a/"
+        other = {"definitions": {"N": {"type": "integer"}}}
+        resources = {base + "other.json": ("other.json", other)}
+        root = {"$schema": DRAFT7, "$id": base + "entry.json", "$ref": "#/definitions/T",
+                "definitions": {"T": obj({}), "N": {"type": "integer"}}}
+        for ref in ("other.json#/definitions/N", base + "entry.json#/definitions/N"):
+            with self.subTest(ref=ref), self.assertRaises(ValueError):
+                resolve({"$ref": ref}, root, "/definitions/T/properties/n", resources)
+        node = resolve({"$ref": base + "other.json#/definitions/N"}, root, "", resources)[0]
+        self.assertEqual(node, {"type": "integer"})
+        typed = {**root, "type": "object"}
+        del typed["$ref"]
+        self.assertEqual(resolve({"$ref": "other.json#/definitions/N"}, typed, "", resources)[0], {"type": "integer"})
 
     def test_array_elements(self):
         row = {**obj({"n": {"type": "integer", "minimum": 0, "maximum": 9}}, "n"), "title": "Row"}

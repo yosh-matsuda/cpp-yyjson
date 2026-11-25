@@ -1588,6 +1588,109 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn("<stdin>#/default: " + message, result.stderr)
 
+    def test_draft7_root_references(self):
+        target = {**obj({"name": {"type": "string"}}, "name"), "title": "Target title"}
+        # Draft-07 ignores every sibling of $ref, also at the root.
+        entry = {"$schema": DRAFT7, "$id": "relative", "title": "Entry", "$ref": "#/definitions/Target",
+                 "type": "array", "properties": {"ghost": {"type": "string"}}, "required": ["ghost"], "default": 5,
+                 "$comment": 1, "definitions": {"Target": target}}
+        for options, alias in [((), "using Entry = ::Target;"), (("--root-name", "Root"), "using Root = ::Target;")]:
+            with self.subTest(options=options):
+                result = self.invoke(entry, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, "")
+                self.assertIn(alias, result.stdout)
+                self.assertIn("struct Target", result.stdout)
+                self.assertNotIn("ghost", result.stdout)
+        chain = {"$schema": DRAFT7, "$ref": "#/definitions/A",
+                 "definitions": {"A": {"$ref": "#/definitions/B", "type": "string"}, "B": obj({})}}
+        self.assertIn("using Root = ::B;", self.invoke(chain).stdout)
+        control = self.invoke({"$ref": "#/$defs/T", "$defs": {"T": obj({})}})
+        self.assertIn("using Root = ::T;", control.stdout)
+
+        string = {"type": "string"}
+        result = self.invoke({"$schema": DRAFT7, "$ref": "#/definitions/M", "default": [],
+                              "definitions": {"M": {**dictionary(string), "default": {}}}},
+                             "--warnings-as-errors=schema-quality")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("::yyjson::transparent", result.stdout)
+        for operation in ("schema-read", "schema-write"):
+            self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/definitions/M/default", "metadata-loss",
+                                           operation))
+        self.assertNotIn("<stdin>#/default:", result.stderr)
+
+        a = obj({"b": {"$ref": "#/definitions/B"}})
+        for ref, defs, pointer, message in [
+                ("#/definitions/S", {"S": string}, "/definitions/S/type", "expected a draft-07 object schema"),
+                ("#/definitions/L", {"L": {"type": "array", "items": string}}, "/definitions/L/type",
+                 "expected a draft-07 object schema"),
+                ("#/definitions/N", {"N": {**obj({}), "type": ["object", "null"]}}, "/definitions/N/type",
+                 "expected a draft-07 object schema"),
+                ("#/definitions/P", {"P": {"properties": {}}}, "/definitions/P", "expected a draft-07 object schema"),
+                ("#/definitions/F", {"F": False}, "/definitions/F", "expected a draft-07 schema object or true"),
+                ("#", {}, "/$ref", "expected a JSON Pointer to a property definition"),
+                ("#/definitions/A/properties/b", {"A": a}, "/$ref", "expected a pointer to a definition"),
+                ("#/definitions/missing", {}, "/$ref", "expected a pointer to a definition"),
+                ("#/definitions/A", {"A": a, "B": obj({"a": {"$ref": "#/definitions/A"}})},
+                 "/definitions/B/properties/a/$ref", "unsupported recursive reference")]:
+            with self.subTest(ref=ref, defs=defs):
+                result = self.invoke({"$schema": DRAFT7, **obj({}), "$ref": ref, "definitions": defs})
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + pointer + ": " + message, result.stderr)
+                self.assertEqual(result.stdout, "")
+        api = {"$schema": DRAFT7, "$ref": "#/definitions/T", "definitions": {"T": obj({})},
+               "openapi": "3.0.3", "info": {}, "paths": {}}
+        self.assertIn("OpenAPI documents require --input=openapi", self.invoke(api).stderr)
+
+    def test_draft7_root_reference_resources(self):
+        with self.temporary_directory() as directory:
+            work = Path(directory).resolve()
+            shapes = work / "shapes.json"
+            shapes.write_text(json.dumps({"definitions": {"S": obj({"v": {"$ref": "#/definitions/V"}}),
+                                                          "M": dictionary({"$ref": "#/definitions/V"}),
+                                                          "V": {"type": "integer"}}}))
+            external = {"$schema": DRAFT7, "$ref": "urn:shapes#/definitions/S",
+                        "definitions": {"V": {"type": "string"}}}
+            for ref, expected in [("S", "using Root = ::S;"), ("M", "::std::map<::std::string, ::std::int64_t>")]:
+                with self.subTest(ref=ref):
+                    result = self.invoke({**external, "$ref": "urn:shapes#/definitions/" + ref},
+                                         "--resource", "urn:shapes", shapes)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(expected, result.stdout)
+                    self.assertIn("std::int64_t", result.stdout)
+                    self.assertNotIn("std::string>", result.stdout)
+                    self.assertNotIn("std::string{}", result.stdout)
+
+            # The ignored root $id gives the entry no base URI.
+            other = work / "other.json"
+            other.write_text(json.dumps({"definitions": {"N": {"type": "integer"}}}))
+            base = "https://example.test/a/"
+            def entry(ref):
+                return {"$schema": DRAFT7, "$id": base + "entry.json", "$ref": "#/definitions/T",
+                        "definitions": {"T": obj({"n": {"$ref": ref}}), "N": {"type": "integer"}}}
+            for ref, message in [("other.json#/definitions/N", "relative draft-07 reference has no base URI"),
+                                 (base + "entry.json#/definitions/N",
+                                  "unregistered draft-07 resource URI: " + base + "entry.json")]:
+                with self.subTest(ref=ref):
+                    result = self.invoke(entry(ref), "--resource", base + "other.json", other)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn("<stdin>#/definitions/T/properties/n/$ref: " + message, result.stderr)
+            result = self.invoke(entry(base + "other.json#/definitions/N"), "--resource", base + "other.json", other)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("$id", result.stderr)
+
+            nested = {"$schema": DRAFT7, "$ref": "#/definitions/T", "properties": {"p": {"$id": "urn:nested"}},
+                      "definitions": {"T": obj({}), "D": {"$ref": "#/definitions/T", "$id": "urn:nested"}}}
+            self.assertEqual(self.invoke(nested, "--resource", "urn:other", other).returncode, 0)
+            nested["definitions"]["U"] = {"type": "string", "$id": "urn:nested"}
+            result = self.invoke(nested, "--resource", "urn:other", other)
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertIn("<stdin>#/definitions/U/$id:", result.stderr)
+
+            shapes.write_text(json.dumps({"$ref": "#/definitions/S", "definitions": {"S": obj({})}}))
+            result = self.invoke(external, "--resource", "urn:shapes", shapes)
+            self.assertIn(str(shapes) + "#/$ref: root references are not supported", result.stderr)
+
     def test_invalid_and_unrepresentable_defaults(self):
         for prop, invalid in [
             ({"type": "string", "default": 123}, True),

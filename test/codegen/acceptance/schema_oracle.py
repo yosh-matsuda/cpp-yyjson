@@ -19,11 +19,18 @@ def pointed(root, path):
     return node
 
 
+def root_id(root):
+    # Draft-07 ignores each sibling of $ref, the $id of the root too.
+    if root.get("$schema") in (DRAFT7, DRAFT7 + "#") and "$ref" in root:
+        return None
+    return root.get("$id")
+
+
 def draft7_index(root, resources):
     # Map each retrieval URI and each declared $id to (document name, resource root).
     index = {}
-    if "$id" in root:
-        index[urldefrag(root["$id"])[0]] = ("", root)
+    if root_id(root) is not None:
+        index[urldefrag(root_id(root))[0]] = ("", root)
     for uri, (name, schema) in (resources or {}).items():
         index[uri] = (name, schema)
         if "$id" in schema:
@@ -32,7 +39,7 @@ def draft7_index(root, resources):
 
 
 def entry_context(root):
-    return root, "", urldefrag(root.get("$id", ""))[0]
+    return root, "", urldefrag(root_id(root) or "")[0]
 
 
 def resolve(node, root, path, resources=None, context=None, comments=None):

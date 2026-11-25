@@ -1738,8 +1738,45 @@ namespace cpp_yyjson_codegen
                 }
             }
 
+            // Emits a draft-07 map at the root as a transparent struct, with a default that it cannot hold.
+            void draft7_root_map(const draft7_registry& draft7, const draft7_registry::resolved& map,
+                                 const location& site, const std::string& name)
+            {
+                unsigned height = 0;
+                auto f = draft7_map(draft7, map, site, name + "_value", false, 0, height);
+                std::optional<std::string> init;
+                bool valid = true;
+                container_default(map.schema, f.type, false, false, 0, init, valid);
+                if (map.schema.get("default"))
+                {
+                    if (!valid)
+                        warn(map.schema.at("default"), "schema-quality", "schema",
+                             "the default does not satisfy its constraints");
+                    for (const auto op : {"schema-read", "schema-write"})
+                        warn(map.schema.at("default"), "metadata-loss", op, "the regenerated schema omits this default");
+                }
+                f.name = name == "value" ? "value_2" : "value";
+                emit(name, {"::yyjson::transparent"}, {f});
+            }
+
+            // Draft-07 ignores each sibling of a root $ref, so the root takes the type of the definition.
+            void draft7_root_reference(const object& root, const std::string& name)
+            {
+                const draft7_registry draft7(root, sources, opts.resources);
+                const auto site = root.at("$ref");
+                const auto target = draft7.follow(root, draft7.root());
+                if (!plain_object(target.schema))
+                    throw schema_error(target.schema.get("type") ? target.schema.at("type") : target.schema.path,
+                                       "expected a draft-07 object schema");
+                if (dictionary(target.schema)) return draft7_root_map(draft7, target, site, name);
+                unsigned height = 0;
+                const auto type = draft7_struct(draft7, target, site, name, 0, height);
+                declarations += "using " + name + " = " + type + ";\n\n";
+            }
+
             void draft7_structure(object& root, const std::string& name)
             {
+                if (root.get("$ref")) return draft7_root_reference(root, name);
                 root.allow({"$id", "definitions", "type", "properties", "required", "additionalProperties", "title",
                             "description", "$comment", "default"});
                 if (!plain_object(root))
@@ -1752,26 +1789,7 @@ namespace cpp_yyjson_codegen
                         warn(root.at("$id"), "metadata-loss", op, "the regenerated schema omits the draft-07 URI");
                 }
                 root.members.erase("definitions");
-                if (dictionary(root))
-                {
-                    unsigned height = 0;
-                    auto f = draft7_map(resource, {root, resource.root(), "", ""}, root.path, name + "_value", false, 0,
-                                        height);
-                    std::optional<std::string> init;
-                    bool valid = true;
-                    container_default(root, f.type, false, false, 0, init, valid);
-                    if (root.get("default"))
-                    {
-                        if (!valid)
-                            warn(root.at("default"), "schema-quality", "schema",
-                                 "the default does not satisfy its constraints");
-                        for (const auto op : {"schema-read", "schema-write"})
-                            warn(root.at("default"), "metadata-loss", op, "the regenerated schema omits this default");
-                    }
-                    f.name = name == "value" ? "value_2" : "value";
-                    emit(name, {"::yyjson::transparent"}, {f});
-                    return;
-                }
+                if (dictionary(root)) return draft7_root_map(resource, {root, resource.root(), "", ""}, root.path, name);
                 forwards += "struct " + name + ";\n";
                 structure(root, name, 0, &resource, resource.root());
             }

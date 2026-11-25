@@ -53,7 +53,9 @@ namespace cpp_yyjson_codegen::detail
         const resource* add(const object& root, const std::string& retrieval)
         {
             auto base = retrieval;
-            if (const auto* id = root.get("$id")) base = absolute_id(id->as_string().value_or(""), root.at("$id"));
+            // Draft-07 ignores each sibling of $ref, and the constructor rejects a resource with a root $ref.
+            if (const auto* id = root.get("$id"); id && !root.get("$ref"))
+                base = absolute_id(id->as_string().value_or(""), root.at("$id"));
             const auto [it, inserted] = resources.try_emplace(base, resource{root.path.document, base, {}});
             auto& item = it->second;
             if (item.document != root.path.document)
@@ -112,7 +114,14 @@ namespace cpp_yyjson_codegen::detail
         draft7_registry(const object& root, documents& docs, const resource_files& files) : entry(add(root, {}))
         {
             std::set<std::string> registered, checked;
-            if (!files.empty()) check_nested_ids(root, 0);
+            if (!files.empty() && !root.get("$ref"))
+                check_nested_ids(root, 0);
+            else if (const auto* defs = root.get("definitions"); !files.empty() && defs && defs->is_object())
+            {
+                const object entries(*defs, root.at("definitions"));
+                for (const auto& [key, node] : entries.members)
+                    if (node.is_object()) check_nested_ids(object(node, entries.at(key)), 1);
+            }
             checked.insert(root.path.document);
             for (const auto& [uri, path] : files)
             {
@@ -148,7 +157,8 @@ namespace cpp_yyjson_codegen::detail
             throw schema_error(field.at("type"), "expected one draft-07 type name, or one and null");
         }
 
-        resolved property(object field, bool assert_formats, const resource* current) const
+        // Follows the $ref chain of a schema in current to the definition at its end, without a check of its type.
+        resolved follow(object field, const resource* current) const
         {
             std::string definition, name;
             std::set<std::pair<std::string, std::string>> seen;
@@ -179,29 +189,37 @@ namespace cpp_yyjson_codegen::detail
                 if (seen.size() > 100) throw schema_error(site, "reference chain exceeds 100 levels");
                 const location target{current->document, pointer};
                 if (!it->second.second.is_object() && !it->second.second.is_true())
-                    throw schema_error(target, "expected a draft-07 property schema object");
+                    throw schema_error(target, "expected a draft-07 schema object or true");
                 field = it->second.second.is_true() ? object(target) : object(it->second.second, target);
                 definition = pointer;
                 name = it->second.first;
             }
-            const auto* type = field.get("type");
-            if (!type && any_value(field)) return {std::move(field), current, definition, name};
-            if (!type && field.get("properties")) throw schema_error(field.path, "expected a draft-07 property type");
-            const auto kind = draft7_registry::kind(field).first;
-            if (kind == "array" || kind == "object") return {std::move(field), current, definition, name};
-            field.allow({"type", "title", "description", "$comment", "default", "enum", "examples", "format", "minimum",
-                         "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "pattern"});
+            return {std::move(field), current, std::move(definition), std::move(name)};
+        }
+
+        resolved property(object field, bool assert_formats, const resource* current) const
+        {
+            auto target = follow(std::move(field), current);
+            const auto& schema = target.schema;
+            const auto* type = schema.get("type");
+            if (!type && any_value(schema)) return target;
+            if (!type && schema.get("properties")) throw schema_error(schema.path, "expected a draft-07 property type");
+            const auto kind = draft7_registry::kind(schema).first;
+            if (kind == "array" || kind == "object") return target;
+            schema.allow({"type", "title", "description", "$comment", "default", "enum", "examples", "format",
+                          "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength",
+                          "pattern"});
             if (kind != "string" && kind != "boolean" && kind != "integer" && kind != "number" && kind != "null")
-                throw schema_error(type ? field.at("type") : field.path, "expected a scalar draft-07 property type");
-            if (const auto* fmt = field.get("format"); assert_formats && fmt)
+                throw schema_error(type ? schema.at("type") : schema.path, "expected a scalar draft-07 property type");
+            if (const auto* fmt = schema.get("format"); assert_formats && fmt)
             {
                 static const auto formats = split_names(
                     "date-time date time ipv4 ipv6 uri uri-reference "
                     "uri-template json-pointer relative-json-pointer");
                 if (!fmt->as_string() || !formats.contains(*fmt->as_string()))
-                    throw schema_error(field.at("format"), "unsupported asserted draft-07 format");
+                    throw schema_error(schema.at("format"), "unsupported asserted draft-07 format");
             }
-            return {std::move(field), current, definition, name};
+            return target;
         }
     };
 }  // namespace cpp_yyjson_codegen::detail
