@@ -182,6 +182,7 @@ def generator_cases():
     yield from any_cases()
     yield from unique_cases()
     yield from kind_union_cases()
+    yield from examples_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -1595,6 +1596,49 @@ def unique_cases():
                presence_defaults=tuple(f"/definitions/{name}/properties/a/default" for name in reached),
                writes=[("", {}), ("tags-dup", REJECT), ("boxes", {"boxes": [{}, {"a": False}]}),
                        ("boxes-dup", REJECT)])
+
+
+def examples_cases():
+    # Examples of any JSON value stay where title stays. An element, and a list with a value that a yyjson::value
+    # cannot keep, lose them.
+    both = ("schema-read", "schema-write")
+    lost = lambda *paths: tuple((path + "/examples", "metadata-loss", op) for path in paths for op in both)
+    box = {**obj({"k": {"type": "boolean"}}), "examples": [{"k": True}, "not a box"]}
+    null = {"type": "null"}
+    schema = obj({
+        "i": {"type": "integer", "examples": [1, "x"]},
+        "n": {"type": "number", "examples": [1.0, 100.0, 0.5, -1e-300]},
+        "b": {"type": "boolean", "examples": [True]},
+        "z": {"type": "null", "examples": [None]},
+        "a": {"type": "array", "items": {"type": "integer", "examples": [3]}, "examples": [[1, 2], []]},
+        "m": {**dictionary({"type": "string"}), "examples": [{"k": "v"}]},
+        "v": {"examples": [1, "a", None, {"x": [1]}]},
+        "s": box,
+        "ns": {"anyOf": [box, null], "examples": [None]},
+        "ts": {**obj({"k": {"type": "boolean"}}), "type": ["object", "null"], "examples": [None, {"k": False}]},
+        "r": {"anyOf": [{"$ref": "#/$defs/Box"}, null], "examples": [None]},
+        "ref": {"$ref": "#/$defs/Box"},
+        "big": {"type": "integer", "examples": [2**70]}})
+    schema.update({"examples": [{}, {"i": 1}], "$defs": {"Box": box}})
+    full = {"i": 2, "n": 0.5, "b": False, "z": None, "a": [1], "m": {"k": "v"}, "v": [None], "s": {"k": True},
+            "ns": None, "ts": {"k": True}, "r": {"k": False}, "ref": {}, "big": 1}
+    yield schema_case("examples-json-schema", schema,
+                      [({}, True), (full, True), ({"i": "x"}, False), ({"s": "not a box"}, False),
+                       ({"ns": {"k": 1}}, False), ({"ts": None}, True), ({"extra": 1}, False)],
+                      probe="EXAMPLES", preserve=True, writes=[("", {}), (json.dumps(full), full)],
+                      warnings=lost("/properties/a/items", "/properties/big"))
+
+    def ref(name):
+        return {"$ref": "#/definitions/" + name}
+    schema = {"$schema": DRAFT7, "definitions": {"Box": box}, "examples": [{"m": {}}], **obj({
+        "i": {"type": "integer", "minimum": 0, "examples": [0, -1]},
+        "m": {**dictionary({"type": "integer"}), "examples": [{"a": 1}]},
+        "ns": {"anyOf": [ref("Box"), null], "examples": [None, {"k": True}]},
+        "list": {"type": "array", "items": ref("Box"), "examples": [[{"k": False}]]}})}
+    full = {"i": 1, "m": {"a": 2}, "ns": None, "list": [{"k": True}]}
+    yield Case("draft7-examples", schema, schema,
+               [({}, True), (full, True), ({"i": -1}, False), ({"ns": {"k": "x"}}, False)],
+               probe="EXAMPLES", preserve=True, writes=[("", {}), (json.dumps(full), full)])
 
 
 def kind_union_cases():

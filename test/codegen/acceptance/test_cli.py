@@ -104,7 +104,7 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/$id", "metadata-loss", op, "error"))
             self.assertEqual(header.read_bytes(), b"existing header\n")
 
-    def test_string_examples_match_the_input_dialect(self):
+    def test_examples_match_the_input_dialect(self):
         examples = {"type": "string", "examples": []}
         schema = obj({"x": examples})
         for doc, options in [(schema, []), (openapi("3.1.1", {"Root": schema}), ["--input=openapi"])]:
@@ -114,9 +114,75 @@ class GeneratorCLI(unittest.TestCase):
         api30 = self.invoke(openapi("3.0.3", {"Root": schema}), "--input=openapi")
         self.assertEqual(api30.returncode, 1)
         self.assertIn("#/components/schemas/Root/properties/x/examples:", api30.stderr)
-        mixed = self.invoke(obj({"x": {"type": "string", "examples": ["a", None]}}))
-        self.assertEqual(mixed.returncode, 1)
-        self.assertIn("#/properties/x/examples/1:", mixed.stderr)
+        for node in ({"type": "integer", "examples": [1]}, {"examples": [1]}, {**obj({}), "examples": [{}]}):
+            with self.subTest(node=node):
+                api30 = self.invoke(openapi("3.0.3", {"Root": obj({"x": node})}), "--input=openapi")
+                self.assertEqual(api30.returncode, 1, api30.stdout)
+                self.assertIn("#/components/schemas/Root/properties/x/examples: not an OpenAPI 3.0 keyword",
+                              api30.stderr)
+
+    def test_examples_of_each_kind(self):
+        extend = lambda text: '::yyjson::schema_extend("{\\042examples\\042:' + text.replace('"', "\\042") + '}")'
+        null = {"type": "null"}
+        box = {**obj({"x": {"type": "string"}}), "examples": [{"x": "inner"}]}
+        properties = {
+            "i": {"type": "integer", "examples": [1, "not an integer"]},
+            "n": {"type": "number", "examples": [1.0, 1e2, 0.5]},
+            "b": {"type": "boolean", "examples": [True]},
+            "z": {"type": "null", "examples": [None]},
+            "a": {"type": "array", "items": {"type": "integer"}, "examples": [[1, 2]]},
+            "m": {**dictionary({"type": "string"}), "examples": [{"k": "v"}]},
+            "v": {"examples": [1, "a"]},
+            "s": box,
+            "ns": {"anyOf": [box, null], "examples": [None]}}
+        for document, options in [
+                ({"$schema": DIALECT, **obj(properties), "examples": [{}]}, []),
+                (openapi("3.1.1", {"Root": {**obj(properties), "examples": [{}]}}), ["--input=openapi"]),
+                ({"$schema": DRAFT7, **obj(properties), "examples": [{}]}, [])]:
+            with self.subTest(document=document):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for name, text in [("i", '[1,"not an integer"]'), ("n", "[1,100,0.5]"), ("b", "[true]"),
+                                   ("z", "[null]"), ("a", "[[1,2]]"), ("m", '[{"k":"v"}]'), ("v", '[1,"a"]'),
+                                   ("ns", "[null]")]:
+                    self.assertIn('::yyjson::field("' + name + '", ' + extend(text) + ")", result.stdout)
+                # A struct and the root keep their examples on the type, and a nullable struct keeps them apart.
+                self.assertEqual(result.stdout.count("\n    " + extend('[{"x":"inner"}]')), 2)
+                self.assertIn("\n    " + extend("[{}]"), result.stdout)
+                self.assertNotIn("metadata-loss", result.stderr)
+        for document, field in [
+                ({"$schema": DIALECT, "$defs": {"Box": box}, **obj({"r": {"anyOf": [{"$ref": "#/$defs/Box"}, null],
+                                                                          "examples": [None]}})}, "r"),
+                ({"$schema": DRAFT7, "definitions": {"Box": box},
+                  **obj({"r": {"anyOf": [{"$ref": "#/definitions/Box"}, null], "examples": [None]}})}, "r")]:
+            with self.subTest(document=document):
+                result = self.invoke(document)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('::yyjson::field("r", ' + extend("[null]") + ")", result.stdout)
+                self.assertIn("\n    " + extend('[{"x":"inner"}]'), result.stdout)
+
+    def test_examples_that_a_value_cannot_keep(self):
+        deep = lambda depth: [] if depth == 1 else [deep(depth - 1)]
+        for examples in ("1, 1180591620717411303424", "[1.0], 0.1, 1e400", '{"a": 1, "a": 2}', json.dumps(deep(101))):
+            text = json.dumps({"$schema": DIALECT, **obj({"x": {"type": "array", "items": {"type": "integer"}}})})
+            text = text[:-1] + ', "examples": [' + examples + "]}"
+            with self.subTest(examples=examples):
+                result = self.invoke_text(text)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("examples", result.stdout)
+                for op in ("schema-read", "schema-write"):
+                    self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/examples", "metadata-loss", op))
+        result = self.invoke({**obj({"x": {"type": "array", "items": {"type": "integer", "examples": [1]}}}),
+                              "examples": [deep(100)]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("[" * 100 + "]" * 100, result.stdout)
+        for op in ("schema-read", "schema-write"):
+            self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/properties/x/items/examples", "metadata-loss",
+                                           op))
+        self.assertFalse(has_diagnostic(result.stderr, "<stdin>", "/examples", "metadata-loss", "schema-read"))
+        unused = self.invoke({"$schema": DIALECT, "$defs": {"U": {"type": "string", "examples": "x"}}, **obj({})})
+        self.assertEqual(unused.returncode, 1, unused.stdout)
+        self.assertIn("<stdin>#/$defs/U/examples: expected an array", unused.stderr)
 
     def test_draft7_local_reference_boundaries(self):
         urn = "urn:fixture:source"
@@ -315,7 +381,7 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertEqual(asserted.stdout, "")
 
     def test_draft7_type_diagnostic_points_into_source(self):
-        for schema, pointer in [({}, ""), (obj({"a\nb": {"examples": [1]}}), "/properties/a\nb"),
+        for schema, pointer in [({}, ""), (obj({"a\nb": {"minimum": 1}}), "/properties/a\nb"),
                                 ({"type": "array"}, "/type"), (obj({"x": {"type": "array"}}), "/properties/x/items")]:
             with self.subTest(schema=schema):
                 result = self.invoke({"$schema": DRAFT7, **schema})
@@ -439,7 +505,7 @@ class GeneratorCLI(unittest.TestCase):
             ({"type": "array", "items": [string]}, "/items"), ({"type": "array", "items": False}, "/items"),
             ({"type": "array"}, "/items"), ({"type": "array", "items": {"type": "number", "format": "double"}},
                                              "/items/format"),
-            ({"type": "array", "items": {"examples": [1]}}, "/items"),
+            ({"type": "array", "items": {"minimum": 1}}, "/items"),
             ({"type": "array", "items": {"anyOf": [string]}}, "/items"),
             ({"type": "array", "items": string, "default": ["a"]}, "/default"),
             ({"type": "array", "items": string, "enum": [["a"]]}, "/enum"),
@@ -1305,7 +1371,6 @@ class GeneratorCLI(unittest.TestCase):
                 (doc(union({**string, "description": 1})), x0 + "/description", "expected a string"),
                 (doc(union({**string, "$comment": 1}), **{"$comment": "c"}), x0 + "/$comment", "expected a string"),
                 (doc(union({**string, "examples": "a"}), examples=["b"]), x0 + "/examples", "expected an array"),
-                (doc(union({**string, "examples": [1]})), x0 + "/examples/0", "only string examples are supported"),
                 (doc(union({"type": "array", "items": string, "default": ["a"]})), x0 + "/default",
                  "nonempty array defaults are not supported"),
                 (doc(union({**dictionary(string), "default": {"a": "b"}}), default=None), x0 + "/default",
@@ -1868,7 +1933,7 @@ class GeneratorCLI(unittest.TestCase):
 
     def test_rejected_any_values(self):
         for prop, pointer, message in [
-                (False, "", "expected an object"), ({"examples": [1]}, "", ""),
+                (False, "", "expected an object"), ({"minimum": 1}, "", ""),
                 ({"type": "array", "items": False}, "/items", "")]:
             for language, document, options, base in self.languages(lambda _: {"x": prop}, lambda _: {}):
                 with self.subTest(prop=prop, language=language):
@@ -1885,8 +1950,8 @@ class GeneratorCLI(unittest.TestCase):
                  ("--input=openapi",), root + "/items", "expected a property with a type"),
                 (openapi("3.0.3", {"Root": obj({"x": {"description": "d", "nullable": True}})}), ("--input=openapi",),
                  root, "expected a property with a type"),
-                (obj({"x": {"examples": [1]}}), (), "/properties/x", "expected a property with a type"),
-                ({"$schema": DRAFT7, **obj({"x": {"examples": [1]}})}, (), "/properties/x",
+                (obj({"x": {"minimum": 1}}), (), "/properties/x", "expected a property with a type"),
+                ({"$schema": DRAFT7, **obj({"x": {"minimum": 1}})}, (), "/properties/x",
                  "expected a scalar draft-07 property type"),
                 ({"$schema": DIALECT}, (), "", "expected an object schema"),
                 ({"$schema": DIALECT, "title": "T"}, (), "", "expected an object schema"),
@@ -2167,7 +2232,7 @@ class GeneratorCLI(unittest.TestCase):
                 result = self.invoke(obj({"x": {"type": kinds}}))
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn("<stdin>#/properties/x/type: unsupported property type", result.stderr)
-        for keyword, value in (("format", "double"), ("multipleOf", 0.5), ("enum", [1.5]), ("examples", [1.5])):
+        for keyword, value in (("format", "double"), ("multipleOf", 0.5), ("enum", [1.5])):
             for language, document, options, base in self.languages(lambda _: {"x": {**number, keyword: value}},
                                                                     lambda _: {}):
                 with self.subTest(keyword=keyword, language=language):

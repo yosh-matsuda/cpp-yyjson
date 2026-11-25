@@ -367,8 +367,8 @@ namespace cpp_yyjson_codegen
                 if (comment(s)) lost(s, "$comment", message);
             }
 
-            // Adds the annotations; extension holds the other members of the one schema_extend that keeps $comment.
-            void metadata(const object& schema, settings& annotations, bool element = false, std::string extension = {})
+            // Adds the annotations. One schema_extend keeps examples and $comment.
+            void metadata(const object& schema, settings& annotations, bool element = false)
             {
                 for (const auto key : {"title", "description"})
                     if (const auto* v = schema.get(key))
@@ -380,6 +380,7 @@ namespace cpp_yyjson_codegen
                         else
                             annotations.push_back(std::string("::yyjson::") + key + "(" + literal(*text) + ")");
                     }
+                auto extension = examples(schema, element);
                 if (element)
                     drop_comment(schema);
                 else if (const auto* v = comment(schema))
@@ -792,7 +793,7 @@ namespace cpp_yyjson_codegen
                 drop_comment(s, omitted);
                 auto outer = s;
                 outer.members.erase("$comment");
-                metadata(outer, f.annotations, element, examples(s, element));
+                metadata(outer, f.annotations, element);
                 f.type = kind_variant(s, keyword, hint, depth);
             }
 
@@ -809,7 +810,7 @@ namespace cpp_yyjson_codegen
                 if (accepts) throw schema_error(x.path, "expected an alternative that rejects null");
             }
 
-            // A struct alternative keeps its own metadata, so only the outer default and examples go into the copy.
+            // A struct alternative keeps its own metadata, so only the outer default goes into the copy.
             object nullable_copy(const null_union& u, object x, bool composite)
             {
                 // The copy drops these keys, so they get the checks that they would get in place.
@@ -832,8 +833,7 @@ namespace cpp_yyjson_codegen
                 }
                 for (const auto& [key, v] : u.outer.members)
                 {
-                    if (key == "anyOf" || key == "oneOf" || (composite && key != "default" && key != "examples"))
-                        continue;
+                    if (key == "anyOf" || key == "oneOf" || (composite && key != "default")) continue;
                     if (x.get(key))
                     {
                         lost(x, key, "the outer schema replaces this annotation");
@@ -870,7 +870,6 @@ namespace cpp_yyjson_codegen
                     }
                     if (d && !d->is_null())
                         throw schema_error(u.outer.at("default"), "expected a null default beside a nullable reference");
-                    if (u.outer.get("examples")) throw schema_error(u.outer.at("examples"), "unsupported keyword");
                     f.type = "::yyjson::nullable<" + reference(u.x, true, depth + 1) + ">";
                     drop_comment(u.x, omitted);
                     metadata(u.outer, f.annotations, element);
@@ -1022,20 +1021,12 @@ namespace cpp_yyjson_codegen
                 const auto* examples = s.get("examples");
                 if (!examples) return nullptr;
                 if (language == dialect::openapi30) throw schema_error(s.at("examples"), "not an OpenAPI 3.0 keyword");
-                const auto list = examples->as_array();
-                if (!list) throw schema_error(s.at("examples"), "expected an array");
-                std::size_t i = 0;
-                for (const auto item : *list)
-                {
-                    if (!item.is_string())
-                        throw schema_error(s.at("examples") + "/" + std::to_string(i),
-                                           "only string examples are supported");
-                    ++i;
-                }
+                if (!examples->is_array()) throw schema_error(s.at("examples"), "expected an array");
                 return examples;
             }
 
             // Returns the examples member of a schema_extend, or nothing when the schema has none or is an element.
+            // The library reads the member again, so one item that a yyjson::value cannot keep drops the whole list.
             std::string examples(const object& s, bool element)
             {
                 const auto* examples = checked_examples(s);
@@ -1045,9 +1036,18 @@ namespace cpp_yyjson_codegen
                     lost(s, "examples");
                     return {};
                 }
-                auto member = std::string("\"examples\":");
-                member += examples->write();
-                return member;
+                std::string member = "\"examples\":[";
+                for (const auto item : *examples->as_array())
+                {
+                    const auto text = any_json(item);
+                    if (!text)
+                    {
+                        lost(s, "examples", "the regenerated schema cannot keep the value of an example");
+                        return {};
+                    }
+                    member += (member.back() == '[' ? "" : ",") + *text;
+                }
+                return member + "]";
             }
 
             // Sets the type and the value settings of f. An element loses its metadata instead. valid tells whether
@@ -1092,7 +1092,7 @@ namespace cpp_yyjson_codegen
                     if (dictionary(s))
                     {
                         s.allow({"type", "properties", "required", "dependentRequired", "additionalProperties", "title",
-                                 "description", "$comment", "default"});
+                                 "description", "$comment", "examples", "default"});
                         metadata(s, f.annotations, element);
                         map_of(f, map_value(s, hint + "_value", depth + 1));
                         container_default(s, f.type, false, nullable, 0, init, valid);
@@ -1117,11 +1117,11 @@ namespace cpp_yyjson_codegen
                 }
                 else
                 {
-                    metadata(s, f.annotations, element, kind == "string" ? examples(s, element) : "");
+                    metadata(s, f.annotations, element);
                     if (kind == "integer")
                     {
                         s.allow({"type", "default", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
-                                 "title", "description", "$comment"});
+                                 "title", "description", "$comment", "examples"});
                         f.type = "::std::int64_t";
                         const auto n = d ? integer(*d) : parsed_integer{};
                         valid = !d || n.kind != parsed_integer::noninteger;
@@ -1162,7 +1162,7 @@ namespace cpp_yyjson_codegen
                     else if (kind == "number")
                     {
                         s.allow({"type", "default", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
-                                 "title", "description", "$comment"});
+                                 "title", "description", "$comment", "examples"});
                         f.type = "double";
                         const auto n = d ? number(*d) : std::optional<parsed_number>{};
                         valid = !d || n;
@@ -1243,14 +1243,14 @@ namespace cpp_yyjson_codegen
                         }
                         else if (kind == "boolean")
                         {
-                            s.allow({"type", "default", "title", "description", "$comment"});
+                            s.allow({"type", "default", "title", "description", "$comment", "examples"});
                             f.type = "bool";
                             valid = !d || d->is_bool();
                             if (d && d->is_bool()) init = d->is_true() ? "true" : "false";
                         }
                         else if (kind == "null")
                         {
-                            s.allow({"type", "default", "title", "description", "$comment"});
+                            s.allow({"type", "default", "title", "description", "$comment", "examples"});
                             f.type = "::std::nullptr_t";
                             valid = !d || d->is_null();
                             if (d && valid) init = "nullptr";
@@ -1335,8 +1335,8 @@ namespace cpp_yyjson_codegen
             // Checks the keys of an array and adds its own settings; the caller converts the returned items.
             value array_header(const object& s, bool element, settings& annotations, std::int64_t& min_items)
             {
-                s.allow({"type", "items", "title", "description", "$comment", "minItems", "maxItems", "uniqueItems",
-                         "default"});
+                s.allow({"type", "items", "title", "description", "$comment", "examples", "minItems", "maxItems",
+                         "uniqueItems", "default"});
                 const auto* items = s.get("items");
                 if (!items) throw schema_error(s.at("items"), "arrays require an items schema");
                 if (!items->is_object() && !(items->is_true() && language != dialect::openapi30))
@@ -1946,7 +1946,6 @@ namespace cpp_yyjson_codegen
                 {
                     if (d && !d->is_null())
                         throw schema_error(u.outer.at("default"), "object defaults are not supported");
-                    if (u.outer.get("examples")) throw schema_error(u.outer.at("examples"), "unsupported keyword");
                     f.type = "::yyjson::nullable<" + draft7_struct(draft7, x, site, hint, depth + 1, height) + ">";
                     metadata(u.outer, f.annotations, element);
                     if (d && element) lost(u.outer, "default");
@@ -2014,7 +2013,7 @@ namespace cpp_yyjson_codegen
                     drop_comment(s, omitted);
                     copy.members.erase("$comment");
                 }
-                metadata(copy, f.annotations, element, examples(s, element));
+                metadata(copy, f.annotations, element);
                 settings types;
                 height = 0;
                 for (std::size_t i = 0; i < alts.size(); ++i)
@@ -2083,7 +2082,7 @@ namespace cpp_yyjson_codegen
                 if (!map.definition.empty() && !draft7_containers.insert(key).second)
                     throw schema_error(site, "unsupported recursive reference");
                 map.schema.allow({"type", "properties", "required", "additionalProperties", "title", "description",
-                                  "$comment", "default"});
+                                  "$comment", "examples", "default"});
                 field f;
                 metadata(map.schema, f.annotations, element);
                 field value;
@@ -2107,11 +2106,11 @@ namespace cpp_yyjson_codegen
                 unsigned height = 0;
                 note(depth, s.path);
                 if (draft7)
-                    s.allow(
-                        {"type", "properties", "required", "additionalProperties", "title", "description", "$comment"});
+                    s.allow({"type", "properties", "required", "additionalProperties", "title", "description",
+                             "$comment", "examples"});
                 else
                     s.allow({"type", "properties", "required", "additionalProperties", "title", "description",
-                             "$comment", "dependentRequired"});
+                             "$comment", "examples", "dependentRequired"});
                 bool open = true;
                 if (const auto* ap = s.get("additionalProperties"); ap && ap->is_bool())
                     open = ap->is_true();
@@ -2325,6 +2324,10 @@ namespace cpp_yyjson_codegen
                         if (text->find('\0') != text->npos)
                             throw schema_error(path, "a pattern cannot hold a NUL character");
                     }
+                    else if (key == "examples")
+                    {
+                        if (!val.is_array()) throw schema_error(path, "expected an array");
+                    }
                     else if (key == "required")
                         string_list(val, path, [](auto) { return true; });
                     else if (key == "properties" || key == "$defs" || key == "dependentRequired")
@@ -2399,7 +2402,7 @@ namespace cpp_yyjson_codegen
             {
                 if (root.get("$ref")) return draft7_root_reference(root, name);
                 root.allow({"$id", "definitions", "type", "properties", "required", "additionalProperties", "title",
-                            "description", "$comment", "default"});
+                            "description", "$comment", "examples", "default"});
                 if (!plain_object(root))
                     throw schema_error(root.get("type") ? root.at("type") : root.path,
                                        "expected a draft-07 object schema");

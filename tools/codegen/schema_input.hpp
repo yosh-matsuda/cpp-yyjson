@@ -101,7 +101,8 @@ namespace cpp_yyjson_codegen
         inline bool any_value(const object& s)
         {
             return !s.untyped_nullable && std::ranges::all_of(s.members, [](const auto& m) {
-                return m.first == "title" || m.first == "description" || m.first == "$comment" || m.first == "default";
+                return m.first == "title" || m.first == "description" || m.first == "$comment" ||
+                       m.first == "default" || m.first == "examples";
             });
         }
 

@@ -212,6 +212,17 @@ def any_fits(value, depth=0):
     return abs(value) <= sys.float_info.max and exact(float(value)) == exact(value)
 
 
+def kept_examples(schema, at, warnings, operation):
+    """Drop examples that a yyjson::value cannot keep, and compare the others by value as JSON does."""
+    if "examples" not in schema:
+        return
+    if not all(any_fits(item) for item in schema["examples"]):
+        warnings.add((at, "metadata-loss", operation))
+        schema.pop("examples")
+    else:
+        schema["examples"] = json_numbers(schema["examples"])
+
+
 def kinds_of(s):
     kinds = s.get("type")
     return set(kinds) if isinstance(kinds, list) else {kinds} - {None}
@@ -462,6 +473,10 @@ def compare_schema(case, generated, model, operation, validator):
                 if outer["default"] is not None:
                     raise ValueError(path + "/default: expected a null default")
                 compare_default(outer, b, path + "/default", (True, True, True), field, required)
+            if not element:
+                kept_examples(outer, path + "/examples", warnings, operation)
+                if "examples" in b:
+                    b["examples"] = json_numbers(b["examples"])
             if element:
                 for key in ("title", "description", "examples"):
                     if key in outer and key not in b:
@@ -602,7 +617,12 @@ def compare_schema(case, generated, model, operation, validator):
         kinds = a.get("type") if isinstance(a.get("type"), list) else [a.get("type")]
         dictionary = ("object" in kinds and not any(a.get(key) for key in ("properties", "required", "dependentRequired"))
                       and a.get("additionalProperties") is not False)
-        if element and ("object" not in kinds or dictionary) and (not referenced or draft7):
+        loses = element and ("object" not in kinds or dictionary) and (not referenced or draft7)
+        if not loses:
+            kept_examples(a, origin("examples"), warnings, operation)
+            if "examples" in b:
+                b["examples"] = json_numbers(b["examples"])
+        if loses:
             for key in ("title", "description", "examples"):
                 if key in a and key not in b:
                     warnings.add((origin(key), "metadata-loss", operation))

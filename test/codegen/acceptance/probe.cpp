@@ -1105,7 +1105,8 @@ int main(int argc, char** argv)
                 loose.n = yyjson::read("9223372036854775808");
             else
                 return 1;
-#elif defined(COMMENTS) || defined(ANY) || defined(ANY_DRAFT7) || defined(ANY_OPENAPI30) || defined(ANY_OPENAPI31)
+#elif defined(COMMENTS) || defined(EXAMPLES) || defined(ANY) || defined(ANY_DRAFT7) || defined(ANY_OPENAPI30) || \
+    defined(ANY_OPENAPI31)
             if (arg.starts_with('{'))
             {
                 try
