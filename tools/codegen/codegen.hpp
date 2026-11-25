@@ -1131,7 +1131,8 @@ namespace cpp_yyjson_codegen
             // Checks the keys of an array and adds its own settings; the caller converts the returned items.
             value array_header(const object& s, bool element, settings& annotations, std::int64_t& min_items)
             {
-                s.allow({"type", "items", "title", "description", "$comment", "minItems", "maxItems", "default"});
+                s.allow({"type", "items", "title", "description", "$comment", "minItems", "maxItems", "uniqueItems",
+                         "default"});
                 const auto* items = s.get("items");
                 if (!items) throw schema_error(s.at("items"), "arrays require an items schema");
                 if (!items->is_object() && !(items->is_true() && language != dialect::openapi30))
@@ -1150,6 +1151,11 @@ namespace cpp_yyjson_codegen
                                               (key == "minItems" ? "min_items" : "max_items") + "(" +
                                               int_literal(n.number) + ")");
                     }
+                if (const auto* v = s.get("uniqueItems"))
+                {
+                    if (!v->is_bool()) throw schema_error(s.at("uniqueItems"), "expected a boolean");
+                    if (v->is_true()) annotations.push_back("::yyjson::unique_items");
+                }
                 uses_vector = true;
                 min_items = minimum;
                 return *items;
@@ -1798,6 +1804,7 @@ namespace cpp_yyjson_codegen
                         bool needed = required.erase(key) > 0;
                         if (draft7)
                         {
+                            const bool keep = presence_objects.contains(s.path);
                             if (depth >= 100) throw schema_error(prop.path, "schema nesting exceeds 100 levels");
                             const auto site = prop.get("$ref") ? prop.at("$ref") : prop.path;
                             const auto outer = draft7->follow(prop, owner);
@@ -1808,7 +1815,7 @@ namespace cpp_yyjson_codegen
                                 unsigned below = 0;
                                 auto f = draft7_null_union(*draft7, outer, *u, name + "_" + member, false, depth + 1,
                                                            below, init, valid, flawed);
-                                apply_default(f, u->outer, needed, false, init, valid, flawed);
+                                apply_default(f, u->outer, needed, keep, init, valid, flawed);
                                 height = std::max(height, below + 1);
                                 if (member != key) f.annotations.push_back("::yyjson::rename(" + literal(key) + ")");
                                 f.name = member;
@@ -1825,10 +1832,10 @@ namespace cpp_yyjson_codegen
                                 bool valid = true;
                                 f = draft7_nested(*draft7, target, site, name + "_" + member, false, depth + 1, below,
                                                   &init, &valid);
-                                apply_default(f, target.schema, needed, false, init, valid, false);
+                                apply_default(f, target.schema, needed, keep, init, valid, false);
                             }
                             else
-                                f = property(target.schema, name + "_" + member, needed, false, depth + 1);
+                                f = property(target.schema, name + "_" + member, needed, keep, depth + 1);
                             height = std::max(height, below + 1);
                             if (member != key) f.annotations.push_back("::yyjson::rename(" + literal(key) + ")");
                             f.name = member;
@@ -1957,6 +1964,10 @@ namespace cpp_yyjson_codegen
                     }
                     else if (key == "additionalProperties" || key == "items")
                         child(val, path);
+                    else if (key == "uniqueItems")
+                    {
+                        if (!val.is_bool()) throw schema_error(path, "expected a boolean");
+                    }
                     else if (key == "minItems" || key == "maxItems" || key == "minLength" || key == "maxLength")
                     {
                         const auto n = integer(val);
@@ -2000,6 +2011,7 @@ namespace cpp_yyjson_codegen
                 const draft7_registry draft7(root, sources, opts.resources);
                 const auto site = root.at("$ref");
                 const auto target = draft7.follow(root, draft7.root());
+                draft7_discover(draft7, root, draft7.root());
                 if (!plain_object(target.schema))
                     throw schema_error(target.schema.get("type") ? target.schema.at("type") : target.schema.path,
                                        "expected a draft-07 object schema");
@@ -2024,6 +2036,7 @@ namespace cpp_yyjson_codegen
                         warn(root.at("$id"), "metadata-loss", op, "the regenerated schema omits the draft-07 URI");
                 }
                 root.members.erase("definitions");
+                draft7_discover(resource, root, resource.root());
                 if (dictionary(root)) return draft7_root_map(resource, {root, resource.root(), "", ""}, root.path, name);
                 forwards += "struct " + name + ";\n";
                 structure(root, name, 0, &resource, resource.root());
@@ -2125,7 +2138,67 @@ namespace cpp_yyjson_codegen
                             stack.push_back({it->second, fields.at(it->first), nullptr, keep, next.depth + 1});
                     }
                     else if (const auto* items = s.get("items"); items && items->is_object())
-                        stack.push_back({*items, s.at("items"), nullptr, keep, next.depth + 1});
+                        stack.push_back({*items, s.at("items"), nullptr, keep || unique_array(s), next.depth + 1});
+                }
+            }
+
+            // Two elements of an array with uniqueItems differ by a key that a default fills, so the objects below
+            // it keep the presence of their fields.
+            static bool unique_array(const object& s)
+            {
+                const auto* v = s.get("uniqueItems");
+                return v && v->is_true();
+            }
+
+            // Finds the draft-07 objects below an array with uniqueItems before draft7_struct() generates each
+            // definition once. A schema that fails here fails again in the generation, which reports it.
+            void draft7_discover(const draft7_registry& draft7, const object& start,
+                                 const draft7_registry::resource* owner)
+            {
+                struct step
+                {
+                    object schema;
+                    const draft7_registry::resource* owner;
+                    bool keep;
+                    unsigned depth;
+                };
+                std::vector<step> stack{{start, owner, false, 0}};
+                std::set<location> ordinary;
+                while (!stack.empty())
+                {
+                    auto next = std::move(stack.back());
+                    stack.pop_back();
+                    if (next.depth > 100) continue;
+                    std::optional<draft7_registry::resolved> r;
+                    try
+                    {
+                        r.emplace(draft7.follow(next.schema, next.owner));
+                    }
+                    catch (const schema_error&)
+                    {
+                        continue;
+                    }
+                    const auto& s = r->schema;
+                    if (!(next.keep ? presence_objects : ordinary).insert(s.path).second) continue;
+                    const auto push = [&](const value& v, const location& path, bool keep) {
+                        if (v.is_object()) stack.push_back({object(v, path), r->owner, keep, next.depth + 1});
+                    };
+                    for (const auto key : {"anyOf", "oneOf"})
+                        if (const auto* v = s.get(key); v && v->as_array())
+                        {
+                            std::size_t i = 0;
+                            for (const auto& entry : *v->as_array())
+                                push(entry, s.at(key) + "/" + std::to_string(i++), next.keep);
+                        }
+                    if (const auto* props = s.get("properties"); props && props->is_object())
+                    {
+                        const object fields(*props, s.at("properties"));
+                        for (const auto& [key, val] : fields.members) push(val, fields.at(key), next.keep);
+                    }
+                    if (const auto* ap = s.get("additionalProperties"))
+                        push(*ap, s.at("additionalProperties"), next.keep);
+                    if (const auto* items = s.get("items"))
+                        push(*items, s.at("items"), next.keep || unique_array(s));
                 }
             }
 

@@ -89,7 +89,8 @@ def resolve(node, root, path, resources=None, context=None, comments=None):
     return node, path, annotations, (owner, document, base)
 
 
-BOUNDS = {"minimum": max, "minItems": max, "minLength": max, "maximum": min, "maxItems": min, "maxLength": min}
+BOUNDS = {"minimum": max, "minItems": max, "minLength": max, "maximum": min, "maxItems": min, "maxLength": min,
+          "uniqueItems": max}
 
 
 def conjoin(x, y, path):
@@ -514,6 +515,8 @@ def compare_schema(case, generated, model, operation, validator):
                 node.pop("additionalProperties", None)
             if node.get("dependentRequired") == {}:
                 del node["dependentRequired"]
+            if node.get("uniqueItems") is False:
+                del node["uniqueItems"]
             if "dependentRequired" in node:
                 node["dependentRequired"] = {k: sorted(v) for k, v in node["dependentRequired"].items()}
 

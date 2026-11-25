@@ -428,6 +428,55 @@ int main(int argc, char** argv)
             if (arg == "pair") value.grid = {{1, 2}};
             if (arg == "three") value.grid = {{1, 2, 3}};
             if (arg == "ten") value.grid = {{10}};
+#elif defined(UNIQUE_SCALARS)
+            static_assert(std::is_same_v<decltype(T::ints), std::vector<std::int64_t>>);
+            static_assert(std::is_same_v<member_t<decltype(T::reals)>, std::vector<double>>);
+            value.ints = {1};
+            if (arg == "ints") value.ints = {1, 1};
+            if (arg == "reals") value.reals = std::vector<double>{0.0, -0.0};
+            if (arg == "names") value.names = std::vector<std::string>{"a", "a"};
+            if (arg == "loose") value.loose = std::vector<std::string>{"a", "a"};
+            if (arg == "pair")
+            {
+                value.ints = {1, 2};
+                value.names = std::vector<std::string>{"a", "b"};
+            }
+#elif defined(UNIQUE_OBJECTS)
+            static_assert(std::is_same_v<member_t<decltype(T::boxes)>, std::vector<acceptance::Root_boxes_item>>);
+            static_assert(std::is_same_v<member_t<decltype(T::open)>, std::vector<acceptance::Root_open_item>>);
+            static_assert(std::is_same_v<member_t<decltype(T::values)>, std::vector<yyjson::value>>);
+            if (arg == "boxes") value.boxes.emplace(2).back().a = false;
+            if (arg == "boxes-dup") value.boxes.emplace(2, acceptance::Root_boxes_item{.a = true});
+            // Both numbers are written as 1000000000000000100, so the written array holds a duplicate.
+            if (arg == "near")
+                value.values = std::vector{yyjson::value(yyjson::read("1000000000000000100")),
+                                           yyjson::value(yyjson::read("1000000000000000128.0"))};
+            if (arg == "values")
+                value.values = std::vector{yyjson::value(yyjson::read("1")), yyjson::value(yyjson::read("true"))};
+#elif defined(UNIQUE_NESTED)
+            using Ints = std::vector<std::int64_t>;
+            static_assert(std::is_same_v<member_t<decltype(T::grid)>, std::vector<Ints>>);
+            static_assert(std::is_same_v<member_t<decltype(T::maybe)>, yyjson::nullable<Ints>>);
+            static_assert(std::is_same_v<member_t<decltype(T::nulls)>, std::vector<yyjson::nullable<std::int64_t>>>);
+            if (arg == "grid") value.grid = std::vector<Ints>{{1, 2}, {2, 1}};
+            if (arg == "grid-dup") value.grid = std::vector<Ints>{{1}, {1}};
+            if (arg == "inner-dup") value.grid = std::vector<Ints>{{1, 1}};
+            if (arg == "map-dup") value.map.emplace()["a"] = {"x", "x"};
+            if (arg == "nulls-dup") value.nulls.emplace(2);
+#elif defined(UNIQUE_OPENAPI)
+            using List = std::vector<yyjson::nullable<std::int64_t>>;
+            static_assert(std::is_same_v<member_t<decltype(T::tags)>, acceptance::Tags>);
+            static_assert(std::is_same_v<decltype(acceptance::Tags::value), std::vector<std::string>>);
+            static_assert(std::is_same_v<member_t<decltype(T::list)>, yyjson::nullable<List>>);
+            if (arg == "tags") value.tags.emplace().value = {"a", "b"};
+            if (arg == "tags-dup") value.tags.emplace().value = {"a", "a"};
+            if (arg == "list-dup") value.list = yyjson::nullable<List>(List{2, 2});
+#elif defined(UNIQUE_DRAFT7)
+            static_assert(std::is_same_v<member_t<decltype(T::tags)>, std::vector<std::string>>);
+            static_assert(std::is_same_v<member_t<decltype(T::boxes)>, std::vector<acceptance::Box>>);
+            if (arg == "tags-dup") value.tags = std::vector<std::string>{"a", "a"};
+            if (arg == "boxes") value.boxes.emplace(2).back().a = false;
+            if (arg == "boxes-dup") value.boxes.emplace(2, acceptance::Box{.a = true});
 #elif defined(NULLABLE_ARRAYS)
             static_assert(std::is_same_v<member_t<decltype(T::list)>, std::vector<yyjson::nullable<std::int64_t>>>);
             if (arg == "items" || arg == "ten" || arg == "empty")

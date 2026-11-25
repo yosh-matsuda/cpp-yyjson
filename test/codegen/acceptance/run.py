@@ -14,7 +14,7 @@ from jsonschema.exceptions import SchemaError
 from referencing import Registry, Resource
 from referencing.exceptions import Unresolvable
 
-from cases import DIALECT, DRAFT7, REJECT, cases, generator_cases
+from cases import DIALECT, DRAFT7, REJECT, Raw, cases, generator_cases
 from schema_oracle import compare_schema, json_numbers, resolve, token
 from store_cases import store_cases
 
@@ -26,6 +26,15 @@ LEGACY = "6ea2fd5513546f94aad530b519d00ccb51f1823f"
 
 def dump(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def sample_value(data):
+    return data.value if isinstance(data, Raw) else data
+
+
+def sample_text(data):
+    """The JSON text that the probe reads for a sample."""
+    return data.text if isinstance(data, Raw) else dump(data)
 
 
 class Validator:
@@ -69,7 +78,7 @@ def check_printable(case):
     found = [node for node in nodes([case.document, case.oracle]) if isinstance(node, dict)]
     if not any(isinstance(node.get("pattern"), str) for node in found):
         return
-    texts = [data for data, *_ in case.samples] + [out for _, out, *_ in case.writes if out is not REJECT]
+    texts = [sample_value(data) for data, *_ in case.samples] + [out for _, out, *_ in case.writes if out is not REJECT]
     texts += [node["default"] for node in found if "default" in node]
     for text in strings(texts):
         if any(not " " <= c <= "~" for c in text):
@@ -93,7 +102,7 @@ def source_checks(case):
             registry = registry.with_resource(uri, Resource.from_contents({"$schema": DRAFT7, "definitions": aliases}))
     common = validator(case.oracle, case.assert_formats, cls, registry)
     for data, valid, *_ in case.samples:
-        if common.is_valid(data) != valid:
+        if common.is_valid(sample_value(data)) != valid:
             raise ValueError(f"{case.name}: source oracle disagrees for {data}")
     roles = {}
     if case.role:
@@ -103,6 +112,7 @@ def source_checks(case):
             required = [key for key in component["required"] if not component["properties"][key].get(exempt)]
             roles[role] = validator({**component, "required": required})
             for value, valid, *_ in case.samples:
+                value = sample_value(value)
                 if roles[role].is_valid(value) != (valid and (role != case.role or "id" in value)):
                     raise ValueError(f"{case.name}: {role} oracle disagrees for {value}")
     return common, roles
@@ -208,8 +218,8 @@ def exercise(case, model, exe, report):
                 errors.append(f"{op}: expected a JSON Schema 2020-12 document")
             regenerated = validator(schema, case.assert_formats)
             for data, valid, *why in case.samples:
-                if regenerated.is_valid(data) != outcome(case, data, valid, why) and not legacy:
-                    errors.append(f"{op} {dump(data)}")
+                if regenerated.is_valid(sample_value(data)) != outcome(case, data, valid, why) and not legacy:
+                    errors.append(f"{op} {sample_text(data)}")
             if not legacy:
                 lost, mismatches = compare_schema(case, schema, model, op,
                                                   lambda s, formats=False: validator(s, formats, common.cls))
@@ -219,8 +229,9 @@ def exercise(case, model, exe, report):
             errors.append(f"{op}: validator error: {e}")
 
     for data, valid, *why in case.samples:
-        arg = dump(data)
+        arg = sample_text(data)
         accepted = outcome(case, data, valid, why)
+        data = sample_value(data)
         expected = "accept" if accepted else "reject"
         for op in ("read", "strict", "cast"):
             result = check(op, arg, None if model == "write" else expected)

@@ -1,3 +1,4 @@
+import json
 from dataclasses import dataclass, field
 
 
@@ -26,6 +27,16 @@ class Case:
 
 
 REJECT = object()
+
+
+@dataclass(frozen=True)
+class Raw:
+    """A sample that the probe reads as this JSON text, which a Python value cannot keep: a key order or an escape."""
+    text: str
+
+    @property
+    def value(self):
+        return json.loads(self.text)
 
 
 def obj(properties, *required):
@@ -169,6 +180,7 @@ def generator_cases():
     yield from number_cases()
     yield from comment_cases()
     yield from any_cases()
+    yield from unique_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -1497,3 +1509,88 @@ def any_cases():
                        ({"n": 2**63}, False, read), ({"n": -(10**19)}, False, read)],
                       probe="ANY_ONEOF", writes=[("small", REJECT), ("text", {"n": "x"}),
                                                  ("big", {"n": 2**63}, write)])
+
+
+def unique_cases():
+    unique = lambda items, **keys: {"type": "array", "items": items, "uniqueItems": True, **keys}
+    digit = {"type": "integer", "minimum": -9, "maximum": 9}
+    string = {"type": "string"}
+    schema = obj({"ints": unique(digit, minItems=1), "reals": unique({"type": "number"}), "names": unique(string),
+                  "loose": {"type": "array", "items": string, "uniqueItems": False}}, "ints")
+    one = {"ints": [1]}
+    yield schema_case("unique-scalars", schema,
+                      [(one, True), ({"ints": [1, 1]}, False), ({"ints": [1, 2]}, True),
+                       ({**one, "reals": [1, 1.0]}, False), ({**one, "reals": [0, -0.0]}, False),
+                       ({**one, "reals": [0.5, 1.5]}, True), ({**one, "names": ["a", "b"]}, True),
+                       (Raw('{"ints":[1],"names":["a","\\u0061"]}'), False), ({**one, "loose": ["a", "a"]}, True)],
+                      probe="UNIQUE_SCALARS", preserve=True,
+                      writes=[("", one), ("ints", REJECT), ("reals", REJECT), ("names", REJECT),
+                              ("loose", {**one, "loose": ["a", "a"]}), ("pair", {"ints": [1, 2], "names": ["a", "b"]})])
+
+    open_box = {"type": "object", "properties": {"k": {"type": "boolean"}}}
+    box = obj({"a": {"type": "boolean", "default": False}})
+    schema = obj({"open": unique(open_box), "boxes": unique(box), "values": unique({})})
+    yield schema_case("unique-objects", schema,
+                      [({}, True), (Raw('{"open":[{"k":true,"z":1},{"z":1,"k":true}]}'), False),
+                       ({"open": [{"k": True, "z": 1}, {"k": True, "z": 2}]}, True),
+                       ({"open": [{"k": True}, {"k": True, "z": None}]}, True),
+                       ({"boxes": [{}, {"a": False}]}, True), ({"boxes": [{}, {}]}, False),
+                       ({"values": [1, 1.0]}, False), ({"values": [1, True]}, True),
+                       (Raw('{"values":[{"a":1,"b":2},{"b":2,"a":1}]}'), False)],
+                      probe="UNIQUE_OBJECTS", preserve=True,
+                      presence_defaults=("/properties/boxes/items/properties/a/default",),
+                      writes=[("", {}), ("boxes", {"boxes": [{}, {"a": False}]}), ("boxes-dup", REJECT),
+                              ("near", REJECT), ("values", {"values": [1, True]})])
+
+    grid = unique(unique(digit))
+    schema = obj({"grid": grid, "map": {"type": "object", "additionalProperties": unique(string)},
+                  "maybe": unique(digit, type=["array", "null"]), "nulls": unique({**digit, "type": ["integer", "null"]})})
+    yield schema_case("unique-nested", schema,
+                      [({}, True), ({"grid": [[1, 2], [2, 1]]}, True), ({"grid": [[1], [1]]}, False),
+                       ({"grid": [[1, 1]]}, False), ({"map": {"a": ["x", "y"], "b": ["x"]}}, True),
+                       ({"map": {"a": ["x", "x"]}}, False), ({"maybe": None}, True), ({"maybe": [1, 1]}, False),
+                       ({"nulls": [None, 1]}, True), ({"nulls": [None, None]}, False)],
+                      probe="UNIQUE_NESTED", preserve=True,
+                      writes=[("", {}), ("grid", {"grid": [[1, 2], [2, 1]]}), ("grid-dup", REJECT),
+                              ("inner-dup", REJECT), ("map-dup", REJECT), ("nulls-dup", REJECT)])
+
+    # Box comes before Root, so the generator first visits it outside an array with uniqueItems.
+    tags = unique(string)
+    boxes = {"boxes": unique({"$ref": "#/components/schemas/Box"})}
+    root = obj({"tags": {"$ref": "#/components/schemas/Tags"},
+                "list": unique({**digit, "nullable": True}, nullable=True), **boxes})
+    oracle = obj({"tags": tags, "list": unique({**digit, "type": ["integer", "null"]}, type=["array", "null"]),
+                  "boxes": unique(box)})
+    samples = [({}, True), ({"tags": ["a", "b"]}, True), ({"tags": ["a", "a"]}, False), ({"list": None}, True),
+               ({"list": [None, 1]}, True), ({"list": [None, None]}, False), ({"list": [2, 2]}, False),
+               ({"boxes": [{}, {"a": False}]}, True), ({"boxes": [{}, {}]}, False)]
+    writes = [("", {}), ("tags", {"tags": ["a", "b"]}), ("tags-dup", REJECT), ("list-dup", REJECT)]
+    presence = ("/components/schemas/Box/properties/a/default",)
+    yield Case("openapi30-unique", openapi("3.0.3", {"Box": box, "Tags": tags, "Root": root}), oracle, samples,
+               probe="UNIQUE_OPENAPI", preserve=True, writes=writes, presence_defaults=presence)
+    root = obj({"tags": {"$ref": "#/components/schemas/Tags"},
+                "list": unique({**digit, "type": ["integer", "null"]}, type=["array", "null"]), **boxes})
+    yield Case("openapi31-unique", openapi("3.1.1", {"Box": box, "Tags": tags, "Root": root}), oracle, samples,
+               probe="UNIQUE_OPENAPI", preserve=True, writes=writes, presence_defaults=presence)
+
+    # Each definition below Box is reached through one keyword only, so each one tests one branch of the walk.
+    ref = lambda name: {"$ref": "#/definitions/" + name}
+    reached = ("Box", "Child", "Leaf", "Inner", "Choice")
+    schema = {"$schema": DRAFT7, "definitions": {"Tags": tags, **{name: box for name in reached}}, **obj({
+        "tags": ref("Tags"), "digits": unique(digit), "boxes": unique(ref("Box")),
+        "holders": unique({"type": "object", "properties": {"child": ref("Child")}}),
+        "maps": unique({"type": "object", "additionalProperties": ref("Leaf")}),
+        "rows": unique({"type": "array", "items": ref("Inner")}),
+        "choices": unique({"anyOf": [ref("Choice"), {"type": "null"}]})})}
+    yield Case("draft7-unique", schema, schema,
+               [({}, True), ({"tags": ["a", "a"]}, False), ({"digits": [3, 3]}, False), ({"digits": [3, 4]}, True),
+                ({"boxes": [{}, {"a": False}]}, True), ({"boxes": [{"a": True}, {"a": True}]}, False),
+                ({"holders": [{"child": {}}, {"child": {"a": False}}]}, True),
+                ({"holders": [{"child": {}}, {"child": {}}]}, False),
+                ({"maps": [{"x": {}}, {"x": {"a": False}}]}, True), ({"maps": [{"x": {}}, {"x": {}}]}, False),
+                ({"rows": [[{}], [{"a": False}]]}, True), ({"rows": [[{}], [{}]]}, False),
+                ({"choices": [{}, {"a": False}, None]}, True), ({"choices": [None, None]}, False)],
+               probe="UNIQUE_DRAFT7", preserve=True,
+               presence_defaults=tuple(f"/definitions/{name}/properties/a/default" for name in reached),
+               writes=[("", {}), ("tags-dup", REJECT), ("boxes", {"boxes": [{}, {"a": False}]}),
+                       ("boxes-dup", REJECT)])

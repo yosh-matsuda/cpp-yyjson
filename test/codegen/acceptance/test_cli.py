@@ -426,7 +426,6 @@ class GeneratorCLI(unittest.TestCase):
             ({"type": "array", "items": {"anyOf": [string]}}, "/items"),
             ({"type": "array", "items": string, "default": ["a"]}, "/default"),
             ({"type": "array", "items": string, "enum": [["a"]]}, "/enum"),
-            ({"type": "array", "items": string, "uniqueItems": True}, "/uniqueItems"),
             ({"type": "array", "items": string, "contains": string}, "/contains"),
             ({"type": "array", "items": string, "prefixItems": [string]}, "/prefixItems"),
             ({"type": "array", "items": string, "additionalItems": False}, "/additionalItems"),
@@ -435,8 +434,8 @@ class GeneratorCLI(unittest.TestCase):
             ({"type": "array", "items": string, "maxItems": 2**32}, "/maxItems"),
             ({"type": "array", "items": string, "minItems": 2, "maxItems": 1}, "/maxItems"),
             ({"type": "array", "items": {"type": "array", "items": string, "default": ["a"]}}, "/items/default"),
-            ({"type": "array", "items": {"type": "array", "items": string, "uniqueItems": True}},
-             "/items/uniqueItems"),
+            ({"type": "array", "items": string, "uniqueItems": "yes"}, "/uniqueItems"),
+            ({"type": "array", "items": {"type": "array", "items": string, "uniqueItems": 1}}, "/items/uniqueItems"),
         ]:
             for language, document, options, base in self.languages(lambda _: {"x": array}, lambda _: {}):
                 with self.subTest(array=array, language=language):
@@ -461,6 +460,32 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertIn("#include <vector>", result.stdout)
                 self.assertIn("::std::vector<::std::int64_t>", result.stdout)
                 self.assertIn("::std::vector<::std::string>", result.stdout)
+
+    def test_unique_items(self):
+        string = {"type": "string"}
+        unique = lambda items, flag=True: {"type": "array", "items": items, "uniqueItems": flag}
+        for language, document, options, _ in self.languages(
+                lambda _: {"u": unique(string), "f": unique(string, False), "d": dictionary(unique(string)),
+                           "g": unique(unique(string))}, lambda _: {}):
+            with self.subTest(accepted=language):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, "")
+                self.assertIn("::yyjson::unique_items", result.stdout)
+                self.assertEqual(result.stdout.count("::yyjson::unique_items"), 4, result.stdout)
+                self.assertIn("::yyjson::items(::yyjson::unique_items)", result.stdout)
+                self.assertIn("::yyjson::additional_properties(::yyjson::unique_items)", result.stdout)
+        for language, document, options, _ in self.languages(
+                lambda _: {}, lambda _: {"U": unique(string, "yes")}):
+            with self.subTest(unused=language):
+                result = self.invoke(document, *options)
+                if language == "draft7":
+                    # draft-07 reads only the definitions that a reference reaches.
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    continue
+                prefix = "/$defs/" if language == "2020-12" else "/components/schemas/"
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + prefix + "U/uniqueItems: expected a boolean", result.stderr)
 
     def test_string_length_boundaries(self):
         string = {"type": "string"}
@@ -796,8 +821,8 @@ class GeneratorCLI(unittest.TestCase):
             (dictionary(dictionary(string, default={"a": "b"})), "/additionalProperties/default",
              "nonempty map defaults are not supported"),
             (dictionary(dictionary(1)), "/additionalProperties/additionalProperties", ""),
-            (dictionary({"type": "array", "items": string, "uniqueItems": True}), "/additionalProperties/uniqueItems",
-             ""),
+            (dictionary({"type": "array", "items": string, "uniqueItems": 1}), "/additionalProperties/uniqueItems",
+             "expected a boolean"),
             ({"type": "array", "items": dictionary(string, minProperties=1)}, "/items/minProperties", ""),
             ({"type": "object", "properties": {"a": string}, "additionalProperties": 1}, "/additionalProperties",
              "expected a boolean or a schema"),
