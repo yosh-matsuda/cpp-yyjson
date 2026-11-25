@@ -134,6 +134,20 @@ namespace cpp_yyjson_codegen::detail
 
         const resource* root() const { return entry; }
 
+        // The type name of a draft-07 schema, and whether its type also admits null.
+        static std::pair<std::optional<std::string_view>, bool> kind(const object& field)
+        {
+            const auto* type = field.get("type");
+            if (!type || type->is_string()) return {type ? type->as_string() : std::nullopt, false};
+            if (const auto a = type->as_array(); a && a->size() == 2)
+            {
+                const auto first = (*a)[0].as_string(), second = (*a)[1].as_string();
+                if (first && second && (*first == "null") != (*second == "null"))
+                    return {*first == "null" ? second : first, true};
+            }
+            throw schema_error(field.at("type"), "expected one draft-07 type name, or one and null");
+        }
+
         resolved property(object field, bool assert_formats, const resource* current) const
         {
             std::string definition, name;
@@ -173,8 +187,7 @@ namespace cpp_yyjson_codegen::detail
             const auto* type = field.get("type");
             if (!type && any_value(field)) return {std::move(field), current, definition, name};
             if (!type && field.get("properties")) throw schema_error(field.path, "expected a draft-07 property type");
-            if (type && !type->is_string()) throw schema_error(field.at("type"), "expected one draft-07 type name");
-            const auto kind = type ? type->as_string() : std::nullopt;
+            const auto kind = draft7_registry::kind(field).first;
             if (kind == "array" || kind == "object") return {std::move(field), current, definition, name};
             field.allow({"type", "title", "description", "$comment", "default", "enum", "examples", "format", "minimum",
                          "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "pattern"});

@@ -153,6 +153,8 @@ def nullable_form(b, generated, path):
     branch, _, annotations, _ = resolve(alts[0] if alts[1] == {"type": "null"} else alts[1], generated, "")
     if not isinstance(branch.get("type"), str):
         raise ValueError(f"{path}: expected one type beside null")
+    if "type" in b:
+        raise ValueError(f"{path}: expected no type beside a nullable anyOf")
     branch = {key: value for key, value in branch.items() if key not in ("$defs", "$schema")}
     merged = conjoin({**branch, **annotations}, {k: v for k, v in b.items() if k != "anyOf"}, path)
     merged["type"] = [branch["type"], "null"]

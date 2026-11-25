@@ -159,6 +159,7 @@ def generator_cases():
                writes=[("", {}), ("service", {"entrypoint": "service"}), ("bad", REJECT)],
                probe="ENTRYPOINT", preserve=True)
     yield from draft7_object_cases()
+    yield from draft7_nullable_cases()
     yield from array_cases()
     yield from map_cases()
     yield from string_cases()
@@ -697,6 +698,43 @@ def draft7_object_cases():
                writes=[("", {"pa": {"x": ""}}), ("b", {"pa": {"x": ""}, "pb": {"x": 5}}),
                        ("y", {"pa": {"x": "", "y": True}}), ("thing", {"pa": {"x": ""}, "t2": {"z": "a"}})],
                probe="OBJECT_EXTERNAL", preserve=True, resources=resources)
+
+
+def draft7_nullable_cases():
+    # Each kind beside null, in either order, as a property, an element, a map value and a shared definition.
+    box = {"type": ["object", "null"], "additionalProperties": False, "required": ["k"],
+           "properties": {"k": {"type": "boolean"}}}
+    nums = {"type": ["null", "array"], "items": {"type": "number"}, "maxItems": 2}
+    schema = {"$schema": DRAFT7, "definitions": {"Box": box, "Nums": nums}, **obj({
+        "s": {"type": ["string", "null"], "maxLength": 1, "default": None},
+        "n": {"type": ["null", "integer"], "minimum": 0, "maximum": 9},
+        "b": {"type": ["boolean", "null"]}, "f": {"type": ["null", "number"], "maximum": 2.5},
+        "list": {"type": ["array", "null"], "items": {"type": ["string", "null"]}},
+        "inner": {"type": ["object", "null"], "additionalProperties": False, "properties": {"q": {"type": "string"}}},
+        "map": {"type": ["null", "object"], "additionalProperties": {"type": ["integer", "null"], "minimum": 0,
+                                                                     "maximum": 9}},
+        "ref1": {"$ref": "#/definitions/Box"}, "ref2": {"$ref": "#/definitions/Box"},
+        "refs": {"type": "array", "items": {"$ref": "#/definitions/Box"}},
+        "boxes": {"type": "object", "additionalProperties": {"$ref": "#/definitions/Box"}},
+        "nums": {"$ref": "#/definitions/Nums"}}, "b", "ref1")}
+    base = {"b": None, "ref1": None}
+    values = {"s": "a", "n": 9, "b": True, "f": 2.5, "list": [None, "x"], "inner": {"q": "y"},
+              "map": {"a": None, "b": 2}, "ref1": {"k": False}, "ref2": None, "refs": [None, {"k": True}],
+              "boxes": {"x": None, "y": {"k": True}}, "nums": [1.5]}
+    nulls = {**base, "n": None, "f": None, "list": None, "inner": None, "map": None, "ref2": None, "nums": None}
+    yield Case("draft7-nullable", schema, schema,
+               [({}, False), ({"b": None}, False), ({"ref1": None}, False), (base, True), (values, True),
+                (nulls, True), ({**base, "s": "a"}, True), ({**base, "s": "bc"}, False), ({**base, "n": 10}, False),
+                ({**base, "n": "1"}, False), ({**base, "b": "x"}, False), ({**base, "f": 3}, False),
+                ({**base, "f": "1"}, False), ({**base, "list": [1]}, False),
+                ({**base, "inner": {"z": 1}}, False), ({**base, "map": {"a": "x"}}, False),
+                ({**base, "map": {"a": 10}}, False), ({**base, "ref1": {}}, False),
+                ({**base, "refs": None}, False), ({**base, "refs": [{}]}, False), ({**base, "boxes": None}, False),
+                ({**base, "boxes": {"x": {"k": 1}}}, False), ({**base, "nums": [1, 2, 3]}, False),
+                ({**base, "nums": [None]}, False)],
+               writes=[("", base), ("values", values), ("nulls", nulls), ("s-null", {**base, "s": None}),
+                       ("s-bad", REJECT), ("n-high", REJECT), ("f-high", REJECT), ("map-high", REJECT)],
+               probe="DRAFT7_NULLABLE", preserve=True)
 
 
 def number_cases():

@@ -394,6 +394,63 @@ int main(int argc, char** argv)
             if (arg == "box") value.boxes.emplace().emplace_back().k = true;
             if (arg == "digit") value.digits = std::vector<std::int64_t>{10};
             if (arg == "ip") value.ips = std::vector<std::string>{"bad"};
+#elif defined(DRAFT7_NULLABLE)
+            using NB = yyjson::nullable<acceptance::Box>;
+            using S = std::remove_cvref_t<decltype(T::s)>;
+            static_assert(std::is_same_v<S, yyjson::nullable<std::string>> ||
+                          std::is_same_v<S, std::optional<yyjson::nullable<std::string>>>);
+            static_assert(std::is_same_v<member_t<decltype(T::n)>, yyjson::nullable<std::int64_t>>);
+            static_assert(std::is_same_v<decltype(T::b), yyjson::nullable<bool>>);
+            static_assert(std::is_same_v<member_t<decltype(T::f)>, yyjson::nullable<double>>);
+            static_assert(std::is_same_v<member_t<member_t<member_t<decltype(T::list)>>>,
+                                         yyjson::nullable<std::string>>);
+            static_assert(std::is_same_v<member_t<decltype(T::inner)>,
+                                         yyjson::nullable<member_t<member_t<decltype(T::inner)>>>>);
+            static_assert(std::is_same_v<member_t<decltype(T::map)>,
+                                         yyjson::nullable<member_t<member_t<decltype(T::map)>>>>);
+            static_assert(std::is_same_v<typename member_t<member_t<decltype(T::map)>>::mapped_type,
+                                         yyjson::nullable<std::int64_t>>);
+            static_assert(std::is_same_v<decltype(T::ref1), NB>);
+            static_assert(std::is_same_v<member_t<decltype(T::ref2)>, NB>);
+            static_assert(std::is_same_v<member_t<member_t<decltype(T::refs)>>, NB>);
+            static_assert(std::is_same_v<typename member_t<decltype(T::boxes)>::mapped_type, NB>);
+            static_assert(std::is_same_v<member_t<decltype(T::nums)>, yyjson::nullable<std::vector<double>>>);
+            if (arg == "values")
+            {
+                value.s = yyjson::nullable<std::string>("a");
+                value.n = yyjson::nullable<std::int64_t>(9);
+                value.b = true;
+                value.f = yyjson::nullable<double>(2.5);
+                value.list.emplace().emplace() = {yyjson::nullable<std::string>(), "x"};
+                value.inner.emplace().emplace().q = "y";
+                auto& map = value.map.emplace().emplace();
+                map.emplace("a", yyjson::nullable<std::int64_t>());
+                map.emplace("b", 2);
+                value.ref1.emplace().k = false;
+                value.ref2.emplace();
+                auto& refs = value.refs.emplace();
+                refs.emplace_back();
+                refs.emplace_back().emplace().k = true;
+                auto& boxes = value.boxes.emplace();
+                boxes.emplace("x", NB());
+                boxes["y"].emplace().k = true;
+                value.nums.emplace().emplace() = {1.5};
+            }
+            if (arg == "nulls")
+            {
+                value.n.emplace();
+                value.f.emplace();
+                value.list.emplace();
+                value.inner.emplace();
+                value.map.emplace();
+                value.ref2.emplace();
+                value.nums.emplace();
+            }
+            if (arg == "s-null") value.s = yyjson::nullable<std::string>();
+            if (arg == "s-bad") value.s = yyjson::nullable<std::string>("xy");
+            if (arg == "n-high") value.n = yyjson::nullable<std::int64_t>(10);
+            if (arg == "f-high") value.f = yyjson::nullable<double>(3.0);
+            if (arg == "map-high") value.map.emplace().emplace().emplace("a", 10);
 #elif defined(ARRAY_KEEP)
             auto& item = value.emplace<0>().list.emplace_back();
             if (arg == "explicit") item.a = false;

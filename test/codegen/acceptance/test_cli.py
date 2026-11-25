@@ -319,7 +319,6 @@ class GeneratorCLI(unittest.TestCase):
             ({"x": {**box, "additionalProperties": 1}}, {}, "/properties/x/additionalProperties"),
             ({"x": {**box, "required": ["m"]}}, {}, "/properties/x/required"),
             ({"x": {"properties": {}}}, {}, "/properties/x"),
-            ({"x": {**box, "type": ["object", "null"]}}, {}, "/properties/x/type"),
             ({"x": {"$ref": "#/definitions/D/properties/n"}}, {"D": box}, "/properties/x/$ref"),
             ({"x": {"$ref": "#/definitions/D"}}, {"D": {"type": "object", "properties": {
                 "next": {"$ref": "#/definitions/D"}}}}, "/definitions/D/properties/next/$ref"),
@@ -697,7 +696,7 @@ class GeneratorCLI(unittest.TestCase):
 
     def test_draft7_array_elements_follow_draft7_rules(self):
         for items, options, message in [
-            ({"type": ["string", "null"]}, [], "/items/type: expected one draft-07 type name"),
+            ({"type": ["string", "integer"]}, [], "/items/type: expected one draft-07 type name, or one and null"),
             ({"type": "string", "format": "email"}, ["--formats=assertion"],
              "/items/format: unsupported asserted draft-07 format"),
         ]:
@@ -1065,8 +1064,7 @@ class GeneratorCLI(unittest.TestCase):
 
         # draft-07 keeps rejecting the forms that it does not support, with each container.
         for document in ({"$schema": DRAFT7, "definitions": {"N": dictionary({"$ref": "#/definitions/N"})},
-                          **obj({"n": {"$ref": "#/definitions/N"}})},
-                         {"$schema": DRAFT7, **obj({"p": {**dictionary(string), "type": ["object", "null"]}})}):
+                          **obj({"n": {"$ref": "#/definitions/N"}})},):
             default = self.invoke(document)
             self.assertNotEqual(default.returncode, 0)
             for container in ("std::unordered_map", "std::flat_map"):
@@ -1074,6 +1072,54 @@ class GeneratorCLI(unittest.TestCase):
                     result = self.invoke(document, "--map=" + container)
                     self.assertEqual((result.returncode, result.stdout, result.stderr),
                                      (default.returncode, "", default.stderr))
+
+    def test_draft7_nullable_type_lists(self):
+        string = {"type": "string"}
+        box = {"type": ["null", "object"], "properties": {"n": {"type": "integer"}}}
+        document = {"$schema": DRAFT7, "definitions": {"Box": box}, **obj({
+            "s": {"type": ["string", "null"]}, "l": {"type": ["array", "null"], "items": {"type": ["null", "integer"]}},
+            "p": {**dictionary(string), "type": ["object", "null"]}, "x": {"$ref": "#/definitions/Box"},
+            "y": {"type": "array", "items": {"$ref": "#/definitions/Box"}}}, "s")}
+        for container in ("map", "unordered_map", "flat_map"):
+            with self.subTest(container=container):
+                result = self.invoke(document, "--map=std::" + container)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                out = result.stdout
+                self.assertIn("    ::yyjson::nullable<::std::string> s{};\n", out)
+                self.assertIn("    ::std::optional<::yyjson::nullable<::std::vector<::yyjson::nullable<::std::int64_t>>>> "
+                              "l{};\n", out)
+                self.assertIn("    ::std::optional<::yyjson::nullable<::std::" + container +
+                              "<::std::string, ::std::string>>> p{};\n", out)
+                self.assertIn("    ::std::optional<::yyjson::nullable<::Box>> x{};\n", out)
+                self.assertIn("    ::std::optional<::std::vector<::yyjson::nullable<::Box>>> y{};\n", out)
+                self.assertEqual(out.count("struct Box\n"), 1)
+
+        box = {"type": "object", "properties": {"n": {"type": "integer"}}}
+        listed = "expected one draft-07 type name, or one and null"
+        for schema, pointer, message in [
+                (obj({"x": {"type": ["string", "integer"]}}), "/properties/x/type", listed),
+                (obj({"x": {"type": ["null", "null"]}}), "/properties/x/type", listed),
+                (obj({"x": {"type": ["string", "string"]}}), "/properties/x/type", listed),
+                (obj({"x": {"type": ["string"]}}), "/properties/x/type", listed),
+                (obj({"x": {"type": ["string", "null", "integer"]}}), "/properties/x/type",
+                 listed),
+                (obj({"x": {"type": [1, "null"]}}), "/properties/x/type", listed),
+                (obj({"x": {"type": ["null", 1]}}), "/properties/x/type", listed),
+                (obj({"x": {"type": [], "minItems": 1}}), "/properties/x/type", listed),
+                (obj({"x": {"type": ["bogus", "null"]}}), "/properties/x/type",
+                 "expected a scalar draft-07 property type"),
+                ({"definitions": {"D": {"type": ["object", "string"]}}, **obj({"x": {"$ref": "#/definitions/D"}})},
+                 "/definitions/D/type", listed),
+                ({**box, "type": ["object", "null"]}, "/type", "expected a draft-07 object schema"),
+                (obj({"x": {**box, "type": ["object", "null"], "default": None}}), "/properties/x/default",
+                 "object defaults are not supported"),
+                (obj({"x": {"type": ["array", "null"], "items": string, "default": None}}), "/properties/x/default",
+                 "array defaults are not supported")]:
+            with self.subTest(schema=schema):
+                result = self.invoke({"$schema": DRAFT7, **schema})
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + pointer + ": " + message, result.stderr)
+                self.assertEqual(result.stdout, "")
 
     def test_map_container_includes(self):
         string = {"type": "string"}

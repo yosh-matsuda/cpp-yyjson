@@ -1368,8 +1368,7 @@ namespace cpp_yyjson_codegen
                                 const location& site, const std::string& hint, bool element, unsigned depth,
                                 unsigned& height)
             {
-                const auto* type = target.schema.get("type");
-                const auto kind = type ? type->as_string() : std::nullopt;
+                const auto [kind, nullable] = draft7_registry::kind(target.schema);
                 field f;
                 height = 0;
                 if (kind == "object" && dictionary(target.schema))
@@ -1379,7 +1378,8 @@ namespace cpp_yyjson_codegen
                 else if (kind == "array")
                     f = draft7_array(draft7, target, site, hint, element, depth, height);
                 else
-                    f = this->element(target.schema, hint, depth);
+                    return this->element(target.schema, hint, depth);
+                if (nullable) f.type = "::yyjson::nullable<" + f.type + ">";
                 return f;
             }
 
@@ -1514,8 +1514,7 @@ namespace cpp_yyjson_codegen
                             if (depth >= 100) throw schema_error(prop.path, "schema nesting exceeds 100 levels");
                             const auto site = prop.get("$ref") ? prop.at("$ref") : prop.path;
                             auto target = draft7->property(std::move(prop), opts.assert_formats, owner);
-                            const auto* type = target.schema.get("type");
-                            const auto kind = type ? type->as_string() : std::nullopt;
+                            const auto kind = draft7_registry::kind(target.schema).first;
                             unsigned below = 0;
                             field f;
                             if (kind == "object" || kind == "array")

@@ -115,6 +115,10 @@ class Fixtures(unittest.TestCase):
                 schema = generated(replace=(old, new))
                 self.assertNotEqual(schema, generated())
                 self.assertTrue(compare(schema)[1])
+        # nullable_form replaces the type beside the anyOf, so that type would escape the comparison.
+        for kind in ("array", "null"):
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "no type beside"):
+                compare(generated(replace=('"maxItems": 3', f'"maxItems": 3, "type": "{kind}"')))
 
     def test_map_values(self):
         def digit(maximum):
