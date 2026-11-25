@@ -1092,10 +1092,11 @@ namespace cpp_yyjson_codegen
                     if (dictionary(s))
                     {
                         s.allow({"type", "properties", "required", "dependentRequired", "additionalProperties", "title",
-                                 "description", "$comment", "examples", "default"});
+                                 "description", "$comment", "examples", "default", "minProperties", "maxProperties"});
                         metadata(s, f.annotations, element);
+                        const auto min_properties = property_count(s, f.annotations);
                         map_of(f, map_value(s, hint + "_value", depth + 1));
-                        container_default(s, f.type, false, nullable, 0, init, valid);
+                        container_default(s, f.type, false, nullable, min_properties, init, valid);
                     }
                     else
                     {
@@ -1365,10 +1366,29 @@ namespace cpp_yyjson_codegen
                 return *items;
             }
 
+            // Adds min_properties and max_properties of a struct or a map, and returns the lower bound.
+            static std::int64_t property_count(const object& s, settings& annotations)
+            {
+                std::int64_t minimum = 0;
+                for (const std::string_view key : {"minProperties", "maxProperties"})
+                    if (const auto* v = s.get(key))
+                    {
+                        const auto n = integer(*v);
+                        if (n.kind != parsed_integer::fits || !std::in_range<std::uint32_t>(n.number))
+                            throw schema_error(s.at(key), "expected an integer from 0 to 4294967295");
+                        if (key == "minProperties") minimum = n.number;
+                        if (n.number < minimum) throw schema_error(s.at(key), "empty property count interval");
+                        annotations.push_back(std::string("::yyjson::") +
+                                              (key == "minProperties" ? "min_properties" : "max_properties") + "(" +
+                                              int_literal(n.number) + ")");
+                    }
+                return minimum;
+            }
+
             // Checks the default of an array or a map of the type. [] or {} gives init, inside nullable<type> too.
             // The caller wraps a nullable type later and accepts null there, so null is invalid here.
             void container_default(const object& s, const std::string& type, bool array, bool nullable,
-                                   std::int64_t min_items, std::optional<std::string>& init, bool& valid) const
+                                   std::int64_t min_size, std::optional<std::string>& init, bool& valid) const
             {
                 const auto* d = s.get("default");
                 if (!d) return;
@@ -1386,7 +1406,7 @@ namespace cpp_yyjson_codegen
                     throw schema_error(s.at("default"), array ? "nonempty array defaults are not supported"
                                                               : "nonempty map defaults are not supported");
                 init = nullable ? type + "{}" : "";
-                valid = min_items == 0;
+                valid = min_size == 0;
             }
 
             static void array_of(field& f, const field& item)
@@ -1839,20 +1859,20 @@ namespace cpp_yyjson_codegen
                 const bool nullable = listed || target.schema.nullable;
                 field f;
                 height = 0;
-                std::int64_t min_items = 0;
+                std::int64_t min_size = 0;
                 const bool map = kind == "object" && dictionary(target.schema);
                 if (map)
-                    f = draft7_map(draft7, target, site, hint, element, depth, height);
+                    f = draft7_map(draft7, target, site, hint, element, depth, height, min_size);
                 else if (kind == "object")
                     f.type = draft7_struct(draft7, target, site, hint, depth, height);
                 else if (kind == "array")
-                    f = draft7_array(draft7, target, site, hint, element, depth, height, min_items);
+                    f = draft7_array(draft7, target, site, hint, element, depth, height, min_size);
                 else
                     return this->element(target.schema, hint, depth);
                 std::optional<std::string> checked;
                 bool fits = true;
                 if (map || kind == "array")
-                    container_default(target.schema, f.type, kind == "array", nullable, min_items, checked, fits);
+                    container_default(target.schema, f.type, kind == "array", nullable, min_size, checked, fits);
                 const auto* d = target.schema.get("default");
                 if (nullable)
                 {
@@ -2073,18 +2093,21 @@ namespace cpp_yyjson_codegen
                 return f;
             }
 
-            // Converts a draft-07 dictionary at depth without presence. Height receives the number of levels below it.
+            // Converts a draft-07 dictionary at depth without presence. Height receives the number of levels below it,
+            // and min_properties the lower bound of its size.
             field draft7_map(const draft7_registry& draft7, const draft7_registry::resolved& map, const location& site,
-                             const std::string& hint, bool element, unsigned depth, unsigned& height)
+                             const std::string& hint, bool element, unsigned depth, unsigned& height,
+                             std::int64_t& min_properties)
             {
                 note(depth, map.schema.path);
                 const auto key = std::pair{map.owner, map.definition};
                 if (!map.definition.empty() && !draft7_containers.insert(key).second)
                     throw schema_error(site, "unsupported recursive reference");
                 map.schema.allow({"type", "properties", "required", "additionalProperties", "title", "description",
-                                  "$comment", "examples", "default"});
+                                  "$comment", "examples", "default", "minProperties", "maxProperties"});
                 field f;
                 metadata(map.schema, f.annotations, element);
+                min_properties = property_count(map.schema, f.annotations);
                 field value;
                 unsigned below = 0;
                 const auto v = additional(map.schema);
@@ -2107,10 +2130,10 @@ namespace cpp_yyjson_codegen
                 note(depth, s.path);
                 if (draft7)
                     s.allow({"type", "properties", "required", "additionalProperties", "title", "description",
-                             "$comment", "examples"});
+                             "$comment", "examples", "minProperties", "maxProperties"});
                 else
                     s.allow({"type", "properties", "required", "additionalProperties", "title", "description",
-                             "$comment", "examples", "dependentRequired"});
+                             "$comment", "examples", "dependentRequired", "minProperties", "maxProperties"});
                 bool open = true;
                 if (const auto* ap = s.get("additionalProperties"); ap && ap->is_bool())
                     open = ap->is_true();
@@ -2119,6 +2142,9 @@ namespace cpp_yyjson_codegen
                 settings annotations{"::yyjson::reject_missing_keys", "::yyjson::reject_null_as_missing"};
                 if (!open) annotations.emplace_back("::yyjson::additional_properties(false)");
                 metadata(s, annotations);
+                property_count(s, annotations);
+                // A struct with min_properties writes every default, so an absent key must stay absent.
+                const bool counted = s.get("minProperties") != nullptr;
                 std::set<std::string> required;
                 if (const auto* r = s.get("required"))
                 {
@@ -2165,7 +2191,7 @@ namespace cpp_yyjson_codegen
                         bool needed = required.erase(key) > 0;
                         if (draft7)
                         {
-                            const bool keep = presence_objects.contains(s.path);
+                            const bool keep = presence_objects.contains(s.path) || counted;
                             if (depth >= 100) throw schema_error(prop.path, "schema nesting exceeds 100 levels");
                             const auto site = prop.get("$ref") ? prop.at("$ref") : prop.path;
                             const auto outer = draft7->follow(prop, owner);
@@ -2215,7 +2241,7 @@ namespace cpp_yyjson_codegen
                             fields.push_back(std::move(f));
                             continue;
                         }
-                        bool keep = presence.erase(key) > 0 || presence_objects.contains(s.path);
+                        bool keep = presence.erase(key) > 0 || presence_objects.contains(s.path) || counted;
                         settings access;
                         if (opts.openapi)
                             for (const auto k : {std::string_view("readOnly"), std::string_view("writeOnly")})
@@ -2345,7 +2371,8 @@ namespace cpp_yyjson_codegen
                     {
                         if (!val.is_bool()) throw schema_error(path, "expected a boolean");
                     }
-                    else if (key == "minItems" || key == "maxItems" || key == "minLength" || key == "maxLength")
+                    else if (key == "minItems" || key == "maxItems" || key == "minLength" || key == "maxLength" ||
+                             key == "minProperties" || key == "maxProperties")
                     {
                         const auto n = integer(val);
                         if (n.kind != parsed_integer::fits || !std::in_range<std::uint32_t>(n.number))
@@ -2366,10 +2393,11 @@ namespace cpp_yyjson_codegen
                                  const location& site, const std::string& name)
             {
                 unsigned height = 0;
-                auto f = draft7_map(draft7, map, site, name + "_value", false, 0, height);
+                std::int64_t min_properties = 0;
+                auto f = draft7_map(draft7, map, site, name + "_value", false, 0, height, min_properties);
                 std::optional<std::string> init;
                 bool valid = true;
-                container_default(map.schema, f.type, false, false, 0, init, valid);
+                container_default(map.schema, f.type, false, false, min_properties, init, valid);
                 if (map.schema.get("default"))
                 {
                     if (!valid)
@@ -2402,7 +2430,8 @@ namespace cpp_yyjson_codegen
             {
                 if (root.get("$ref")) return draft7_root_reference(root, name);
                 root.allow({"$id", "definitions", "$defs", "type", "properties", "required", "additionalProperties",
-                            "title", "description", "$comment", "examples", "default"});
+                            "title", "description", "$comment", "examples", "default", "minProperties",
+                            "maxProperties"});
                 if (!plain_object(root))
                     throw schema_error(root.get("type") ? root.at("type") : root.path,
                                        "expected a draft-07 object schema");

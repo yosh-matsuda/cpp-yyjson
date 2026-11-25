@@ -507,6 +507,49 @@ int main(int argc, char** argv)
             if (arg == "tags-dup") value.tags = std::vector<std::string>{"a", "a"};
             if (arg == "boxes") value.boxes.emplace(2).back().a = false;
             if (arg == "boxes-dup") value.boxes.emplace(2, acceptance::Box{.a = true});
+#elif defined(COUNT_JSON_SCHEMA)
+            using Strings = ACCEPTANCE_MAP<std::string, std::string>;
+            using Digits = ACCEPTANCE_MAP<std::string, std::int64_t>;
+            // Both models keep the presence of an optional field of a struct with minProperties.
+            static_assert(std::is_same_v<decltype(T::flag), std::optional<bool>>);
+            static_assert(std::is_same_v<decltype(acceptance::Root_box::a), std::optional<bool>>);
+            static_assert(std::is_same_v<member_t<decltype(T::tags)>, Strings>);
+            static_assert(std::is_same_v<member_t<decltype(T::maybe)>, yyjson::nullable<Digits>>);
+            static_assert(std::is_same_v<member_t<decltype(T::rows)>, std::vector<Digits>>);
+            if (arg == "flag" || arg == "six") value.flag = true;
+            if (arg == "box-empty") value.box.emplace();
+            if (arg == "box" || arg == "six") value.box.emplace().a = false;
+            if (arg == "box-both") value.box.emplace(acceptance::Root_box{.a = true, .b = "x"});
+            if (arg == "open" || arg == "open-one") value.open.emplace().k = "x";
+            if (arg == "open") value.open->extra["z"] = yyjson::value(yyjson::read("1"));
+            if (arg == "tags" || arg == "six") value.tags.emplace()["a"] = "x";
+            if (arg == "tags-many") value.tags = Strings{{"a", "x"}, {"b", "y"}, {"c", "z"}};
+            if (arg == "maybe-null" || arg == "six") value.maybe.emplace();
+            if (arg == "maybe-empty") value.maybe = yyjson::nullable<Digits>(Digits{});
+            if (arg == "row") value.rows.emplace().push_back(Digits{{"a", 1}, {"b", 2}});
+            if (arg == "six") value.rows.emplace();
+            if (arg == "nest") value.nest.emplace().extra["q"];
+            if (arg == "zero") value.zero.emplace()["a"] = "x";
+            if (arg == "six") value.zero.emplace();
+            if (arg == "choice") value.choice.emplace().emplace<1>();
+#elif defined(DRAFT7_COUNT)
+            using Digits = ACCEPTANCE_MAP<std::string, std::int64_t>;
+            static_assert(std::is_same_v<member_t<decltype(T::box)>, acceptance::Box>);
+            static_assert(std::is_same_v<member_t<decltype(T::loose)>, acceptance::Box>);
+            static_assert(std::is_same_v<decltype(acceptance::Root_single::n), std::optional<std::int64_t>>);
+            if (arg == "box") value.box.emplace().k = "x";
+            if (arg == "box-empty") value.box.emplace();
+            if (arg == "single-empty") value.single.emplace();
+            if (arg == "counts") value.counts = Digits{{"a", 1}, {"b", 2}};
+            if (arg == "need") value.need.emplace();
+            if (arg == "row") value.rows.emplace().emplace_back();
+#elif defined(COUNT_OPENAPI)
+            using Strings = ACCEPTANCE_MAP<std::string, std::string>;
+            static_assert(std::is_same_v<member_t<decltype(T::labels)>, yyjson::nullable<Strings>>);
+            static_assert(std::is_same_v<member_t<decltype(T::box)>, acceptance::Box>);
+            if (arg == "labels-null") value.labels.emplace();
+            if (arg == "labels-empty") value.labels = yyjson::nullable<Strings>(Strings{});
+            if (arg == "box-empty") value.box.emplace();
 #elif defined(KIND_UNION)
             using A = yyjson::any_of_variant<yyjson::alt<std::string, yyjson::min_length(1)>,
                                              yyjson::alt<std::int64_t, yyjson::minimum(0), yyjson::maximum(9)>>;

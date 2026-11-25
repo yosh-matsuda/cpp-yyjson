@@ -90,7 +90,7 @@ def resolve(node, root, path, resources=None, context=None, comments=None):
 
 
 BOUNDS = {"minimum": max, "minItems": max, "minLength": max, "maximum": min, "maxItems": min, "maxLength": min,
-          "uniqueItems": max}
+          "uniqueItems": max, "minProperties": max, "maxProperties": min}
 
 
 def conjoin(x, y, path):

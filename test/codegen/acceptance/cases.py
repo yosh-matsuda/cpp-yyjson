@@ -183,6 +183,7 @@ def generator_cases():
     yield from unique_cases()
     yield from kind_union_cases()
     yield from examples_cases()
+    yield from count_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -1740,3 +1741,103 @@ def kind_union_cases():
                 ({"v": -1}, False), ({"v": True}, False)],
                writes=[("", {}), ("null", {"v": None}), ("three", {"v": 3}), ("long", REJECT)],
                probe="OPENAPI30_KIND_UNION", preserve=True)
+
+
+def count_cases():
+    string = {"type": "string"}
+    digit = {"type": "integer", "minimum": 0, "maximum": 9}
+    # The root, each struct and each map hold different bounds, so a bound in the wrong place changes a sample.
+    # A struct with minProperties writes every field, so its optional fields keep their presence.
+    box = {**obj({"a": {"type": "boolean", "default": False}, "b": string}), "minProperties": 1, "maxProperties": 1}
+    capped = {"type": "object", "properties": {"c": {"type": "integer", "default": 0}}, "maxProperties": 1}
+    schema = {**obj({
+        "flag": {"type": "boolean", "default": True}, "box": box,
+        "open": {"type": "object", "properties": {"k": string}, "minProperties": 2, "maxProperties": 3},
+        "capped": capped, "tags": dictionary(string, minProperties=1, maxProperties=2),
+        "maybe": {"type": ["object", "null"], "additionalProperties": digit, "minProperties": 1},
+        "rows": {"type": "array", "items": dictionary(digit, maxProperties=1)},
+        "nest": {"type": "object", "properties": {"k": string},
+                 "additionalProperties": dictionary(digit, minProperties=1)},
+        "zero": dictionary(string, maxProperties=0),
+        "choice": {"oneOf": [string, dictionary(string, minProperties=1)]},
+        "either": {"anyOf": [{"type": "object", "properties": {"a": {"type": "boolean", "default": True}},
+                              "additionalProperties": False, "minProperties": 1}, {"type": "null"}]}}),
+        "minProperties": 1, "maxProperties": 5}
+    five = {"flag": True, "box": {"a": False}, "tags": {"a": "x"}, "rows": [], "zero": {}}
+    yield schema_case("count-json-schema", schema,
+                      [({}, False), ({"flag": False}, True), ({"maybe": None}, True), ({"box": {}}, False),
+                       ({"box": {"a": False}}, True), ({"box": {"b": "x"}}, True), ({"box": {"a": True, "b": "x"}}, False),
+                       ({"open": {"k": "x"}}, False), ({"open": {"k": "x", "z": 1}}, True),
+                       ({"open": {"y": 1, "z": 2, "w": 3, "v": 4}}, False), ({"capped": {}}, True),
+                       ({"capped": {"d": None}}, True), ({"capped": {"c": 1, "d": 2}}, False), ({"tags": {}}, False),
+                       ({"tags": {"a": "x"}}, True), ({"tags": {"a": "x", "b": "y", "c": "z"}}, False),
+                       ({"maybe": {}}, False), ({"maybe": {"a": 1}}, True), ({"rows": [{}, {"a": 1}]}, True),
+                       ({"rows": [{"a": 1, "b": 2}]}, False), ({"nest": {"q": {}}}, False),
+                       ({"nest": {"k": "x", "q": {"a": 1}}}, True), ({"zero": {}}, True), ({"zero": {"a": "x"}}, False),
+                       ({"choice": "s"}, True), ({"choice": {}}, False), ({"choice": {"a": "b"}}, True),
+                       ({"either": None}, True), ({"either": {}}, False), ({"either": {"a": True}}, True),
+                       (five, True), ({**five, "maybe": None}, False)],
+                      probe="COUNT_JSON_SCHEMA", preserve=True,
+                      presence_defaults=("/properties/flag/default", "/properties/box/properties/a/default",
+                                         "/properties/either/anyOf/0/properties/a/default"),
+                      writes=[("", REJECT), ("flag", {"flag": True}), ("box-empty", REJECT), ("box", {"box": {"a": False}}),
+                              ("box-both", REJECT), ("open", {"open": {"k": "x", "z": 1}}), ("open-one", REJECT),
+                              ("tags", {"tags": {"a": "x"}}), ("tags-many", REJECT), ("maybe-null", {"maybe": None}),
+                              ("maybe-empty", REJECT), ("row", REJECT), ("nest", REJECT), ("zero", REJECT),
+                              ("choice", REJECT), ("six", REJECT)])
+
+    # The empty default of a map with minProperties breaks its bound.
+    schema = obj({"tags": {**dictionary(string, minProperties=1), "default": {}},
+                  "few": {**dictionary(string, maxProperties=1), "default": {}}})
+    yield schema_case("count-map-default", schema,
+                      [({}, True), ({"tags": {}}, False), ({"tags": {"a": "b"}}, True),
+                       ({"few": {"a": "b", "c": "d"}}, False)],
+                      preserve=True, writes=[("", {})])
+    yield schema_case("count-root-map", dictionary(digit, minProperties=1, maxProperties=2),
+                      [({}, False), ({"a": 1}, True), ({"a": 1, "b": 2, "c": 3}, False), ({"a": 10}, False)],
+                      probe="MAP_ROOT", preserve=True, writes=[("", REJECT), ("a", {"a": 1}), ("ten", REJECT)])
+
+    # Draft-07 ignores each sibling of $ref.
+    ref = {"$ref": "#/definitions/Box"}
+    single = {"type": "object", "properties": {"n": {"type": "integer", "default": 1}, "m": string},
+              "additionalProperties": False, "minProperties": 1}
+    properties = {"box": ref, "loose": {**ref, "maxProperties": 0}, "single": single,
+                  "counts": {**dictionary(digit, maxProperties=1), "default": {}},
+                  "need": {**dictionary(digit, minProperties=1), "default": {}},
+                  "rows": {"type": "array", "items": dictionary(digit, minProperties=1)}}
+    definitions = {"Box": {"type": "object", "properties": {"k": string}, "minProperties": 1, "maxProperties": 2}}
+    schema = {"$schema": DRAFT7, "definitions": definitions, **obj(properties)}
+    yield Case("draft7-count", schema, {**schema, **obj({**properties, "loose": ref})},
+               [({}, True), ({"box": {}}, False), ({"box": {"k": "x"}}, True), ({"box": {"z": 1}}, True),
+                ({"box": {"k": "x", "y": 1, "z": 2}}, False), ({"loose": {"k": "x"}}, True), ({"single": {}}, False),
+                ({"single": {"m": "x"}}, True), ({"single": {"n": 2}}, True), ({"counts": {"a": 1, "b": 2}}, False),
+                ({"counts": {"a": 1}}, True), ({"need": {}}, False), ({"need": {"a": 1}}, True),
+                ({"rows": [{}]}, False), ({"rows": [{"a": 1}]}, True)],
+               probe="DRAFT7_COUNT", preserve=True, presence_defaults=("/properties/single/properties/n/default",),
+               writes=[("", {}), ("box", {"box": {"k": "x"}}), ("box-empty", REJECT), ("single-empty", REJECT),
+                       ("counts", REJECT), ("need", REJECT), ("row", REJECT)])
+    schema = {"$schema": DRAFT7, **dictionary(digit, minProperties=1, maxProperties=2), "default": {}}
+    yield Case("draft7-count-root-map", schema, schema,
+               [({}, False), ({"a": 1}, True), ({"a": 1, "b": 2, "c": 3}, False), ({"a": 10}, False)],
+               probe="MAP_ROOT", preserve=True, writes=[("", REJECT), ("a", {"a": 1}), ("ten", REJECT)])
+    schema = {"$schema": DRAFT7, "$ref": "#/definitions/Box", "minProperties": 5, "definitions": {
+        "Box": {"type": "object", "properties": {"k": string}, "maxProperties": 1}}}
+    yield Case("draft7-count-root-ref", schema, schema,
+               [({}, True), ({"k": "x"}, True), ({"z": 1}, True), ({"k": "x", "z": 1}, False)],
+               preserve=True, writes=[("", {})])
+
+    # OpenAPI 3.0 ignores each sibling of $ref, and OpenAPI 3.1 rejects one that the generator would drop.
+    box = {**obj({"k": string}), "minProperties": 1}
+    labels = {"type": ["object", "null"], "additionalProperties": string, "minProperties": 1}
+    maybe = {**obj({"k": string}), "type": ["object", "null"], "maxProperties": 0}
+    oracle = obj({"labels": labels, "box": box, "maybe": maybe})
+    samples = [({}, True), ({"labels": None}, True), ({"labels": {}}, False), ({"labels": {"a": "b"}}, True),
+               ({"box": {}}, False), ({"box": {"k": "x"}}, True), ({"maybe": None}, True), ({"maybe": {}}, True),
+               ({"maybe": {"k": "x"}}, False)]
+    writes = [("", {}), ("labels-null", {"labels": None}), ("labels-empty", REJECT), ("box-empty", REJECT)]
+    for version in ("3.0.3", "3.1.1"):
+        nullable = (lambda s: {**s, "type": "object", "nullable": True}) if version == "3.0.3" else (lambda s: s)
+        source = obj({"labels": nullable(labels), "maybe": nullable(maybe),
+                      "box": {"$ref": "#/components/schemas/Box", **({"maxProperties": 0} if version == "3.0.3" else {})}})
+        yield Case(f"openapi{version[0]}{version[2]}-count", openapi(version, {"Box": box, "Root": source}), oracle,
+                   samples, probe="COUNT_OPENAPI", preserve=True, writes=writes)

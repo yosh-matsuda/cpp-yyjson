@@ -438,7 +438,6 @@ class GeneratorCLI(unittest.TestCase):
             ({"x": {**box, "dependencies": {}}}, {}, "/properties/x/dependencies"),
             ({"x": {**box, "definitions": {}}}, {}, "/properties/x/definitions"),
             ({"x": {**box, "$id": "urn:nested"}}, {}, "/properties/x/$id"),
-            ({"x": {**box, "minProperties": 1}}, {}, "/properties/x/minProperties"),
             ({"x": {**box, "additionalProperties": 1}}, {}, "/properties/x/additionalProperties"),
             ({"x": {**box, "required": ["m"]}}, {}, "/properties/x/required"),
             ({"x": {"properties": {}}}, {}, "/properties/x"),
@@ -937,8 +936,6 @@ class GeneratorCLI(unittest.TestCase):
             (dictionary({"type": "number", "multipleOf": 2}), "/additionalProperties/multipleOf", ""),
             (dictionary(string, default={"a": "b"}), "/default", "nonempty map defaults are not supported"),
             (dictionary(default={"a": 1}), "/default", "nonempty map defaults are not supported"),
-            (dictionary(string, minProperties=1), "/minProperties", ""),
-            (dictionary(string, maxProperties=1), "/maxProperties", ""),
             (dictionary(string, propertyNames={"maxLength": 3}), "/propertyNames", ""),
             (dictionary(string, patternProperties={"^a": string}), "/patternProperties", ""),
             (dictionary(dictionary(string, default={"a": "b"})), "/additionalProperties/default",
@@ -946,7 +943,6 @@ class GeneratorCLI(unittest.TestCase):
             (dictionary(dictionary(1)), "/additionalProperties/additionalProperties", ""),
             (dictionary({"type": "array", "items": string, "uniqueItems": 1}), "/additionalProperties/uniqueItems",
              "expected a boolean"),
-            ({"type": "array", "items": dictionary(string, minProperties=1)}, "/items/minProperties", ""),
             ({"type": "object", "properties": {"a": string}, "additionalProperties": 1}, "/additionalProperties",
              "expected a boolean or a schema"),
             ({"type": "object", "properties": {"a": string}, "additionalProperties": {"type": "number", "enum": [1]}},
@@ -964,6 +960,107 @@ class GeneratorCLI(unittest.TestCase):
                 result = self.invoke(document, *options)
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn("<stdin>#" + base + "/properties/x/additionalProperties/$ref:", result.stderr)
+
+    def test_property_counts(self):
+        string = {"type": "string"}
+        box = {"type": "object", "properties": {"n": string}}
+        both = lambda node: [{**node, key: n} for key, n in (("minProperties", 0), ("maxProperties", 4294967295),
+                                                              ("minProperties", 1.0))]
+        for language, document, options, _ in self.languages(
+                lambda _: {"s": {**box, "minProperties": 1, "maxProperties": 1}, "m": dictionary(string, minProperties=0),
+                           "a": {"type": "array", "items": dictionary(string, maxProperties=2)},
+                           "e": {**box, "additionalProperties": dictionary(string, minProperties=1)},
+                           "v": dictionary(dictionary(string, minProperties=3))},
+                lambda _: {}):
+            with self.subTest(language=language):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, "")
+                for text in ("::yyjson::min_properties(1),\n    ::yyjson::max_properties(1)", "::yyjson::min_properties(0)",
+                             "::yyjson::items(::yyjson::max_properties(2))",
+                             "::yyjson::additional_properties(::yyjson::min_properties(1))",
+                             "::yyjson::additional_properties(::yyjson::min_properties(3))"):
+                    self.assertIn(text, result.stdout)
+        result = self.invoke(obj({"u": {"type": ["object", "null"], "additionalProperties": string, "maxProperties": 3}}))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("::yyjson::max_properties(3)", result.stdout)
+        for node, text in zip(both(box) + both(dictionary(string)), ["min_properties(0)", "max_properties(4294967295)",
+                                                                     "min_properties(1)"] * 2):
+            with self.subTest(root=node):
+                for schema in ({"$schema": DRAFT7, **node}, {"$schema": DIALECT, **node}):
+                    result = self.invoke(schema)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(f"::yyjson::{text}", result.stdout)
+        # min_properties(0) still makes the struct write each default.
+        for dialect in (DRAFT7, DIALECT):
+            result = self.invoke({"$schema": dialect, "type": "object", "minProperties": 0,
+                                  "properties": {"n": {**string, "default": "x"}}})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("::std::optional<::std::string> n{};", result.stdout)
+            self.assertIn("/properties/n/default: warning [metadata-loss] [read]: a missing key must remain absent",
+                          result.stderr)
+        for value, message in ((-1, "expected an integer from 0 to 4294967295"),
+                               (4294967296, "expected an integer from 0 to 4294967295"),
+                               (1.5, "expected an integer from 0 to 4294967295"),
+                               (True, "expected an integer from 0 to 4294967295"),
+                               ("1", "expected an integer from 0 to 4294967295")):
+            for key in ("minProperties", "maxProperties"):
+                for node in ({**box, key: value}, dictionary(string, **{key: value})):
+                    for language, document, options, base in self.languages(lambda _: {"x": node}, lambda _: {}):
+                        with self.subTest(node=node, language=language):
+                            result = self.invoke(document, *options)
+                            self.assertEqual(result.returncode, 1, result.stdout)
+                            self.assertIn(f"<stdin>#{base}/properties/x/{key}: {message}", result.stderr)
+        for node in ({**box, "minProperties": 2, "maxProperties": 1}, dictionary({"type": "string"}, minProperties=2, maxProperties=1)):
+            for language, document, options, base in self.languages(lambda _: {"x": node}, lambda _: {}):
+                with self.subTest(interval=node, language=language):
+                    result = self.invoke(document, *options)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn(f"<stdin>#{base}/properties/x/maxProperties: empty property count interval",
+                                  result.stderr)
+        # A bound outside a struct or a map has no field to hold it.
+        for node, pointer in [({"properties": {"n": string}, "minProperties": 1}, ""),
+                              ({"anyOf": [string, {"type": "integer"}], "minProperties": 1}, "/minProperties"),
+                              ({"type": "string", "maxProperties": 1}, "/maxProperties")]:
+            for language, document, options, base in self.languages(lambda _: {"x": node}, lambda _: {}):
+                with self.subTest(outside=node, language=language):
+                    result = self.invoke(document, *options)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn(f"<stdin>#{base}/properties/x{pointer}", result.stderr)
+        # The alternatives of a property union need distinct JSON types, so the counts never tell two apart there.
+        result = self.invoke(obj({"x": {"oneOf": [dictionary(string, maxProperties=1),
+                                                  dictionary(string, minProperties=2)]}}))
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/properties/x/oneOf/1: expected alternatives of distinct JSON types", result.stderr)
+        # A root union of objects can differ only in the counts. The overlap checks ignore them and still warn.
+        result = self.invoke({"$schema": DIALECT, "oneOf": [
+            {**obj({"n": {"type": "integer"}}), "maxProperties": 1}, {"type": "object", "minProperties": 2}]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("::yyjson::max_properties(1)", result.stdout)
+        self.assertIn("<stdin>#/oneOf: warning [accepts-invalid] [read]", result.stderr)
+        result = self.invoke({"$schema": DIALECT, "oneOf": [
+            {"type": "object", "properties": {"a": {"type": "string", "pattern": "^x"}}, "maxProperties": 1},
+            {"type": "object", "properties": {"a": string, "b": string}, "minProperties": 2}]}, "--no-pattern")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/oneOf/0/properties/a/pattern: --no-pattern removes a pattern", result.stderr)
+        result = self.invoke(obj({"x": {"anyOf": [dictionary(string), {"type": "null"}], "minProperties": 1}}))
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/properties/x/minProperties: unsupported keyword", result.stderr)
+        sibling = obj({"x": {"$ref": "#/$defs/B", "minProperties": 1}})
+        result = self.invoke({**sibling, "$defs": {"B": box}})
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/properties/x/minProperties: unsupported keyword", result.stderr)
+        # OpenAPI 3.0 ignores each sibling of $ref.
+        result = self.invoke(openapi("3.0.3", {"Root": obj({"x": {"$ref": "#/components/schemas/B", "maxProperties": 0}}),
+                                               "B": box}), "--input=openapi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("max_properties", result.stdout)
+        for bad in ({"type": "object", "minProperties": -1}, {"type": "object", "maxProperties": "1"}):
+            with self.subTest(unused=bad):
+                key = next(iter(set(bad) - {"type"}))
+                result = self.invoke({**obj({}), "$defs": {"Bad": bad}})
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(f"<stdin>#/$defs/Bad/{key}: expected an integer from 0 to 4294967295", result.stderr)
 
     def test_map_types(self):
         string = {"type": "string"}
