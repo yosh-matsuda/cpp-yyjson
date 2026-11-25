@@ -309,7 +309,7 @@ class GeneratorCLI(unittest.TestCase):
     def test_draft7_object_boundaries(self):
         box = {"type": "object", "properties": {"n": {"type": "integer"}}}
         for properties, definitions, pointer in [
-            ({"x": {"type": "object", "default": {}}}, {}, "/properties/x/default"),
+            ({"x": {**box, "default": {}}}, {}, "/properties/x/default"),
             ({"x": {"$ref": "#/definitions/D"}}, {"D": {**box, "default": {}}}, "/definitions/D/default"),
             ({"x": {**box, "dependentRequired": {"n": ["n"]}}}, {}, "/properties/x/dependentRequired"),
             ({"x": {**box, "dependencies": {}}}, {}, "/properties/x/dependencies"),
@@ -384,12 +384,14 @@ class GeneratorCLI(unittest.TestCase):
             resource = work / "shapes.json"
             uri = "https://example.test/shapes.json"
             for definitions, pointer in [
-                ({"D": {"type": "object", "default": {}}}, "/definitions/D/default"),
+                ({"D": {"type": "object", "properties": {"n": {"type": "integer"}}, "default": {}}},
+                 "/definitions/D/default"),
                 ({"D": {"type": "object", "properties": {"y": {"$ref": "#/definitions/E"}}},
                   "E": {"type": "object", "properties": {"z": {"$ref": "#/definitions/D"}}, "required": ["z"]}},
                  "/definitions/E/properties/z/$ref"),
                 ({"D": {"type": "object", "properties": {"y": {"$ref": "#/definitions/missing"}}}},
                  "/definitions/D/properties/y/$ref"),
+                ({"D": {"type": "array", "items": {"type": "string"}, "default": ["a"]}}, "/definitions/D/default"),
             ]:
                 with self.subTest(definitions=definitions):
                     resource.write_text(json.dumps({"$schema": DRAFT7, "definitions": definitions}))
@@ -422,7 +424,7 @@ class GeneratorCLI(unittest.TestCase):
                                              "/items/format"),
             ({"type": "array", "items": {"examples": [1]}}, "/items"),
             ({"type": "array", "items": {"anyOf": [string]}}, "/items"),
-            ({"type": "array", "items": string, "default": []}, "/default"),
+            ({"type": "array", "items": string, "default": ["a"]}, "/default"),
             ({"type": "array", "items": string, "enum": [["a"]]}, "/enum"),
             ({"type": "array", "items": string, "uniqueItems": True}, "/uniqueItems"),
             ({"type": "array", "items": string, "contains": string}, "/contains"),
@@ -432,7 +434,7 @@ class GeneratorCLI(unittest.TestCase):
             ({"type": "array", "items": string, "minItems": 0.1}, "/minItems"),
             ({"type": "array", "items": string, "maxItems": 2**32}, "/maxItems"),
             ({"type": "array", "items": string, "minItems": 2, "maxItems": 1}, "/maxItems"),
-            ({"type": "array", "items": {"type": "array", "items": string, "default": []}}, "/items/default"),
+            ({"type": "array", "items": {"type": "array", "items": string, "default": ["a"]}}, "/items/default"),
             ({"type": "array", "items": {"type": "array", "items": string, "uniqueItems": True}},
              "/items/uniqueItems"),
         ]:
@@ -785,13 +787,14 @@ class GeneratorCLI(unittest.TestCase):
             (dictionary({"not": string}), "/additionalProperties", ""),
             (dictionary({"anyOf": [string]}), "/additionalProperties", ""),
             (dictionary({"type": "number", "multipleOf": 2}), "/additionalProperties/multipleOf", ""),
-            (dictionary(string, default={}), "/default", "object defaults are not supported"),
-            (dictionary(default={}), "/default", "object defaults are not supported"),
+            (dictionary(string, default={"a": "b"}), "/default", "nonempty map defaults are not supported"),
+            (dictionary(default={"a": 1}), "/default", "nonempty map defaults are not supported"),
             (dictionary(string, minProperties=1), "/minProperties", ""),
             (dictionary(string, maxProperties=1), "/maxProperties", ""),
             (dictionary(string, propertyNames={"maxLength": 3}), "/propertyNames", ""),
             (dictionary(string, patternProperties={"^a": string}), "/patternProperties", ""),
-            (dictionary(dictionary(string, default={})), "/additionalProperties/default", ""),
+            (dictionary(dictionary(string, default={"a": "b"})), "/additionalProperties/default",
+             "nonempty map defaults are not supported"),
             (dictionary(dictionary(1)), "/additionalProperties/additionalProperties", ""),
             (dictionary({"type": "array", "items": string, "uniqueItems": True}), "/additionalProperties/uniqueItems",
              ""),
@@ -1113,8 +1116,8 @@ class GeneratorCLI(unittest.TestCase):
                 ({**box, "type": ["object", "null"]}, "/type", "expected a draft-07 object schema"),
                 (obj({"x": {**box, "type": ["object", "null"], "default": None}}), "/properties/x/default",
                  "object defaults are not supported"),
-                (obj({"x": {"type": ["array", "null"], "items": string, "default": None}}), "/properties/x/default",
-                 "array defaults are not supported")]:
+                (obj({"x": {"type": ["array", "null"], "items": string, "default": ["a"]}}),
+                 "/properties/x/default", "nonempty array defaults are not supported")]:
             with self.subTest(schema=schema):
                 result = self.invoke({"$schema": DRAFT7, **schema})
                 self.assertEqual(result.returncode, 1, result.stdout)
@@ -1528,6 +1531,62 @@ class GeneratorCLI(unittest.TestCase):
         result = self.invoke_text(self.any_text("5"), "--model=write")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("::std::optional<::yyjson::value> x{};", result.stdout)
+
+    def test_container_defaults(self):
+        string = {"type": "string"}
+        strings = {"type": "array", "items": string}
+        for language, document, options, _ in self.languages(
+                lambda _: {"a": {**strings, "default": []}, "m": {**dictionary(string), "default": {}}}, lambda _: {}):
+            with self.subTest(accepted=language):
+                result = self.invoke(document, *options, "--warnings-as-errors")
+                self.assertEqual(result.returncode, 0, result.stderr)
+        cannot = "the field cannot hold this default"
+        few = {**strings, "minItems": 1, "default": []}
+        for prop, pointer, field in [
+            ({**strings, "default": "[]"}, "/properties/x/default", True),
+            ({**strings, "default": None}, "/properties/x/default", True),
+            ({**strings, "type": ["array", "null"], "default": {}}, "/properties/x/default", True),
+            (dictionary(string, default=[]), "/properties/x/default", True),
+            ({"type": "array", "items": {**strings, "default": "[]"}}, "/properties/x/items/default", False),
+            (lambda prefix: dictionary({"$ref": prefix + "Few"}), "Few/default", False),
+        ]:
+            for language, document, options, root in self.languages(
+                    lambda prefix: {"x": prop(prefix) if callable(prop) else prop}, lambda _: {"Few": few}):
+                if language == "3.0.3" and isinstance(prop, dict) and isinstance(prop["type"], list):
+                    continue
+                if language == "2020-12" and callable(prop):
+                    continue  # A 2020-12 $defs entry must be an object.
+                where = {"draft7": "/definitions/", "2020-12": "/$defs/"}.get(language, "/components/schemas/")
+                at = where + pointer if callable(prop) else root + pointer
+                with self.subTest(language=language, prop=prop):
+                    result = self.invoke(document, *options)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertTrue(has_diagnostic(result.stderr, "<stdin>", at, "schema-quality", "schema"))
+                    self.assertEqual(cannot in result.stderr, field)
+                    self.assertEqual(has_diagnostic(result.stderr, "<stdin>", at, "metadata-loss", "read"), field)
+                    self.assertIn(" x{};", result.stdout)
+                    self.assertNotIn("default_", result.stdout)
+                    result = self.invoke(document, *options, "--warnings-as-errors=schema-quality")
+                    self.assertEqual(result.returncode, 1, result.stderr)
+
+    def test_draft7_root_defaults(self):
+        string = {"type": "string"}
+        result = self.invoke({"$schema": DRAFT7, **dictionary(string), "default": {}},
+                             "--warnings-as-errors=schema-quality")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for operation in ("schema-read", "schema-write"):
+            self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/default", "metadata-loss", operation))
+        result = self.invoke({"$schema": DRAFT7, **dictionary(string), "default": []},
+                             "--warnings-as-errors=schema-quality")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/default", "schema-quality", "schema", "error"))
+        for schema, message in [
+                ({**dictionary(string), "default": {"a": "b"}}, "nonempty map defaults are not supported"),
+                ({**obj({"n": string}), "default": {}}, "")]:
+            with self.subTest(schema=schema):
+                result = self.invoke({"$schema": DRAFT7, **schema})
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#/default: " + message, result.stderr)
 
     def test_invalid_and_unrepresentable_defaults(self):
         for prop, invalid in [

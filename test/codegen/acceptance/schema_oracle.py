@@ -349,7 +349,7 @@ def compare_schema(case, generated, model, operation, validator):
                 warnings.add((site[0] + "/$comment", "metadata-loss", operation))
             if right_site is not None:
                 errors.append(f"{path}: a comment beside a reference that is not a field")
-        pair = (id(left), context[1], context[2], id(right), required, element, json.dumps(left_annotations),
+        pair = (id(left), context[1], context[2], id(right), required, element, field, json.dumps(left_annotations),
                 json.dumps(right_annotations))
         if pair in visited:
             return
@@ -430,14 +430,18 @@ def compare_schema(case, generated, model, operation, validator):
             if not source_valid:
                 warnings.add((default_path, "schema-quality", "schema"))
             presence = default_path in case.presence_defaults
-            if (presence or not fits) and not required and model != "write":
+            # Only an optional field of the read model holds a default. The root and an alternative are no field.
+            member = field and not required and model != "write"
+            if (presence or not fits) and member:
                 warnings.add((default_path, "metadata-loss", "read"))
             if "default" not in b:
-                if model != "write" and valid and fits and not presence and not required:
+                if member and valid and fits and not presence:
                     errors.append(default_path + ": missing representable default")
                 warnings.add((default_path, "metadata-loss", operation))
                 a.pop("default")
-            elif model != "write" and not valid and fits and not required and not presence:
+            elif not member or presence or not fits:
+                errors.append(default_path + ": regenerated a default that no field holds")
+            elif not valid:
                 errors.append(default_path + ": regenerated an invalid sentinel")
 
         # An inline element that is not a struct, or one behind a draft-07 reference, has no member for its annotations.

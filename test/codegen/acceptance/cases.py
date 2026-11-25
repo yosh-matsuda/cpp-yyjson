@@ -160,6 +160,7 @@ def generator_cases():
                probe="ENTRYPOINT", preserve=True)
     yield from draft7_object_cases()
     yield from draft7_nullable_cases()
+    yield from container_default_cases()
     yield from array_cases()
     yield from map_cases()
     yield from string_cases()
@@ -735,6 +736,133 @@ def draft7_nullable_cases():
                writes=[("", base), ("values", values), ("nulls", nulls), ("s-null", {**base, "s": None}),
                        ("s-bad", REJECT), ("n-high", REJECT), ("f-high", REJECT), ("map-high", REJECT)],
                probe="DRAFT7_NULLABLE", preserve=True)
+
+
+def container_properties(nullable, ref):
+    """Array and map properties with defaults. nullable(schema) adds null to the type in the input language."""
+    string = {"type": "string"}
+    strings = {"type": "array", "items": string}
+    return {
+        "tags": {**strings, "default": []},
+        "limits": {**dictionary({"type": "integer", "minimum": 0, "maximum": 9}), "default": {}},
+        "boxes": {"type": "array", "items": obj({"k": {"type": "boolean"}}, "k"), "default": []},
+        "maybe": {**nullable(strings), "default": []},
+        "nothing": {**nullable(strings), "default": None},
+        "maybe_map": {**nullable(dictionary(string)), "default": {}},
+        "no_map": {**nullable(dictionary(string)), "default": None},
+        "needed": {**strings, "default": []},
+        # minItems makes [] a sentinel, but not null.
+        "few": {**strings, "minItems": 1, "default": []},
+        "few_empty": {**nullable(strings), "minItems": 1, "default": []},
+        "few_null": {**nullable(strings), "minItems": 1, "default": None},
+        "grid": {"type": "array", "items": {**strings, "default": []}},
+        "values": dictionary({**strings, "default": []}),
+        "odd": {**strings, "default": "[]"},
+        "bare": {**strings, "default": None},
+        "labels": {"$ref": ref + "Labels"},
+        "label_map": dictionary({"$ref": ref + "Labels"}),
+    }
+
+
+def container_default_cases():
+    labels = {"type": "object", "additionalProperties": {"type": "string"}, "default": {}}
+    with_null = lambda s: {**s, "type": [s["type"], "null"]}
+    n = {"needed": []}
+    full = {**n, "tags": ["a"], "limits": {"a": 9}, "boxes": [{"k": True}], "maybe": None, "nothing": ["x"],
+            "maybe_map": None, "no_map": {"a": "b"}, "few": ["x"], "few_empty": None, "few_null": ["y"],
+            "grid": [[]], "values": {"a": []}, "odd": [], "labels": {"a": "b"}, "label_map": {"x": {}}}
+    samples = [({}, False), (n, True), (full, True), ({**n, "tags": None}, False), ({**n, "limits": None}, False),
+               ({**n, "limits": {"a": 10}}, False), ({**n, "few": []}, False), ({**n, "few_empty": []}, False),
+               ({**n, "bare": None}, False), ({**n, "labels": None}, False), ({**n, "boxes": [{}]}, False),
+               ({**n, "values": {"a": None}}, False)]
+    # The first value of each field after a read: tags, limits, boxes, maybe, nothing, maybe_map, no_map, few,
+    # few_empty, few_null and labels.
+    empty = [[], {}, [], [], None, {}, None, [], [], None, {}]
+    swapped = {**n, "maybe": None, "nothing": [], "maybe_map": None, "no_map": {}, "few_empty": None, "few_null": ["y"]}
+    writes = [("", n), ("empty", {**n, "tags": [], "limits": {}, "maybe": []}),
+              ("null", {**n, "maybe": None, "maybe_map": None}), ("few", REJECT), ("high", REJECT)]
+    lost = lambda pointer: tuple((pointer, "metadata-loss", op) for op in ("schema-read", "schema-write"))
+
+    # A map that refers back to itself through an optional property of its values keeps its default there too.
+    tree = {"type": "object", "additionalProperties": {
+        "type": "object", "properties": {"back": {"$ref": "#/$defs/Tree"}}, "additionalProperties": False},
+        "default": {}}
+    schema = {"$defs": {"Labels": labels, "Tree": tree},
+              **obj({**container_properties(with_null, "#/$defs/"), "tree": {"$ref": "#/$defs/Tree"}}, "needed")}
+    yield schema_case("container-defaults", schema,
+                      samples + [({**n, "tree": {"a": {"back": {"b": {}}}}}, True), ({**n, "tree": {"a": 1}}, False)],
+                      probe="CONTAINER_DEFAULTS", preserve=True, writes=writes,
+                      fields=[(n, [*empty, {}]),
+                              ({**swapped, "tree": {"a": {"back": {"b": {}}}}},
+                               [[], {}, [], None, [], None, {}, [], None, ["y"], {}, {"a": {"back": {"b": {}}}}])],
+                      warnings=lost("/$defs/Labels/default") + lost("/$defs/Tree/default"))
+
+    # A definition that a property and a map value both use gives its default to the property only.
+    tags = {"type": "array", "items": {"type": "string"}, "default": []}
+    schema = {"$schema": DRAFT7, "definitions": {"Labels": labels, "Tags": tags}, **obj({
+        **container_properties(with_null, "#/definitions/"), "lists": {"$ref": "#/definitions/Tags"},
+        "tag_map": dictionary({"$ref": "#/definitions/Tags"})}, "needed")}
+    yield Case("draft7-container-defaults", schema, schema,
+               samples + [({**n, "lists": ["a"], "tag_map": {"a": []}}, True), ({**n, "lists": None}, False)],
+               probe="DRAFT7_CONTAINER_DEFAULTS", preserve=True, writes=writes,
+               fields=[(n, [*empty, []]), ({**swapped, "lists": ["a"]}, [[], {}, [], None, [], None, {}, [], None,
+                                                                         ["y"], {}, ["a"]])])
+
+    # OpenAPI 3.0 marks a nullable schema with nullable: true, and ignores a default beside $ref.
+    nullable = lambda s: {**s, "nullable": True}
+    properties = container_properties(nullable, "#/components/schemas/")
+    properties["lists"] = {"$ref": "#/components/schemas/Tags", "default": ["x"]}
+    oracle = {**container_properties(with_null, "#/$defs/"), "lists": tags}
+    for key in ("labels", "label_map"):
+        oracle[key] = {"labels": labels, "label_map": dictionary(labels)}[key]
+    yield Case("openapi30-container-defaults",
+               openapi("3.0.3", {"Root": obj(properties, "needed"), "Labels": labels, "Tags": tags}),
+               obj(oracle, "needed"), samples + [({**n, "lists": ["a"]}, True), ({**n, "lists": None}, False)],
+               probe="OPENAPI30_CONTAINER_DEFAULTS", preserve=True, writes=writes,
+               fields=[(n, [*empty, []])],
+               warnings=lost("/components/schemas/Labels/default") + lost("/components/schemas/Tags/default"))
+
+    # An explicit [] of a property that another key depends on stays in the written JSON.
+    schema = {"type": "object", "properties": {"list": {"type": "array", "items": {"type": "string"}, "default": []},
+                                               "other": {"type": "string"}},
+              "dependentRequired": {"list": ["other"]}, "additionalProperties": False}
+    yield schema_case("container-default-presence", schema,
+                      [({}, True), ({"list": []}, False), ({"list": [], "other": "x"}, True), ({"other": "x"}, True)],
+                      writes=[("", {})], preserve=True, presence_defaults=("/properties/list/default",))
+
+    # A property that refers to a named nullable container starts with the default of the definition.
+    # The writer omits a field that holds its default, so no sample gives a field its default.
+    strings = {"type": "array", "items": {"type": "string"}}
+    names = {"maybe": ("MaybeTags", strings, []), "none": ("NoTags", strings, None),
+             "maybe_map": ("MaybeMap", dictionary({"type": "string"}), {}),
+             "no_map": ("NoMap", dictionary({"type": "string"}), None)}
+    named = lambda null, keys: {names[k][0]: {**null(names[k][1]), "default": names[k][2]} for k in keys}
+    refs = lambda prefix, keys: {k: {"$ref": prefix + names[k][0]} for k in keys}
+    samples = [({}, True), ({"maybe_map": None, "no_map": {}}, True),
+               ({"maybe_map": {"a": "b"}, "no_map": {"c": "d"}}, True),
+               ({"maybe_map": {"a": 1}}, False), ({"no_map": []}, False)]
+    lists = [({"maybe": None, "none": []}, True), ({"maybe": ["a"], "none": []}, True), ({"none": [1]}, False),
+             ({"maybe": {}}, False)]
+    # A 2020-12 $defs entry must be an object, so only the maps are named there.
+    maps = ("maybe_map", "no_map")
+    schema = {"$defs": named(with_null, maps), **obj({**refs("#/$defs/", maps), "map_values": dictionary(
+        {"$ref": "#/$defs/MaybeMap"})})}
+    yield schema_case("named-container-defaults", schema,
+                      samples + [({"map_values": {"a": None, "b": {}}}, True), ({"map_values": {"a": 1}}, False)],
+                      probe="NAMED_CONTAINER_DEFAULTS", preserve=True, writes=[("", {})],
+                      fields=[({}, [{}, None]), ({"maybe_map": None, "no_map": {}}, [None, {}])],
+                      warnings=lost("/$defs/MaybeMap/default") + lost("/$defs/NoMap/default"))
+    schema = {"$schema": DRAFT7, "definitions": named(with_null, names), **obj(refs("#/definitions/", names))}
+    yield Case("draft7-named-container-defaults", schema, schema, samples + lists,
+               probe="DRAFT7_NAMED_CONTAINER_DEFAULTS", preserve=True, writes=[("", {})],
+               fields=[({}, [[], None, {}, None]), ({"maybe": None, "none": ["x"], "maybe_map": None, "no_map": {}},
+                                                     [None, ["x"], None, {}])])
+    yield Case("openapi30-named-container-defaults",
+               openapi("3.0.3", {"Root": obj(refs("#/components/schemas/", names)), **named(nullable, names)}),
+               obj({k: {**with_null(names[k][1]), "default": names[k][2]} for k in names}), samples + lists,
+               probe="OPENAPI30_NAMED_CONTAINER_DEFAULTS", preserve=True, writes=[("", {})],
+               fields=[({}, [[], None, {}, None])],
+               warnings=sum((lost(f"/components/schemas/{names[k][0]}/default") for k in names), ()))
 
 
 def number_cases():

@@ -35,7 +35,48 @@ class Fixtures(unittest.TestCase):
         case = next(c for c in cases() if c.name == "limit")
         for op in ("schema-read", "schema-write"):
             self.assertTrue(compare_schema(case, case.oracle, "read", op, validator)[1])
-            self.assertFalse(compare_schema(case, case.oracle, "write", op, validator)[1])
+            self.assertTrue(compare_schema(case, case.oracle, "write", op, validator)[1])
+
+    def test_default_only_on_an_optional_field(self):
+        strings = {"type": "array", "items": {"type": "string"}}
+        grid = {"type": "array", "items": {**strings, "default": []}}
+        default = {**strings, "default": []}
+        source = {"$schema": DIALECT, **obj({"x": default, "y": grid, "z": default}, "z")}
+        case = Case("defaults", source, source, [])
+        without = lambda *keys: {**source, "properties": {**source["properties"], **{
+            key: {"x": strings, "y": {"type": "array", "items": strings}, "z": strings}[key] for key in keys}}}
+        lost = lambda op, *keys: {("/properties/" + key + "/default", "metadata-loss", op) for key in keys}
+        self.assertEqual(compare_schema(case, without("y", "z"), "read", "schema-read", validator),
+                         (lost("schema-read", "y/items", "z"), []))
+        for generated, model in [(source, "read"), (without("y"), "read"), (without("z"), "read"),
+                                 (without("y", "z"), "write")]:
+            self.assertTrue(compare_schema(case, generated, model, "schema-read", validator)[1])
+        self.assertEqual(compare_schema(case, without("x", "y", "z"), "write", "schema-write", validator),
+                         (lost("schema-write", "x", "y/items", "z"), []))
+        self.assertTrue(compare_schema(case, without("x", "y", "z"), "read", "schema-read", validator)[1])
+        for root in ({"$schema": DIALECT, **strings, "default": []},
+                     {"$schema": DIALECT, "anyOf": [{**strings, "default": []}, {"type": "string"}]}):
+            path = "/anyOf/0" if "anyOf" in root else ""
+            generated = {"$schema": DIALECT, **{k: v for k, v in root.items() if k != "default"}}
+            if path:
+                generated["anyOf"] = [strings, {"type": "string"}]
+            root_case = Case("root", root, root, [])
+            self.assertEqual(compare_schema(root_case, generated, "read", "schema-read", validator),
+                             ({(path + "/default", "metadata-loss", "schema-read")}, []))
+            self.assertTrue(compare_schema(root_case, root, "read", "schema-read", validator)[1])
+        # A field that keeps its presence, or cannot hold the default, is std::optional and gives no default.
+        kept = Case("kept", source, source, [], presence_defaults=("/properties/x/default",))
+        odd = {"$schema": DIALECT, **obj({"x": {**strings, "default": "[]"}})}
+        for c in (kept, Case("odd", odd, odd, [])):
+            errors = compare_schema(c, c.document, "read", "schema-read", validator)[1]
+            self.assertIn("/properties/x/default: regenerated a default that no field holds", errors)
+        # A definition that a union alternative reaches first still needs its default on a later optional field.
+        labels = {"type": "object", "additionalProperties": {"type": "string"}}
+        shared = lambda default: {"$schema": DIALECT, "$defs": {"Labels": {**labels, **default}, "Holder": obj(
+            {"labels": {"$ref": "#/$defs/Labels"}})}, "anyOf": [{"$ref": "#/$defs/Labels"}, {"$ref": "#/$defs/Holder"}]}
+        case = Case("shared", shared({"default": {}}), shared({"default": {}}), [])
+        errors = compare_schema(case, shared({}), "read", "schema-read", validator)[1]
+        self.assertIn("/$defs/Labels/default: missing representable default", errors)
 
     def test_directional_metadata(self):
         for case in (c for c in cases() if c.role):

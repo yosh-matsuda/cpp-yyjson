@@ -33,6 +33,10 @@ std::string text(const F& f)
 template <typename F>
 using member_t = typename std::remove_cvref_t<F>::value_type;
 
+// A field of the read model has the type V, and the same field of the write model has std::optional<V>.
+template <bool Read, typename F, typename V>
+constexpr bool held = std::is_same_v<F, std::conditional_t<Read, V, std::optional<V>>>;
+
 int main(int argc, char** argv)
 {
     if (argc != 3) return 1;
@@ -92,6 +96,33 @@ int main(int argc, char** argv)
 #if defined(LIMIT) || defined(REF_DEFAULT) || defined(REF_ABSENT) || defined(REF_NULLABLE)
         else if (op == "field")
             std::cout << yyjson::write(yyjson::read<T>(arg).limit);
+#endif
+#if defined(CONTAINER_DEFAULTS) || defined(DRAFT7_CONTAINER_DEFAULTS) || defined(OPENAPI30_CONTAINER_DEFAULTS)
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+#ifdef CONTAINER_DEFAULTS
+            const auto& last = v.tree;
+#else
+            const auto& last = v.lists;
+#endif
+            std::cout << yyjson::write(std::tuple{v.tags, v.limits, v.boxes, v.maybe, v.nothing, v.maybe_map,
+                                                  v.no_map, v.few, v.few_empty, v.few_null, v.labels, last});
+        }
+#endif
+#ifdef NAMED_CONTAINER_DEFAULTS
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tuple{v.maybe_map, v.no_map});
+        }
+#endif
+#if defined(DRAFT7_NAMED_CONTAINER_DEFAULTS) || defined(OPENAPI30_NAMED_CONTAINER_DEFAULTS)
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tuple{v.maybe, v.none, v.maybe_map, v.no_map});
+        }
 #endif
 #ifdef ARRAY_DEFAULT
         else if (op == "field")
@@ -382,6 +413,55 @@ int main(int argc, char** argv)
             }
             if (arg == "box") value.boxes.emplace().emplace_back().k = true;
             if (arg == "maybe") value.maybe.emplace().emplace_back();
+#elif defined(CONTAINER_DEFAULTS) || defined(DRAFT7_CONTAINER_DEFAULTS) || defined(OPENAPI30_CONTAINER_DEFAULTS)
+            using Strings = std::vector<std::string>;
+            using Map = ACCEPTANCE_MAP<std::string, std::string>;
+            using Limits = ACCEPTANCE_MAP<std::string, std::int64_t>;
+            // The read model gives a field its default. The write model keeps an optional field optional.
+            constexpr bool read = std::is_same_v<decltype(T::tags), Strings>;
+            static_assert(read || std::is_same_v<decltype(T::tags), std::optional<Strings>>);
+            static_assert(held<read, decltype(T::limits), Limits>);
+            static_assert(held<read, decltype(T::maybe), yyjson::nullable<Strings>>);
+            static_assert(held<read, decltype(T::nothing), yyjson::nullable<Strings>>);
+            static_assert(held<read, decltype(T::maybe_map), yyjson::nullable<Map>>);
+            static_assert(held<read, decltype(T::no_map), yyjson::nullable<Map>>);
+            static_assert(held<read, decltype(T::few), Strings>);
+            static_assert(held<read, decltype(T::few_empty), yyjson::nullable<Strings>>);
+            static_assert(held<read, decltype(T::few_null), yyjson::nullable<Strings>>);
+            static_assert(std::is_same_v<decltype(T::needed), Strings>);
+            static_assert(std::is_same_v<decltype(T::odd), std::optional<Strings>>);
+            static_assert(std::is_same_v<decltype(T::bare), std::optional<Strings>>);
+            static_assert(std::is_same_v<decltype(T::grid), std::optional<std::vector<Strings>>>);
+            static_assert(std::is_same_v<decltype(T::values), std::optional<ACCEPTANCE_MAP<std::string, Strings>>>);
+#ifdef DRAFT7_CONTAINER_DEFAULTS
+            static_assert(held<read, decltype(T::labels), Map>);
+            static_assert(std::is_same_v<decltype(T::label_map), std::optional<ACCEPTANCE_MAP<std::string, Map>>>);
+            static_assert(held<read, decltype(T::lists), Strings>);
+            static_assert(std::is_same_v<decltype(T::tag_map), std::optional<ACCEPTANCE_MAP<std::string, Strings>>>);
+#else
+            static_assert(held<read, decltype(T::labels), acceptance::Labels>);
+            static_assert(std::is_same_v<decltype(acceptance::Labels::value), Map>);
+            static_assert(std::is_same_v<decltype(T::label_map),
+                                         std::optional<ACCEPTANCE_MAP<std::string, acceptance::Labels>>>);
+#endif
+#ifdef CONTAINER_DEFAULTS
+            static_assert(held<read, decltype(T::tree), acceptance::Tree>);
+#elif defined(OPENAPI30_CONTAINER_DEFAULTS)
+            static_assert(held<read, decltype(T::lists), acceptance::Tags>);
+#endif
+            if (arg == "empty")
+            {
+                value.tags = Strings{};
+                value.limits = Limits{};
+                value.maybe = yyjson::nullable<Strings>(Strings{});
+            }
+            if (arg == "null")
+            {
+                value.maybe = yyjson::nullable<Strings>();
+                value.maybe_map = yyjson::nullable<Map>();
+            }
+            if (arg == "few") value.few = Strings{};
+            if (arg == "high") value.limits = Limits{{"a", 10}};
 #elif defined(ARRAY_ROLE)
             if (arg == "id") value.id = std::vector<std::int64_t>{8};
 #elif defined(ARRAY_COMPONENT)

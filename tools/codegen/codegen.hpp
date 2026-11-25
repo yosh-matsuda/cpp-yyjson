@@ -292,6 +292,8 @@ namespace cpp_yyjson_codegen
         {
             std::string type, name, init;
             settings annotations;
+            // The member gets no braces. Clang defines indirect<T>() at T{} before T is complete.
+            bool bare = false;
         };
 
         class generator
@@ -406,7 +408,9 @@ namespace cpp_yyjson_codegen
                 for (const auto& f : fields)
                 {
                     // Braces around a document would make a yyjson::value an array of it.
-                    const auto init = f.type == any_type && !f.init.empty() ? " = " + f.init : "{" + f.init + "}";
+                    const auto init = f.bare                                 ? ""
+                                      : f.type == any_type && !f.init.empty() ? " = " + f.init
+                                                                              : "{" + f.init + "}";
                     declarations +=
                         "    " + (opts.cpp26 ? attributes(f.annotations) : "") + f.type + " " + f.name + init + ";\n";
                     if (!opts.cpp26 && !f.annotations.empty())
@@ -590,23 +594,36 @@ namespace cpp_yyjson_codegen
                     f.type = reference(s, required, depth);
                     metadata(s, f.annotations);
                     const auto& t = concrete_target(s);
-                    set_presence(f, t.schema, required, keep_presence, required ? std::nullopt : t.default_member_init,
-                                 true);
+                    auto init = t.default_member_init;
+                    // A map that is still being generated has no initializer yet, and indirect<M>() holds M().
+                    const auto* d = t.schema.get("default");
+                    const bool cycle = t.state == target::active && dictionary(t.schema) && d && d->as_object() &&
+                                       d->as_object()->size() == 0;
+                    if (cycle) init = "";
+                    set_presence(f, t.schema, required, keep_presence, required ? std::nullopt : init, true);
+                    f.bare = cycle && !f.type.starts_with("::std::optional<");
                     return f;
                 }
                 std::optional<std::string> init;
                 bool valid = true, flawed = false;
                 value_type(s, hint, false, depth, f, init, valid, flawed);
-                const auto* d = s.get("default");
                 if (default_member_init && init)
                     *default_member_init = f.type == any_type ? f.type + "(" + *init + ")" : f.type + "{" + *init + "}";
+                apply_default(f, s, required, keep_presence, init, valid, flawed);
+                return f;
+            }
+
+            // Gives f its presence and reports the default of s, which value_type() or draft7_nested() checked.
+            void apply_default(field& f, const object& s, bool required, bool keep_presence,
+                               const std::optional<std::string>& init, bool valid, bool flawed)
+            {
+                const auto* d = s.get("default");
                 set_presence(f, s, required, keep_presence, init, valid);
                 if (d && (!valid || flawed))
                     warn(s.at("default"), "schema-quality", "schema", "the default does not satisfy its constraints");
                 if (d && (required || !init || !valid || opts.writing || keep_presence))
                     for (const auto op : {"schema-read", "schema-write"})
                         warn(s.at("default"), "metadata-loss", op, "the regenerated schema omits this default");
-                return f;
             }
 
             // Converts an array element without presence, because its settings go inside items(...).
@@ -725,16 +742,17 @@ namespace cpp_yyjson_codegen
                 };
                 if (kind == "object")
                 {
-                    if (d) throw schema_error(s.at("default"), "object defaults are not supported");
                     if (dictionary(s))
                     {
                         s.allow({"type", "properties", "required", "dependentRequired", "additionalProperties", "title",
-                                 "description", "$comment"});
+                                 "description", "$comment", "default"});
                         metadata(s, f.annotations, element);
                         map_of(f, map_value(s, hint + "_value", depth + 1));
+                        container_default(s, f.type, false, nullable, 0, init, valid);
                     }
                     else
                     {
+                        if (d) throw schema_error(s.at("default"), "object defaults are not supported");
                         const auto name = unique_name(hint, names, opts.ns.empty());
                         structure(s, name, depth);
                         f.type = qualified(name);
@@ -742,8 +760,10 @@ namespace cpp_yyjson_codegen
                 }
                 else if (kind == "array")
                 {
-                    const auto items = array_header(s, element, f.annotations);
+                    std::int64_t min_items = 0;
+                    const auto items = array_header(s, element, f.annotations, min_items);
                     array_of(f, this->element(schema_at(items, s.at("items"), language), hint + "_item", depth + 1));
+                    container_default(s, f.type, true, nullable, min_items, init, valid);
                 }
                 else
                 {
@@ -956,10 +976,9 @@ namespace cpp_yyjson_codegen
             }
 
             // Checks the keys of an array and adds its own settings; the caller converts the returned items.
-            value array_header(const object& s, bool element, settings& annotations)
+            value array_header(const object& s, bool element, settings& annotations, std::int64_t& min_items)
             {
-                if (s.get("default")) throw schema_error(s.at("default"), "array defaults are not supported");
-                s.allow({"type", "items", "title", "description", "$comment", "minItems", "maxItems"});
+                s.allow({"type", "items", "title", "description", "$comment", "minItems", "maxItems", "default"});
                 const auto* items = s.get("items");
                 if (!items) throw schema_error(s.at("items"), "arrays require an items schema");
                 if (!items->is_object() && !(items->is_true() && language != dialect::openapi30))
@@ -979,7 +998,32 @@ namespace cpp_yyjson_codegen
                                               int_literal(n.number) + ")");
                     }
                 uses_vector = true;
+                min_items = minimum;
                 return *items;
+            }
+
+            // Checks the default of an array or a map of the type. [] or {} gives init, inside nullable<type> too.
+            // The caller wraps a nullable type later and accepts null there, so null is invalid here.
+            void container_default(const object& s, const std::string& type, bool array, bool nullable,
+                                   std::int64_t min_items, std::optional<std::string>& init, bool& valid) const
+            {
+                const auto* d = s.get("default");
+                if (!d) return;
+                std::size_t size = 0;
+                if (array && d->as_array())
+                    size = d->as_array()->size();
+                else if (!array && d->as_object())
+                    size = d->as_object()->size();
+                else
+                {
+                    valid = false;
+                    return;
+                }
+                if (size != 0)
+                    throw schema_error(s.at("default"), array ? "nonempty array defaults are not supported"
+                                                              : "nonempty map defaults are not supported");
+                init = nullable ? type + "{}" : "";
+                valid = min_items == 0;
             }
 
             static void array_of(field& f, const field& item)
@@ -1363,23 +1407,47 @@ namespace cpp_yyjson_codegen
             }
 
             // Converts a resolved draft-07 array, map, struct, or scalar at depth without presence. Height receives
-            // the number of levels below it.
+            // the number of levels below it. A property receives the checked default in init and valid.
             field draft7_nested(const draft7_registry& draft7, const draft7_registry::resolved& target,
                                 const location& site, const std::string& hint, bool element, unsigned depth,
-                                unsigned& height)
+                                unsigned& height, std::optional<std::string>* init = nullptr, bool* valid = nullptr)
             {
                 const auto [kind, nullable] = draft7_registry::kind(target.schema);
                 field f;
                 height = 0;
-                if (kind == "object" && dictionary(target.schema))
+                std::int64_t min_items = 0;
+                const bool map = kind == "object" && dictionary(target.schema);
+                if (map)
                     f = draft7_map(draft7, target, site, hint, element, depth, height);
                 else if (kind == "object")
                     f.type = draft7_struct(draft7, target, site, hint, depth, height);
                 else if (kind == "array")
-                    f = draft7_array(draft7, target, site, hint, element, depth, height);
+                    f = draft7_array(draft7, target, site, hint, element, depth, height, min_items);
                 else
                     return this->element(target.schema, hint, depth);
-                if (nullable) f.type = "::yyjson::nullable<" + f.type + ">";
+                std::optional<std::string> checked;
+                bool fits = true;
+                if (map || kind == "array")
+                    container_default(target.schema, f.type, kind == "array", nullable, min_items, checked, fits);
+                const auto* d = target.schema.get("default");
+                if (nullable)
+                {
+                    f.type = "::yyjson::nullable<" + f.type + ">";
+                    if (d && d->is_null())
+                    {
+                        checked = "";
+                        fits = true;
+                    }
+                }
+                if (element && d)
+                {
+                    if (!fits)
+                        warn(target.schema.at("default"), "schema-quality", "schema",
+                             "the default does not satisfy its constraints");
+                    lost(target.schema, "default");
+                }
+                if (init) *init = checked;
+                if (valid) *valid = fits;
                 return f;
             }
 
@@ -1399,7 +1467,7 @@ namespace cpp_yyjson_codegen
             // Converts a draft-07 array at depth without presence. Height receives the number of levels below it.
             field draft7_array(const draft7_registry& draft7, const draft7_registry::resolved& array,
                                const location& site, const std::string& hint, bool element, unsigned depth,
-                               unsigned& height)
+                               unsigned& height, std::int64_t& min_items)
             {
                 note(depth, array.schema.path);
                 // The registry forgets the references of each call, so a cycle of container definitions is found here.
@@ -1408,7 +1476,8 @@ namespace cpp_yyjson_codegen
                     throw schema_error(site, "unsupported recursive reference");
                 field f;
                 const auto items =
-                    schema_at(array_header(array.schema, element, f.annotations), array.schema.at("items"), language);
+                    schema_at(array_header(array.schema, element, f.annotations, min_items), array.schema.at("items"),
+                              language);
                 unsigned below = 0;
                 const auto item = draft7_child(draft7, items, array.owner, hint + "_item", depth + 1, below);
                 height = below + 1;
@@ -1425,10 +1494,8 @@ namespace cpp_yyjson_codegen
                 const auto key = std::pair{map.owner, map.definition};
                 if (!map.definition.empty() && !draft7_containers.insert(key).second)
                     throw schema_error(site, "unsupported recursive reference");
-                if (map.schema.get("default"))
-                    throw schema_error(map.schema.at("default"), "object defaults are not supported");
-                map.schema.allow(
-                    {"type", "properties", "required", "additionalProperties", "title", "description", "$comment"});
+                map.schema.allow({"type", "properties", "required", "additionalProperties", "title", "description",
+                                  "$comment", "default"});
                 field f;
                 metadata(map.schema, f.annotations, element);
                 field value;
@@ -1519,8 +1586,11 @@ namespace cpp_yyjson_codegen
                             field f;
                             if (kind == "object" || kind == "array")
                             {
-                                f = draft7_nested(*draft7, target, site, name + "_" + member, false, depth + 1, below);
-                                set_presence(f, target.schema, needed, false, std::nullopt, true);
+                                std::optional<std::string> init;
+                                bool valid = true;
+                                f = draft7_nested(*draft7, target, site, name + "_" + member, false, depth + 1, below,
+                                                  &init, &valid);
+                                apply_default(f, target.schema, needed, false, init, valid, false);
                             }
                             else
                                 f = property(target.schema, name + "_" + member, needed, false, depth + 1);
@@ -1671,7 +1741,7 @@ namespace cpp_yyjson_codegen
             void draft7_structure(object& root, const std::string& name)
             {
                 root.allow({"$id", "definitions", "type", "properties", "required", "additionalProperties", "title",
-                            "description", "$comment"});
+                            "description", "$comment", "default"});
                 if (!plain_object(root))
                     throw schema_error(root.get("type") ? root.at("type") : root.path,
                                        "expected a draft-07 object schema");
@@ -1687,6 +1757,17 @@ namespace cpp_yyjson_codegen
                     unsigned height = 0;
                     auto f = draft7_map(resource, {root, resource.root(), "", ""}, root.path, name + "_value", false, 0,
                                         height);
+                    std::optional<std::string> init;
+                    bool valid = true;
+                    container_default(root, f.type, false, false, 0, init, valid);
+                    if (root.get("default"))
+                    {
+                        if (!valid)
+                            warn(root.at("default"), "schema-quality", "schema",
+                                 "the default does not satisfy its constraints");
+                        for (const auto op : {"schema-read", "schema-write"})
+                            warn(root.at("default"), "metadata-loss", op, "the regenerated schema omits this default");
+                    }
                     f.name = name == "value" ? "value_2" : "value";
                     emit(name, {"::yyjson::transparent"}, {f});
                     return;
