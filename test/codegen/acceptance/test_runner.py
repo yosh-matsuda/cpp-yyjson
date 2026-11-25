@@ -418,9 +418,55 @@ class Fixtures(unittest.TestCase):
                 (tagged("readOnly", "kind"), False),
                 (tagged(None), True),
                 (nullable, True),
-                ([{"$ref": "#/$defs/List"}, open_object], True)):
+                ([{"$ref": "#/$defs/List"}, open_object], True),
+                ([obj({"n": integer}, "n"), obj({"n": {}}, "n")], True),
+                ([obj({"n": integer}, "n"), obj({"n": True}, "n")], True),
+                ([obj({"n": integer}, "n"), obj({"l": {"type": "array", "items": True}}, "l")], False),
+                ([obj({"l": {"type": "array", "items": integer}}), obj({"l": {"type": "array", "items": True}})],
+                 True),
+                ([obj({"n": {**integer, "minimum": 0, "maximum": 9}}, "n"), obj({"n": {"title": "N"}}, "n")], False)):
             with self.subTest(alternatives=alternatives):
                 self.assertEqual(UnionOverlap(root)(alternatives), expected)
+
+    def test_any_values(self):
+        source = obj({"a": True, "b": {"title": "B", "default": {"k": [1, None]}}, "c": {"default": 2**64},
+                      "l": {"type": "array", "items": True}, "n": {"type": "array", "items": {"title": "N"}},
+                      "m": {"type": "object", "additionalProperties": {"title": "V"}}}, "a")
+        case = Case("any", {}, {"$schema": DIALECT, **source}, [])
+        good = {"$schema": DIALECT, **obj({"a": {}, "b": {"title": "B", "default": {"k": [1, None]}}, "c": {},
+                                           "l": {"type": "array", "items": {}}, "n": {"type": "array", "items": {}},
+                                           "m": {"type": "object", "additionalProperties": {}}}, "a")}
+        lost = {("/properties/c/default", "metadata-loss", "read"), ("/properties/c/default", "metadata-loss",
+                                                                     "schema-read"),
+                ("/properties/n/items/title", "metadata-loss", "schema-read"),
+                ("/properties/m/additionalProperties/title", "metadata-loss", "schema-read")}
+        compare = lambda schema: compare_schema(case, schema, "read", "schema-read", validator)
+        self.assertEqual(compare(good), (lost, []))
+        self.assertEqual(compare(json.loads(json.dumps(good).replace('"a": {}', '"a": true'))), (lost, []))
+        for old, new in (('"a": {}', '"a": {"type": "string"}'), ('"default": {"k": [1, null]}', '"default": 1'),
+                         (', "default": {"k": [1, null]}', ''), ('"title": "B", ', ''), ('"required": ["a"]', '"required": []'),
+                         ('"items": {}', '"items": {"type": "integer"}'),
+                         ('"additionalProperties": {}}', '"additionalProperties": false}')):
+            with self.subTest(change=old):
+                schema = json.loads(json.dumps(good).replace(old, new, 1))
+                self.assertNotEqual(schema, good)
+                self.assertTrue(compare(schema)[1])
+        nested = lambda depth: [] if depth == 1 else [nested(depth - 1)]
+        # A default that the field cannot hold leaves the read model without a field initializer.
+        for value, fits in ((nested(100), True), (nested(101), False), (2**64 - 1, True), (-(2**63), True), (-(2**63) - 1, False), (2**64, False),
+                            (1e300, True), (2.0**64, True), ([{"k": 2**64}], False), ({"k": [0.5]}, True)):
+            with self.subTest(default=value):
+                one = replace(case, oracle={"$schema": DIALECT, **obj({"x": {"default": value}})})
+                generated = {"$schema": DIALECT, **obj({"x": {"default": value} if fits else {}})}
+                warnings, errors = compare_schema(one, generated, "read", "schema-read", validator)
+                self.assertEqual(errors, [])
+                self.assertEqual(("/properties/x/default", "metadata-loss", "read") in warnings, not fits)
+        # A value schema that the source leaves out is not the {} of a dropped true.
+        absent = Case("absent", openapi("3.1.1", {"Root": {"type": "object"}}), {"$schema": DIALECT, "type": "object"},
+                      [])
+        typed = {"$schema": DIALECT, "type": "object", "additionalProperties": {"type": "boolean"}}
+        self.assertEqual(compare_schema(absent, typed, "read", "schema-read", validator),
+                         (set(), ["/components/schemas/Root/additionalProperties: expected a value schema on both sides"]))
 
     def test_union_witnesses(self):
         case = next(c for c in generator_cases() if c.name == "oneOf-int64-overlap")

@@ -243,6 +243,51 @@ namespace cpp_yyjson_codegen
             return n;
         }
 
+        // The JSON text of a default that a yyjson::value keeps with the same value, or nothing.
+        inline std::optional<std::string> any_json(value v, unsigned depth = 0)
+        {
+            const auto a = v.as_array();
+            const auto o = v.as_object();
+            if (a || o)
+            {
+                if (depth >= 100) return std::nullopt;
+                std::string out(1, a ? '[' : '{');
+                std::set<std::string_view> keys;
+                const auto add = [&](value item) {
+                    const auto text = any_json(item, depth + 1);
+                    if (text) out += (out.size() > 1 ? "," : "") + *text;
+                    return text.has_value();
+                };
+                if (a)
+                {
+                    for (const auto item : *a)
+                        if (!add(item)) return std::nullopt;
+                }
+                else
+                    for (const auto& [key, item] : *o)
+                    {
+                        // A yyjson::value keeps one member of a duplicate key, so it cannot hold the source.
+                        if (!keys.insert(std::string_view(key)).second) return std::nullopt;
+                        out += (out.size() > 1 ? "," : "") + std::string(yyjson::value(std::string_view(key)).write()) +
+                               ":";
+                        const auto text = any_json(item, depth + 1);
+                        if (!text) return std::nullopt;
+                        out += *text;
+                    }
+                return out + (a ? ']' : '}');
+            }
+            if (const auto n = number(v))
+            {
+                if (n->kept && n->bound.kind == yyjson::detail::bound_number::kind_t::sint)
+                    return std::to_string(n->bound.sint);
+                if (n->kept && n->bound.kind == yyjson::detail::bound_number::kind_t::uint)
+                    return std::to_string(n->bound.uint);
+                if (!n->finite || compare(decimal_of(real_literal(n->real)), n->exact) != 0) return std::nullopt;
+                return real_literal(n->real);
+            }
+            return std::string(v.write());
+        }
+
         struct field
         {
             std::string type, name, init;
@@ -297,6 +342,7 @@ namespace cpp_yyjson_codegen
                 warnings.push_back({path, std::move(category), std::move(operation), std::move(message)});
             }
 
+            static constexpr auto any_type = "::yyjson::value";
             static constexpr auto element_loss = "the settings of an array element or a map value cannot hold this";
             static constexpr auto omitted = "the regenerated schema omits this comment";
 
@@ -359,8 +405,10 @@ namespace cpp_yyjson_codegen
                 declarations += "struct " + (opts.cpp26 ? attributes(annotations) : "") + name + "\n{\n";
                 for (const auto& f : fields)
                 {
-                    declarations += "    " + (opts.cpp26 ? attributes(f.annotations) : "") + f.type + " " + f.name +
-                                    "{" + f.init + "};\n";
+                    // Braces around a document would make a yyjson::value an array of it.
+                    const auto init = f.type == any_type && !f.init.empty() ? " = " + f.init : "{" + f.init + "}";
+                    declarations +=
+                        "    " + (opts.cpp26 ? attributes(f.annotations) : "") + f.type + " " + f.name + init + ";\n";
                     if (!opts.cpp26 && !f.annotations.empty())
                         annotations.push_back("::yyjson::field(" + literal(f.name) + ", " + join(f.annotations) + ")");
                 }
@@ -550,7 +598,8 @@ namespace cpp_yyjson_codegen
                 bool valid = true, flawed = false;
                 value_type(s, hint, false, depth, f, init, valid, flawed);
                 const auto* d = s.get("default");
-                if (default_member_init && init) *default_member_init = f.type + "{" + *init + "}";
+                if (default_member_init && init)
+                    *default_member_init = f.type == any_type ? f.type + "(" + *init + ")" : f.type + "{" + *init + "}";
                 set_presence(f, s, required, keep_presence, init, valid);
                 if (d && (!valid || flawed))
                     warn(s.at("default"), "schema-quality", "schema", "the default does not satisfy its constraints");
@@ -646,7 +695,16 @@ namespace cpp_yyjson_codegen
                             std::optional<std::string>& init, bool& valid, bool& flawed)
             {
                 const auto* type = s.get("type");
-                if (!type) throw schema_error(s.path, "expected a property with a type");
+                if (!type && !any_value(s)) throw schema_error(s.path, "expected a property with a type");
+                if (!type)
+                {
+                    metadata(s, f.annotations, element);
+                    f.type = any_type;
+                    const auto* d = s.get("default");
+                    if (const auto text = d ? any_json(*d) : std::nullopt)
+                        init = *text == "null" ? "" : "::yyjson::read(" + literal(*text) + ")";
+                    return;
+                }
                 auto kind = type->as_string();
                 bool nullable = s.nullable;
                 if (const auto a = type->as_array(); a && a->size() == 2)
@@ -904,7 +962,8 @@ namespace cpp_yyjson_codegen
                 s.allow({"type", "items", "title", "description", "$comment", "minItems", "maxItems"});
                 const auto* items = s.get("items");
                 if (!items) throw schema_error(s.at("items"), "arrays require an items schema");
-                if (!items->is_object()) throw schema_error(s.at("items"), "expected an items schema");
+                if (!items->is_object() && !(items->is_true() && language != dialect::openapi30))
+                    throw schema_error(s.at("items"), "expected an items schema");
                 metadata(s, annotations, element);
                 std::int64_t minimum = 0;
                 for (const std::string_view key : {"minItems", "maxItems"})
@@ -1081,7 +1140,7 @@ namespace cpp_yyjson_codegen
                         for (const auto& v : *list->as_array())
                             children.push_back(schema_at(v, s.at(key) + "/" + std::to_string(i++), language));
                     }
-                if (const auto* items = s.get("items"); items && items->is_object())
+                if (const auto* items = s.get("items"); items && (items->is_object() || items->is_true()))
                     children.push_back(schema_at(*items, s.at("items"), language));
                 if (auto extra = additional_schema(s)) children.push_back(std::move(*extra));
                 for (const auto& child : children)
@@ -1134,7 +1193,8 @@ namespace cpp_yyjson_codegen
                 return find(
                            s,
                            [&](const object& t) {
-                               return (kinds(t).contains("object") && open_extra(t)) || wide_number(t);
+                               return (kinds(t).contains("object") && open_extra(t)) || wide_number(t) ||
+                                      (kinds(t).empty() && !t.get("oneOf") && !t.get("anyOf"));
                            },
                            seen)
                     .has_value();
@@ -1308,7 +1368,8 @@ namespace cpp_yyjson_codegen
                                 const location& site, const std::string& hint, bool element, unsigned depth,
                                 unsigned& height)
             {
-                const auto kind = target.schema.get("type")->as_string();
+                const auto* type = target.schema.get("type");
+                const auto kind = type ? type->as_string() : std::nullopt;
                 field f;
                 height = 0;
                 if (kind == "object" && dictionary(target.schema))
@@ -1327,7 +1388,7 @@ namespace cpp_yyjson_codegen
                                const draft7_registry::resource* owner, const std::string& hint, unsigned depth,
                                unsigned& height)
             {
-                if (!child.get("$ref") && !child.get("type"))
+                if (!child.get("$ref") && !child.get("type") && !any_value(child))
                     throw schema_error(child.path, "expected a property with a type");
                 const auto at = child.get("$ref") ? child.at("$ref") : child.path;
                 note(depth, at);
@@ -1346,7 +1407,8 @@ namespace cpp_yyjson_codegen
                 if (!array.definition.empty() && !draft7_containers.insert(key).second)
                     throw schema_error(site, "unsupported recursive reference");
                 field f;
-                const object items(array_header(array.schema, element, f.annotations), array.schema.at("items"));
+                const auto items =
+                    schema_at(array_header(array.schema, element, f.annotations), array.schema.at("items"), language);
                 unsigned below = 0;
                 const auto item = draft7_child(draft7, items, array.owner, hint + "_item", depth + 1, below);
                 height = below + 1;
@@ -1452,7 +1514,8 @@ namespace cpp_yyjson_codegen
                             if (depth >= 100) throw schema_error(prop.path, "schema nesting exceeds 100 levels");
                             const auto site = prop.get("$ref") ? prop.at("$ref") : prop.path;
                             auto target = draft7->property(std::move(prop), opts.assert_formats, owner);
-                            const auto kind = target.schema.get("type")->as_string();
+                            const auto* type = target.schema.get("type");
+                            const auto kind = type ? type->as_string() : std::nullopt;
                             unsigned below = 0;
                             field f;
                             if (kind == "object" || kind == "array")
@@ -1698,8 +1761,8 @@ namespace cpp_yyjson_codegen
                         const auto list = next.raw->as_array();
                         if (!list) throw schema_error(next.path, "expected an array");
                         for (auto i = list->size(); i-- > 0;)
-                            stack.push_back({(*list)[i], next.path + "/" + std::to_string(i), nullptr, next.keep,
-                                             next.depth + 1});
+                            stack.push_back(
+                                {(*list)[i], next.path + "/" + std::to_string(i), nullptr, next.keep, next.depth + 1});
                         continue;
                     }
                     std::optional<object> parsed;
@@ -1711,7 +1774,8 @@ namespace cpp_yyjson_codegen
                     if (!(keep ? presence_objects : visited).insert(s.path).second) continue;
                     if (next.depth > 100) throw schema_error(s.path, "schema nesting exceeds 100 levels");
                     for (const auto key : {"anyOf", "oneOf"})
-                        if (const auto* v = s.get(key)) stack.push_back({*v, s.at(key), nullptr, keep, next.depth, key});
+                        if (const auto* v = s.get(key))
+                            stack.push_back({*v, s.at(key), nullptr, keep, next.depth, key});
                     if (s.get("$ref"))
                     {
                         stack.push_back({std::nullopt, {}, &resolve(s).schema, keep, 0});

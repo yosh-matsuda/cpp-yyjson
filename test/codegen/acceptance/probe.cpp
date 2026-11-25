@@ -157,6 +157,31 @@ int main(int argc, char** argv)
 #endif
         }
 #endif
+#if defined(ANY) || defined(ANY_DRAFT7) || defined(ANY_OPENAPI30) || defined(ANY_OPENAPI31)
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            const auto all = std::string(yyjson::write(v));
+#if defined(ANY)
+            static_assert(std::is_same_v<decltype(T::need), yyjson::value>);
+            static_assert(std::is_same_v<decltype(T::any), std::optional<yyjson::value> >);
+            static_assert(std::is_same_v<decltype(T::lost), std::optional<yyjson::value> >);
+            static_assert(std::is_same_v<member_t<decltype(T::list)>, std::vector<yyjson::value> >);
+            static_assert(std::is_same_v<member_t<decltype(T::trues)>, std::vector<yyjson::value> >);
+            std::cout << yyjson::write(
+                std::tuple{std::is_same_v<decltype(T::none), yyjson::value>, v.none, v.big, v.low, v.doc, all});
+#elif defined(ANY_DRAFT7)
+            static_assert(std::is_same_v<decltype(T::a), yyjson::value>);
+            static_assert(std::is_same_v<member_t<decltype(T::list)>, std::vector<yyjson::value> >);
+            std::cout << yyjson::write(std::tuple{std::is_same_v<decltype(T::d), yyjson::value>, v.d, all});
+#elif defined(ANY_OPENAPI30)
+            static_assert(std::is_same_v<decltype(T::a), yyjson::value>);
+            std::cout << yyjson::write(std::tuple{std::is_same_v<decltype(T::n), yyjson::value>, v.n, all});
+#else
+            std::cout << yyjson::write(std::tuple{v.d, all});
+#endif
+        }
+#endif
         else if (op == "write")
         {
             auto value = T();
@@ -642,7 +667,17 @@ int main(int argc, char** argv)
 #elif defined(PATTERN_ONEOF_DROPPED)
             if (arg == "x") value = yyjson::read<T>(R"({"kind":"x","v":"a"})");
             if (arg == "x-b") value = yyjson::read<T>(R"({"kind":"x","v":"b"})");
-#elif defined(COMMENTS)
+#elif defined(ANY_ONEOF)
+            auto& loose = value.emplace<1>();
+            if (arg == "small")
+                loose.n = yyjson::read("1");
+            else if (arg == "text")
+                loose.n = yyjson::read(R"("x")");
+            else if (arg == "big")
+                loose.n = yyjson::read("9223372036854775808");
+            else
+                return 1;
+#elif defined(COMMENTS) || defined(ANY) || defined(ANY_DRAFT7) || defined(ANY_OPENAPI30) || defined(ANY_OPENAPI31)
             if (arg.starts_with('{'))
             {
                 try

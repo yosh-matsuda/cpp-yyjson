@@ -75,6 +75,8 @@ def resolve(node, root, path, resources=None, context=None, comments=None):
         seen.add(ref)
         path = ref[1:]
         node = pointed(root, path)
+    if node is True:
+        node = {}
     if any(key in node and json.dumps(node[key]) != json.dumps(v) for key, v in annotations.items()):
         raise ValueError(f"{path}: conflicting annotations on reference target")
     return node, path, annotations, (owner, document, base)
@@ -162,6 +164,18 @@ def any_value(schema):
     return schema is True or (isinstance(schema, dict) and set(schema) <= {"$comment"})
 
 
+def any_fits(value, depth=0):
+    """Whether a yyjson::value can hold a default as its source gives it."""
+    if isinstance(value, (list, dict)):
+        items = value.values() if isinstance(value, dict) else value
+        return depth < 100 and all(any_fits(item, depth + 1) for item in items)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return True
+    if isinstance(value, int) and -(2**63) <= value < 2**64:
+        return True
+    return abs(value) <= sys.float_info.max and exact(float(value)) == exact(value)
+
+
 def kinds_of(s):
     kinds = s.get("type")
     return set(kinds) if isinstance(kinds, list) else {kinds} - {None}
@@ -188,7 +202,8 @@ class UnionOverlap:
             return False
         seen.add(id(target))
         children = [*s.get("properties", {}).values(), *s.get("oneOf", []), *s.get("anyOf", [])]
-        children += [s[key] for key in ("items", "additionalProperties") if isinstance(s.get(key), dict)]
+        children += [s[key] for key in ("items", "additionalProperties") if isinstance(s.get(key), dict)
+                     or s.get(key) is True]
         return test(s) or any(self.reaches(child, test, seen) for child in children)
 
     @staticmethod
@@ -217,7 +232,9 @@ class UnionOverlap:
         return self.reaches(node, self.unbounded, set())
 
     def wide(self, node):
-        return self.reaches(node, lambda s: self.open_object(s) or self.wide_number(s), set())
+        # A schema without a type and without alternatives is a yyjson::value.
+        untyped = lambda s: "type" not in s and "oneOf" not in s and "anyOf" not in s
+        return self.reaches(node, lambda s: self.open_object(s) or self.wide_number(s) or untyped(s), set())
 
     def extra_wide(self, s):
         extra = s.get("additionalProperties", True)
@@ -351,6 +368,13 @@ def compare_schema(case, generated, model, operation, validator):
         if path == "" and a.get("$schema") in (DRAFT7, DRAFT7 + "#") and "$id" in a:
             warnings.add(("/$id", "metadata-loss", operation))
             del a["$id"]
+        # A map of yyjson::value has the value schema {}, so it keeps no annotation of the source value schema.
+        extra = a.get("additionalProperties")
+        if isinstance(extra, dict) and extra and b.get("additionalProperties", True) in ({}, True):
+            visit(extra, {}, path + "/additionalProperties", True, context, True)
+            a.pop("additionalProperties")
+            b.pop("additionalProperties", None)
+        stated = ["additionalProperties" in node for node in (a, b)]
         for node in (a, b):
             node.pop("$defs", None)
             node.pop("$schema", None)
@@ -365,10 +389,6 @@ def compare_schema(case, generated, model, operation, validator):
                 del node["dependentRequired"]
             if "dependentRequired" in node:
                 node["dependentRequired"] = {k: sorted(v) for k, v in node["dependentRequired"].items()}
-        # A value schema that holds only $comment is {}, and the map value cannot keep the comment.
-        if isinstance(a.get("additionalProperties"), dict) and any_value(a["additionalProperties"]):
-            warnings.add((path + "/additionalProperties/$comment", "metadata-loss", operation))
-            del a["additionalProperties"]
 
         # A double field has the bounds of a double, which the source can leave out.
         if "number" in kinds_of(a):
@@ -397,7 +417,7 @@ def compare_schema(case, generated, model, operation, validator):
             kinds = a.get("type")
             kinds = kinds if isinstance(kinds, list) else [kinds]
             value = a["default"]
-            fits = validator({"type": kinds}).is_valid(value)
+            fits = any_fits(value) if "type" not in a else validator({"type": kinds}).is_valid(value)
             if fits and "integer" in kinds and value is not None:
                 fits = -(2**63) <= value < 2**63
             # The shortest text of the double must give the default, and the reader must judge it the same.
@@ -446,13 +466,15 @@ def compare_schema(case, generated, model, operation, validator):
             visit(props[key], actual[key], path + "/properties/" + token(key), key in a.get("required", []), context,
                   field=True)
         if "items" in a or "items" in b:
-            items, other = a.pop("items", None), b.pop("items", None)
+            items, other = ({} if s is True else s for s in (a.pop("items", None), b.pop("items", None)))
             if not isinstance(items, dict) or not isinstance(other, dict):
                 errors.append(path + "/items: expected an item schema on both sides")
             else:
                 visit(items, other, path + "/items", True, context, True)
         if isinstance(a.get("additionalProperties"), dict) or isinstance(b.get("additionalProperties"), dict):
-            values, other = a.pop("additionalProperties", None), b.pop("additionalProperties", None)
+            # The loop above drops a stated true or {} value schema, which accepts what {} accepts.
+            values, other = ({} if s is True or (s is None and known) else s for s, known in
+                             zip((a.pop("additionalProperties", None), b.pop("additionalProperties", None)), stated))
             if not isinstance(values, dict) or not isinstance(other, dict):
                 errors.append(path + "/additionalProperties: expected a value schema on both sides")
             else:
@@ -480,7 +502,7 @@ def resolve_openapi_path(document, path, comments=None):
     seen = set()
     while True:
         schema = pointed(document, path)
-        if "$ref" not in schema:
+        if not isinstance(schema, dict) or "$ref" not in schema:
             return path
         if comments is not None and "$comment" in schema and document["openapi"].startswith("3.1."):
             comments.append((path, schema["$comment"], not seen))

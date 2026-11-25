@@ -166,6 +166,7 @@ def generator_cases():
     yield from long_text_cases()
     yield from number_cases()
     yield from comment_cases()
+    yield from any_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -1124,3 +1125,87 @@ def comment_cases():
                probe="COMMENTS", preserve=True, neutral=True,
                writes=[('{"k":true}', {"k": True}), ('{"kind":"b"}', {"kind": "b"})],
                warnings=lost(root + "Root", root + "Root/oneOf/0"))
+
+
+def any_cases():
+    # A schema without a type holds any JSON value. An element and a map value lose their annotations.
+    both = ("schema-read", "schema-write")
+    lost = lambda *paths: tuple((path, "metadata-loss", op) for path in paths for op in both)
+    doc = {"k": [1, "x\0y", None, True], "r": 2.5}
+    schema = obj({
+        "need": {}, "any": {"title": "Any", "description": "Any JSON value", "$comment": "free"}, "yes": True,
+        "none": {"default": None}, "big": {"default": 2**64 - 1}, "low": {"default": -(2**63)},
+        "doc": {"default": doc}, "lost": {"default": 2**64},
+        "list": {"type": "array", "items": {}}, "trues": {"type": "array", "items": True},
+        "notes": {"type": "array", "items": {"description": "note", "default": 1}},
+        "map": dictionary(True),
+        "open": {**obj({"o": {"type": "integer"}}), "additionalProperties": {"title": "Extra"}}}, "need")
+    full = {"need": {"a": [1, None]}, "any": 1.5, "yes": False, "none": "z", "big": 2**63, "low": [], "doc": None,
+            "lost": "s", "list": [1, "a", None, {}], "trues": [[]], "notes": [True], "map": {"a": None},
+            "open": {"o": 1, "x": [2]}}
+    yield schema_case("any-2020-12", schema,
+                      [({}, False), ({"need": None}, True), ({"need": 2**64 - 1}, True), ({"need": -(2**63)}, True),
+                       (full, True), ({"need": 1, "list": 5}, False), ({"need": 1, "map": []}, False),
+                       ({"need": 1, "open": {"o": "x"}}, False), ({"need": 1, "zz": 1}, False)],
+                      probe="ANY", preserve=True,
+                      fields=[({"need": 1}, [True, None, 2**64 - 1, -(2**63), doc, '{"need":1}']),
+                              ({"need": 1, "none": "z", "big": 3},
+                               [True, "z", 3, -(2**63), doc, '{"big":3,"need":1,"none":"z"}'])],
+                      writes=[("", {"need": None}),
+                              ('{"need":[1],"any":null,"big":2}', {"need": [1], "any": None, "big": 2})],
+                      warnings=lost("/properties/notes/items/description", "/properties/notes/items/default",
+                                    "/properties/open/additionalProperties/title"))
+
+    schema = {"$schema": DRAFT7, "definitions": {"Free": {"description": "Free"}, "Yes": True},
+              **obj({"a": {}, "b": True, "free": {"$ref": "#/definitions/Free"}, "yes": {"$ref": "#/definitions/Yes"},
+                     "list": {"type": "array", "items": {}}, "d": {"default": "x"}}, "a")}
+    yield Case("any-draft7", schema, schema,
+               [({}, False), ({"a": None}, True),
+                ({"a": 1, "b": [], "free": {}, "yes": "s", "list": [1, "x"], "d": 2}, True),
+                ({"a": 1, "list": {}}, False), ({"a": 1, "c": 1}, False)],
+               probe="ANY_DRAFT7", preserve=True, fields=[({"a": 1}, [True, "x", '{"a":1}'])],
+               writes=[("", {"a": None}), ('{"a":2,"d":"x"}', {"a": 2, "d": "x"})])
+
+    ref = lambda name: {"$ref": "#/components/schemas/" + name}
+    root = "/components/schemas/"
+    samples = [({}, False), ({"a": None}, True), ({"a": 1, "n": "x", "free": [], "list": [None, 1]}, True),
+               ({"a": 1, "list": 1}, False), ({"a": 1, "c": 1}, False)]
+    components = {"Free": {"description": "Free"}, "Empty": {},
+                  "Root": obj({"a": {}, "n": {"nullable": False, "default": None}, "free": ref("Free"),
+                               "list": {"type": "array", "items": {"title": "Item"}},
+                               "map": {"type": "object", "additionalProperties": ref("Free")},
+                               "open": {"type": "object", "additionalProperties": ref("Empty")}}, "a")}
+    oracle = {"$schema": DIALECT, **obj({"a": {}, "n": {"default": None}, "free": {"description": "Free"},
+                                         "list": {"type": "array", "items": {"title": "Item"}},
+                                         "map": {"type": "object", "additionalProperties": {"description": "Free"}},
+                                         "open": {"type": "object", "additionalProperties": {}}}, "a")}
+    yield Case("any-openapi30", openapi("3.0.3", components), oracle, samples,
+               probe="ANY_OPENAPI30", preserve=True, fields=[({"a": 1}, [True, None, '{"a":1}'])],
+               writes=[("", {"a": None}), ('{"a":true,"n":null}', {"a": True, "n": None})],
+               warnings=lost(root + "Root/properties/list/items/title"))
+
+    components = {"Yes": True, "Dflt": {"description": "Dflt", "default": {"k": 1}},
+                  "Root": obj({"y": ref("Yes"), "d": ref("Dflt"), "t": True,
+                               "list": {"type": "array", "items": True},
+                               "map": {"type": "object", "additionalProperties": {**ref("Yes"), "$comment": "C"}}},
+                              "y")}
+    oracle = {"$schema": DIALECT, **obj({"y": {}, "d": {"description": "Dflt", "default": {"k": 1}}, "t": True,
+                                         "list": {"type": "array", "items": {}},
+                                         "map": {"type": "object", "additionalProperties": True}}, "y")}
+    yield Case("any-openapi31", openapi("3.1.1", components), oracle,
+               [({}, False), ({"y": None}, True), ({"y": [1], "d": {"k": 2}, "t": "x", "list": [{}, None]}, True),
+                ({"y": 1, "list": {}}, False), ({"y": 1, "c": 1}, False)],
+               probe="ANY_OPENAPI31", preserve=True, fields=[({"y": 1}, [{"k": 1}, '{"y":1}'])],
+               writes=[("", {"y": None}), ('{"y":1,"t":[]}', {"y": 1, "t": []})],
+               warnings=lost(root + "Dflt/default", root + "Root/properties/map/additionalProperties/$comment"))
+
+    # Loose keeps an integer outside std::int64_t, so only Loose reads it while the source matches both.
+    schema = {"$defs": {"Closed": obj({"n": {"type": "integer"}}, "n"), "Loose": obj({"n": {}}, "n")},
+              "oneOf": [{"$ref": "#/$defs/Closed"}, {"$ref": "#/$defs/Loose"}]}
+    read, write = (("/oneOf", category, op) for category, op in (("accepts-invalid", "read"),
+                                                                 ("output-unchecked", "write")))
+    yield schema_case("any-oneOf-overlap", schema,
+                      [({"n": 1}, False), ({"n": "x"}, True), ({"n": None}, True), ({}, False),
+                       ({"n": 2**63}, False, read), ({"n": -(10**19)}, False, read)],
+                      probe="ANY_ONEOF", writes=[("small", REJECT), ("text", {"n": "x"}),
+                                                 ("big", {"n": 2**63}, write)])

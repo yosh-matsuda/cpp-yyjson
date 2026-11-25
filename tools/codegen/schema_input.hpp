@@ -32,7 +32,9 @@ namespace cpp_yyjson_codegen
             location path;
             std::map<std::string, value, std::less<>> members;
             bool nullable = false;
+            bool untyped_nullable = false;  // an OpenAPI 3.0 nullable without a type
 
+            explicit object(location where) : path(std::move(where)) {}
             object(value v, location where) : path(std::move(where))
             {
                 const auto o = v.as_object();
@@ -88,8 +90,17 @@ namespace cpp_yyjson_codegen
             return dialect::openapi30;
         }
 
+        // A schema without a type that accepts every value, which a yyjson::value holds.
+        inline bool any_value(const object& s)
+        {
+            return !s.untyped_nullable && std::ranges::all_of(s.members, [](const auto& m) {
+                return m.first == "title" || m.first == "description" || m.first == "$comment" || m.first == "default";
+            });
+        }
+
         inline object schema_at(value v, const location& path, dialect language)
         {
+            if (language != dialect::openapi30 && v.is_true()) return object(path);
             object s(v, path);
             if (language == dialect::openapi30)
             {
@@ -106,6 +117,7 @@ namespace cpp_yyjson_codegen
                 {
                     if (!n->is_bool()) throw schema_error(s.at("nullable"), "expected a boolean");
                     s.nullable = n->is_true() && s.get("type");
+                    s.untyped_nullable = n->is_true() && !s.get("type");
                     s.members.erase("nullable");
                 }
                 for (const auto key : {"dependentRequired", "$comment"})

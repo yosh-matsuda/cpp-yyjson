@@ -164,13 +164,14 @@ namespace cpp_yyjson_codegen::detail
                     throw schema_error(site, "cyclic draft-07 property reference");
                 if (seen.size() > 100) throw schema_error(site, "reference chain exceeds 100 levels");
                 const location target{current->document, pointer};
-                if (!it->second.second.is_object())
+                if (!it->second.second.is_object() && !it->second.second.is_true())
                     throw schema_error(target, "expected a draft-07 property schema object");
-                field = object(it->second.second, target);
+                field = it->second.second.is_true() ? object(target) : object(it->second.second, target);
                 definition = pointer;
                 name = it->second.first;
             }
             const auto* type = field.get("type");
+            if (!type && any_value(field)) return {std::move(field), current, definition, name};
             if (!type && field.get("properties")) throw schema_error(field.path, "expected a draft-07 property type");
             if (type && !type->is_string()) throw schema_error(field.at("type"), "expected one draft-07 type name");
             const auto kind = type ? type->as_string() : std::nullopt;

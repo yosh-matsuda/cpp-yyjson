@@ -298,7 +298,7 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertEqual(asserted.stdout, "")
 
     def test_draft7_type_diagnostic_points_into_source(self):
-        for schema, pointer in [({}, ""), (obj({"a\nb": {}}), "/properties/a\nb"),
+        for schema, pointer in [({}, ""), (obj({"a\nb": {"examples": [1]}}), "/properties/a\nb"),
                                 ({"type": "array"}, "/type"), (obj({"x": {"type": "array"}}), "/properties/x/items")]:
             with self.subTest(schema=schema):
                 result = self.invoke({"$schema": DRAFT7, **schema})
@@ -418,10 +418,11 @@ class GeneratorCLI(unittest.TestCase):
     def test_array_boundaries(self):
         string = {"type": "string"}
         for array, pointer in [
-            ({"type": "array", "items": [string]}, "/items"), ({"type": "array", "items": True}, "/items"),
+            ({"type": "array", "items": [string]}, "/items"), ({"type": "array", "items": False}, "/items"),
             ({"type": "array"}, "/items"), ({"type": "array", "items": {"type": "number", "format": "double"}},
                                              "/items/format"),
-            ({"type": "array", "items": {}}, "/items"), ({"type": "array", "items": {"anyOf": [string]}}, "/items"),
+            ({"type": "array", "items": {"examples": [1]}}, "/items"),
+            ({"type": "array", "items": {"anyOf": [string]}}, "/items"),
             ({"type": "array", "items": string, "default": []}, "/default"),
             ({"type": "array", "items": string, "enum": [["a"]]}, "/enum"),
             ({"type": "array", "items": string, "uniqueItems": True}, "/uniqueItems"),
@@ -782,7 +783,6 @@ class GeneratorCLI(unittest.TestCase):
         for schema, pointer, message in [
             (dictionary(1), "/additionalProperties", "expected a boolean or a schema"),
             (dictionary("x"), "/additionalProperties", "expected a boolean or a schema"),
-            (dictionary({"description": "d"}), "/additionalProperties", ""),
             (dictionary({"not": string}), "/additionalProperties", ""),
             (dictionary({"anyOf": [string]}), "/additionalProperties", ""),
             (dictionary({"type": "number", "multipleOf": 2}), "/additionalProperties/multipleOf", ""),
@@ -799,8 +799,6 @@ class GeneratorCLI(unittest.TestCase):
             ({"type": "array", "items": dictionary(string, minProperties=1)}, "/items/minProperties", ""),
             ({"type": "object", "properties": {"a": string}, "additionalProperties": 1}, "/additionalProperties",
              "expected a boolean or a schema"),
-            ({"type": "object", "properties": {"a": string}, "additionalProperties": {"description": "d"}},
-             "/additionalProperties", ""),
             ({"type": "object", "properties": {"a": string}, "additionalProperties": {"type": "number", "enum": [1]}},
              "/additionalProperties/enum", ""),
         ]:
@@ -1378,6 +1376,112 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("<stdin>#" + pointer + ": " + message, result.stderr)
                 self.assertEqual(result.stdout, "")
+
+    def test_any_values(self):
+        string = {"type": "string"}
+        closed = {"type": "object", "properties": {"a": string}, "additionalProperties": {"description": "d"}}
+        # The entry document of 2020-12 keeps a schema without a type out of $defs.
+        named = lambda ref: {} if ref == "#/$defs/" else {"r": {"$ref": ref + "F"}}
+        for language, document, options, _ in self.languages(
+                lambda ref: {"a": {}, "t": {"description": "d"}, "l": {"type": "array", "items": {}},
+                             "m": dictionary({"description": "d"}), "o": closed, **named(ref)},
+                lambda ref: {} if ref == "#/$defs/" else {"F": {"title": "F"}}):
+            with self.subTest(language=language):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for name in ("a", "t"):
+                    self.assertIn("::std::optional<::yyjson::value> " + name + "{};", result.stdout)
+                self.assertIn("::std::vector<::yyjson::value>", result.stdout)
+        for language, document, options, base in self.languages(
+                lambda _: {"y": True, "l": {"type": "array", "items": True}}, lambda _: {}):
+            with self.subTest(true=language):
+                result = self.invoke(document, *options)
+                if language == "3.0.3":
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn("<stdin>#" + base + "/properties/y: expected an object", result.stderr)
+                    continue
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("::std::optional<::yyjson::value> y{};", result.stdout)
+                self.assertIn("::std::vector<::yyjson::value>", result.stdout)
+        result = self.invoke(openapi("3.0.3", {"Root": obj({"l": {"type": "array", "items": True}})}),
+                             "--input=openapi")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/components/schemas/Root/properties/l/items: expected an items schema", result.stderr)
+
+    def test_rejected_any_values(self):
+        for prop, pointer, message in [
+                (False, "", "expected an object"), ({"examples": [1]}, "", ""),
+                ({"type": "array", "items": False}, "/items", "")]:
+            for language, document, options, base in self.languages(lambda _: {"x": prop}, lambda _: {}):
+                with self.subTest(prop=prop, language=language):
+                    result = self.invoke(document, *options)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn("<stdin>#" + base + "/properties/x" + pointer + ": " + message, result.stderr)
+                    self.assertEqual(result.stdout, "")
+        root = "/components/schemas/Root/properties/x"
+        defs = lambda value: {"$schema": DIALECT, "$defs": {"A": value}, **obj({"x": {"$ref": "#/$defs/A"}})}
+        for schema, options, pointer, message in [
+                (openapi("3.0.3", {"Root": obj({"x": {"nullable": True}})}), ("--input=openapi",), root,
+                 "expected a property with a type"),
+                (openapi("3.0.3", {"Root": obj({"x": {"type": "array", "items": {"nullable": True}}})}),
+                 ("--input=openapi",), root + "/items", "expected a property with a type"),
+                (openapi("3.0.3", {"Root": obj({"x": {"description": "d", "nullable": True}})}), ("--input=openapi",),
+                 root, "expected a property with a type"),
+                (obj({"x": {"examples": [1]}}), (), "/properties/x", "expected a property with a type"),
+                ({"$schema": DRAFT7, **obj({"x": {"examples": [1]}})}, (), "/properties/x",
+                 "expected a scalar draft-07 property type"),
+                ({"$schema": DIALECT}, (), "", "expected an object schema"),
+                ({"$schema": DIALECT, "title": "T"}, (), "", "expected an object schema"),
+                (defs({}), (), "/$defs/A", "expected an object schema"),
+                (defs(True), (), "/properties/x/$ref", "expected # or a local $defs object reference"),
+                ({"$schema": DIALECT, "oneOf": [True, obj({})]}, (), "/oneOf/0", "expected an object")]:
+            with self.subTest(schema=schema):
+                result = self.invoke(schema, *options)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + pointer + ": " + message, result.stderr)
+                self.assertEqual(result.stdout, "")
+
+    def any_text(self, default, required=False, language="2020-12"):
+        dialect = DRAFT7 if language == "draft7" else DIALECT
+        return ('{"$schema":"' + dialect + '","type":"object","properties":{"x":{"default":' + default + '}}' +
+                (',"required":["x"]' if required else '') + '}')
+
+    def test_any_defaults(self):
+        deep = "[" * 100 + "]" * 100
+        for default, text in [("null", None), ("9007199254740993.0", "9007199254740993"), ("1e2", "100"),
+                              ("5e0", "5"), ("2.5", "2.5"), ("1e300", "1e+300"), ("0.1", "0.1"),
+                              ("18446744073709551615", "18446744073709551615"),
+                              ("-9223372036854775808", "-9223372036854775808"), ("true", "true"),
+                              ('"a\\u0000\\"b"', '\\042a\\134u0000\\134\\042b\\042'),
+                              ('{"b":[1,true,null],"a":{}}', '{\\042b\\042:[1,true,null],\\042a\\042:{}}'),
+                              ("[0.1,1E2,-3]", "[0.1,100,-3]"), (deep, deep)]:
+            for language in ("2020-12", "draft7"):
+                with self.subTest(default=default[:20], language=language):
+                    result = self.invoke_text(self.any_text(default, language=language), "--warnings-as-errors")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    line = "::yyjson::value x{};" if text is None else \
+                        '::yyjson::value x = ::yyjson::read("' + text + '");'
+                    self.assertIn(line, result.stdout)
+        cannot = "the field cannot hold this default"
+        for default in ("1e400", "18446744073709551616", "0.10000000000000000001", '{"a":1,"a":2}',
+                        '[{"a":1,"a":1}]', "[1e400]", "[" * 101 + "]" * 101):
+            with self.subTest(unrepresentable=default[:20]):
+                result = self.invoke_text(self.any_text(default))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(cannot, result.stderr)
+                self.assertIn("::std::optional<::yyjson::value> x{};", result.stdout)
+                self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/properties/x/default", "metadata-loss",
+                                               "schema-read"))
+        # The regenerated schema omits the default of a required field, as it does for a typed field.
+        result = self.invoke_text(self.any_text("5", required=True))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('::yyjson::value x = ::yyjson::read("5");', result.stdout)
+        self.assertIn("::yyjson::required", result.stdout)
+        self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/properties/x/default", "metadata-loss",
+                                       "schema-read"))
+        result = self.invoke_text(self.any_text("5"), "--model=write")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("::std::optional<::yyjson::value> x{};", result.stdout)
 
     def test_invalid_and_unrepresentable_defaults(self):
         for prop, invalid in [
