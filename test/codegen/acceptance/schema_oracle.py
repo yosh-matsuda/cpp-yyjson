@@ -144,12 +144,15 @@ def binary(number):
 
 
 def read_bounds(schema):
-    """The schema with the bounds that the reader holds: a bound outside the 64-bit integers is a double."""
+    """The schema with the bounds and the values that the reader holds: one outside the 64-bit integers is a double."""
+    double = lambda v: binary(float(v)) if isinstance(v, float) or (type(v) is int and not -(2**63) <= v < 2**64) \
+        else v
     out = dict(schema)
-    for key in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"):
-        value = out.get(key)
-        if isinstance(value, float) or (type(value) is int and not -(2**63) <= value < 2**64):
-            out[key] = binary(float(value))
+    for key in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "const"):
+        if key in out:
+            out[key] = double(out[key])
+    if isinstance(out.get("enum"), list):
+        out["enum"] = [double(v) for v in out["enum"]]
     return out
 
 
@@ -255,7 +258,8 @@ class UnionOverlap:
 
     @staticmethod
     def unbounded(s):
-        if "integer" not in kinds_of(s):
+        # A list of values keeps each integer inside std::int64_t.
+        if "integer" not in kinds_of(s) or "enum" in s or "const" in s:
             return False
         return not (("minimum" in s or "exclusiveMinimum" in s) and ("maximum" in s or "exclusiveMaximum" in s))
 
@@ -268,6 +272,12 @@ class UnionOverlap:
         """Whether a double accepts an integer outside std::int64_t, below -2**63 or at 2**63 and above."""
         if "number" not in kinds_of(s):
             return False
+        if "enum" in s or "const" in s:
+            values = s["enum"] if "enum" in s else [s["const"]]
+            admits = lambda v: (exact(s.get("minimum", v)) <= v <= exact(s.get("maximum", v)) and
+                                exact(s.get("exclusiveMinimum", v - 1)) < v < exact(s.get("exclusiveMaximum", v + 1)))
+            return any(type(v) in (int, float) and exact(v) == int(exact(v)) and
+                       not -(2**63) <= exact(v) < 2**63 and admits(exact(v)) for v in values)
         low, high = -(2**63) - 1, 2**63
         lower = (("minimum" not in s or exact(s["minimum"]) <= low) and
                  exact(s.get("exclusiveMinimum", low - 1)) < low)
@@ -301,37 +311,47 @@ class UnionOverlap:
             self.extra_wide(j) or any(self.wide(v) for k, v in theirs.items() if k not in mine))
 
     def domain(self, node, seen=frozenset()):
-        """Return the kinds other than string and the allowed strings, or None for any value."""
+        """Return the kinds other than string, the allowed strings, and the allowed numbers and booleans.
+
+        None stands for any value, and None in place of the strings for any string. Each number or boolean is a pair of
+        its kind and its value: boolean, integer for a whole number, or number.
+        """
         target, s = self.schema(node)
         if shape := null_union(s):
             found = self.domain(s[shape[0]][shape[1]], seen)
-            return found and (found[0] | {"null"}, found[1])
+            return found and (found[0] | {"null"}, found[1], found[2])
         kinds = kinds_of(s)
         if not kinds and ("oneOf" in s or "anyOf" in s):
             # A union accepts what one of its alternatives accepts.
             if id(target) in seen:
                 return None
-            found = (set(), set())
+            found = (set(), set(), set())
             for alt in s.get("oneOf", s.get("anyOf")):
                 each = self.domain(alt, seen | {id(target)})
                 if each is None:
                     return None
-                found = (found[0] | each[0], None if found[1] is None or each[1] is None else found[1] | each[1])
+                found = (found[0] | each[0], None if found[1] is None or each[1] is None else found[1] | each[1],
+                         found[2] | each[2])
             return found
         if not kinds:
             return None
         if "number" in kinds:
             kinds = kinds | {"integer"}
-        if "enum" in s:
-            return ({"null"} & kinds if None in s["enum"] else set(),
-                    {v for v in s["enum"] if isinstance(v, str)} if "string" in kinds else set())
-        if "const" in s:
-            return set(), {s["const"]} if "string" in kinds and isinstance(s["const"], str) else set()
-        return kinds - {"string"}, None if "string" in kinds else set()
+        if "enum" in s or "const" in s:
+            values = s["enum"] if "enum" in s else [s["const"]]
+            scalar = lambda v: ("boolean", v) if isinstance(v, bool) else (
+                "integer" if exact(v) == int(exact(v)) else "number", Decimal(exact(v)))
+            return ({"null"} & kinds if None in values else set(),
+                    {v for v in values if isinstance(v, str)} if "string" in kinds else set(),
+                    {scalar(v) for v in values if not isinstance(v, str) and v is not None})
+        return kinds - {"string"}, None if "string" in kinds else set(), set()
 
     @staticmethod
     def disjoint(x, y):
         if x is None or y is None or x[0] & y[0]:
+            return False
+        meets = lambda a, b: a[2] & b[2] or any(kind in b[0] for kind, _ in a[2])
+        if meets(x, y) or meets(y, x):
             return False
         xs, ys = x[1], y[1]
         if xs is None or ys is None:
@@ -606,7 +626,7 @@ def compare_schema(case, generated, model, operation, validator):
                 if k not in a and b.get(k) == limit:
                     b.pop(k)
                     exclusive = "exclusiveMinimum" if k == "minimum" else "exclusiveMaximum"
-                    if exclusive not in a:
+                    if exclusive not in a and "enum" not in a and "const" not in a:
                         warnings.add((path + "/type", "rejects-valid", "read"))
 
         if case.no_pattern and isinstance(a.get("pattern"), str):

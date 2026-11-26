@@ -185,6 +185,7 @@ def generator_cases():
     yield from examples_cases()
     yield from count_cases()
     yield from const_cases()
+    yield from number_const_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -1917,3 +1918,95 @@ def const_cases():
                 ({**k, "either": "x"}, False)],
                probe="OPENAPI_CONST", preserve=True,
                writes=[("", REJECT), ("kind", k), ("maybe-null", REJECT), ("either-null", {**k, "either": None})])
+
+
+def number_const_cases():
+    integer = lambda **more: {"type": "integer", **more}
+    number = lambda **more: {"type": "number", **more}
+    boolean = lambda **more: {"type": "boolean", **more}
+    null = {"type": "null"}
+    low, high = -(2**63), 2**63 - 1
+    # JSON compares numbers by value: 2.0 is the integer 2, and true is not 1.
+    schema = obj({
+        "n": integer(const=2), "e": integer(enum=[1, 2, low, high]), "f": boolean(const=True),
+        "b": boolean(enum=[False]), "r": number(const=2.5), "w": number(enum=[0.5, 1e20, -3]), "two": number(const=2),
+        "lo": integer(minimum=5, enum=[1, 7], default=1), "d": integer(enum=[1, 2], default=2),
+        "bad": integer(const=3, default=4), "real": number(const=1e23, default=1e23),
+        "maybe": {"type": ["integer", "null"], "const": 1}, "either": {"anyOf": [integer(const=1), null]},
+        "tags": {"type": "array", "items": integer(enum=[1, 2])}, "labels": dictionary(boolean(const=False)),
+        "extra": {"type": "object", "properties": {"a": {"type": "string"}},
+                  "additionalProperties": number(enum=[1, 2.5])},
+        "pick": {"anyOf": [integer(enum=[1, 2]), {"type": "string", "const": "x"}]}}, "n")
+    k = {"n": 2}
+    yield schema_case("number-const-json-schema", schema,
+                      [({}, False), (k, True), ({"n": 2.0}, True), ({"n": 3}, False), ({"n": True}, False),
+                       ({"n": "2"}, False), ({"n": None}, False), ({**k, "e": low}, True), ({**k, "e": high}, True),
+                       ({**k, "e": 1.0}, True), ({**k, "e": 3}, False), ({**k, "e": 2**63}, False),
+                       ({**k, "f": True}, True), ({**k, "f": False}, False), ({**k, "f": 1}, False),
+                       ({**k, "b": False}, True), ({**k, "b": 0}, False), ({**k, "r": 2.5}, True),
+                       ({**k, "r": 2.6}, False), ({**k, "w": 0.5}, True), ({**k, "w": 1e20}, True),
+                       ({**k, "w": 10**20}, True), ({**k, "w": -3}, True), ({**k, "w": -3.0}, True),
+                       ({**k, "w": 1}, False), ({**k, "two": 2}, True), ({**k, "two": 2.0}, True),
+                       ({**k, "two": 2.5}, False), ({**k, "lo": 7}, True), ({**k, "lo": 1}, False),
+                       ({**k, "lo": 5}, False), ({**k, "d": 1}, True), ({**k, "d": 3}, False),
+                       ({**k, "bad": 3}, True), ({**k, "bad": 4}, False), ({**k, "real": 1e23}, True),
+                       ({**k, "real": 1e22}, False), ({**k, "maybe": 1}, True), ({**k, "maybe": None}, False),
+                       ({**k, "either": None}, True), ({**k, "either": 1}, True), ({**k, "either": 2}, False),
+                       ({**k, "tags": [1, 2, 1]}, True), ({**k, "tags": [3]}, False),
+                       ({**k, "labels": {"a": False}}, True), ({**k, "labels": {"a": True}}, False),
+                       ({**k, "extra": {"a": "s", "p": 2.5, "q": 1}}, True), ({**k, "extra": {"p": 2}}, False),
+                       ({**k, "pick": 2}, True), ({**k, "pick": 3}, False), ({**k, "pick": "x"}, True),
+                       ({**k, "pick": "y"}, False), ({**k, "pick": True}, False)],
+                      probe="NUMBER_CONST", fields=[(k, [2, 1, 1e23, 4])],
+                      writes=[("", REJECT), ("n", k), ("n-bad", REJECT), ("e-low", {**k, "e": low}), ("e-bad", REJECT),
+                              ("f", {**k, "f": True}), ("f-false", REJECT), ("r", {**k, "r": 2.5}), ("r-bad", REJECT),
+                              ("w-big", {**k, "w": 1e20}), ("w-bad", REJECT), ("lo-1", REJECT), ("bad", REJECT),
+                              ("maybe-null", REJECT), ("either-null", {**k, "either": None}), ("tag-3", REJECT),
+                              ("label-true", REJECT), ("pick-3", REJECT),
+                              ("pick-1", {**k, "pick": 1})])
+
+    # The integer tags share the value 1, so they do not separate the alternatives.
+    animal = lambda kind, **more: {"type": "object", "required": ["kind"], "properties": {"kind": kind, **more}}
+    schema = {"$defs": {"Cat": animal(integer(const=1), n=integer()), "Dog": animal(integer(enum=[1, 2]))},
+              "oneOf": [{"$ref": "#/$defs/Cat"}, {"$ref": "#/$defs/Dog"}]}
+    read, write = (("/oneOf", category, op) for category, op in (("accepts-invalid", "read"),
+                                                                 ("output-unchecked", "write")))
+    yield schema_case("oneOf-int64-number-const", schema,
+                      [({"kind": 2, "n": 2**63}, True), ({"kind": 3}, False), ({"kind": 1}, False),
+                       ({"kind": 1, "n": 2**63}, False, read),
+                       ({"kind": 2, "n": 1}, True)],
+                      probe="NUMBER_CONST_TAGS", writes=[("big", {"kind": 2, "n": 2**63}),
+                                                         ("one-big", {"kind": 1, "n": 2**63}, write)])
+
+    # Distinct values of kind separate Cat from Dog. The bound of Fish rejects its value outside std::int64_t.
+    fish = {"type": "object", "additionalProperties": False,
+            "properties": {"kind": integer(), "n": number(maximum=10, enum=[5, 10**19])}}
+    schema = {"$defs": {"Cat": animal(integer(const=1), n=integer()), "Dog": animal(number(enum=[2, 2.5])),
+                        "Fish": fish},
+              "oneOf": [{"$ref": "#/$defs/Cat"}, {"$ref": "#/$defs/Dog"}, {"$ref": "#/$defs/Fish"}]}
+    yield schema_case("oneOf-int64-number-values", schema,
+                      [({"kind": 2, "n": 2**63}, True), ({"kind": 2.5}, True), ({"kind": 1}, False),
+                       ({"kind": 3, "n": 5}, True), ({"kind": 3, "n": 10**19}, False), ({"kind": True}, False)],
+                      probe="NUMBER_VALUES", writes=[("dog", {"kind": 2.5}), ("fish", {"n": 5.0}), ("fish-big", REJECT)])
+
+    properties = {"n": integer(enum=[1, 2]), "f": boolean(const=True), "r": number(const=0.5),
+                  "list": {"type": "array", "items": integer(const=3)}}
+    schema = {"$schema": DRAFT7, **obj(properties)}
+    yield Case("draft7-number-const", schema, schema,
+               [({}, True), ({"n": 2}, True), ({"n": 3}, False), ({"f": True}, True), ({"f": False}, False),
+                ({"r": 0.5}, True), ({"r": 1}, False), ({"list": [3, 3]}, True), ({"list": [2]}, False)],
+               probe="DRAFT7_NUMBER_CONST", writes=[("", {}), ("n", {"n": 2}), ("n-bad", REJECT)])
+
+    # OpenAPI 3.0 has enum but no const. A nullable enum admits null only as a listed value.
+    for version in ("3.0.3", "3.1.1"):
+        if version == "3.0.3":
+            nullable = lambda values: {"type": "integer", "nullable": True, "enum": values}
+        else:
+            nullable = lambda values: {"type": ["integer", "null"], "enum": values}
+        source = obj({"lvl": nullable([1, 2, None]), "one": nullable([1]), "on": boolean(enum=[True])})
+        oracle = obj({"lvl": {"type": ["integer", "null"], "enum": [1, 2, None]},
+                      "one": {"type": ["integer", "null"], "enum": [1]}, "on": boolean(enum=[True])})
+        yield Case(f"openapi{version[0]}{version[2]}-number-enum", openapi(version, {"Root": source}), oracle,
+                   [({}, True), ({"lvl": None}, True), ({"lvl": 2}, True), ({"lvl": 3}, False), ({"one": 1}, True),
+                    ({"one": None}, False), ({"on": True}, True), ({"on": False}, False)],
+                   probe="OPENAPI_NUMBER_ENUM", writes=[("", {}), ("lvl-null", {"lvl": None}), ("one-null", REJECT)])

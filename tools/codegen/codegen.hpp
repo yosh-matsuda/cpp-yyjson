@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cpp_yyjson.hpp>
 #include <cstdint>
@@ -1087,6 +1088,17 @@ namespace cpp_yyjson_codegen
                     const auto n = yyjson::detail::code_points(text);
                     return std::cmp_less_equal(min_length, n) && std::cmp_less_equal(n, max_length);
                 };
+                auto low = std::numeric_limits<std::int64_t>::min();
+                auto high = std::numeric_limits<std::int64_t>::max();
+                struct number_side
+                {
+                    parsed_number bound;
+                    bool exclusive, lower;
+                };
+                std::vector<number_side> sides;
+                // The library checks a number default as a double, so a default that it judges otherwise has no init.
+                std::optional<parsed_number> real_default;
+                bool checked = true;
                 if (kind == "object")
                 {
                     if (dictionary(s))
@@ -1119,16 +1131,16 @@ namespace cpp_yyjson_codegen
                 else
                 {
                     metadata(s, f.annotations, element);
+                    if (language == dialect::openapi30 && s.get("const"))
+                        throw schema_error(s.at("const"), "unsupported keyword");
                     if (kind == "integer")
                     {
                         s.allow({"type", "default", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
-                                 "title", "description", "$comment", "examples"});
+                                 "title", "description", "$comment", "examples", "enum", "const"});
                         f.type = "::std::int64_t";
                         const auto n = d ? integer(*d) : parsed_integer{};
                         valid = !d || n.kind != parsed_integer::noninteger;
                         if (n.kind == parsed_integer::fits) init = int_literal(n.number);
-                        auto low = std::numeric_limits<std::int64_t>::min();
-                        auto high = std::numeric_limits<std::int64_t>::max();
                         bool bounded = true;
                         for (const bool lower : {true, false})
                         {
@@ -1157,19 +1169,20 @@ namespace cpp_yyjson_codegen
                             f.annotations.push_back(std::string("::yyjson::") + (exclusive ? "exclusive_" : "") +
                                                     std::string(key) + "(" + int_literal(b) + ")");
                         }
-                        if (!bounded)
+                        // A list of values that std::int64_t holds leaves no valid value to reject.
+                        if (!bounded && !s.get("enum") && !s.get("const"))
                             warn(s.at("type"), "rejects-valid", "read", "integer values must fit in std::int64_t");
                     }
                     else if (kind == "number")
                     {
                         s.allow({"type", "default", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
-                                 "title", "description", "$comment", "examples"});
+                                 "title", "description", "$comment", "examples", "enum", "const"});
                         f.type = "double";
                         const auto n = d ? number(*d) : std::optional<parsed_number>{};
                         valid = !d || n;
-                        // The library checks a default as a double, so a default that it judges otherwise has no init.
-                        bool checked = valid;
-                        std::optional<std::pair<decimal, bool>> low;
+                        real_default = n;
+                        checked = valid;
+                        std::optional<std::pair<decimal, bool>> lowest;
                         for (const bool lower : {true, false})
                         {
                             const std::string_view key = lower ? "minimum" : "maximum";
@@ -1182,11 +1195,11 @@ namespace cpp_yyjson_codegen
                             if (!b->kept)
                                 throw schema_error(location, "expected a number bound that a double keeps as written");
                             if (lower)
-                                low.emplace(b->exact, exclusive);
-                            else if (low)
+                                lowest.emplace(b->exact, exclusive);
+                            else if (lowest)
                             {
-                                const auto order = compare(low->first, b->exact);
-                                if (order > 0 || (order == 0 && (low->second || exclusive)))
+                                const auto order = compare(lowest->first, b->exact);
+                                if (order > 0 || (order == 0 && (lowest->second || exclusive)))
                                     throw schema_error(location, "empty number interval");
                             }
                             const auto outside = [&](auto order) {
@@ -1197,10 +1210,8 @@ namespace cpp_yyjson_codegen
                             if (n && outside(yyjson::detail::compare_bound(n->real, b->bound))) checked = false;
                             f.annotations.push_back(std::string("::yyjson::") + (exclusive ? "exclusive_" : "") +
                                                     std::string(key) + "(" + b->literal + ")");
+                            sides.push_back({*b, exclusive, lower});
                         }
-                        if (n && n->finite && checked == valid &&
-                            compare(decimal_of(real_literal(n->real)), n->exact) == 0)
-                            init = real_literal(n->real);
                     }
                     else
                     {
@@ -1208,8 +1219,6 @@ namespace cpp_yyjson_codegen
                         {
                             s.allow({"type", "default", "title", "description", "$comment", "format", "enum", "const",
                                      "examples", "minLength", "maxLength", "pattern"});
-                            if (language == dialect::openapi30 && s.get("const"))
-                                throw schema_error(s.at("const"), "unsupported keyword");
                             f.type = "::std::string";
                             valid = !d || d->is_string();
                             if (d && d->is_string()) init = literal(*d->as_string(), "::std::string");
@@ -1246,7 +1255,7 @@ namespace cpp_yyjson_codegen
                         }
                         else if (kind == "boolean")
                         {
-                            s.allow({"type", "default", "title", "description", "$comment", "examples"});
+                            s.allow({"type", "default", "title", "description", "$comment", "examples", "enum", "const"});
                             f.type = "bool";
                             valid = !d || d->is_bool();
                             if (d && d->is_bool()) init = d->is_true() ? "true" : "false";
@@ -1271,6 +1280,78 @@ namespace cpp_yyjson_codegen
                         valid = true;
                     }
                 }
+                const bool text = kind == "string";
+                const bool whole = kind == "integer";
+                const bool real = kind == "number";
+                const std::string many = text    ? "strings"
+                                         : whole ? "signed 64-bit integers"
+                                         : real  ? "numbers that a double keeps as written"
+                                                 : "booleans";
+                const std::string one = text    ? "a string without a NUL character"
+                                        : whole ? "a signed 64-bit integer"
+                                        : real  ? "a number that a double keeps as written"
+                                                : "a boolean";
+                const std::string bounds = text ? "the length bounds" : "the bounds";
+                // A value of enum or const: its literal, its identity under JSON equality, and whether the bounds
+                // admit it. JSON equates 1 with 1.0 and 0 with -0, and a double field compares the values as numbers.
+                struct constant
+                {
+                    std::string literal, identity;
+                    bool inside = true;
+                    yyjson::detail::bound_number bound{};
+                };
+                const auto null_constant = constant{"nullptr", "nullptr"};
+                const auto constant_of = [&](const value& v) -> std::optional<constant> {
+                    if (text)
+                    {
+                        const auto str = v.as_string();
+                        if (!str || str->find('\0') != str->npos) return std::nullopt;
+                        return constant{literal(*str), literal(*str), fits_length(*str)};
+                    }
+                    if (whole)
+                    {
+                        const auto n = integer(v);
+                        if (n.kind != parsed_integer::fits) return std::nullopt;
+                        return constant{int_literal(n.number), int_literal(n.number), low <= n.number && n.number <= high};
+                    }
+                    if (real)
+                    {
+                        const auto n = number(v);
+                        // The library compares an integer token with the literal and a real token with the double,
+                        // so a value must be the same number in both.
+                        if (!n || !n->finite || !n->kept || compare(decimal_of(real_literal(n->real)), n->exact) != 0 ||
+                            yyjson::detail::compare_bound(n->real, n->bound) != 0)
+                            return std::nullopt;
+                        const auto& x = n->exact;
+                        constant c{n->literal, (x.negative && !x.digits.empty() ? "-" : "") + x.digits + "e" +
+                                                   std::to_string(x.exponent)};
+                        c.bound = n->bound;
+                        for (const auto& [b, exclusive, lower] : sides)
+                        {
+                            const auto outside = [&](auto order) {
+                                return lower ? order < 0 || (exclusive && order == 0)
+                                             : order > 0 || (exclusive && order == 0);
+                            };
+                            const bool exact = outside(compare(x, b.exact));
+                            if (exact != outside(yyjson::detail::compare_bound(n->real, b.bound)))
+                                throw schema_error(s.path, "a double judges a value against a bound otherwise");
+                            c.inside &= !exact;
+                        }
+                        return c;
+                    }
+                    if (!v.is_bool()) return std::nullopt;
+                    return constant{v.is_true() ? "true" : "false", v.is_true() ? "true" : "false"};
+                };
+                const auto default_constant =
+                    !d ? std::nullopt : d->is_null() ? std::optional(null_constant) : constant_of(*d);
+                const auto is_default = [&](const constant& c) {
+                    return default_constant && default_constant->identity == c.identity;
+                };
+                // Whether the double of the default equals a value, as the library compares it.
+                const auto checks_default = [&](const constant& c) {
+                    return real_default && c.identity != null_constant.identity &&
+                           yyjson::detail::compare_bound(real_default->real, c.bound) == 0;
+                };
                 if (const auto* e = s.get("enum"))
                 {
                     const auto list = e->as_array();
@@ -1278,19 +1359,17 @@ namespace cpp_yyjson_codegen
                     if (s.get("format")) throw schema_error(s.at("enum"), "enum with format is not supported");
                     settings values;
                     std::set<std::string> seen;
-                    bool contains_default = false, reachable = false;
+                    bool contains_default = false, reachable = false, matched = false;
                     for (const auto& item : *list)
                     {
-                        if (item.is_null() && nullable && !s.null_branch)
-                            values.emplace_back("nullptr");
-                        else if (const auto str = item.as_string(); str && str->find('\0') == str->npos)
-                            values.push_back(literal(*str));
-                        else
-                            throw schema_error(s.at("enum"), "expected strings or a null allowed by the type");
-                        if (!seen.insert(values.back()).second) throw schema_error(s.at("enum"), "duplicate value");
-                        reachable |= item.is_null() || fits_length(*item.as_string());
-                        contains_default |= d && ((d->is_null() && item.is_null()) ||
-                                                  (d->is_string() && d->as_string() == item.as_string()));
+                        const auto c =
+                            item.is_null() && nullable && !s.null_branch ? std::optional(null_constant) : constant_of(item);
+                        if (!c) throw schema_error(s.at("enum"), "expected " + many + " or a null allowed by the type");
+                        if (!seen.insert(c->identity).second) throw schema_error(s.at("enum"), "duplicate value");
+                        values.push_back(c->literal);
+                        reachable |= c->inside;
+                        contains_default |= is_default(*c);
+                        matched |= checks_default(*c);
                     }
                     // The null alternative of the union adds null to the values of this enum.
                     if (s.null_branch)
@@ -1299,27 +1378,31 @@ namespace cpp_yyjson_codegen
                         reachable = true;
                         contains_default |= d && d->is_null();
                     }
-                    // The library rejects an enum_ without a value that the length bounds admit at compile time.
-                    if (!reachable) throw schema_error(s.at("enum"), "no enum value satisfies the length bounds");
+                    // The library rejects an enum_ without a value that the bounds admit at compile time.
+                    if (!reachable) throw schema_error(s.at("enum"), "no enum value satisfies " + bounds);
                     f.annotations.push_back("::yyjson::enum_(" + join(values) + ")");
                     valid &= !d || contains_default;
+                    checked &= matched;
                 }
                 if (const auto* c = s.get("const"))
                 {
                     if (s.get("enum")) throw schema_error(s.at("const"), "const with enum is not supported");
                     if (s.get("format")) throw schema_error(s.at("const"), "const with format is not supported");
-                    const auto str = c->as_string();
-                    if (!str || str->find('\0') != str->npos)
-                        throw schema_error(s.at("const"), "expected a string without a NUL character");
-                    // const_ rejects null, so the string alternative of a union with null takes an enum_ with null.
+                    const auto k = constant_of(*c);
+                    if (!k) throw schema_error(s.at("const"), "expected " + one);
+                    // const_ rejects null, so the alternative of a union with null takes an enum_ with null.
                     if (s.null_branch)
-                        f.annotations.push_back("::yyjson::enum_(" + literal(*str) + ", nullptr)");
-                    else if (!fits_length(*str))
-                        throw schema_error(s.at("const"), "the constant does not satisfy the length bounds");
+                        f.annotations.push_back("::yyjson::enum_(" + k->literal + ", nullptr)");
+                    else if (!k->inside)
+                        throw schema_error(s.at("const"), "the constant does not satisfy " + bounds);
                     else
-                        f.annotations.push_back("::yyjson::const_(" + literal(*str) + ")");
-                    valid &= !d || (d->is_string() && d->as_string() == str) || (s.null_branch && d->is_null());
+                        f.annotations.push_back("::yyjson::const_(" + k->literal + ")");
+                    valid &= !d || is_default(*k) || (s.null_branch && d->is_null());
+                    checked &= checks_default(*k);
                 }
+                if (real_default && real_default->finite && checked == valid &&
+                    compare(decimal_of(real_literal(real_default->real)), real_default->exact) == 0)
+                    init = real_literal(real_default->real);
             }
 
             // The generator checks a default with its own matcher, and the program gives the matcher of a read.
@@ -1557,7 +1640,19 @@ namespace cpp_yyjson_codegen
             {
                 std::set<std::string> kinds;
                 std::optional<std::set<std::string>> strings;
+                // Each number or boolean value with its kind: boolean, integer for a whole number, or number.
+                std::set<std::pair<std::string, std::string>> scalars;
             };
+
+            static std::optional<std::pair<std::string, std::string>> scalar_of(const value& v)
+            {
+                if (v.is_bool()) return std::pair<std::string, std::string>{"boolean", v.is_true() ? "true" : "false"};
+                const auto n = number(v);
+                if (!n) return std::nullopt;
+                const auto& x = n->exact;
+                return std::pair{std::string(x.exponent >= 0 ? "integer" : "number"),
+                                 (x.negative && !x.digits.empty() ? "-" : "") + x.digits + "e" + std::to_string(x.exponent)};
+            }
 
             const object& follow(const object& s) { return s.get("$ref") ? concrete_target(s).schema : s; }
 
@@ -1626,7 +1721,7 @@ namespace cpp_yyjson_codegen
                     s,
                     [&](const object& t) {
                         const bool v30 = language == dialect::openapi30;
-                        return kinds(t).contains("integer") &&
+                        return kinds(t).contains("integer") && !t.get("enum") && !t.get("const") &&
                                !((t.get("minimum") || (!v30 && t.get("exclusiveMinimum"))) &&
                                  (t.get("maximum") || (!v30 && t.get("exclusiveMaximum"))));
                     },
@@ -1644,6 +1739,23 @@ namespace cpp_yyjson_codegen
             bool wide_number(const object& t) const
             {
                 if (!kinds(t).contains("number")) return false;
+                const auto admits = [&](const decimal& x) {
+                    return std::ranges::all_of(std::array{true, false}, [&](bool lower) {
+                        const auto side = bound_of(t, lower);
+                        const auto b = side.number ? number(*side.number) : std::nullopt;
+                        const auto order = b ? compare(x, b->exact) : 0;
+                        return !b || (lower ? order > 0 : order < 0) || (order == 0 && !side.exclusive);
+                    });
+                };
+                const auto huge = [&](const value& v) {
+                    const auto n = number(v);
+                    return n &&
+                           (compare(n->exact, decimal_of("-9223372036854775808")) < 0 ||
+                            compare(n->exact, decimal_of("9223372036854775808")) >= 0) &&
+                           admits(n->exact);
+                };
+                if (const auto* c = t.get("const")) return huge(*c);
+                if (const auto* e = t.get("enum")) return std::ranges::any_of(*e->as_array(), huge);
                 const auto beyond = [&](bool lower) {
                     const auto side = bound_of(t, lower);
                     const auto b = side.number ? number(*side.number) : std::nullopt;
@@ -1730,7 +1842,7 @@ namespace cpp_yyjson_codegen
                 if (const auto keyword = k.empty() ? union_list(s) : std::nullopt)
                 {
                     if (!seen.insert(s.path).second) return std::nullopt;
-                    value_domain d{{}, std::set<std::string>{}};
+                    value_domain d{{}, std::set<std::string>{}, {}};
                     std::size_t i = 0;
                     for (const auto& v : *s.get(*keyword)->as_array())
                     {
@@ -1738,6 +1850,7 @@ namespace cpp_yyjson_codegen
                             domain(schema_at(v, s.at(*keyword) + "/" + std::to_string(i++), language), seen);
                         if (!alt) return std::nullopt;
                         d.kinds.insert(alt->kinds.begin(), alt->kinds.end());
+                        d.scalars.insert(alt->scalars.begin(), alt->scalars.end());
                         if (!alt->strings)
                             d.strings.reset();
                         else if (d.strings)
@@ -1752,27 +1865,37 @@ namespace cpp_yyjson_codegen
                 const bool text = k.erase("string") > 0;
                 if (const auto* e = s.get("enum"))
                 {
-                    value_domain d{{}, std::set<std::string>{}};
+                    value_domain d{{}, std::set<std::string>{}, {}};
                     for (const auto& item : *e->as_array())
                         if (item.is_null() && k.contains("null"))
                             d.kinds.emplace("null");
                         else if (const auto str = item.as_string(); str && text)
                             d.strings->emplace(*str);
+                        else if (const auto x = scalar_of(item))
+                            d.scalars.insert(*x);
                     return d;
                 }
                 if (const auto* c = s.get("const"))
                 {
-                    value_domain d{{}, std::set<std::string>{}};
-                    if (const auto str = c->as_string(); str && text) d.strings->emplace(*str);
+                    value_domain d{{}, std::set<std::string>{}, {}};
+                    if (const auto str = c->as_string(); str && text)
+                        d.strings->emplace(*str);
+                    else if (const auto x = scalar_of(*c))
+                        d.scalars.insert(*x);
                     return d;
                 }
-                return value_domain{k, text ? std::nullopt : std::optional(std::set<std::string>{})};
+                return value_domain{k, text ? std::nullopt : std::optional(std::set<std::string>{}), {}};
             }
 
             static bool disjoint(const std::optional<value_domain>& x, const std::optional<value_domain>& y)
             {
                 if (!x || !y || std::ranges::any_of(x->kinds, [&](const auto& k) { return y->kinds.contains(k); }))
                     return false;
+                const auto meets = [](const value_domain& a, const value_domain& b) {
+                    return std::ranges::any_of(
+                        a.scalars, [&](const auto& v) { return b.kinds.contains(v.first) || b.scalars.contains(v); });
+                };
+                if (meets(*x, *y) || meets(*y, *x)) return false;
                 if (!x->strings || !y->strings)
                     return (x->strings && x->strings->empty()) || (y->strings && y->strings->empty());
                 return std::ranges::none_of(*x->strings, [&](const auto& s) { return y->strings->contains(s); });

@@ -680,8 +680,6 @@ class GeneratorCLI(unittest.TestCase):
             ({**string, "const": "abc", "maxLength": 2}, "/const", "the constant does not satisfy the length bounds"),
             ({"type": ["string", "null"], "const": "", "minLength": 1}, "/const",
              "the constant does not satisfy the length bounds"),
-            ({"type": "integer", "const": 1}, "/const", "unsupported keyword"),
-            ({"type": "boolean", "const": True}, "/const", "unsupported keyword"),
             ({"anyOf": [string, null], "const": "a"}, "/const", "unsupported keyword"),
             ({"type": "array", "items": {**string, "const": "a", "enum": ["a"]}}, "/items/const",
              "const with enum is not supported"),
@@ -733,6 +731,80 @@ class GeneratorCLI(unittest.TestCase):
                     self.assertIn(line, result.stdout)
                 self.assertTrue(has_diagnostic(result.stderr, "<stdin>", base + "/properties/d/default",
                                                "schema-quality", "schema"))
+
+    def test_number_const(self):
+        integer, number, boolean = {"type": "integer"}, {"type": "number"}, {"type": "boolean"}
+        null = {"type": "null"}
+        whole = "expected a signed 64-bit integer"
+        wholes = "expected signed 64-bit integers or a null allowed by the type"
+        kept = "expected a number that a double keeps as written"
+        kepts = "expected numbers that a double keeps as written or a null allowed by the type"
+        for schema, pointer, message in [
+            ({**integer, "const": 1, "enum": [1]}, "/const", "const with enum is not supported"),
+            ({**integer, "enum": [1, 1.0]}, "/enum", "duplicate value"),
+            ({**number, "enum": [1, 1.0]}, "/enum", "duplicate value"),
+            ({**number, "enum": [0, -0.0]}, "/enum", "duplicate value"),
+            ({**boolean, "enum": [True, True]}, "/enum", "duplicate value"),
+            ({**integer, "enum": [1, "a"]}, "/enum", wholes),
+            ({**integer, "enum": [1, True]}, "/enum", wholes),
+            ({**integer, "enum": [1.5]}, "/enum", wholes),
+            ({**integer, "enum": [None]}, "/enum", wholes),
+            ({**integer, "const": 1.5}, "/const", whole),
+            ({**integer, "const": 2**63}, "/const", whole),
+            ({**integer, "const": -(2**63) - 1}, "/const", whole),
+            ({**integer, "const": True}, "/const", whole),
+            ({"type": ["integer", "null"], "const": None}, "/const", whole),
+            ({**number, "const": 9007199254740993}, "/const", kept),
+            ({**number, "const": 2**60}, "/const", kept),
+            ({**number, "const": -9223372036854776000}, "/const", kept),
+            ({**number, "const": -(2**63)}, "/const", kept),
+            ({**number, "const": "1"}, "/const", kept),
+            ({**number, "enum": [1, 9007199254740993]}, "/enum", kepts),
+            ({**boolean, "enum": [0]}, "/enum", "expected booleans or a null allowed by the type"),
+            ({**boolean, "const": 1}, "/const", "expected a boolean"),
+            ({**integer, "const": 1, "minimum": 2}, "/const", "the constant does not satisfy the bounds"),
+            ({**number, "const": 0.5, "exclusiveMaximum": 0.5}, "/const", "the constant does not satisfy the bounds"),
+            ({**integer, "enum": [1, 2], "maximum": 0}, "/enum", "no enum value satisfies the bounds"),
+            ({"type": "array", "items": {**number, "const": 2**60}}, "/items/const", kept),
+        ]:
+            for language, document, options, base in self.languages(lambda _: {"x": schema}, lambda _: {}):
+                if language == "3.0.3" and isinstance(schema.get("type"), list):
+                    continue
+                with self.subTest(schema=schema, language=language):
+                    result = self.invoke(document, *options)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    # OpenAPI 3.0 has no const.
+                    expected = "unsupported keyword" if language == "3.0.3" and "const" in pointer else message
+                    self.assertIn("<stdin>#" + base + "/properties/x" + pointer + ": " + expected, result.stderr)
+                    self.assertEqual(result.stdout, "")
+        for language, document, options, base in self.languages(
+                lambda _: {"i": {**integer, "const": 2}, "e": {**integer, "enum": [1, -(2**63)]},
+                           "r": {**number, "const": 2.5}, "w": {**number, "enum": [1, 2.5, 1e20]},
+                           "f": {**boolean, "const": True}, "n": {"type": ["integer", "null"], "const": 1},
+                           "u": {"anyOf": [{**integer, "const": 1}, null]},
+                           "b": {**integer, "enum": [1, 7], "minimum": 5},
+                           "d": {**integer, "const": 1, "default": 2}, "big": {**integer, "enum": [2**63 - 1]}},
+                lambda _: {}):
+            if language == "3.0.3":
+                continue
+            with self.subTest(accepted=language):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for line in ('::yyjson::field("i", ::yyjson::const_(2))',
+                             '::yyjson::field("e", ::yyjson::enum_(1, (-9223372036854775807LL - 1)))',
+                             '::yyjson::field("r", ::yyjson::const_(2.5))',
+                             '::yyjson::field("w", ::yyjson::enum_(1, 2.5, 1e+20))',
+                             '::yyjson::field("f", ::yyjson::const_(true))',
+                             '::yyjson::nullable<::std::int64_t>> n{};', '::yyjson::field("n", ::yyjson::const_(1))',
+                             '::yyjson::field("u", ::yyjson::enum_(1, nullptr))',
+                             '::yyjson::field("b", ::yyjson::minimum(5), ::yyjson::enum_(1, 7))',
+                             '::std::int64_t d{2};', '::yyjson::field("d", ::yyjson::const_(1), ::yyjson::default_)'):
+                    self.assertIn(line, result.stdout)
+                self.assertTrue(has_diagnostic(result.stderr, "<stdin>", base + "/properties/d/default",
+                                               "schema-quality", "schema"))
+                # A value list keeps every integer inside std::int64_t, so the read rejects no valid value.
+                self.assertFalse(has_diagnostic(result.stderr, "<stdin>", base + "/properties/i/type",
+                                                "rejects-valid", "read"))
 
     def test_string_pattern_boundaries(self):
         string = {"type": "string"}
@@ -814,6 +886,13 @@ class GeneratorCLI(unittest.TestCase):
         for operation, category in (("read", "accepts-invalid"), ("write", "output-unchecked")):
             self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/oneOf/1/properties/s/pattern", category,
                                            operation))
+        # Numbers separate the alternatives by value, and 1 is the same JSON value as 1.0.
+        for other, code in [(2.0, 0), (1.0, 1), (True, 0)]:
+            with self.subTest(number=other):
+                tagged = obj({"s": {**string, "pattern": "^a"}, "kind": {"type": "integer", "enum": [1]}}, "kind")
+                kind = {"type": "boolean" if other is True else "number", "const": other}
+                result = self.invoke({"oneOf": [tagged, obj({"kind": kind}, "kind")]}, "--no-pattern")
+                self.assertEqual(result.returncode, code, result.stderr)
         # Without a pattern, an unknown match decides nothing, and only a known violation is a schema-quality.
         for prop, quality in [
             ({**string, "pattern": "^a{10001}$", "default": "b"}, False),
@@ -1014,8 +1093,6 @@ class GeneratorCLI(unittest.TestCase):
              "expected a boolean"),
             ({"type": "object", "properties": {"a": string}, "additionalProperties": 1}, "/additionalProperties",
              "expected a boolean or a schema"),
-            ({"type": "object", "properties": {"a": string}, "additionalProperties": {"type": "number", "enum": [1]}},
-             "/additionalProperties/enum", ""),
         ]:
             for language, document, options, base in self.languages(lambda _: {"x": schema}, lambda _: {}):
                 with self.subTest(schema=schema, language=language):
@@ -2438,7 +2515,7 @@ class GeneratorCLI(unittest.TestCase):
                 result = self.invoke(obj({"x": {"type": kinds}}))
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn("<stdin>#/properties/x/type: unsupported property type", result.stderr)
-        for keyword, value in (("format", "double"), ("multipleOf", 0.5), ("enum", [1.5])):
+        for keyword, value in (("format", "double"), ("multipleOf", 0.5)):
             for language, document, options, base in self.languages(lambda _: {"x": {**number, keyword: value}},
                                                                     lambda _: {}):
                 with self.subTest(keyword=keyword, language=language):

@@ -142,6 +142,13 @@ int main(int argc, char** argv)
             std::cout << yyjson::write(std::tuple{v.mode, v.bad});
         }
 #endif
+#ifdef NUMBER_CONST
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tuple{v.d, v.lo, v.real, v.bad});
+        }
+#endif
 #if defined(DRAFT7_STRINGS) || defined(DRAFT7_PATTERNS)
         else if (op == "field")
             std::cout << yyjson::write(yyjson::read<T>(arg).code);
@@ -580,6 +587,50 @@ int main(int argc, char** argv)
             auto& dog = value.emplace<1>();
             if (arg == "big") dog.kind = yyjson::nullable<std::string>("dog");
             dog.extra.emplace("n", std::uint64_t{1} << 63);
+#elif defined(NUMBER_CONST)
+            using Pick = yyjson::any_of_variant<yyjson::alt<std::int64_t, yyjson::enum_(1, 2)>,
+                                                yyjson::alt<std::string, yyjson::const_("x")>>;
+            static_assert(std::is_same_v<decltype(T::n), std::int64_t>);
+            static_assert(std::is_same_v<member_t<decltype(T::f)>, bool>);
+            static_assert(std::is_same_v<member_t<decltype(T::r)>, double>);
+            static_assert(std::is_same_v<member_t<decltype(T::maybe)>, yyjson::nullable<std::int64_t>>);
+            static_assert(std::is_same_v<member_t<decltype(T::either)>, yyjson::nullable<std::int64_t>>);
+            static_assert(std::is_same_v<member_t<decltype(T::pick)>, Pick>);
+            if (!arg.empty()) value.n = 2;
+            if (arg == "n-bad") value.n = 3;
+            if (arg == "e-low") value.e = std::numeric_limits<std::int64_t>::min();
+            if (arg == "e-bad") value.e = 3;
+            if (arg == "f" || arg == "f-false") value.f = arg == "f";
+            if (arg == "r") value.r = 2.5;
+            if (arg == "r-bad") value.r = 2.6;
+            if (arg == "w-big") value.w = 1e20;
+            if (arg == "w-bad") value.w = 1;
+            if (arg == "lo-1") value.lo = 1;
+            if (arg == "bad") value.bad = 4;
+            if (arg == "maybe-null") value.maybe.emplace();
+            if (arg == "either-null") value.either.emplace();
+            if (arg == "tag-3") value.tags = std::vector<std::int64_t>{3};
+            if (arg == "label-true") value.labels = ACCEPTANCE_MAP<std::string, bool>{{"a", true}};
+            if (arg == "pick-3") value.pick.emplace().emplace<0>(3);
+            if (arg == "pick-1") value.pick.emplace().emplace<0>(1);
+#elif defined(NUMBER_CONST_TAGS)
+            auto& dog = value.emplace<1>();
+            dog.kind = arg == "one-big" ? 1 : 2;
+            dog.extra.emplace("n", std::uint64_t{1} << 63);
+#elif defined(NUMBER_VALUES)
+            if (arg == "dog")
+                value.emplace<1>().kind = 2.5;
+            else
+                value.emplace<2>().n = arg == "fish" ? 5.0 : 1e19;
+#elif defined(DRAFT7_NUMBER_CONST)
+            static_assert(std::is_same_v<member_t<decltype(T::n)>, std::int64_t>);
+            if (arg == "n") value.n = 2;
+            if (arg == "n-bad") value.n = 3;
+#elif defined(OPENAPI_NUMBER_ENUM)
+            static_assert(std::is_same_v<member_t<decltype(T::lvl)>, yyjson::nullable<std::int64_t>>);
+            static_assert(std::is_same_v<member_t<decltype(T::one)>, yyjson::nullable<std::int64_t>>);
+            if (arg == "lvl-null") value.lvl.emplace();
+            if (arg == "one-null") value.one.emplace();
 #elif defined(DRAFT7_CONST)
             static_assert(std::is_same_v<member_t<decltype(T::kind)>, std::string>);
             if (arg == "kind") value.kind = "box";
