@@ -106,7 +106,7 @@ namespace cpp_yyjson_codegen::detail
             return name;
         }
 
-        object external_root(const std::string& name) const { return object(external.at(name), {name, ""}); }
+        object external_root(const std::string& name) const { return object(external.at(name), {name, ""}, shape::raw); }
 
         std::pair<object, std::string> select(const location& where, dialect language, const location& site)
         {
@@ -137,12 +137,12 @@ namespace cpp_yyjson_codegen::detail
             auto index = indexes.find({where.document, language});
             if (index == indexes.end())
             {
-                if (api && root.get("components")) root = object(*root.get("components"), root.at("components"));
+                if (api && root.get("components")) root = object(*root.get("components"), root.at("components"), shape::raw);
                 const auto key = api ? "schemas" : "$defs";
                 std::map<std::string, std::pair<std::string, value>> pointers;
                 if ((api || language != dialect::openapi30) && root.get(key))
                 {
-                    const object definitions(*root.get(key), root.at(key));
+                    const object definitions(*root.get(key), root.at(key), shape::raw);
                     for (const auto& [name, val] : definitions.members)
                         pointers.emplace(definitions.at(name).pointer, std::pair{name, val});
                 }

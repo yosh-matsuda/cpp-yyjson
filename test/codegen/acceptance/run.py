@@ -76,7 +76,9 @@ def nodes(value):
 def check_printable(case):
     """Keep a case with a pattern to the strings on which Python's re and ECMA-262 agree, as far as the oracle uses."""
     found = [node for node in nodes([case.document, case.oracle]) if isinstance(node, dict)]
-    if not any(isinstance(node.get("pattern"), str) for node in found):
+    # A key of patternProperties is a pattern too, and propertyNames holds one in its own pattern.
+    if not any(isinstance(node.get("pattern"), str) or isinstance(node.get("patternProperties"), dict)
+               for node in found):
         return
     texts = [sample_value(data) for data, *_ in case.samples] + [out for _, out, *_ in case.writes if out is not REJECT]
     texts += [node["default"] for node in found if "default" in node]

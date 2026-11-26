@@ -66,7 +66,7 @@ namespace cpp_yyjson_codegen::detail
             if (!inserted) return &item;
             if (const auto* v = root.get("definitions"))
             {
-                const object defs(*v, root.at("definitions"));
+                const object defs(*v, root.at("definitions"), shape::raw);
                 for (const auto& [name, node] : defs.members)
                 {
                     if (!node.is_object() && !node.is_bool())
@@ -77,7 +77,7 @@ namespace cpp_yyjson_codegen::detail
             // Draft-07 does not know $defs, but a pointer can select its entry. follow checks the selected entry.
             if (const auto* v = root.get("$defs"); v && v->is_object())
             {
-                const object defs(*v, root.at("$defs"));
+                const object defs(*v, root.at("$defs"), shape::raw);
                 for (const auto& [name, node] : defs.members)
                     item.definitions.emplace(defs.at(name).pointer, std::pair{name, node});
             }
@@ -92,12 +92,12 @@ namespace cpp_yyjson_codegen::detail
                 throw schema_error(schema.at("$id"), "nested draft-07 identifiers are not supported with --resource");
             if (!depth) check_defs(schema);
             const auto child = [&](value v, const location& path) {
-                if (v.is_object()) check_nested_ids(object(v, path), depth + 1);
+                if (v.is_object()) check_nested_ids(object(v, path, shape::raw), depth + 1);
             };
             for (const auto key : {"definitions", "properties", "patternProperties", "dependencies"})
                 if (const auto* v = schema.get(key); v && v->is_object())
                 {
-                    const object entries(*v, schema.at(key));
+                    const object entries(*v, schema.at(key), shape::raw);
                     for (const auto& [name, node] : entries.members) child(node, entries.at(name));
                 }
             for (const auto key : {"additionalItems", "additionalProperties", "contains", "propertyNames", "if", "then",
@@ -120,9 +120,9 @@ namespace cpp_yyjson_codegen::detail
         {
             if (const auto* defs = root.get("$defs"); defs && defs->is_object())
             {
-                const object entries(*defs, root.at("$defs"));
+                const object entries(*defs, root.at("$defs"), shape::raw);
                 for (const auto& [key, node] : entries.members)
-                    if (node.is_object()) check_nested_ids(object(node, entries.at(key)), 1);
+                    if (node.is_object()) check_nested_ids(object(node, entries.at(key), shape::raw), 1);
             }
         }
 
@@ -137,9 +137,9 @@ namespace cpp_yyjson_codegen::detail
                 check_nested_ids(root, 0);
             else if (const auto* defs = root.get("definitions"); !files.empty() && defs && defs->is_object())
             {
-                const object entries(*defs, root.at("definitions"));
+                const object entries(*defs, root.at("definitions"), shape::raw);
                 for (const auto& [key, node] : entries.members)
-                    if (node.is_object()) check_nested_ids(object(node, entries.at(key)), 1);
+                    if (node.is_object()) check_nested_ids(object(node, entries.at(key), shape::raw), 1);
             }
             if (!files.empty() && root.get("$ref")) check_defs(root);
             checked.insert(root.path.document);
@@ -210,7 +210,7 @@ namespace cpp_yyjson_codegen::detail
                 const location target{current->document, pointer};
                 if (!it->second.second.is_object() && !it->second.second.is_true())
                     throw schema_error(target, "expected a draft-07 schema object or true");
-                field = it->second.second.is_true() ? object(target) : object(it->second.second, target);
+                field = it->second.second.is_true() ? object(target) : object(it->second.second, target, shape::schema);
                 definition = pointer;
                 name = it->second.first;
             }

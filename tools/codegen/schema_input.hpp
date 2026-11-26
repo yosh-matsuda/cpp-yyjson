@@ -2,6 +2,7 @@
 
 #include <cpp_yyjson.hpp>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include "names.hpp"
 
@@ -27,6 +28,19 @@ namespace cpp_yyjson_codegen
     {
         using value = yyjson::reader::const_value_ref;
 
+        // Only a schema lowers a key pattern into a map. A table of names, such as properties, keeps its keys.
+        enum class shape
+        {
+            raw,
+            schema
+        };
+
+        struct key_rule
+        {
+            std::string text;
+            location at, keyword;
+        };
+
         struct object
         {
             location path;
@@ -36,9 +50,11 @@ namespace cpp_yyjson_codegen
             bool null_branch = false;       // the alternative of a union with null, whose enum also takes null
             // The source of each key that a copy took from another schema.
             std::map<std::string, location, std::less<>> origins;
+            // The pattern that each key of a map must match.
+            std::optional<key_rule> key_pattern;
 
             explicit object(location where) : path(std::move(where)) {}
-            object(value v, location where) : path(std::move(where))
+            object(value v, location where, shape form) : path(std::move(where))
             {
                 const auto o = v.as_object();
                 if (!o) throw schema_error(path, "expected an object");
@@ -47,6 +63,7 @@ namespace cpp_yyjson_codegen
                     std::string name{std::string_view(key)};
                     if (!members.emplace(name, val).second) throw schema_error(at(name), "duplicate key");
                 }
+                if (form == shape::schema) lower_key_pattern();
             }
 
             location at(std::string_view key) const
@@ -63,6 +80,73 @@ namespace cpp_yyjson_codegen
             {
                 for (const auto& [k, v] : members)
                     if (std::ranges::find(keys, k) == keys.end()) throw schema_error(at(k), "unsupported keyword");
+            }
+
+        private:
+            bool empty_or_absent(std::string_view key, bool array) const
+            {
+                const auto* v = get(key);
+                if (!v) return true;
+                if (array)
+                {
+                    const auto list = v->as_array();
+                    return list && list->empty();
+                }
+                const auto table = v->as_object();
+                return table && table->empty();
+            }
+
+            // A map with one key pattern becomes a map with additionalProperties and key_pattern.
+            void lower_key_pattern()
+            {
+                const auto* type = get("type");
+                if (!type || get("$ref")) return;
+                if (const auto list = type->as_array())
+                {
+                    std::vector<std::string_view> names;
+                    for (const auto& item : *list)
+                        if (const auto name = item.as_string()) names.push_back(*name);
+                    if (names.size() != list->size() || names.size() != 2 ||
+                        !((names[0] == "object" && names[1] == "null") || (names[0] == "null" && names[1] == "object")))
+                        return;
+                }
+                else if (type->as_string() != "object")
+                    return;
+                if (!empty_or_absent("properties", false) || !empty_or_absent("required", true) ||
+                    !empty_or_absent("dependentRequired", false))
+                    return;
+                const auto* extra = get("additionalProperties");
+                const auto* names = get("propertyNames");
+                if (const auto* patterns = get("patternProperties"))
+                {
+                    const auto table = patterns->as_object();
+                    if (!table || table->size() != 1 || !extra || !extra->is_false() || names) return;
+                    const auto& [key, val] = *table->begin();
+                    if (!val.is_object() && !val.is_true()) return;
+                    const std::string text{std::string_view(key)};
+                    const auto keyword = at("patternProperties");
+                    if (text.find('\0') != std::string::npos)
+                        throw schema_error(keyword, "a pattern cannot hold a NUL character");
+                    const auto source = keyword + ("/" + pointer_token(text));
+                    const auto copy = val;
+                    members.erase("patternProperties");
+                    members.erase("additionalProperties");
+                    members.emplace("additionalProperties", copy);
+                    origins.insert_or_assign("additionalProperties", source);
+                    key_pattern = key_rule{text, source, keyword};
+                    return;
+                }
+                if (!names || (extra && !extra->is_true() && !extra->is_object())) return;
+                const auto rule = names->as_object();
+                if (!rule || rule->size() != 1) return;
+                const auto& [key, val] = *rule->begin();
+                const auto text = val.as_string();
+                if (std::string_view(key) != "pattern" || !text) return;
+                const auto keyword = at("propertyNames");
+                if (text->find('\0') != std::string_view::npos)
+                    throw schema_error(keyword + "/pattern", "a pattern cannot hold a NUL character");
+                key_pattern = key_rule{std::string(*text), keyword + "/pattern", keyword};
+                members.erase("propertyNames");
             }
         };
 
@@ -109,9 +193,10 @@ namespace cpp_yyjson_codegen
         inline object schema_at(value v, const location& path, dialect language)
         {
             if (language != dialect::openapi30 && v.is_true()) return object(path);
-            object s(v, path);
+            object s(v, path, shape::schema);
             if (language == dialect::openapi30)
             {
+                if (s.key_pattern) throw schema_error(s.key_pattern->keyword, "not an OpenAPI 3.0 keyword");
                 if (const auto* ref = s.get("$ref"))
                 {
                     const auto copy = *ref;

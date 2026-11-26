@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from cases import DIALECT, DRAFT7, obj, openapi
+from cases import DIALECT, DRAFT7, obj, openapi, pattern_map
 from run import ROOT, has_diagnostic
 
 
@@ -1106,6 +1106,76 @@ class GeneratorCLI(unittest.TestCase):
                 result = self.invoke(document, *options)
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn("<stdin>#" + base + "/properties/x/additionalProperties/$ref:", result.stderr)
+
+    def test_pattern_maps(self):
+        string = {"type": "string"}
+        unsupported = "unsupported keyword"
+        keyed = {"pattern": "^k"}
+        for schema, pointer, message in [
+            ({**pattern_map(string), "patternProperties": {"^a": string, "^b": string}}, "/patternProperties",
+             unsupported),
+            ({**pattern_map(string), "additionalProperties": True}, "/patternProperties", unsupported),
+            ({k: v for k, v in pattern_map(string).items() if k != "additionalProperties"}, "/patternProperties",
+             unsupported),
+            (pattern_map(string, properties={"a": string}), "/patternProperties", unsupported),
+            (pattern_map(string, required=["a"]), "/patternProperties", unsupported),
+            (pattern_map(string, propertyNames=keyed), "/patternProperties", unsupported),
+            (pattern_map(False), "/patternProperties", unsupported),
+            (dictionary(string, propertyNames={**string, **keyed}), "/propertyNames", unsupported),
+            (dictionary(False, propertyNames=keyed), "/propertyNames", unsupported),
+            (dictionary(string, propertyNames=keyed, properties={"k": string}), "/propertyNames", unsupported),
+            (dictionary(string, propertyNames={"pattern": 1}), "/propertyNames", unsupported),
+            (pattern_map(string, "a\u0000"), "/patternProperties", "a pattern cannot hold a NUL character"),
+            (dictionary(string, propertyNames={"pattern": "a\u0000"}), "/propertyNames/pattern",
+             "a pattern cannot hold a NUL character"),
+        ]:
+            for language, document, options, base in self.languages(lambda _: {"x": schema}, lambda _: {}):
+                if language == "3.0.3" and message == unsupported:
+                    continue
+                with self.subTest(schema=schema, language=language):
+                    result = self.invoke(document, *options)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn("<stdin>#" + base + "/properties/x" + pointer + ": " + message, result.stderr)
+                    self.assertEqual(result.stdout, "")
+        # An unused definition is checked too.
+        result = self.invoke({"$schema": DIALECT, "$defs": {"D": pattern_map(string, "a\u0000")}, **obj({})})
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/$defs/D/patternProperties: a pattern cannot hold a NUL character", result.stderr)
+        # OpenAPI 3.0 has neither keyword.
+        for schema, pointer in [(pattern_map(string), "/patternProperties"),
+                                (dictionary(string, propertyNames=keyed), "/propertyNames")]:
+            with self.subTest(openapi30=pointer):
+                result = self.invoke(openapi("3.0.3", {"Root": obj({"x": schema})}), "--input=openapi")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#/components/schemas/Root/properties/x" + pointer +
+                              ": not an OpenAPI 3.0 keyword", result.stderr)
+        # The validator of the acceptance tests reads an empty key of patternProperties as no pattern.
+        for regex, text in [("^(?=a)", r'"^(\077=a)"'), ("", '""')]:
+            with self.subTest(regex=regex):
+                result = self.invoke(obj({"x": pattern_map(string, regex)}))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("::yyjson::property_names(::yyjson::pattern(" + text + "))", result.stdout)
+        # Without the key patterns, only the keys can tell these maps apart.
+        result = self.invoke({"oneOf": [pattern_map(string, "^a"), pattern_map(string, "^b")]}, "--no-pattern")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/oneOf/0/patternProperties/^a: --no-pattern removes a pattern that can tell "
+                      "alternatives 0 and 1 apart", result.stderr)
+        result = self.invoke({"$schema": DRAFT7, **pattern_map(string), "type": ["object", "null"]})
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("expected a draft-07 object schema", result.stderr)
+        # Only a schema position takes the map form. These tables keep their meaning.
+        with self.temporary_directory() as directory:
+            path = Path(directory).resolve() / "data.json"
+            path.write_text(json.dumps({"dependencies": {"type": "object", "additionalProperties": False,
+                                                         "patternProperties": {"^a": {"$id": "urn:other"}}}}))
+            result = self.invoke({"$schema": DRAFT7, **obj({})}, "--resource", "urn:fixture", path)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        union = {"oneOf": [{"$ref": "#/components/schemas/A"}],
+                 "discriminator": {"propertyName": "t", "mapping": {"type": "object", "propertyNames": keyed}}}
+        result = self.invoke(openapi("3.1.1", {"A": obj({"t": string}), "Root": union}), "--input=openapi")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/components/schemas/Root/discriminator/mapping/propertyNames: expected a string",
+                      result.stderr)
 
     def test_property_counts(self):
         string = {"type": "string"}

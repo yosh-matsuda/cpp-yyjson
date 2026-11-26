@@ -186,6 +186,7 @@ def generator_cases():
     yield from count_cases()
     yield from const_cases()
     yield from number_const_cases()
+    yield from pattern_map_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -2010,3 +2011,110 @@ def number_const_cases():
                    [({}, True), ({"lvl": None}, True), ({"lvl": 2}, True), ({"lvl": 3}, False), ({"one": 1}, True),
                     ({"one": None}, False), ({"on": True}, True), ({"on": False}, False)],
                    probe="OPENAPI_NUMBER_ENUM", writes=[("", {}), ("lvl-null", {"lvl": None}), ("one-null", REJECT)])
+
+
+def pattern_map(value, regex="^[a-z]+$", **keys):
+    return {"type": "object", "patternProperties": {regex: value}, "additionalProperties": False, **keys}
+
+
+def pattern_map_cases():
+    # run.py keeps the keys of these cases printable ASCII, because each regex here is a key pattern.
+    digit = {"type": "integer", "minimum": 0, "maximum": 9}
+    string = {"type": "string"}
+    keyed = lambda value=None: dictionary(value, propertyNames={"pattern": "^k"})
+    schema = {"$defs": {"Named": pattern_map(string)}, **obj({
+        "counts": pattern_map(digit),
+        "maybe": {**pattern_map(string), "type": ["object", "null"]},
+        "either": {"oneOf": [pattern_map(string), {"type": "null"}]},
+        "named": {"$ref": "#/$defs/Named"},
+        "any": pattern_map(True),
+        "keys": keyed(),
+        "typed": keyed(digit),
+        "sized": pattern_map(digit, minProperties=1, maxProperties=2),
+        "fallback": pattern_map(digit, default={}),
+        "slash": pattern_map(digit, "^[a/~]+$")}, "counts")}
+    ok = {"counts": {}}
+    yield schema_case("pattern-maps", schema,
+                      [({}, False), (ok, True), ({"counts": {"a": 1, "bc": 9}}, True), ({"counts": {"A": 1}}, False),
+                       ({"counts": {"a1": 1}}, False), ({"counts": {"": 1}}, False), ({"counts": {"a": 10}}, False),
+                       ({"counts": {"a": "1"}}, False), ({"counts": None}, False), ({"counts": []}, False),
+                       ({**ok, "maybe": None}, True), ({**ok, "maybe": {"x": "s"}}, True),
+                       ({**ok, "maybe": {"X": "s"}}, False), ({**ok, "maybe": {"x": 1}}, False),
+                       ({**ok, "either": None}, True), ({**ok, "either": {"x": "s"}}, True),
+                       ({**ok, "either": {"X": "s"}}, False), ({**ok, "named": {"x": "s"}}, True),
+                       ({**ok, "named": {"1": "s"}}, False), ({**ok, "named": None}, False),
+                       ({**ok, "any": {"a": [1, None]}}, True), ({**ok, "any": {"A": 1}}, False),
+                       ({**ok, "keys": {"k1": [1]}}, True), ({**ok, "keys": {"x": 1}}, False),
+                       ({**ok, "typed": {"ka": 3}}, True), ({**ok, "typed": {"ka": 10}}, False),
+                       ({**ok, "typed": {"a": 3}}, False), ({**ok, "sized": {}}, False),
+                       ({**ok, "sized": {"a": 1}}, True), ({**ok, "sized": {"a": 1, "b": 2, "c": 3}}, False),
+                       ({**ok, "sized": {"a": 1, "B": 2}}, False), ({**ok, "fallback": {"a": 1}}, True),
+                       ({**ok, "fallback": {"A": 1}}, False), ({**ok, "slash": {"a/~": 1}}, True),
+                       ({**ok, "slash": {"b": 1}}, False)],
+                      probe="PATTERN_MAPS", preserve=True,
+                      writes=[("", ok), ("a", {"counts": {"a": 1}}), ("key-bad", REJECT), ("ten", REJECT),
+                              ("maybe-null", {**ok, "maybe": None}), ("maybe-bad", REJECT),
+                              ("either-bad", REJECT), ("named-bad", REJECT), ("keys-bad", REJECT),
+                              ("typed", {**ok, "typed": {"ka": 3}}), ("sized-big", REJECT),
+                              ("slash", {**ok, "slash": {"a/~": 1}})])
+
+    yield schema_case("pattern-map-root", pattern_map(digit),
+                      [({}, True), ({"a": 9}, True), ({"A": 1}, False), ({"a": 10}, False), (None, False),
+                       ([], False)],
+                      probe="PATTERN_MAP_ROOT", preserve=True,
+                      writes=[("", {}), ("a", {"a": 1}), ("key-bad", REJECT)])
+
+    # Only the key patterns tell the two maps apart, and {} matches both.
+    yield schema_case("pattern-map-oneof", {"oneOf": [pattern_map(digit, "^a"), pattern_map(string, "^b")]},
+                      [({"a1": 1}, True), ({"b": "s"}, True), ({"ab": 1}, True), ({}, False), ({"c": 1}, False),
+                       ({"a": "s"}, False), ({"a": 1, "b": "s"}, False)],
+                      probe="PATTERN_MAP_ONEOF",
+                      writes=[("a", {"a": 1}), ("b", {"b": "s"}), ("empty", REJECT), ("a-bad", REJECT)])
+
+    # The map reads x as std::int64_t, and the object keeps it in a double, so a large x matches only the object.
+    schema = {"oneOf": [pattern_map({"type": "integer"}, "^x$"), obj({"x": {"type": "number"}}, "x")]}
+    read, write = (("/oneOf", category, op) for category, op in (("accepts-invalid", "read"),
+                                                                 ("output-unchecked", "write")))
+    yield schema_case("pattern-map-oneof-int64", schema,
+                      [({"x": 1}, False), ({"x": 1.5}, True), ({}, True), ({"y": 1}, False),
+                       ({"x": 2**63}, False, read)],
+                      probe="PATTERN_MAP_INT64",
+                      writes=[("empty", {}), ("whole", REJECT), ("half", {"x": 1.5}), ("big", {"x": 1e19}, write)])
+
+    schema = {"$schema": DRAFT7, "definitions": {"Names": pattern_map(string)}, **obj({
+        "counts": pattern_map(digit), "names": {"$ref": "#/definitions/Names"},
+        "maybe": {**pattern_map(string), "type": ["object", "null"]}, "typed": keyed(digit)})}
+    yield Case("draft7-pattern-maps", schema, schema,
+               [({}, True), ({"counts": {"a": 1}}, True), ({"counts": {"A": 1}}, False),
+                ({"counts": {"a": 10}}, False), ({"names": {"x": "s"}}, True), ({"names": {"X": "s"}}, False),
+                ({"maybe": None}, True), ({"maybe": {"x": "s"}}, True), ({"maybe": {"X": "s"}}, False),
+                ({"typed": {"k": 1}}, True), ({"typed": {"x": 1}}, False)],
+               probe="DRAFT7_PATTERN_MAPS", preserve=True,
+               writes=[("", {}), ("counts", {"counts": {"a": 1}}), ("key-bad", REJECT), ("names-bad", REJECT),
+                       ("maybe-null", {"maybe": None})])
+    schema = {"$schema": DRAFT7, **pattern_map(digit)}
+    yield Case("draft7-pattern-map-root", schema, schema,
+               [({}, True), ({"a": 1}, True), ({"A": 1}, False), ({"a": 10}, False), (None, False)],
+               probe="DRAFT7_PATTERN_MAP_ROOT", preserve=True, writes=[("", {}), ("a", {"a": 1}), ("key-bad", REJECT)])
+
+    counts = pattern_map(digit)
+    source = obj({"c": {"$ref": "#/components/schemas/Counts"}, "k": keyed(string)}, "c")
+    oracle = obj({"c": counts, "k": keyed(string)}, "c")
+    yield Case("openapi31-pattern-maps", openapi("3.1.1", {"Counts": counts, "Root": source}), oracle,
+               [({}, False), ({"c": {}}, True), ({"c": {"a": 1}}, True), ({"c": {"A": 1}}, False),
+                ({"c": {}, "k": {"k": "s"}}, True), ({"c": {}, "k": {"x": "s"}}, False)],
+               probe="OPENAPI_PATTERN_MAPS", preserve=True,
+               writes=[("", {"c": {}}), ("c", {"c": {"a": 1}}), ("c-bad", REJECT), ("k-bad", REJECT)])
+
+    # Without the patterns, a map takes every key, and its values keep their constraints.
+    key = "^[a/~]+$"
+    at = "/properties/counts/patternProperties/" + key.replace("~", "~0").replace("/", "~1")
+    keys = "/properties/keys/propertyNames/pattern"
+    schema = obj({"counts": pattern_map(digit, key), "keys": keyed(digit)})
+    yield schema_case("pattern-map-dropped", schema,
+                      [({}, True), ({"counts": {"a/": 1}}, True), ({"counts": {"b": 1}}, False, (at, "accepts-invalid", "read")),
+                       ({"counts": {"b": 10}}, False), ({"keys": {"k": 1}}, True),
+                       ({"keys": {"x": 1}}, False, (keys, "accepts-invalid", "read")), ({"keys": {"x": 10}}, False)],
+                      probe="PATTERN_MAP_DROPPED", no_pattern=True,
+                      writes=[("", {}), ("counts", {"counts": {"b": 1}}, (at, "output-unchecked", "write")),
+                              ("ten", REJECT), ("keys", {"keys": {"x": 1}}, (keys, "output-unchecked", "write"))])

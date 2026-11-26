@@ -226,6 +226,38 @@ def kept_examples(schema, at, warnings, operation):
         schema["examples"] = json_numbers(schema["examples"])
 
 
+def key_pattern_map(s):
+    """Return (the map form, the path of its value schema, the path of its key pattern), or None.
+
+    A map takes one key pattern: either one entry of patternProperties beside additionalProperties false, or a
+    propertyNames that holds only a pattern. The map form states the pattern in propertyNames.
+    """
+    if not isinstance(s, dict) or "$ref" in s:
+        return None
+    if s.get("type") not in ("object", ["object", "null"], ["null", "object"]):
+        return None
+    if s.get("properties", {}) != {} or s.get("required", []) != [] or s.get("dependentRequired", {}) != {}:
+        return None
+    if "patternProperties" in s:
+        patterns = s["patternProperties"]
+        if (not isinstance(patterns, dict) or len(patterns) != 1 or s.get("additionalProperties") is not False
+                or "propertyNames" in s):
+            return None
+        (key, value), = patterns.items()
+        if not isinstance(value, dict) and value is not True:
+            return None
+        out = {k: v for k, v in s.items() if k != "patternProperties"}
+        out["additionalProperties"], out["propertyNames"] = value, {"pattern": key}
+        at = "/patternProperties/" + token(key)
+        return out, at, at
+    names = s.get("propertyNames")
+    extra = s.get("additionalProperties", True)
+    if (not isinstance(names, dict) or list(names) != ["pattern"] or not isinstance(names["pattern"], str)
+            or not (extra is True or isinstance(extra, dict))):
+        return None
+    return dict(s), "/additionalProperties", "/propertyNames/pattern"
+
+
 def kinds_of(s):
     kinds = s.get("type")
     return set(kinds) if isinstance(kinds, list) else {kinds} - {None}
@@ -244,7 +276,9 @@ class UnionOverlap:
 
     def schema(self, node):
         node, _, annotations, _ = resolve(node, self.root, "", self.resources)
-        return node, {**node, **annotations}
+        merged = {**node, **annotations}
+        found = key_pattern_map(merged)
+        return node, found[0] if found else merged
 
     def reaches(self, node, test, seen):
         target, s = self.schema(node)
@@ -407,6 +441,8 @@ def without_patterns(schema):
     """Remove the pattern of each subschema. A property named "pattern" stays."""
     if not isinstance(schema, dict):
         return schema
+    if found := key_pattern_map(schema):
+        schema = {key: value for key, value in found[0].items() if key != "propertyNames"}
     out = {key: value for key, value in schema.items() if key != "pattern" or not isinstance(value, str)}
     for key in ("items", "additionalProperties"):
         if key in out:
@@ -479,7 +515,7 @@ def compare_schema(case, generated, model, operation, validator):
         kinds = target.get("type") if isinstance(target.get("type"), list) else [target.get("type")]
         dictionary = ("object" in kinds
                       and not any(target.get(key) for key in ("properties", "required", "dependentRequired"))
-                      and target.get("additionalProperties") is not False)
+                      and (target.get("additionalProperties") is not False or key_pattern_map(target) is not None))
         draft7 = source.get("$schema") in (DRAFT7, DRAFT7 + "#")
         # The oracle of an OpenAPI case holds a component inline, and the document gives its $ref.
         component = bool(root_path) and resolve_openapi_path(case.document, x_path) != x_path
@@ -577,6 +613,12 @@ def compare_schema(case, generated, model, operation, validator):
             raise ValueError(f"{path}: expected a schema object")
         a = {**left, **left_annotations}
         b = {**right, **right_annotations}
+        value_path = path + "/additionalProperties"
+        if found := key_pattern_map(a):
+            a, value_path, key_path = found[0], path + found[1], path + found[2]
+            if case.no_pattern:
+                warnings.update({(key_path, "accepts-invalid", "read"), (key_path, "output-unchecked", "write")})
+                a.pop("propertyNames")
         if inline and union:
             b.pop("$comment", None)
         if "anyOf" in a and "type" not in a and "anyOf" not in b and isinstance(b.get("type"), list):
@@ -594,7 +636,7 @@ def compare_schema(case, generated, model, operation, validator):
         # A map of yyjson::value has the value schema {}, so it keeps no annotation of the source value schema.
         extra = a.get("additionalProperties")
         if isinstance(extra, dict) and extra and b.get("additionalProperties", True) in ({}, True):
-            visit(extra, {}, path + "/additionalProperties", True, context, True)
+            visit(extra, {}, value_path, True, context, True)
             a.pop("additionalProperties")
             b.pop("additionalProperties", None)
         stated = ["additionalProperties" in node for node in (a, b)]
@@ -681,7 +723,7 @@ def compare_schema(case, generated, model, operation, validator):
             if not isinstance(values, dict) or not isinstance(other, dict):
                 errors.append(path + "/additionalProperties: expected a value schema on both sides")
             else:
-                visit(values, other, path + "/additionalProperties", True, context, True)
+                visit(values, other, value_path, True, context, True)
         for keyword in ("anyOf", "oneOf"):
             if keyword not in a and keyword not in b:
                 continue

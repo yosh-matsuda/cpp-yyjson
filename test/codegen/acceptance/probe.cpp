@@ -1258,6 +1258,61 @@ int main(int argc, char** argv)
                 loose.n = yyjson::read("9223372036854775808");
             else
                 return 1;
+#elif defined(PATTERN_MAPS)
+            using counts_t = ACCEPTANCE_MAP<std::string, std::int64_t>;
+            using names_t = ACCEPTANCE_MAP<std::string, std::string>;
+            using values_t = ACCEPTANCE_MAP<std::string, yyjson::value>;
+            static_assert(std::is_same_v<decltype(T::counts), counts_t>);
+            // The read model gives the field its default, and the write model keeps it optional.
+            static_assert(held<true, decltype(T::fallback), counts_t> || held<false, decltype(T::fallback), counts_t>);
+            static_assert(std::is_same_v<member_t<decltype(T::maybe)>, yyjson::nullable<names_t> >);
+            static_assert(std::is_same_v<member_t<decltype(T::either)>, yyjson::nullable<names_t> >);
+            static_assert(std::is_same_v<decltype(acceptance::Named::value), names_t>);
+            static_assert(std::is_same_v<member_t<decltype(T::any)>, values_t>);
+            static_assert(std::is_same_v<member_t<decltype(T::keys)>, values_t>);
+            static_assert(std::is_same_v<member_t<decltype(T::typed)>, counts_t>);
+            if (arg == "a") value.counts["a"] = 1;
+            if (arg == "key-bad") value.counts["A"] = 1;
+            if (arg == "ten") value.counts["a"] = 10;
+            if (arg == "maybe-null") value.maybe.emplace();
+            if (arg == "maybe-bad") value.maybe.emplace(names_t{{"X", "s"}});
+            if (arg == "either-bad") value.either.emplace(names_t{{"X", "s"}});
+            if (arg == "named-bad") value.named.emplace().value["1"] = "s";
+            if (arg == "keys-bad") value.keys.emplace().emplace("x", 1);
+            if (arg == "typed") value.typed.emplace()["ka"] = 3;
+            if (arg == "sized-big") value.sized = counts_t{{"a", 1}, {"b", 2}, {"c", 3}};
+            if (arg == "slash") value.slash.emplace()["a/~"] = 1;
+#elif defined(PATTERN_MAP_ROOT) || defined(DRAFT7_PATTERN_MAP_ROOT)
+            static_assert(std::is_same_v<decltype(T::value), ACCEPTANCE_MAP<std::string, std::int64_t> >);
+            if (arg == "a") value.value["a"] = 1;
+            if (arg == "key-bad") value.value["A"] = 1;
+#elif defined(PATTERN_MAP_ONEOF)
+            if (arg == "a") value.emplace<0>().value["a"] = 1;
+            if (arg == "b") value.emplace<1>().value["b"] = "s";
+            if (arg == "empty") value.emplace<1>();
+            if (arg == "a-bad") value.emplace<0>().value["b"] = 1;
+#elif defined(PATTERN_MAP_INT64)
+            static_assert(std::is_same_v<decltype(std::variant_alternative_t<0, T>::value),
+                                         ACCEPTANCE_MAP<std::string, std::int64_t> >);
+            if (arg == "whole") value.emplace<1>().x = 1;
+            if (arg == "half") value.emplace<1>().x = 1.5;
+            if (arg == "big") value.emplace<1>().x = 1e19;
+#elif defined(DRAFT7_PATTERN_MAPS)
+            static_assert(std::is_same_v<member_t<decltype(T::names)>, ACCEPTANCE_MAP<std::string, std::string> >);
+            if (arg == "counts") value.counts.emplace()["a"] = 1;
+            if (arg == "key-bad") value.counts.emplace()["A"] = 1;
+            if (arg == "names-bad") value.names.emplace()["X"] = "s";
+            if (arg == "maybe-null") value.maybe.emplace();
+#elif defined(OPENAPI_PATTERN_MAPS)
+            static_assert(
+                std::is_same_v<decltype(acceptance::Counts::value), ACCEPTANCE_MAP<std::string, std::int64_t> >);
+            if (arg == "c") value.c.value["a"] = 1;
+            if (arg == "c-bad") value.c.value["A"] = 1;
+            if (arg == "k-bad") value.k.emplace()["x"] = "s";
+#elif defined(PATTERN_MAP_DROPPED)
+            if (arg == "counts") value.counts.emplace()["b"] = 1;
+            if (arg == "ten") value.counts.emplace()["a/"] = 10;
+            if (arg == "keys") value.keys.emplace()["x"] = 1;
 #elif defined(COMMENTS) || defined(EXAMPLES) || defined(ANY) || defined(ANY_DRAFT7) || defined(ANY_OPENAPI30) || \
     defined(ANY_OPENAPI31)
             if (arg.starts_with('{'))
