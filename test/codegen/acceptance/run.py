@@ -404,7 +404,8 @@ def run_case(args, case, model, directory):
     if not legacy:
         errors.extend(diagnostic_errors(stderr, document, warnings))
         categories = {w[1] for w in warnings}
-        unrelated = {"rejects-valid", "accepts-invalid", "schema-quality", "metadata-loss", "output-unchecked"} - categories
+        unrelated = {"rejects-valid", "accepts-invalid", "schema-quality", "metadata-loss", "output-unchecked",
+                     "unknown-keyword"} - categories
         for category in sorted(categories | set(sorted(unrelated)[:1])):
             promoted = command([*cli, "--warnings-as-errors=" + category], directory)
             stderr = diagnostics(promoted)

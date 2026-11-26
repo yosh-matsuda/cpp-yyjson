@@ -90,7 +90,7 @@ int main(int argc, char** argv)
                 const auto sep = list.find(',');
                 const auto name = list.substr(0, sep);
                 if (name != "metadata-loss" && name != "schema-quality" && name != "accepts-invalid" &&
-                    name != "rejects-valid" && name != "output-unchecked")
+                    name != "rejects-valid" && name != "output-unchecked" && name != "unknown-keyword")
                     return fail("unknown warning class: " + std::string(name));
                 promoted.insert(name);
                 if (sep == list.npos) break;

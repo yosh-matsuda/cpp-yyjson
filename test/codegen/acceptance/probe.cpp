@@ -1334,7 +1334,7 @@ int main(int argc, char** argv)
             if (arg == "ten") value.counts.emplace()["a/"] = 10;
             if (arg == "keys") value.keys.emplace()["x"] = 1;
 #elif defined(COMMENTS) || defined(EXAMPLES) || defined(ANY) || defined(ANY_DRAFT7) || defined(ANY_OPENAPI30) || \
-    defined(ANY_OPENAPI31) || defined(REF_SIBLINGS) || defined(ROOT_ID)
+    defined(ANY_OPENAPI31) || defined(REF_SIBLINGS) || defined(ROOT_ID) || defined(UNKNOWN_KEYWORD)
             if (arg.starts_with('{'))
             {
                 try

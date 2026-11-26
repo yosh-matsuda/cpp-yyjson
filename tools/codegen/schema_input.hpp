@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include "names.hpp"
 
@@ -28,6 +29,45 @@ namespace cpp_yyjson_codegen
     namespace detail
     {
         using value = yyjson::reader::const_value_ref;
+
+        // Each keyword of a standard dialect: JSON Schema from draft 3 to 2020-12 without hyper-schema, and OpenAPI.
+        inline bool known_keyword(std::string_view name)
+        {
+            static const std::set<std::string_view, std::less<>> names{
+                "$schema", "$id", "id", "$ref", "$comment", "$defs", "definitions", "$anchor", "$dynamicRef",
+                "$dynamicAnchor", "$recursiveRef", "$recursiveAnchor", "$vocabulary", "title", "description",
+                "default", "examples", "readOnly", "writeOnly", "deprecated", "type", "enum", "const", "multipleOf",
+                "maximum", "exclusiveMaximum", "minimum", "exclusiveMinimum", "maxLength", "minLength", "pattern",
+                "items", "additionalItems", "prefixItems", "contains", "maxContains", "minContains", "maxItems",
+                "minItems", "uniqueItems", "unevaluatedItems", "properties", "patternProperties",
+                "additionalProperties", "propertyNames", "required", "dependentRequired", "dependentSchemas",
+                "dependencies", "maxProperties", "minProperties", "unevaluatedProperties", "allOf", "anyOf", "oneOf",
+                "not", "if", "then", "else", "format", "contentMediaType", "contentEncoding", "contentSchema",
+                "extends", "disallow", "divisibleBy", "nullable", "discriminator", "xml", "externalDocs", "example"};
+            return names.contains(name);
+        }
+
+        // The sites of the unknown keywords that the schemas of one run ignore. Null outside a run.
+        inline thread_local std::set<location>* ignored_keywords = nullptr;
+
+        class ignored_keyword_scope
+        {
+            std::set<location>* previous;
+
+        public:
+            explicit ignored_keyword_scope(std::set<location>& sink) : previous(ignored_keywords)
+            {
+                ignored_keywords = &sink;
+            }
+            ~ignored_keyword_scope() { ignored_keywords = previous; }
+            ignored_keyword_scope(const ignored_keyword_scope&) = delete;
+            ignored_keyword_scope& operator=(const ignored_keyword_scope&) = delete;
+        };
+
+        inline void ignore_keyword(const location& site)
+        {
+            if (ignored_keywords) ignored_keywords->insert(site);
+        }
 
         // Only a schema lowers a key pattern into a map. A table of names, such as properties, keeps its keys.
         enum class shape
@@ -64,6 +104,8 @@ namespace cpp_yyjson_codegen
             std::optional<const_union> constants;
             // The document that holds the members that lower_const_union makes.
             std::shared_ptr<const yyjson::reader::value> made;
+            // The unknown keywords that the schema ignores.
+            std::vector<std::string> ignored;
 
             explicit object(location where) : path(std::move(where)) {}
             object(value v, location where, shape form) : path(std::move(where))
@@ -77,6 +119,17 @@ namespace cpp_yyjson_codegen
                 }
                 if (form == shape::schema)
                 {
+                    for (auto it = members.begin(); it != members.end();)
+                    {
+                        if (known_keyword(it->first))
+                        {
+                            ++it;
+                            continue;
+                        }
+                        ignore_keyword(at(it->first));
+                        ignored.push_back(it->first);
+                        it = members.erase(it);
+                    }
                     lower_key_pattern();
                     lower_const_union();
                 }
@@ -154,13 +207,28 @@ namespace cpp_yyjson_codegen
                 }
                 if (!names || (extra && !extra->is_true() && !extra->is_object())) return;
                 const auto rule = names->as_object();
-                if (!rule || rule->size() != 1) return;
-                const auto& [key, val] = *rule->begin();
-                const auto text = val.as_string();
-                if (std::string_view(key) != "pattern" || !text) return;
+                if (!rule) return;
                 const auto keyword = at("propertyNames");
+                std::set<std::string_view> keys;
+                std::vector<std::string_view> unknown;
+                std::optional<value> pattern;
+                for (const auto& [key, val] : *rule)
+                {
+                    const std::string_view name(key);
+                    if (!keys.insert(name).second)
+                        throw schema_error(keyword + ("/" + pointer_token(name)), "duplicate key");
+                    if (name == "pattern")
+                        pattern.emplace(val);
+                    else if (known_keyword(name))
+                        return;
+                    else
+                        unknown.push_back(name);
+                }
+                const auto text = pattern ? pattern->as_string() : std::nullopt;
+                if (!text) return;
                 if (text->find('\0') != std::string_view::npos)
                     throw schema_error(keyword + "/pattern", "a pattern cannot hold a NUL character");
+                for (const auto name : unknown) ignore_keyword(keyword + ("/" + pointer_token(name)));
                 key_pattern = key_rule{std::string(*text), keyword + "/pattern", keyword};
                 members.erase("propertyNames");
             }
@@ -184,7 +252,7 @@ namespace cpp_yyjson_codegen
                                           : name == "examples" ? val.is_array()
                                           : name == "title" || name == "description" || name == "$comment"
                                               ? val.is_string()
-                                              : false;
+                                              : !known_keyword(name);
                         if (!fits) return std::nullopt;
                     }
                     if (!text) return std::nullopt;
@@ -217,7 +285,9 @@ namespace cpp_yyjson_codegen
                 {
                     const auto item = record.keyword + ("/" + std::to_string(i));
                     for (const auto& [key, val] : *(*list)[i].as_object())
-                        if (const std::string_view k(key); k != "const" && k != "type")
+                        if (const std::string_view k(key); !known_keyword(k))
+                            ignore_keyword(item + ("/" + pointer_token(k)));
+                        else if (k != "const" && k != "type")
                             record.annotations.push_back(item + ("/" + pointer_token(k)));
                     const auto c = *(*texts)[i].as_string();
                     if (!record.error && c.find('\0') != std::string_view::npos)
@@ -306,6 +376,8 @@ namespace cpp_yyjson_codegen
                     s.members.emplace("$ref", copy);
                     return s;
                 }
+                for (const auto& name : s.ignored)
+                    if (!name.starts_with("x-")) throw schema_error(s.at(name), "unsupported keyword");
                 if (const auto* type = s.get("type"); type && (!type->is_string() || type->as_string() == "null"))
                     throw schema_error(s.at("type"), "expected an OpenAPI 3.0 type name");
                 if (const auto* n = s.get("nullable"))

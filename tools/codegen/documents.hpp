@@ -125,6 +125,32 @@ namespace cpp_yyjson_codegen::detail
 
         object external_root(const std::string& name) const { return object(external.at(name), {name, ""}, shape::raw); }
 
+        // A required vocabulary that the standard does not define can give a keyword a meaning that the
+        // generator does not know. The assertion of format needs a check that the generator omits.
+        static void check_vocabulary(const object& root)
+        {
+            static const std::set<std::string_view> standard{
+                "https://json-schema.org/draft/2020-12/vocab/core",
+                "https://json-schema.org/draft/2020-12/vocab/applicator",
+                "https://json-schema.org/draft/2020-12/vocab/unevaluated",
+                "https://json-schema.org/draft/2020-12/vocab/validation",
+                "https://json-schema.org/draft/2020-12/vocab/meta-data",
+                "https://json-schema.org/draft/2020-12/vocab/format-annotation",
+                "https://json-schema.org/draft/2020-12/vocab/content",
+                "https://json-schema.org/draft/2019-09/vocab/core",
+                "https://json-schema.org/draft/2019-09/vocab/applicator",
+                "https://json-schema.org/draft/2019-09/vocab/validation",
+                "https://json-schema.org/draft/2019-09/vocab/meta-data",
+                "https://json-schema.org/draft/2019-09/vocab/content"};
+            const object vocabularies(*root.get("$vocabulary"), root.at("$vocabulary"), shape::raw);
+            for (const auto& [uri, required] : vocabularies.members)
+            {
+                if (!required.is_bool()) throw schema_error(vocabularies.at(uri), "expected a boolean");
+                if (required.is_true() && !standard.contains(uri))
+                    throw schema_error(vocabularies.at(uri), "unsupported required vocabulary");
+            }
+        }
+
         std::pair<object, std::string> select(const location& where, dialect language, const location& site)
         {
             auto root = external_root(where.document);
@@ -141,6 +167,7 @@ namespace cpp_yyjson_codegen::detail
                     throw schema_error(root.at("$schema"), "unsupported schema dialect");
                 check_dialect(root, "$schema");
             }
+            if (!api && language != dialect::openapi30 && root.get("$vocabulary")) check_vocabulary(root);
             if (where.pointer.empty() && !api)
             {
                 auto s = schema_at(external.at(where.document), where, language);

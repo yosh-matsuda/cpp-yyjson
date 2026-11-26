@@ -2673,9 +2673,6 @@ namespace cpp_yyjson_codegen
 
             void json_schema(object root)
             {
-                if (root.get("openapi") && root.get("info") &&
-                    (root.get("paths") || root.get("components") || root.get("webhooks")))
-                    throw schema_error(root.path, "OpenAPI documents require --input=openapi");
                 bool draft7 = false;
                 if (const auto* d = root.get("$schema"))
                 {
@@ -2880,10 +2877,19 @@ namespace cpp_yyjson_codegen
                         global = false;
                     }
                 }
+                std::set<location> ignored;
+                const ignored_keyword_scope scope(ignored);
                 if (opts.openapi)
                     openapi(object(schema, sources.entry(), shape::raw));
                 else
+                {
+                    // The envelope names are not schema keywords, so a schema object drops them.
+                    const object raw(schema, sources.entry(), shape::raw);
+                    if (raw.get("openapi") && raw.get("info") &&
+                        (raw.get("paths") || raw.get("components") || raw.get("webhooks")))
+                        throw schema_error(raw.path, "OpenAPI documents require --input=openapi");
                     json_schema(object(schema, sources.entry(), shape::schema));
+                }
                 std::string header = "#pragma once\n#include <cstdint>\n";
                 if (uses_bool_flat_map) header += "#include <deque>\n#include <functional>\n";
                 if (opts.map == map_container::map) header += "#include <map>\n";
@@ -2904,6 +2910,9 @@ namespace cpp_yyjson_codegen
                 for (const auto& [path, t] : targets)
                     if (t.state == target::fresh) check_unused_schema(t.schema, 0);
                 check_unions();
+                for (const auto& site : ignored)
+                    warn(site, "unknown-keyword", "schema",
+                         "no dialect defines this keyword, so the generator ignores it");
                 return {header + specializations, std::move(warnings)};
             }
         };

@@ -190,6 +190,7 @@ def generator_cases():
     yield from ref_sibling_cases()
     yield from root_id_cases()
     yield from const_union_cases()
+    yield from unknown_keyword_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -2257,3 +2258,89 @@ def const_union_cases():
                probe="OPENAPI_CONST_UNION", preserve=True,
                warnings=lost_metadata("/components/schemas/Level/anyOf/0/title"),
                writes=[("", REJECT), ("level", {"level": "hi"}), ("level-bad", REJECT)])
+
+
+def unknown_keyword_cases():
+    # The generator ignores a keyword that no dialect defines. Each oracle is the document without it.
+    unknown = lambda *paths: tuple((path, "unknown-keyword", "schema") for path in paths)
+    hidden = {"$ref": "#/$defs/Missing", "$id": "urn:example:hidden", "$anchor": "a"}
+    small = {"type": "integer", "maximum": 9}
+    code = {"type": "string", "maxLength": 3}
+    key = "^[a-z]+$"
+    properties = {
+        "n": {**small, "abcIsInteger": True},
+        "tags": {"type": "array", "items": {**code, "x-intellij-html-description": "<b>tag</b>"}},
+        "counts": dictionary({"type": "integer", "minimum": 0, "x-tombi-key-order": "ascending"}),
+        "pick": {"oneOf": [{"type": "integer", "x-a": 1}, {"type": "string", "x-b": hidden}]},
+        "box": {"$ref": "#/$defs/Box", "markdownDescription": "box site"},
+        "x-name": {"type": "string", "markdownDescription": "a property name stays"},
+        "markdownDescription": {"type": "boolean"},
+        "any": {"markdownDescription": "only an unknown keyword"},
+        "keys": {"type": "object", "propertyNames": {"pattern": "^k", "x-q": 1}, "additionalProperties": code},
+        "codes": {"type": "object", "patternProperties": {key: {**small, "x-p": 1}}, "additionalProperties": False},
+        "level": {"oneOf": [{"const": "lo", "title": "Low", "x-c": 1}, {"const": "hi"}]},
+        "odd": {"type": "string", "a/b~c": [1, {"$ref": 7}]},
+        "inner": {**obj({"k": code}), "allowComments": True}}
+    oracle = {
+        "n": small, "tags": {"type": "array", "items": code}, "counts": dictionary({"type": "integer", "minimum": 0}),
+        "pick": {"oneOf": [{"type": "integer"}, {"type": "string"}]}, "box": {"$ref": "#/$defs/Box"},
+        "x-name": {"type": "string"}, "markdownDescription": {"type": "boolean"}, "any": {},
+        "keys": {"type": "object", "propertyNames": {"pattern": "^k"}, "additionalProperties": code},
+        "codes": {"type": "object", "patternProperties": {key: small}, "additionalProperties": False},
+        "level": {"type": "string", "enum": ["lo", "hi"]}, "odd": {"type": "string"}, "inner": obj({"k": code})}
+    box = obj({"v": {"type": "integer"}})
+    document = {"$schema": DIALECT, "markdownDescription": "root", "x-defs": {"A": hidden}, **obj(properties),
+                "$defs": {"Box": {**box, "x-taplo": {"links": hidden}, "defaultSnippets": [{"body": {}}]},
+                          "Unused": {"type": "string", "x-u": 1}}}
+    full = {"n": 9, "tags": ["abc"], "counts": {"a": 0}, "pick": "s", "box": {"v": 1}, "x-name": "s",
+            "markdownDescription": True, "any": [1, {"a": None}], "keys": {"ka": "s"}, "codes": {"ab": 1},
+            "level": "hi", "odd": "s", "inner": {"k": "s"}}
+    yield Case("unknown-keyword", document,
+               {"$schema": DIALECT, **obj(oracle), "$defs": {"Box": box, "Unused": {"type": "string"}}},
+               [({}, True), (full, True), ({"n": 10}, False), ({"tags": ["abcd"]}, False), ({"counts": {"a": -1}}, False),
+                ({"pick": 1.5}, False), ({"box": {"v": "x"}}, False), ({"x-name": 1}, False),
+                ({"markdownDescription": "s"}, False), ({"keys": {"j": "s"}}, False), ({"codes": {"A": 1}}, False),
+                ({"codes": {"ab": 10}}, False), ({"level": "mid"}, False), ({"odd": 1}, False),
+                ({"inner": {"k": 1}}, False), ({"zz": 1}, False)],
+               probe="UNKNOWN_KEYWORD", preserve=True,
+               writes=[("{}", {}), (json.dumps(full), full), ("n-high", REJECT)],
+               warnings=lost_metadata("/properties/level/oneOf/0/title") + unknown(
+                   "/markdownDescription", "/x-defs", "/properties/n/abcIsInteger",
+                   "/properties/tags/items/x-intellij-html-description",
+                   "/properties/counts/additionalProperties/x-tombi-key-order", "/properties/pick/oneOf/0/x-a",
+                   "/properties/pick/oneOf/1/x-b", "/properties/box/markdownDescription",
+                   "/properties/x-name/markdownDescription", "/properties/any/markdownDescription",
+                   "/properties/keys/propertyNames/x-q", "/properties/codes/patternProperties/" + key + "/x-p",
+                   "/properties/level/oneOf/0/x-c", "/properties/odd/a~1b~0c", "/properties/inner/allowComments",
+                   "/$defs/Box/x-taplo", "/$defs/Box/defaultSnippets", "/$defs/Unused/x-u"))
+
+    # Draft-07 copies a definition into each use, and reports its unknown keyword once. It skips an unused one.
+    ref = {"$ref": "#/definitions/Code"}
+    properties = {"a": ref, "b": {**ref, "x-site": 1}, "list": {"type": "array", "items": ref},
+                  "o": {**obj({"k": {"type": "integer", "x-k": 1}}), "x-o": 1}}
+    oracle = {"a": ref, "b": ref, "list": {"type": "array", "items": ref}, "o": obj({"k": {"type": "integer"}})}
+    full = {"a": "ab", "b": "cd", "list": ["x"], "o": {"k": 1}}
+    yield Case("draft7-unknown-keyword",
+               {"$schema": DRAFT7, "x-root": hidden, **obj(properties),
+                "definitions": {"Code": {"type": "string", "maxLength": 2, "x-c": 1}, "Unused": {"x-u": 1}}},
+               {"$schema": DRAFT7, **obj(oracle), "definitions": {"Code": {"type": "string", "maxLength": 2}}},
+               [({}, True), (full, True), ({"a": "abc"}, False), ({"b": "abc"}, False), ({"list": ["abc"]}, False),
+                ({"o": {"k": "s"}}, False)],
+               probe="UNKNOWN_KEYWORD", preserve=True, writes=[("{}", {}), (json.dumps(full), full)],
+               warnings=unknown("/x-root", "/definitions/Code/x-c", "/properties/b/x-site", "/properties/o/x-o",
+                                "/properties/o/properties/k/x-k"))
+
+    # OpenAPI 3.0 ignores only an x- name. OpenAPI 3.1 ignores each name that no dialect defines.
+    component = {"$ref": "#/components/schemas/Code"}
+    for version, name in (("3.0.3", "x-note"), ("3.1.1", "markdownDescription")):
+        n = {"type": "integer", "nullable": True} if version == "3.0.3" else {"type": ["integer", "null"]}
+        schemas = {"Code": {"type": "string", "maxLength": 2, name: "c"},
+                   "Root": {**obj({"code": {**component, name: "site"}, "n": {**n, name: "n"}}),
+                            "x-root": {"$ref": "#/components/schemas/Missing"}}}
+        yield Case(f"openapi{version[0]}{version[2]}-unknown-keyword", openapi(version, schemas),
+                   obj({"code": {"type": "string", "maxLength": 2}, "n": {"type": ["integer", "null"]}}),
+                   [({}, True), ({"code": "ab", "n": None}, True), ({"code": "abc"}, False), ({"n": "s"}, False)],
+                   probe="UNKNOWN_KEYWORD", preserve=True,
+                   writes=[("{}", {}), ('{"code":"ab","n":null}', {"code": "ab", "n": None})],
+                   warnings=unknown("/components/schemas/Code/" + name, "/components/schemas/Root/properties/code/" + name,
+                                    "/components/schemas/Root/properties/n/" + name, "/components/schemas/Root/x-root"))

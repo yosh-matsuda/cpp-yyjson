@@ -244,6 +244,171 @@ class GeneratorCLI(unittest.TestCase):
         self.assertEqual(anyof.returncode, 0, anyof.stderr)
         self.assertEqual(anyof.stdout, self.invoke(obj({"x": {"type": "string", "enum": ["a"]}})).stdout)
 
+    def test_unknown_keyword(self):
+        warning = lambda pointer: f"<stdin>#{pointer}: warning [unknown-keyword] [schema]: "
+        # A name that a dialect defines is never ignored, even in another dialect or at an unsupported site.
+        string = {"type": "string"}
+        known = [(DIALECT, "allOf", [string]), (DIALECT, "unevaluatedProperties", False), (DIALECT, "nullable", True),
+                 (DIALECT, "definitions", {}), (DIALECT, "dependencies", {}), (DIALECT, "additionalItems", False),
+                 (DIALECT, "$recursiveRef", "#"), (DIALECT, "$vocabulary", {}), (DIALECT, "extends", {}),
+                 (DIALECT, "disallow", "integer"), (DIALECT, "divisibleBy", 2), (DIALECT, "discriminator", {}),
+                 (DRAFT7, "prefixItems", [string]), (DRAFT7, "$defs", {}), (DRAFT7, "unevaluatedItems", False)]
+        for dialect, keyword, value in known:
+            with self.subTest(dialect=dialect, keyword=keyword):
+                result = self.invoke({"$schema": dialect, **obj({"x": {**string, keyword: value}})})
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#/properties/x/" + keyword + ": ", result.stderr)
+                self.assertNotIn("unknown-keyword", result.stderr)
+                self.assertEqual(result.stdout, "")
+        # OpenAPI 3.0 ignores only an x- name, but the siblings of a Reference Object stay ignored as before.
+        for name, code in (("x-note", 0), ("markdownDescription", 1), ("X-note", 1)):
+            with self.subTest(name=name):
+                result = self.invoke(openapi("3.0.3", {"Root": obj({"x": {**string, name: 1}})}), "--input=openapi")
+                self.assertEqual(result.returncode, code, result.stderr)
+                if code:
+                    self.assertIn("<stdin>#/components/schemas/Root/properties/x/" + name + ": unsupported keyword",
+                                  result.stderr)
+                    self.assertEqual(result.stdout, "")
+        sibling = {"$ref": "#/components/schemas/A", "markdownDescription": 1, "description": "d"}
+        result = self.invoke(openapi("3.0.3", {"A": string, "Root": obj({"x": sibling})}), "--input=openapi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr,
+                         warning("/components/schemas/Root/properties/x/markdownDescription") +
+                         "no dialect defines this keyword, so the generator ignores it\n")
+        # A reference into an ignored value fails at the reference.
+        a = obj({"v": {"type": "integer"}})
+        with self.temporary_directory() as directory:
+            work = Path(directory).resolve()
+
+            def run(document, *options):
+                (work / "entry.json").write_text(json.dumps(document))
+                return subprocess.run([self.exe, work / "entry.json", *options], capture_output=True, text=True,
+                                      timeout=30)
+
+            (work / "ext.json").write_text(json.dumps({"$schema": DIALECT, "x-defs": {"A": a}, "$defs": {"A": a}}))
+            (work / "api.json").write_text(json.dumps(openapi("3.1.1", {"A": {**a, "x-inner": a}})))
+            for document, target, options in [
+                    ({"$schema": DIALECT, "x-defs": {"A": a}}, "#/x-defs/A", []),
+                    ({"$schema": DIALECT, "$defs": {"A": {**a, "x-inner": a}}}, "#/$defs/A/x-inner", []),
+                    ({"$schema": DIALECT}, "ext.json#/x-defs/A", []),
+                    ({"$schema": DRAFT7, "x-defs": {"A": a}}, "#/x-defs/A", []),
+                    ({"$schema": DRAFT7, "definitions": {"A": {**a, "x-inner": a}}}, "#/definitions/A/x-inner", []),
+                    (openapi("3.1.1", {"A": {**a, "x-inner": a}}), "#/components/schemas/A/x-inner",
+                     ["--input=openapi"]),
+                    (openapi("3.1.1", {}), "api.json#/components/schemas/A/x-inner", ["--input=openapi"])]:
+                with self.subTest(target=target, dialect=document.get("$schema")):
+                    root = obj({"p": {"$ref": target}})
+                    if options:
+                        document["components"]["schemas"]["Root"] = root
+                        pointer = "/components/schemas/Root/properties/p/$ref"
+                    else:
+                        document = {**document, **root}
+                        pointer = "/properties/p/$ref"
+                    result = run(document, *options)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn(str(work / "entry.json") + "#" + pointer + ": ", result.stderr)
+                    self.assertEqual(result.stdout, "")
+            # An external root that requires an unknown vocabulary stops the generator.
+            core = "https://json-schema.org/draft/2020-12/vocab/core"
+            assertion = "https://json-schema.org/draft/2020-12/vocab/format-assertion"
+            format19 = "https://json-schema.org/draft/2019-09/vocab/format"
+            escape = lambda uri: "/$vocabulary/" + uri.replace("/", "~1")
+            for vocabulary, pointer in [({"urn:example:custom": True}, escape("urn:example:custom")),
+                                        ({assertion: True}, escape(assertion)), ({format19: True}, escape(format19)),
+                                        ({core: "yes"}, escape(core)),
+                                        ([core], "/$vocabulary"),
+                                        ({"urn:example:custom": False, core: True}, None)]:
+                with self.subTest(vocabulary=vocabulary):
+                    (work / "vocabulary.json").write_text(json.dumps(
+                        {"$schema": DIALECT, "$vocabulary": vocabulary, "$defs": {"A": a}}))
+                    result = run(obj({"p": {"$ref": "vocabulary.json#/$defs/A"}}))
+                    self.assertEqual(result.returncode, 1 if pointer else 0, result.stderr)
+                    if pointer:
+                        self.assertIn("vocabulary.json#" + pointer + ": ", result.stderr)
+            # The root of a file that a reference selects whole is generated, so it rejects $vocabulary as the entry does.
+            for target in ("vocabulary.json", "vocabulary.json#"):
+                with self.subTest(target=target):
+                    (work / "vocabulary.json").write_text(json.dumps({"$schema": DIALECT, "$vocabulary": {core: True},
+                                                                      **obj({"a": string})}))
+                    result = run(obj({"p": {"$ref": target}}))
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn("vocabulary.json#/$vocabulary: unsupported keyword", result.stderr)
+            # OpenAPI 3.0 ignores each sibling of a Reference Object, $vocabulary too.
+            (work / "model.json").write_text(json.dumps({"type": "string"}))
+            (work / "alias.json").write_text(json.dumps({"$ref": "model.json", "$vocabulary": {"urn:a": True}}))
+            result = run(openapi("3.0.3", {"Root": obj({"p": {"$ref": "alias.json"}})}), "--input=openapi")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            # The generator does not read the identifiers and the references in an ignored value.
+            hidden = {"$id": "urn:example:nested", "$anchor": "a", "$ref": "other.json", "$dynamicAnchor": "d"}
+            result = self.invoke({"$schema": DIALECT, "$id": "https://example.test/root.json",
+                                  **obj({"p": {**string, "x-hidden": {"k": hidden}}}), "x-root": hidden})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            (work / "resource.json").write_text(json.dumps(
+                {"$schema": DRAFT7, "definitions": {"A": {**a, "x-hidden": hidden}}, "x-root": hidden}))
+            result = self.invoke({"$schema": DRAFT7, **obj({"p": {"$ref": "https://example.test/r.json#/definitions/A"},
+                                                            "q": {**string, "x-hidden": hidden}})},
+                                 "--resource", "https://example.test/r.json", str(work / "resource.json"))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(warning("/properties/q/x-hidden"), result.stderr)
+        # A name that a table or an example holds stays as it is.
+        result = self.invoke(obj({"x-a": {"type": "object", "properties": {"x-b": {"type": "integer"}},
+                                          "examples": [{"x-b": 2, "x-c": {"$ref": 1}}]}}))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("unknown-keyword", result.stderr)
+        self.assertIn('"x-b"', result.stdout)
+        # A schema that holds only unknown keywords is the empty schema.
+        message = "no dialect defines this keyword, so the generator ignores it\n"
+        for document in ({"$schema": DIALECT}, obj({"p": {}}), dictionary({})):
+            with self.subTest(document=document):
+                empty, ignored = self.invoke(document), self.invoke({**document, "x-a": 1})
+                self.assertEqual(ignored.returncode, empty.returncode)
+                self.assertEqual(ignored.stdout, empty.stdout)
+                self.assertEqual(ignored.stderr.replace(warning("/x-a") + message, ""), empty.stderr)
+        result = self.invoke(obj({"p": {"x-a": 1}, "m": dictionary({"x-b": 1})}))
+        self.assertEqual(result.stdout, self.invoke(obj({"p": {}, "m": dictionary({})})).stdout)
+        # propertyNames lowers to a key pattern only when pattern is its only known keyword.
+        names = lambda rule: {"type": "object", "propertyNames": rule, "additionalProperties": string}
+        result = self.invoke(obj({"m": names({"pattern": "^k", "x-q": 1})}))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, self.invoke(obj({"m": names({"pattern": "^k"})})).stdout)
+        result = self.invoke(obj({"m": names({"pattern": "^k", "minLength": 1, "x-q": 1})}))
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/properties/m/propertyNames: unsupported keyword", result.stderr)
+        # Duplicate keys stay an error, also for an unknown name and in a union of constants.
+        for text in ('{"type":"object","x-a":1,"x-a":2}', '{"type":"object","properties":{"p":{"oneOf":['
+                     '{"const":"a","x-a":1,"x-a":2}]}}}', '{"type":"object","propertyNames":{"pattern":"^k",'
+                     '"x-a":1,"x-a":2},"additionalProperties":{"type":"string"}}'):
+            with self.subTest(text=text):
+                result = subprocess.run([self.exe, "-"], input=text, capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("duplicate key", result.stderr)
+        # An OpenAPI document needs --input=openapi, also with an unknown keyword beside its fields.
+        api = {**openapi("3.1.1", {"A": string}), "type": "object", "properties": {"p": string}}
+        result = self.invoke(api)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#: OpenAPI documents require --input=openapi", result.stderr)
+        # The warnings come last, once for each site, in the order of their pointers.
+        ref = {"$ref": "#/definitions/D"}
+        document = {"$schema": DRAFT7, "definitions": {"D": {"type": "string", "x-d": 1}},
+                    **obj({"b": {**string, "x-b": 1}, "a": ref, "c": ref, "l": {"type": "integer", "default": 2**70}})}
+        result = self.invoke(document)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stderr.splitlines()
+        unknown = [line for line in lines if "[unknown-keyword]" in line]
+        self.assertEqual(unknown, [warning("/definitions/D/x-d") + "no dialect defines this keyword, so the generator "
+                                   "ignores it", warning("/properties/b/x-b") + "no dialect defines this keyword, so "
+                                   "the generator ignores it"])
+        self.assertEqual(lines[-2:], unknown)
+        self.assertGreater(len(lines), 2)
+        for options, code in ((["--warnings-as-errors=unknown-keyword"], 1), (["--warnings-as-errors"], 1),
+                              (["--warnings-as-errors=metadata-loss,unknown-keyword"], 1),
+                              (["--warnings-as-errors=accepts-invalid"], 0)):
+            with self.subTest(options=options):
+                result = self.invoke(obj({"b": {**string, "x-b": 1}}), *options)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(result.stdout == "", code == 1)
+                self.assertIn(("error" if code else "warning") + " [unknown-keyword] [schema]", result.stderr)
+
     def test_examples_match_the_input_dialect(self):
         examples = {"type": "string", "examples": []}
         schema = obj({"x": examples})
