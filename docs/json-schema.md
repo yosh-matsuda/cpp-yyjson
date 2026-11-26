@@ -226,6 +226,8 @@ The function invokes the same executable as the CLI. It needs CMake 3.21 or late
 
 For 2020-12 and OpenAPI input, a relative `$ref` starts in the directory of the referring document. For example, `../common/types.json#/$defs/Item` selects a definition in a JSON Schema file. `models.json#/components/schemas/Item` selects an OpenAPI component of the same dialect. A relative filename without a fragment selects the schema at the file root. The CLI loads referenced files as JSON and does not fetch URLs. In these dialects, it does not resolve anchors, use `$id` to change the base URI, or resolve external references from standard input.
 
+The root of a 2020-12 entry can hold `$id`. Its value must be an absolute URI, with no fragment or an empty fragment. Such an entry cannot reference another document. Thus the CLI rejects each `$ref` that holds a URI before `#`, also a `$ref` that repeats the root `$id`. It also rejects `$id`, `$anchor` and `$dynamicAnchor` in each other schema of the entry, also in a definition that no reference uses. The generated type omits the root `$id` and reports `metadata-loss` for both schema directions.
+
 The CMake function tracks transitive references. Editing a referenced file regenerates the header on the next build. Avoid `#` and `$` in filenames for the CMake function: CMake can drop their depfile escapes. A JSON Pointer fragment such as `#/$defs/Item` does not form part of the filename. For another build system, `--depfile model.d -o model.hpp` writes a Make-style dependency rule.
 
 ## Generating a schema

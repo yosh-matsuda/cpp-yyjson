@@ -104,6 +104,65 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/$id", "metadata-loss", op, "error"))
             self.assertEqual(header.read_bytes(), b"existing header\n")
 
+    def test_root_id(self):
+        box = obj({"n": {"type": "integer"}})
+        for uri in ["https://example.test/root.json", "https://example.test/root.json#", "urn:example:root"]:
+            with self.subTest(uri=uri):
+                result = self.invoke({"$schema": DIALECT, "$id": uri, "$defs": {"B": box},
+                                      **obj({"b": {"$ref": "#/$defs/B"}, "self": {"$ref": "#"}})})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for op in ("schema-read", "schema-write"):
+                    self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/$id", "metadata-loss", op))
+        self.assertEqual(self.invoke({"$id": "urn:t", "type": "object"}).returncode, 0)
+        with self.temporary_directory() as directory:
+            header = Path(directory) / "model.hpp"
+            header.write_bytes(b"existing header\n")
+            result = self.invoke({"$id": "urn:t", **obj({})}, "-o", header, "--warnings-as-errors=metadata-loss")
+            self.assertEqual(result.returncode, 1)
+            for op in ("schema-read", "schema-write"):
+                self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/$id", "metadata-loss", op, "error"))
+            self.assertEqual(header.read_bytes(), b"existing header\n")
+        unused = {"$id": "urn:t", **obj({})}
+        for schema, pointer in [
+            ({"$id": "relative", **obj({})}, "/$id"), ({"$id": "urn:t#anchor", **obj({})}, "/$id"),
+            ({"$id": 3, **obj({})}, "/$id"), ({"$id": "urn:t", "$anchor": "a", **obj({})}, "/$anchor"),
+            ({"$id": "urn:t", **obj({"x": {"$id": "urn:x", "type": "string"}})}, "/properties/x/$id"),
+            ({"$id": "urn:t", "$defs": {"B": {**box, "$id": "urn:b"}}, **obj({"b": {"$ref": "#/$defs/B"}})},
+             "/$defs/B/$id"),
+            ({**unused, "$defs": {"U": {"items": [{"$dynamicAnchor": "a"}]}}}, "/$defs/U/items"),
+            ({**unused, "$defs": {"U": {"prefixItems": [{"$dynamicAnchor": "a"}]}}},
+             "/$defs/U/prefixItems/0/$dynamicAnchor"),
+            ({**unused, "$defs": {"U": {"not": {"$id": "urn:u"}}}}, "/$defs/U/not/$id"),
+            ({**unused, "$defs": {"U": {"$ref": "missing.json"}}}, "/$defs/U/$ref"),
+            ({**unused, "$defs": {"U": {"$ref": "#anchor"}}}, "/$defs/U/$ref"),
+            ({**unused, "$defs": {"U": {"$ref": "urn:t#/$defs/U"}}}, "/$defs/U/$ref"),
+            ({"$id": "urn:t", "$ref": "#"}, "/$ref"),
+        ]:
+            with self.subTest(schema=schema):
+                result = self.invoke({"$schema": DIALECT, **schema})
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("<stdin>#" + pointer + ":", result.stderr)
+                self.assertEqual(result.stdout, "")
+        # Keys and values that are not schemas can hold the same names.
+        for schema in [obj({"$id": {"type": "string"}}), obj({"x": {"type": "string", "examples": [{"$id": "x"}]}}),
+                       obj({"x": {**obj({}), "examples": [{"$ref": "other.json", "$anchor": "a"}]}})]:
+            with self.subTest(schema=schema):
+                result = self.invoke({"$id": "urn:t", **schema})
+                self.assertEqual(result.returncode, 0, result.stderr)
+        with self.temporary_directory() as directory:
+            work = Path(directory).resolve()
+            (work / "other.json").write_text(json.dumps({"$defs": {"A": {"type": "string"}}}))
+            schema = {"$defs": {"B": obj({"a": {"$ref": "other.json#/$defs/A"}})}, **obj({"b": {"$ref": "#/$defs/B"}})}
+            (work / "root.json").write_text(json.dumps(schema))
+            result = subprocess.run([self.exe, "root.json"], cwd=work, text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            (work / "root.json").write_text(json.dumps({"$id": "https://example.test/root.json", **schema}))
+            result = subprocess.run([self.exe, "root.json"], cwd=work, text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("root.json#/$defs/B/properties/a/$ref: references to other documents", result.stderr)
+            result = self.invoke({"$id": "urn:t", **schema})
+            self.assertIn("<stdin>#/$defs/B/properties/a/$ref: references to other documents", result.stderr)
+
     def test_examples_match_the_input_dialect(self):
         examples = {"type": "string", "examples": []}
         schema = obj({"x": examples})

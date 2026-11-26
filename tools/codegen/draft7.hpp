@@ -1,7 +1,6 @@
 #pragma once
 
 #include "documents.hpp"
-#include "resource_uri.hpp"
 
 namespace cpp_yyjson_codegen::detail
 {
@@ -35,14 +34,6 @@ namespace cpp_yyjson_codegen::detail
         std::map<std::string, resource> resources;
         std::map<std::string, const resource*> names;
         const resource* entry;
-
-        static std::string absolute_id(std::string_view text, const location& site)
-        {
-            const auto hash = text.find('#');
-            if (!yyjson::detail::formats::uri(text) || (hash != text.npos && hash + 1 != text.size()))
-                throw schema_error(site, "expected an absolute URI without a nonempty fragment");
-            return resolve_uri({}, text.substr(0, hash));
-        }
 
         void bind(const std::string& uri, const resource& item, const location& site)
         {

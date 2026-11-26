@@ -188,6 +188,7 @@ def generator_cases():
     yield from number_const_cases()
     yield from pattern_map_cases()
     yield from ref_sibling_cases()
+    yield from root_id_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -2176,3 +2177,21 @@ def ref_sibling_cases():
                probe="REF_SIBLINGS", preserve=True, neutral=True,
                writes=[("", {}), ('{"code":"ab"}', {"code": "ab"}), ("code-long", REJECT), ("al-long", REJECT),
                        ("m-high", REJECT)])
+
+
+def root_id_cases():
+    # The generated schemas omit the root $id, and the oracle reports its loss for both directions.
+    small = {"type": "integer", "maximum": 5}
+    schema = {"$id": "https://example.test/schemas/root.json#", "$defs": {"Box": obj({"n": small})},
+              **obj({"n": small, "box": {"$ref": "#/$defs/Box"}, "self": {"$ref": "#"}})}
+    full = {"n": 5, "box": {"n": 0}, "self": {"self": {"n": 1}}}
+    yield schema_case("root-id", schema,
+                      [({}, True), (full, True), ({"n": 6}, False), ({"box": {"n": 6}}, False),
+                       ({"self": {"n": 6}}, False), ({"self": {"box": {"n": "x"}}}, False), ({"x": 1}, False)],
+                      probe="ROOT_ID", preserve=True,
+                      writes=[("", {}), (json.dumps(full), full), ("n-high", REJECT), ("self-high", REJECT)])
+    # A root $ref keeps the $id beside it in 2020-12.
+    schema = {"$id": "urn:example:root", "$ref": "#/$defs/T", "$defs": {"T": obj({"n": small}, "n")}}
+    yield schema_case("root-id-ref", schema,
+                      [({"n": 1}, True), ({}, False), ({"n": 6}, False), ({"n": 1, "x": 1}, False)],
+                      probe="ROOT_ID", writes=[('{"n":1}', {"n": 1}), ("n-high", REJECT)])

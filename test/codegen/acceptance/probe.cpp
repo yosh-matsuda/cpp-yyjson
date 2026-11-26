@@ -1314,7 +1314,7 @@ int main(int argc, char** argv)
             if (arg == "ten") value.counts.emplace()["a/"] = 10;
             if (arg == "keys") value.keys.emplace()["x"] = 1;
 #elif defined(COMMENTS) || defined(EXAMPLES) || defined(ANY) || defined(ANY_DRAFT7) || defined(ANY_OPENAPI30) || \
-    defined(ANY_OPENAPI31) || defined(REF_SIBLINGS)
+    defined(ANY_OPENAPI31) || defined(REF_SIBLINGS) || defined(ROOT_ID)
             if (arg.starts_with('{'))
             {
                 try
@@ -1343,6 +1343,11 @@ int main(int argc, char** argv)
                 if constexpr (requires { v.m.emplace().value.emplace().n; })
                     if (arg == "m-high") v.m.emplace().value.emplace().n = 10;
             }(value);
+#elif defined(ROOT_ID)
+            if (arg == "self-high")
+                [](auto& v) {
+                    if constexpr (requires { (*v.self.emplace()).n; }) (*v.self.emplace()).n = 10;
+                }(value);
 #endif
 #endif
             write(value);

@@ -2468,6 +2468,50 @@ namespace cpp_yyjson_codegen
                 return height;
             }
 
+            // A root $id changes the base URI of each reference, also in a definition that no reference reaches.
+            static void check_identified_entry(const object& root)
+            {
+                static const auto maps = split_names("properties patternProperties $defs dependentSchemas");
+                static const auto lists = split_names("allOf anyOf oneOf prefixItems");
+                static const auto singles = split_names(
+                    "additionalProperties items contains propertyNames unevaluatedItems unevaluatedProperties not if "
+                    "then else contentSchema");
+                std::vector<std::pair<value, location>> stack;
+                const auto inspect = [&](std::string_view key, value v, const location& site) {
+                    if (key == "$anchor" || key == "$dynamicAnchor" || (key == "$id" && site != root.at("$id")))
+                        throw schema_error(site, "unsupported keyword");
+                    if (const auto text = v.as_string(); key == "$ref" && text && !text->empty())
+                    {
+                        if (!text->starts_with('#')) throw schema_error(site, std::string(rebased_reference));
+                        const auto pointer = decode_ref(text->substr(1), site, false);
+                        if (!pointer.empty() && !pointer.starts_with('/'))
+                            throw schema_error(site, "expected a JSON Pointer fragment");
+                    }
+                    if (singles.contains(key))
+                        stack.emplace_back(v, site);
+                    else if (const auto list = v.as_array(); list && lists.contains(key))
+                    {
+                        std::size_t i = 0;
+                        for (const auto& item : *list) stack.emplace_back(item, site + ("/" + std::to_string(i++)));
+                    }
+                    else if (const auto table = v.as_object(); table && maps.contains(key))
+                        for (const auto& [name, item] : *table)
+                            stack.emplace_back(item, site + ("/" + pointer_token(std::string_view(name))));
+                };
+                for (const auto& [key, v] : root.members) inspect(key, v, root.at(key));
+                while (!stack.empty())
+                {
+                    const auto [node, path] = stack.back();
+                    stack.pop_back();
+                    if (const auto o = node.as_object())
+                        for (const auto& [k, v] : *o)
+                        {
+                            const std::string_view key = k;
+                            inspect(key, v, path + ("/" + pointer_token(key)));
+                        }
+                }
+            }
+
             static void check_unused_schema(const object& schema, unsigned depth)
             {
                 if (depth > 100) throw schema_error(schema.path, "schema nesting exceeds 100 levels");
@@ -2643,6 +2687,15 @@ namespace cpp_yyjson_codegen
                 names.insert(name);
                 if (draft7) return draft7_structure(root, name);
                 if (!opts.resources.empty()) throw schema_error(root.path, "--resource requires draft-07 input");
+                if (const auto* id = root.get("$id"))
+                {
+                    absolute_id(id->as_string().value_or(""), root.at("$id"));
+                    check_identified_entry(root);
+                    sources.identify_entry();
+                    root.members.erase("$id");
+                    for (const auto op : {"schema-read", "schema-write"})
+                        warn(root.at("$id"), "metadata-loss", op, "the regenerated schema omits the root URI");
+                }
                 if (const auto* defs = root.get("$defs"))
                 {
                     const object definitions(*defs, root.at("$defs"), shape::raw);

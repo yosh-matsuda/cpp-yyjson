@@ -3,7 +3,7 @@ import sys
 from decimal import Decimal
 from urllib.parse import unquote, urldefrag, urljoin
 
-from cases import DRAFT7
+from cases import DIALECT, DRAFT7
 
 
 def token(name):
@@ -472,6 +472,10 @@ def compare_schema(case, generated, model, operation, validator):
     visited = set()
     warnings = set()
     errors = []
+    # The generated schemas omit a 2020-12 root $id, also beside a root $ref. The validator keeps case.oracle.
+    if not root_path and source.get("$schema", DIALECT) == DIALECT and "$id" in source:
+        source = {key: value for key, value in source.items() if key != "$id"}
+        warnings.add(("/$id", "metadata-loss", operation))
     overlap = UnionOverlap(source, resources)
 
     def default_quality(left, a):

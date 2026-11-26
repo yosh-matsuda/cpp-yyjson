@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include "resource_uri.hpp"
 #include "schema_input.hpp"
 
 namespace cpp_yyjson_codegen::detail
@@ -35,6 +36,17 @@ namespace cpp_yyjson_codegen::detail
         return decoded;
     }
 
+    inline std::string absolute_id(std::string_view text, const location& site)
+    {
+        const auto hash = text.find('#');
+        if (!yyjson::detail::formats::uri(text) || (hash != text.npos && hash + 1 != text.size()))
+            throw schema_error(site, "expected an absolute URI without a nonempty fragment");
+        return resolve_uri({}, text.substr(0, hash));
+    }
+
+    inline constexpr std::string_view rebased_reference =
+        "references to other documents are not supported beside a root $id";
+
     class documents
     {
         std::map<fs::path, std::string> identities;
@@ -45,6 +57,7 @@ namespace cpp_yyjson_codegen::detail
         std::map<std::pair<std::string, dialect>, std::map<std::string, std::pair<std::string, value>>> indexes;
         const std::string entry_name;
         fs::path entry_file;
+        bool identified = false;
 
     public:
         documents(const std::string& input) : entry_name(input == "-" ? "<stdin>" : input)
@@ -59,6 +72,8 @@ namespace cpp_yyjson_codegen::detail
         }
 
         location entry() const { return {entry_name, ""}; }
+        // A root $id changes the base URI, so the entry can no longer name a file by its location.
+        void identify_entry() { identified = true; }
         const auto& dependencies() const { return inputs; }
 
         location resolve(const object& schema)
@@ -68,6 +83,8 @@ namespace cpp_yyjson_codegen::detail
             if (!ref) throw schema_error(site, "expected a reference string");
             const auto hash = ref->find('#');
             const auto file = ref->substr(0, hash);
+            if (identified && !file.empty() && schema.path.document == entry_name)
+                throw schema_error(site, std::string(rebased_reference));
             auto pointer = hash == ref->npos ? "" : decode_ref(ref->substr(hash + 1), site, false);
             if (!pointer.empty() && pointer.front() != '/')
                 throw schema_error(site, "expected a JSON Pointer fragment");
