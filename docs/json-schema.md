@@ -176,6 +176,8 @@ JSON Schema and OpenAPI 3.1 input can include `$comment` in each schema that the
 
 A value schema that holds only `$comment` accepts every value, like `{}`. The CLI rejects `$comment` in an OpenAPI 3.0 Schema Object. In OpenAPI 3.0 and draft-07 input, the CLI ignores a `$comment` beside a `$ref`.
 
+In JSON Schema 2020-12 and OpenAPI 3.1, a property can hold `title`, `description` and `examples` beside its `$ref`, as it can hold `$comment`. The field keeps these annotations, and the rules of `examples` above apply to them. The definition keeps its own annotations in the regenerated schema. If the `$ref` names a union, the regenerated schema can give the union inline instead of the `$ref`. The CLI rejects these three keywords beside each other reference, for example in an array element, a map value, an alternative or the root. It also rejects a `default` beside a reference. In draft-07 and OpenAPI 3.0 input, the CLI ignores each keyword beside a reference.
+
 ## Generating a header with CMake
 
 The default installation contains the library only. To install the CLI with it, build cpp-yyjson with `CPPYYJSON_BUILD_CODEGEN=ON`:

@@ -187,6 +187,7 @@ def generator_cases():
     yield from const_cases()
     yield from number_const_cases()
     yield from pattern_map_cases()
+    yield from ref_sibling_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -944,7 +945,8 @@ def container_default_cases():
 
     # A map that refers back to itself through an optional property of its values keeps its default there too.
     tree = {"type": "object", "additionalProperties": {
-        "type": "object", "properties": {"back": {"$ref": "#/$defs/Tree"}}, "additionalProperties": False},
+        "type": "object", "properties": {"back": {"$ref": "#/$defs/Tree", "description": "back site"}},
+        "additionalProperties": False},
         "default": {}}
     schema = {"$defs": {"Labels": labels, "Tree": tree},
               **obj({**container_properties(with_null, "#/$defs/"), "tree": {"$ref": "#/$defs/Tree"}}, "needed")}
@@ -2118,3 +2120,59 @@ def pattern_map_cases():
                       probe="PATTERN_MAP_DROPPED", no_pattern=True,
                       writes=[("", {}), ("counts", {"counts": {"b": 1}}, (at, "output-unchecked", "write")),
                               ("ten", REJECT), ("keys", {"keys": {"x": 1}}, (keys, "output-unchecked", "write"))])
+
+
+def ref_sibling_cases():
+    # A field keeps title, description, examples, and $comment beside its $ref. The definition keeps its own.
+    lost = lambda *paths: tuple((path + "/examples", "metadata-loss", op) for path in paths
+                                for op in ("schema-read", "schema-write"))
+    box = {**obj({"n": {"type": "integer", "maximum": 9}}), "title": "Box", "description": "box own",
+           "examples": [{"n": 1}], "$comment": "box comment"}
+    node = obj({"v": {"type": "integer"}, "next": {"$ref": "#/$defs/Node", "description": "next site"}})
+    ref = lambda name, **notes: {"$ref": "#/$defs/" + name, **notes}
+    schema = obj({
+        "o": ref("Box", title="O", description="o site", examples=[{"n": 2}, {"$ref": "#/$defs/Box"}],
+                 **{"$comment": "o comment"}),
+        "r": ref("Box", description="r site"),
+        "m": ref("Bag", title="M"),
+        "node": ref("Node", description="node site"),
+        "lossy": ref("Box", description="lossy site", examples=[2**70]),
+        "empty": ref("Box", examples=[]),
+        "plain": ref("Box"),
+        "description": ref("Box", description="named")}, "r")
+    schema["$defs"] = {"Box": box, "Bag": dictionary({"type": "integer"}, description="bag own"), "Node": node}
+    full = {"o": {"n": 2}, "r": {}, "m": {"a": 1}, "node": {"v": 1, "next": {"next": {}}}, "lossy": {}, "empty": {},
+            "plain": {"n": 9}, "description": {"n": 0}}
+    yield schema_case("ref-siblings-json-schema", schema,
+                      [({"r": {}}, True), (full, True), ({}, False), ({"r": {"n": 10}}, False),
+                       ({"r": {}, "o": {"n": 10}}, False), ({"r": {}, "m": {"a": "x"}}, False),
+                       ({"r": {}, "node": {"next": {"v": "x"}}}, False), ({"r": {}, "description": {"n": 10}}, False)],
+                      probe="REF_SIBLINGS", preserve=True, neutral=True,
+                      writes=[('{"r":{}}', {"r": {}}), (json.dumps(full), full), ("r-high", REJECT),
+                              ("o-high", REJECT)],
+                      warnings=lost("/properties/lossy"))
+
+    kind = lambda name: {"type": "string", "enum": [name]}
+    code = {"type": "string", "maxLength": 3, "description": "code own"}
+    other = obj({"kind": kind("b")}, "kind")
+    component = lambda name, **notes: {"$ref": "#/components/schemas/" + name, **notes}
+    components = {
+        "Code": code, "Box": box, "Other": other, "Al": component("Code"),
+        "U": {"oneOf": [component("Box"), component("Other")]},
+        "M": {"anyOf": [component("Box"), {"type": "null"}]},
+        "Root": obj({"code": component("Code", description="code site", examples=["ab"]),
+                     "u": component("U", title="U", description="u site", **{"$comment": "u comment"}),
+                     "m": component("M", description="m site"),
+                     "ro": component("Box", readOnly=True, description="ro site"),
+                     "al": component("Al", title="Al"),
+                     "box": component("Box")})}
+    oracle = {"$schema": DIALECT, **obj({
+        "code": code, "u": {"oneOf": [box, other]}, "m": {"anyOf": [box, {"type": "null"}]},
+        "ro": {**box, "readOnly": True}, "al": code, "box": box})}
+    yield Case("ref-siblings-openapi31", openapi("3.1.1", components), oracle,
+               [({}, True), ({"code": "ab", "u": {"n": 1}, "m": None, "ro": {}, "al": "abc", "box": {}}, True),
+                ({"code": "abcd"}, False), ({"u": {"kind": "b"}}, True), ({"u": {"kind": "c"}}, False),
+                ({"m": {"n": 10}}, False), ({"al": "abcd"}, False)],
+               probe="REF_SIBLINGS", preserve=True, neutral=True,
+               writes=[("", {}), ('{"code":"ab"}', {"code": "ab"}), ("code-long", REJECT), ("al-long", REJECT),
+                       ("m-high", REJECT)])

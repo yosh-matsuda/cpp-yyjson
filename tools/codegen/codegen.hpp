@@ -541,9 +541,13 @@ namespace cpp_yyjson_codegen
                 reached = std::max(reached, depth);
             }
 
-            std::string reference(const object& s, bool required, unsigned depth)
+            // Only a field keeps title, description, and examples beside its $ref.
+            std::string reference(const object& s, bool required, unsigned depth, bool field = false)
             {
-                s.allow({"$ref", "$comment"});
+                if (field)
+                    s.allow({"$ref", "$comment", "title", "description", "examples"});
+                else
+                    s.allow({"$ref", "$comment"});
                 note(depth, s.path);
                 auto& t = resolve(s);
                 if (t.state == target::active)
@@ -933,7 +937,7 @@ namespace cpp_yyjson_codegen
                 }
                 if (s.get("$ref"))
                 {
-                    f.type = reference(s, required, depth);
+                    f.type = reference(s, required, depth, true);
                     metadata(s, f.annotations);
                     const auto& t = concrete_target(s);
                     auto init = t.default_member_init;

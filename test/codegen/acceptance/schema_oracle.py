@@ -38,6 +38,13 @@ def draft7_index(root, resources):
     return index
 
 
+SITE = ("title", "description", "examples", "$comment")
+
+
+def site_notes(node):
+    return {key: node[key] for key in SITE if key in node}
+
+
 def entry_context(root):
     return root, "", urldefrag(root_id(root) or "")[0]
 
@@ -45,7 +52,8 @@ def entry_context(root):
 def resolve(node, root, path, resources=None, context=None, comments=None):
     """Follow the $ref chain of node, which lies in context (owner, document, base).
 
-    Each 2020-12 $comment beside a $ref goes into comments as (path, text, whether the node is the first one).
+    The annotations beside each 2020-12 $ref go into comments as (path, notes, whether the node is the first one).
+    Without comments, title, description, and examples beside a $ref are not supported.
     """
     seen = set()
     annotations = {}
@@ -67,10 +75,11 @@ def resolve(node, root, path, resources=None, context=None, comments=None):
             seen.add((base, document, pointer))
             node = pointed(owner, pointer)
             continue
-        if set(node) - {"$ref", "$schema", "$defs", "readOnly", "writeOnly", "default", "$comment"}:
+        if set(node) - {"$ref", "$schema", "$defs", "readOnly", "writeOnly", "default", "$comment",
+                        *(SITE if comments is not None else ())}:
             raise ValueError(f"{path}: unsupported sibling of $ref")
-        if comments is not None and "$comment" in node:
-            comments.append((path, node["$comment"], not seen))
+        if comments is not None and (notes := site_notes(node)):
+            comments.append((path, notes, not seen))
         for key in ("default", "readOnly", "writeOnly"):
             if key in node:
                 if key in annotations and json.dumps(annotations[key]) != json.dumps(node[key]):
@@ -580,30 +589,44 @@ def compare_schema(case, generated, model, operation, validator):
             referenced |= path != property_path
         inline = not (isinstance(right, dict) and "$ref" in right)
         right, _, right_annotations, _ = resolve(right, generated, "", comments=right_comments)
-        if shape := null_union(left):
-            if comments or right_comments or left_annotations or right_annotations:
-                raise ValueError(path + ": unsupported reference beside a union with null")
-            visit_null_union(left, right, path, shape, required, context, element, field)
-            return
-        # The comment beside the first $ref is the site. The generator keeps it only on a field, and keeps no alias.
-        site = next(((at, text) for at, text, first in comments if first), None)
-        for at, text, first in comments:
+        union = isinstance(left, dict) and ("anyOf" in left or "oneOf" in left)
+        # The annotations beside the first $ref are the site. The generator keeps them only on a field.
+        site = next(((at, notes) for at, notes, first in comments if first), None)
+        for at, notes, first in comments:
             if not first:
+                if set(notes) - {"$comment"}:
+                    raise ValueError(at + ": unsupported annotation beside an alias reference")
                 warnings.add((at + "/$comment", "metadata-loss", operation))
         if any(not first for _, _, first in right_comments):
             errors.append(path + ": a regenerated alias holds a comment")
-        union = isinstance(left, dict) and ("anyOf" in left or "oneOf" in left)
-        # An inline union has no target of its own, so its outer comment is the site.
-        right_site = (right.get("$comment") if inline and union and isinstance(right, dict)
-                      else next((text for _, text, first in right_comments if first), None))
-        if field:
-            if (site and site[1]) != right_site:
-                errors.append(f"{path}: expected the reference comment {site and site[1]!r}, got {right_site!r}")
+        # An inline union has no target of its own, so its outer annotations are the site. A union with null that
+        # no $ref names compares its outer annotations in visit_null_union.
+        if inline and union and isinstance(right, dict) and (referenced or not null_union(left)):
+            right = dict(right)
+            keys = SITE if referenced else ("$comment",)
+            right_site = {key: right.pop(key) for key in keys if key in right}
         else:
+            right_site = next((notes for _, notes, first in right_comments if first), {})
+        if field:
+            expected = dict(site[1]) if site else {}
+            if site:
+                kept_examples(expected, site[0] + "/examples", warnings, operation)
+            if "examples" in right_site:
+                right_site["examples"] = json_numbers(right_site["examples"])
+            if dump(expected) != dump(right_site):
+                errors.append(f"{path}: expected the reference annotations {expected}, got {right_site}")
+        else:
+            if site and set(site[1]) - {"$comment"}:
+                raise ValueError(site[0] + ": unsupported annotation beside a reference that is not a field")
             if site:
                 warnings.add((site[0] + "/$comment", "metadata-loss", operation))
-            if right_site is not None:
+            if right_site:
                 errors.append(f"{path}: a comment beside a reference that is not a field")
+        if shape := null_union(left):
+            if any(not first for *_, first in comments + right_comments) or left_annotations or right_annotations:
+                raise ValueError(path + ": unsupported reference beside a union with null")
+            visit_null_union(left, right, path, shape, required, context, element, field)
+            return
         pair = (id(left), context[1], context[2], id(right), required, element, field, json.dumps(left_annotations),
                 json.dumps(right_annotations))
         if pair in visited:
@@ -619,8 +642,6 @@ def compare_schema(case, generated, model, operation, validator):
             if case.no_pattern:
                 warnings.update({(key_path, "accepts-invalid", "read"), (key_path, "output-unchecked", "write")})
                 a.pop("propertyNames")
-        if inline and union:
-            b.pop("$comment", None)
         if "anyOf" in a and "type" not in a and "anyOf" not in b and isinstance(b.get("type"), list):
             b = split_types(b, path)
         if union and "$comment" in a:
@@ -743,14 +764,14 @@ def compare_schema(case, generated, model, operation, validator):
 
 
 def resolve_openapi_path(document, path, comments=None):
-    """Follow the $ref chain of an OpenAPI schema. A 3.1 $comment beside a $ref goes into comments, as in resolve."""
+    """Follow the $ref chain of an OpenAPI schema. The 3.1 annotations beside a $ref go into comments, as in resolve."""
     seen = set()
     while True:
         schema = pointed(document, path)
         if not isinstance(schema, dict) or "$ref" not in schema:
             return path
-        if comments is not None and "$comment" in schema and document["openapi"].startswith("3.1."):
-            comments.append((path, schema["$comment"], not seen))
+        if comments is not None and (notes := site_notes(schema)) and document["openapi"].startswith("3.1."):
+            comments.append((path, notes, not seen))
         ref = schema["$ref"]
         if not ref.startswith("#/") or ref in seen:
             raise ValueError(f"{path}: unsupported or cyclic reference {ref}")

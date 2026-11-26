@@ -265,12 +265,16 @@ def exercise(case, model, exe, report):
 
 
 def without_comments(schema):
-    """The schema without $comment in each subschema. A property named $comment stays."""
+    """The schema without $comment in each subschema, and without the annotations beside a $ref.
+
+    A property named $comment stays, and so does each value inside examples.
+    """
     if isinstance(schema, list):
         return [without_comments(item) for item in schema]
     if not isinstance(schema, dict):
         return schema
-    out = {key: value for key, value in schema.items() if key != "$comment"}
+    dropped = ("$comment", "title", "description", "examples") if "$ref" in schema else ("$comment",)
+    out = {key: value for key, value in schema.items() if key not in dropped}
     for key in ("items", "additionalProperties", "not", "if", "then", "else", "contains", "propertyNames",
                 "oneOf", "anyOf", "allOf", "prefixItems"):
         if key in out:

@@ -447,12 +447,56 @@ class Fixtures(unittest.TestCase):
                              ('[{"$ref": "#/$defs/Box"}]', '[{"$ref": "#/$defs/Box", "$comment": "alternative"}]'),
                              (', "$comment": "own"', '')])
 
+    def test_reference_annotations(self):
+        compare = lambda case, schema: compare_schema(case, schema, "read", "schema-read", validator)
+        box = {**obj({"k": {"type": "boolean"}}), "description": "own"}
+        ref = lambda name, **notes: {"$ref": "#/$defs/" + name, **notes}
+        source = {"$schema": DIALECT, "$defs": {"Box": box}, **obj({
+            "a": ref("Box", title="t", description="d", examples=[{"k": True}]),
+            "big": ref("Box", examples=[2**70]), "e": ref("Box", examples=[])})}
+        generated = {**source, **obj({"a": source["properties"]["a"], "big": ref("Box"), "e": ref("Box", examples=[])})}
+        case = Case("site", source, source, [])
+        self.assertEqual(compare(case, generated), ({("/properties/big/examples", "metadata-loss", "schema-read")}, []))
+        text = json.dumps(generated)
+        for old, new in [('"title": "t", ', ''), ('"description": "d"', '"description": "own"'),
+                         (', "examples": []', ''), ('"description": "own"', '"description": "d"')]:
+            with self.subTest(change=old):
+                self.assertEqual(text.count(old), 1)
+                self.assertTrue(compare(case, json.loads(text.replace(old, new)))[1])
+
+        # A union component comes back inline, and a nullable component keeps its own definition.
+        other = obj({"o": {"type": "integer"}})
+        null = {"type": "null"}
+        component = lambda name, **notes: {"$ref": "#/components/schemas/" + name, **notes}
+        document = openapi("3.1.1", {
+            "Box": box, "Other": other, "U": {"oneOf": [component("Box"), component("Other")]},
+            "M": {"anyOf": [component("Box"), null]},
+            "Root": obj({"u": component("U", description="u", examples=[{}]), "m": component("M", title="m")})})
+        oracle = {"$schema": DIALECT, **obj({"u": {"oneOf": [box, other]}, "m": {"anyOf": [box, null]}})}
+        generated = {"$schema": DIALECT, "$ref": "#/$defs/Root", "$defs": {
+            "Root": obj({"u": {"oneOf": [ref("Box"), ref("Other")], "description": "u", "examples": [{}]},
+                         "m": ref("M", title="m")}),
+            "Box": box, "Other": other, "M": {"anyOf": [ref("Box"), null]}}}
+        case = Case("openapi", document, oracle, [])
+        self.assertEqual(compare(case, generated), (set(), []))
+        text = json.dumps(generated)
+        for old, new in [(', "description": "u"', ''), ('"title": "m"', '"title": "x"'),
+                         (', "examples": [{}]', ', "examples": []')]:
+            with self.subTest(change=old):
+                self.assertEqual(text.count(old), 1)
+                self.assertTrue(compare(case, json.loads(text.replace(old, new)))[1])
+
     def test_neutral_comparison(self):
         schema = {"$comment": "x", "properties": {"$comment": {"type": "string", "$comment": "y"}},
                   "items": [{"$comment": "z"}], "oneOf": [{"$comment": "w", "not": {"$comment": "v"}}],
-                  "$defs": {"A": {"$comment": "u"}}, "default": {"$comment": "data"}}
+                  "$defs": {"A": {"$comment": "u"}, "B": {"$ref": "#/$defs/A", "title": "t", "description": "d",
+                                                          "examples": [{"$ref": "x", "title": "e"}]},
+                            "C": {"type": "object", "title": "kept"}},
+                  "default": {"$comment": "data"}}
         self.assertEqual(without_comments(schema), {"properties": {"$comment": {"type": "string"}}, "items": [{}],
-                                                    "oneOf": [{"not": {}}], "$defs": {"A": {}},
+                                                    "oneOf": [{"not": {}}],
+                                                    "$defs": {"A": {}, "B": {"$ref": "#/$defs/A"},
+                                                              "C": {"type": "object", "title": "kept"}},
                                                     "default": {"$comment": "data"}})
         document = {**openapi("3.1.1", {"Root": {"$comment": "a", "type": "object"}}), "$comment": "kept"}
         self.assertEqual(neutral_document(document)["components"]["schemas"], {"Root": {"type": "object"}})

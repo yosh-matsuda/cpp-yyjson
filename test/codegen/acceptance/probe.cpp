@@ -1314,7 +1314,7 @@ int main(int argc, char** argv)
             if (arg == "ten") value.counts.emplace()["a/"] = 10;
             if (arg == "keys") value.keys.emplace()["x"] = 1;
 #elif defined(COMMENTS) || defined(EXAMPLES) || defined(ANY) || defined(ANY_DRAFT7) || defined(ANY_OPENAPI30) || \
-    defined(ANY_OPENAPI31)
+    defined(ANY_OPENAPI31) || defined(REF_SIBLINGS)
             if (arg.starts_with('{'))
             {
                 try
@@ -1330,6 +1330,20 @@ int main(int argc, char** argv)
                 [](auto& v) {
                     if constexpr (requires { v.n; }) v.n = 10;
                 }(value);
+#if defined(REF_SIBLINGS)
+            [&arg](auto& v) {
+                if constexpr (requires { v.r.n; })
+                    if (arg == "r-high") v.r.n = 10;
+                if constexpr (requires { v.o.emplace().n; })
+                    if (arg == "o-high") v.o.emplace().n = 10;
+                if constexpr (requires { v.code.emplace().value = "abcd"; })
+                    if (arg == "code-long") v.code.emplace().value = "abcd";
+                if constexpr (requires { v.al.emplace().value = "abcd"; })
+                    if (arg == "al-long") v.al.emplace().value = "abcd";
+                if constexpr (requires { v.m.emplace().value.emplace().n; })
+                    if (arg == "m-high") v.m.emplace().value.emplace().n = 10;
+            }(value);
+#endif
 #endif
             write(value);
         }

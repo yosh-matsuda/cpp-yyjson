@@ -2253,6 +2253,91 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertIn("<stdin>#" + pointer + ": " + message, result.stderr)
                 self.assertEqual(result.stdout, "")
 
+    def test_reference_annotations(self):
+        a = obj({"k": {"type": "integer"}})
+        site = {"title": "t", "description": "d", "examples": [{"k": 1}], "$comment": "c"}
+        for language, document, options, prefix in self.languages(
+                lambda ref: {"a": {"$ref": ref + "A", **site}, "description": {"$ref": ref + "A", "title": "named"}},
+                lambda _: {"A": a}):
+            with self.subTest(language=language):
+                for extra in ([], ["--cpp26"]):
+                    result = self.invoke(document, *options, *extra)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    kept = language in ("2020-12", "3.1.1")
+                    for text in ('"t"', '"d"', "\\042c\\042", '"named"'):
+                        self.assertEqual(text in result.stdout, kept, text)
+                    self.assertNotIn(prefix + "/properties/a/", result.stderr)
+
+        # Only a direct property keeps them. Each other site rejects them, as it rejects default and deprecated.
+        ref = {"$ref": "#/$defs/A"}
+        null = {"type": "null"}
+        rejected = [
+            (obj({"l": {"type": "array", "items": {**ref, "title": "t"}}}), "/properties/l/items/title"),
+            (obj({"m": dictionary({**ref, "examples": [1]})}), "/properties/m/additionalProperties/examples"),
+            ({"oneOf": [{**ref, "description": "d"}]}, "/oneOf/0/description"),
+            (obj({"n": {"anyOf": [{**ref, "description": "d"}, null]}}), "/properties/n/anyOf/0/description"),
+            ({**ref, "description": "d"}, "/description"),
+            (obj({"a": {**ref, "default": {}}}), "/properties/a/default"),
+            (obj({"a": {**ref, "deprecated": True}}), "/properties/a/deprecated")]
+        for schema, pointer in rejected:
+            with self.subTest(pointer=pointer):
+                result = self.invoke({"$schema": DIALECT, **schema, "$defs": {"A": a}})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("<stdin>#" + pointer + ": unsupported keyword", result.stderr)
+                self.assertEqual(result.stdout, "")
+        # A definition that is only a reference stays unsupported in the entry document of 2020-12.
+        alias = {"$schema": DIALECT, **obj({"a": {"$ref": "#/$defs/Al"}}),
+                 "$defs": {"A": a, "Al": {**ref, "description": "d"}}}
+        result = self.invoke(alias)
+        self.assertIn("<stdin>#/$defs/Al: expected an object schema", result.stderr)
+        component = lambda name, **notes: {"$ref": "#/components/schemas/" + name, **notes}
+        for schemas, pointer in [({"Al": component("A", description="d"), "Root": obj({"a": component("Al")})},
+                                  "/components/schemas/Al/description"),
+                                 ({"U": {"oneOf": [component("A", title="t")]}, "Root": obj({"u": component("U")})},
+                                  "/components/schemas/U/oneOf/0/title")]:
+            with self.subTest(pointer=pointer):
+                result = self.invoke(openapi("3.1.1", {"A": a, **schemas}), "--input=openapi")
+                self.assertIn("<stdin>#" + pointer + ": unsupported keyword", result.stderr)
+                self.assertEqual(result.stdout, "")
+        # A definition in another file follows the same rules.
+        with self.temporary_directory() as directory:
+            work = Path(directory).resolve()
+            (work / "ext.json").write_text(json.dumps({"$schema": DIALECT, "$defs": {
+                "A": a, "Al": {**ref, "description": "d"}}}))
+            (work / "models.json").write_text(json.dumps(openapi("3.1.1", {"A": a, "Al": component("A", title="t")})))
+            for document, options, target, alias, pointer in [
+                    ({"$schema": DIALECT}, [], "ext.json#/$defs/A", "ext.json#/$defs/Al", "/$defs/Al/description"),
+                    (openapi("3.1.1", {}), ["--input=openapi"], "models.json#/components/schemas/A",
+                     "models.json#/components/schemas/Al", "/components/schemas/Al/title")]:
+                with self.subTest(target=target):
+                    file = work / "entry.json"
+                    place = lambda schema: ({**document, **schema} if not options else
+                                            openapi("3.1.1", {"Root": schema}))
+                    file.write_text(json.dumps(place(obj({"a": {"$ref": target, **site}}))))
+                    result = subprocess.run([self.exe, file, *options], capture_output=True, text=True, timeout=30)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    for text in ('"t"', '"d"', "\\042c\\042"):
+                        self.assertIn(text, result.stdout)
+                    file.write_text(json.dumps(place(obj({"a": {"$ref": alias}}))))
+                    result = subprocess.run([self.exe, file, *options], capture_output=True, text=True, timeout=30)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(target.split("#")[0] + "#" + pointer + ": unsupported keyword", result.stderr)
+                    self.assertEqual(result.stdout, "")
+
+        invalid = [("title", 1, "expected a string"), ("description", [], "expected a string"),
+                   ("examples", {}, "expected an array")]
+        for key, value, message in invalid:
+            with self.subTest(key=key):
+                result = self.invoke({"$schema": DIALECT, **obj({"a": {**ref, key: value}}), "$defs": {"A": a}})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("<stdin>#/properties/a/" + key + ": " + message, result.stderr)
+                result = self.invoke({"$schema": DRAFT7, **obj({"a": {"$ref": "#/definitions/A", key: value}}),
+                                      "definitions": {"A": a}})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                result = self.invoke(openapi("3.0.3", {"A": a, "Root": obj({"a": {
+                    "$ref": "#/components/schemas/A", key: value}})}), "--input=openapi")
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_any_values(self):
         string = {"type": "string"}
         closed = {"type": "object", "properties": {"a": string}, "additionalProperties": {"description": "d"}}
