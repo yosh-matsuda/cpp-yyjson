@@ -212,6 +212,7 @@ namespace cpp_yyjson_codegen::detail
         {
             auto target = follow(std::move(field), current);
             const auto& schema = target.schema;
+            check_constants(schema);
             const auto* type = schema.get("type");
             if (!type && any_value(schema)) return target;
             if (!type && schema.get("properties")) throw schema_error(schema.path, "expected a draft-07 property type");

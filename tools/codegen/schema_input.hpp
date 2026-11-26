@@ -2,6 +2,7 @@
 
 #include <cpp_yyjson.hpp>
 #include <map>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include "names.hpp"
@@ -41,6 +42,14 @@ namespace cpp_yyjson_codegen
             location at, keyword;
         };
 
+        // A oneOf or an anyOf of string constants that became an enum.
+        struct const_union
+        {
+            location keyword, first_const;
+            std::vector<location> annotations;  // the annotations of the alternatives, which the enum drops
+            std::optional<std::pair<location, std::string>> error;
+        };
+
         struct object
         {
             location path;
@@ -52,6 +61,9 @@ namespace cpp_yyjson_codegen
             std::map<std::string, location, std::less<>> origins;
             // The pattern that each key of a map must match.
             std::optional<key_rule> key_pattern;
+            std::optional<const_union> constants;
+            // The document that holds the members that lower_const_union makes.
+            std::shared_ptr<const yyjson::reader::value> made;
 
             explicit object(location where) : path(std::move(where)) {}
             object(value v, location where, shape form) : path(std::move(where))
@@ -63,7 +75,11 @@ namespace cpp_yyjson_codegen
                     std::string name{std::string_view(key)};
                     if (!members.emplace(name, val).second) throw schema_error(at(name), "duplicate key");
                 }
-                if (form == shape::schema) lower_key_pattern();
+                if (form == shape::schema)
+                {
+                    lower_key_pattern();
+                    lower_const_union();
+                }
             }
 
             location at(std::string_view key) const
@@ -148,7 +164,92 @@ namespace cpp_yyjson_codegen
                 key_pattern = key_rule{std::string(*text), keyword + "/pattern", keyword};
                 members.erase("propertyNames");
             }
+
+            // The constants of the alternatives, or nothing when an alternative is not a string constant.
+            static std::optional<std::vector<value>> constants_of(const auto& list)
+            {
+                std::vector<value> texts;
+                for (const auto& item : list)
+                {
+                    const auto alt = item.as_object();
+                    if (!alt) return std::nullopt;
+                    std::set<std::string_view> keys;
+                    std::optional<value> text;
+                    for (const auto& [key, val] : *alt)
+                    {
+                        const std::string_view name(key);
+                        if (!keys.insert(name).second) return std::nullopt;
+                        const bool fits = name == "const"     ? (text.emplace(val), val.is_string())
+                                          : name == "type"    ? val.as_string() == "string"
+                                          : name == "examples" ? val.is_array()
+                                          : name == "title" || name == "description" || name == "$comment"
+                                              ? val.is_string()
+                                              : false;
+                        if (!fits) return std::nullopt;
+                    }
+                    if (!text) return std::nullopt;
+                    texts.push_back(*text);
+                }
+                return texts;
+            }
+
+            // A oneOf or an anyOf of string constants becomes a string enum. An error waits for the conversion,
+            // so an unused definition passes as before.
+            void lower_const_union()
+            {
+                const auto* one = get("oneOf");
+                const auto* any = get("anyOf");
+                if (!one == !any || get("$ref") || get("enum") || get("const")) return;
+                if (const auto* type = get("type"); type && type->as_string() != "string") return;
+                const std::string name = one ? "oneOf" : "anyOf";
+                const auto list = (one ? one : any)->as_array();
+                if (!list || list->empty()) return;
+                const auto texts = constants_of(*list);
+                if (!texts) return;
+                const_union record{at(name), at(name) + "/0/const", {}, std::nullopt};
+                for (const auto key : {"pattern", "format"})
+                    if (!record.error && get(key))
+                        record.error.emplace(at(key), std::string("a union of constants with ") + key +
+                                                          " is not supported");
+                std::string text = R"({"type":"string","enum":[)";
+                std::set<std::string_view> seen;
+                for (std::size_t i = 0; i < texts->size(); ++i)
+                {
+                    const auto item = record.keyword + ("/" + std::to_string(i));
+                    for (const auto& [key, val] : *(*list)[i].as_object())
+                        if (const std::string_view k(key); k != "const" && k != "type")
+                            record.annotations.push_back(item + ("/" + pointer_token(k)));
+                    const auto c = *(*texts)[i].as_string();
+                    if (!record.error && c.find('\0') != std::string_view::npos)
+                        record.error.emplace(item + "/const", "expected a string without a NUL character");
+                    if (!seen.insert(c).second)
+                    {
+                        if (one && !record.error) record.error.emplace(item + "/const", "duplicate constant");
+                        continue;
+                    }
+                    if (seen.size() > 1) text += ',';
+                    text += (*texts)[i].write();
+                }
+                made = std::make_shared<const yyjson::reader::value>(yyjson::read(text + "]}"));
+                const auto keep_type = get("type") != nullptr;
+                members.erase(name);
+                for (const auto& [key, val] : *made->as_object())
+                {
+                    const std::string k{std::string_view(key)};
+                    if (k == "type" && keep_type) continue;
+                    members.emplace(k, val);
+                    origins.insert_or_assign(k, record.keyword);
+                }
+                constants = std::move(record);
+            }
         };
+
+        // Throws the error that lower_const_union() kept for the conversion of s.
+        inline void check_constants(const object& s)
+        {
+            if (s.constants && s.constants->error)
+                throw schema_error(s.constants->error->first, s.constants->error->second);
+        }
 
         enum class dialect
         {
@@ -197,6 +298,7 @@ namespace cpp_yyjson_codegen
             if (language == dialect::openapi30)
             {
                 if (s.key_pattern) throw schema_error(s.key_pattern->keyword, "not an OpenAPI 3.0 keyword");
+                if (s.constants) throw schema_error(s.constants->first_const, "not an OpenAPI 3.0 keyword");
                 if (const auto* ref = s.get("$ref"))
                 {
                     const auto copy = *ref;

@@ -640,6 +640,26 @@ int main(int argc, char** argv)
             if (!arg.empty()) value.kind = acceptance::Kind{"box"};
             if (arg == "maybe-null") value.maybe.emplace();
             if (arg == "either-null") value.either.emplace();
+#elif defined(CONST_UNION)
+            static_assert(std::is_same_v<decltype(T::mode), std::string>);
+            if (!arg.empty()) value.mode = "a";
+            if (arg == "mode-c") value.mode = "c";
+            if (arg == "level-trace") value.level = "trace";
+            if (arg == "level-debug") value.level = "debug";
+            if (arg == "typed-y") value.typed = "y";
+            if (arg == "tag-r") value.tags = std::vector<std::string>{"r"};
+            if (arg == "label-w") value.labels = ACCEPTANCE_MAP<std::string, std::string>{{"k", "w"}};
+            if (arg == "maybe-x") value.maybe.emplace("x");
+            if (arg == "maybe-null") value.maybe.emplace();
+            if (arg == "pick-z") value.pick.emplace().template emplace<1>("z");
+            if (arg == "pick-x") value.pick.emplace().template emplace<1>("x");
+#elif defined(DRAFT7_CONST_UNION)
+            if (arg == "a") value.a = "lo";
+            if (arg == "a-bad") value.a = "mid";
+            if (arg == "list-bad") value.list = std::vector<std::string>{"x"};
+#elif defined(OPENAPI_CONST_UNION)
+            if (!arg.empty()) value.level = acceptance::Level{"hi"};
+            if (arg == "level-bad") value.level = acceptance::Level{"x"};
 #elif defined(KIND_UNION)
             using A = yyjson::any_of_variant<yyjson::alt<std::string, yyjson::min_length(1)>,
                                              yyjson::alt<std::int64_t, yyjson::minimum(0), yyjson::maximum(9)>>;

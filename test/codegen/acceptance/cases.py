@@ -189,6 +189,7 @@ def generator_cases():
     yield from pattern_map_cases()
     yield from ref_sibling_cases()
     yield from root_id_cases()
+    yield from const_union_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -2195,3 +2196,64 @@ def root_id_cases():
     yield schema_case("root-id-ref", schema,
                       [({"n": 1}, True), ({}, False), ({"n": 6}, False), ({"n": 1, "x": 1}, False)],
                       probe="ROOT_ID", writes=[('{"n":1}', {"n": 1}), ("n-high", REJECT)])
+
+
+def const_union_cases():
+    # A oneOf or an anyOf of string constants becomes an enum. The alternatives lose their annotations.
+    c = lambda value, **more: {"const": value, **more}
+    enum = lambda *values, **more: {"type": "string", "enum": list(values), **more}
+    null = {"type": "null"}
+    level = {"description": "Log level", "default": "info",
+             "oneOf": [c("debug", description="Debug logs."), c("info", title="Info"),
+                       {"type": "string", **c("warn", **{"$comment": "c", "examples": ["warn"]})}]}
+    properties = {
+        "level": level, "mode": {"anyOf": [c("a"), c("b"), c("a", description="again")]},
+        "typed": {"type": "string", "maxLength": 3, "oneOf": [c("abc"), c("x")]},
+        "tags": {"type": "array", "items": {"oneOf": [c("p"), c("q")]}},
+        "labels": dictionary({"anyOf": [c("v")]}),
+        "maybe": {"anyOf": [{"anyOf": [c("on"), c("off")]}, null]},
+        "pick": {"oneOf": [{"type": "integer"}, {"oneOf": [c("x"), c("y")]}]}}
+    oracle = {
+        "level": enum("debug", "info", "warn", description="Log level", default="info"), "mode": enum("a", "b"),
+        "typed": enum("abc", "x", maxLength=3), "tags": {"type": "array", "items": enum("p", "q")},
+        "labels": dictionary(enum("v")), "maybe": {"anyOf": [enum("on", "off"), null]},
+        "pick": {"oneOf": [{"type": "integer"}, enum("x", "y")]}}
+    m = {"mode": "a"}
+    document = {"$schema": DIALECT, **obj(properties, "mode")}
+    yield Case("const-union", document, {"$schema": DIALECT, **obj(oracle, "mode")},
+               [({}, False), (m, True), ({"mode": "b"}, True), ({"mode": "c"}, False), ({"mode": None}, False),
+                ({**m, "level": "debug"}, True), ({**m, "level": "trace"}, False), ({**m, "typed": "abc"}, True),
+                ({**m, "typed": "x"}, True), ({**m, "typed": "y"}, False), ({**m, "tags": ["p", "q"]}, True),
+                ({**m, "tags": ["r"]}, False), ({**m, "labels": {"k": "v"}}, True), ({**m, "labels": {"k": "w"}}, False),
+                ({**m, "maybe": None}, True), ({**m, "maybe": "on"}, True), ({**m, "maybe": "x"}, False),
+                ({**m, "pick": 3}, True), ({**m, "pick": "x"}, True), ({**m, "pick": "z"}, False),
+                ({**m, "pick": 2.5}, False)],
+               probe="CONST_UNION", preserve=True,
+               warnings=lost_metadata("/properties/level/oneOf/0/description", "/properties/level/oneOf/1/title",
+                                      "/properties/level/oneOf/2/$comment", "/properties/level/oneOf/2/examples",
+                                      "/properties/mode/anyOf/2/description"),
+               writes=[("", REJECT), ("mode", m), ("mode-c", REJECT), ("level-trace", REJECT),
+                       ("level-debug", {**m, "level": "debug"}), ("typed-y", REJECT), ("tag-r", REJECT),
+                       ("label-w", REJECT), ("maybe-x", REJECT), ("maybe-null", {**m, "maybe": None}),
+                       ("pick-z", REJECT), ("pick-x", {**m, "pick": "x"})])
+
+    # Draft-07 copies a scalar definition into each use, and the generator reports a lost annotation once.
+    ref = {"$ref": "#/definitions/Level"}
+    properties = {"a": ref, "b": ref, "list": {"type": "array", "items": ref}}
+    definition = {"oneOf": [c("lo", description="Low."), c("hi")]}
+    yield Case("draft7-const-union", {"$schema": DRAFT7, "definitions": {"Level": definition}, **obj(properties)},
+               {"$schema": DRAFT7, "definitions": {"Level": enum("lo", "hi")}, **obj(properties)},
+               [({}, True), ({"a": "lo", "b": "hi"}, True), ({"a": "mid"}, False), ({"list": ["hi"]}, True),
+                ({"list": ["x"]}, False)],
+               probe="DRAFT7_CONST_UNION", preserve=True, warnings=lost_metadata("/definitions/Level/oneOf/0/description"),
+               writes=[("", {}), ("a", {"a": "lo"}), ("a-bad", REJECT), ("list-bad", REJECT)])
+
+    # An OpenAPI 3.1 component of constants becomes a named type that keeps its own description.
+    component = {"description": "Level", "anyOf": [c("lo", title="Low"), c("hi")]}
+    source = obj({"level": {"$ref": "#/components/schemas/Level"}}, "level")
+    yield Case("openapi31-const-union", openapi("3.1.1", {"Level": component, "Root": source}),
+               obj({"level": enum("lo", "hi", description="Level")}, "level"),
+               [({}, False), ({"level": "lo"}, True), ({"level": "x"}, False)],
+               probe="OPENAPI_CONST_UNION", preserve=True,
+               warnings=lost_metadata("/components/schemas/Level/anyOf/0/title"),
+               writes=[("", REJECT), ("level", {"level": "hi"}), ("level-bad", REJECT)])

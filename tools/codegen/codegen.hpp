@@ -306,6 +306,7 @@ namespace cpp_yyjson_codegen
             std::vector<diagnostic> warnings;
             dialect language = dialect::json_schema;
             std::set<location> visited, presence_objects;
+            std::set<location> dropped_constant_notes;  // draft-07 copies a definition into each use
 
             struct target
             {
@@ -826,6 +827,7 @@ namespace cpp_yyjson_codegen
             // A struct alternative keeps its own metadata, so only the outer default goes into the copy.
             object nullable_copy(const null_union& u, object x, bool composite)
             {
+                check_constants(x);
                 // The copy drops these keys, so they get the checks that they would get in place.
                 for (const auto key : {"title", "description"})
                     if (const auto* v = x.get(key); v && !v->is_string())
@@ -1068,6 +1070,15 @@ namespace cpp_yyjson_codegen
             void value_type(const object& s, const std::string& hint, bool element, unsigned depth, field& f,
                             std::optional<std::string>& init, bool& valid, bool& flawed)
             {
+                check_constants(s);
+                if (s.constants)
+                {
+                    for (const auto& at : s.constants->annotations)
+                        if (dropped_constant_notes.insert(at).second)
+                            for (const auto op : {"schema-read", "schema-write"})
+                                warn(at, "metadata-loss", op,
+                                     "the regenerated schema omits the annotations of a constant alternative");
+                }
                 const auto* type = s.get("type");
                 // The null alternative beside a union makes a nullable copy, which keeps the old rejection.
                 if (const auto keyword = s.nullable ? std::nullopt : union_shape(s))

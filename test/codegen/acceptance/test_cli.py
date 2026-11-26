@@ -163,6 +163,87 @@ class GeneratorCLI(unittest.TestCase):
             result = self.invoke({"$id": "urn:t", **schema})
             self.assertIn("<stdin>#/$defs/B/properties/a/$ref: references to other documents", result.stderr)
 
+    def test_const_union(self):
+        c = lambda value, **more: {"const": value, **more}
+        rejected = [
+            ("duplicate", {"oneOf": [c("a"), c("\u0061")]}, "/properties/x/oneOf/1/const: duplicate constant"),
+            ("pattern", {"pattern": "^a", "oneOf": [c("a")]},
+             "/properties/x/pattern: a union of constants with pattern is not supported"),
+            ("format", {"format": "date", "anyOf": [c("a")]},
+             "/properties/x/format: a union of constants with format is not supported"),
+            ("nul", {"oneOf": [c("a\u0000b")]}, "/properties/x/oneOf/0/const: expected a string without a NUL"),
+            ("integer", {"oneOf": [c("a"), {"type": "integer", "const": 1}]}, "/properties/x"),
+            ("number", {"oneOf": [c("a"), c(1)]}, "/properties/x"),
+            ("annotation", {"oneOf": [c("a", title=1)]}, "/properties/x"),
+            ("keyword", {"oneOf": [c("a", minLength=1)]}, "/properties/x"),
+            ("both", {"oneOf": [c("a")], "anyOf": [c("a")]}, "/properties/x"),
+            ("outer-type", {"type": ["string", "null"], "oneOf": [c("a")]}, "/properties/x"),
+            ("outer-enum", {"enum": ["a"], "oneOf": [c("a")]}, "/properties/x"),
+            ("outer-const", {"const": "a", "oneOf": [c("a")]}, "/properties/x"),
+            ("outer-ref", {"$ref": "#/definitions/T", "oneOf": [c("a")]}, "/properties/x"),
+            ("asserted-format", {"pattern": "^a", "format": "email", "oneOf": [c("a")]},
+             "/properties/x/pattern: a union of constants with pattern is not supported"),
+            ("other-keyword", {"multipleOf": 2, "oneOf": [c("a"), c("a")]}, "/properties/x/oneOf/1/const: duplicate"),
+            ("null-union", {"anyOf": [{"title": 1, "oneOf": [c("a"), c("a")]}, {"type": "null"}]},
+             "/properties/x/anyOf/0/oneOf/1/const: duplicate"),
+        ]
+        documents = {"draft7": lambda node: {"$schema": DRAFT7, "definitions": {"T": {"type": "string"}},
+                                             **obj({"x": node})},
+                     "2020-12": lambda node: {"$schema": DIALECT, "$defs": {"T": {"type": "string"}},
+                                              **obj({"x": json.loads(json.dumps(node).replace("/definitions/", "/$defs/"))})}}
+        for name, node, message in rejected:
+            for language, document in documents.items():
+                # Draft-07 ignores the siblings of $ref.
+                if name == "outer-ref" and language == "draft7":
+                    self.assertEqual(self.invoke(document(node)).returncode, 0)
+                    continue
+                for options in ([], ["--no-pattern"], ["--formats=assertion"]):
+                    with self.subTest(name=name, language=language, options=options):
+                        result = self.invoke(document(node), *options)
+                        self.assertEqual(result.returncode, 1, result.stdout)
+                        self.assertIn("<stdin>#" + message, result.stderr)
+        for alternative in ('{"const":"a","const":"b"}', '{"const":"a","title":"x","title":"y"}'):
+            with self.subTest(alternative=alternative):
+                text = '{"type":"object","properties":{"x":{"oneOf":[' + alternative + ']}}}'
+                result = subprocess.run([self.exe, "-"], input=text, capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("duplicate key", result.stderr)
+        pending = {"Pattern": {"pattern": "^a", "oneOf": [c("a")]}, "Twice": {"oneOf": [c("a"), c("a")]},
+                   "Nul": {"anyOf": [c("a\u0000")]}, "Note": {"oneOf": [c("a", title="t")]}}
+        unused = {**pending, "Box": obj(pending)}
+        for document in ({"$schema": DIALECT, "$defs": unused, **obj({})},
+                         {"$schema": DRAFT7, "definitions": unused, **obj({})}):
+            with self.subTest(unused=document["$schema"]):
+                result = self.invoke(document)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, "")
+        union = {"oneOf": [c("a", description="d"), c("b")]}
+        api30 = self.invoke(openapi("3.0.3", {"Root": obj({"x": union})}), "--input=openapi")
+        self.assertEqual(api30.returncode, 1)
+        self.assertIn("#/components/schemas/Root/properties/x/oneOf/0/const: not an OpenAPI 3.0 keyword", api30.stderr)
+        discriminator = {**union, "discriminator": {"propertyName": "k"}}
+        api31 = self.invoke(openapi("3.1.1", {"Root": obj({"x": discriminator})}), "--input=openapi")
+        self.assertEqual(api31.returncode, 1)
+        for document in ({"$schema": DIALECT, "$defs": {"U": union}, **obj({"x": {"$ref": "#/$defs/U"}})},
+                         {"$schema": DIALECT, **union}):
+            with self.subTest(document=document):
+                result = self.invoke(document)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("expected an object schema", result.stderr)
+        uses = {f"p{i}": {"$ref": "#/definitions/U"} for i in range(3)}
+        result = self.invoke({"$schema": DRAFT7, "definitions": {"U": union, "Unused": union}, **obj(uses)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for op in ("schema-read", "schema-write"):
+            self.assertEqual(result.stderr.count(f"#/definitions/U/oneOf/0/description: warning [metadata-loss] [{op}]"),
+                             1, result.stderr)
+        self.assertNotIn("Unused", result.stderr)
+        result = self.invoke(obj({"x": {"default": "z", **union}}))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("/properties/x/default: warning [schema-quality]", result.stderr)
+        anyof = self.invoke(obj({"x": {"anyOf": [c("a"), c("a")]}}))
+        self.assertEqual(anyof.returncode, 0, anyof.stderr)
+        self.assertEqual(anyof.stdout, self.invoke(obj({"x": {"type": "string", "enum": ["a"]}})).stdout)
+
     def test_examples_match_the_input_dialect(self):
         examples = {"type": "string", "examples": []}
         schema = obj({"x": examples})
