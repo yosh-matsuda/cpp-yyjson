@@ -135,6 +135,13 @@ int main(int argc, char** argv)
             std::cout << yyjson::write(std::tuple{v.brief, v.ip, v.word, v.fit, v.none, v.edge, v.wide});
         }
 #endif
+#ifdef CONST_JSON_SCHEMA
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tuple{v.mode, v.bad});
+        }
+#endif
 #if defined(DRAFT7_STRINGS) || defined(DRAFT7_PATTERNS)
         else if (op == "field")
             std::cout << yyjson::write(yyjson::read<T>(arg).code);
@@ -550,6 +557,38 @@ int main(int argc, char** argv)
             if (arg == "labels-null") value.labels.emplace();
             if (arg == "labels-empty") value.labels = yyjson::nullable<Strings>(Strings{});
             if (arg == "box-empty") value.box.emplace();
+#elif defined(CONST_JSON_SCHEMA)
+            static_assert(std::is_same_v<decltype(T::kind), std::string>);
+            static_assert(std::is_same_v<member_t<decltype(T::maybe)>, yyjson::nullable<std::string> >);
+            static_assert(std::is_same_v<member_t<decltype(T::either)>, yyjson::nullable<std::string> >);
+            if (!arg.empty()) value.kind = "box";
+            if (arg == "kind-bad") value.kind = "boxx";
+            if (arg == "mode") value.mode = "on";
+            if (arg == "bad") value.bad = "off";
+            if (arg == "maybe") value.maybe.emplace("x");
+            if (arg == "maybe-null") value.maybe.emplace();
+            if (arg == "either-null") value.either.emplace();
+            if (arg == "either-y") value.either.emplace("y");
+            if (arg == "blank-x") value.blank = "x";
+            if (arg == "tag-b") value.tags = std::vector<std::string>{"b"};
+            if (arg == "label-w") value.labels = ACCEPTANCE_MAP<std::string, std::string>{{"p", "w"}};
+            if (arg == "pair") value.pair = "\u65e5\u672c";
+            if (arg == "edge-null") value.edge.emplace();
+            if (arg == "edge") value.edge.emplace("abc");
+            if (arg == "box-bad") value.box.emplace().kind = "bo";
+#elif defined(CONST_NULL_TAGS)
+            auto& dog = value.emplace<1>();
+            if (arg == "big") dog.kind = yyjson::nullable<std::string>("dog");
+            dog.extra.emplace("n", std::uint64_t{1} << 63);
+#elif defined(DRAFT7_CONST)
+            static_assert(std::is_same_v<member_t<decltype(T::kind)>, std::string>);
+            if (arg == "kind") value.kind = "box";
+            if (arg == "kind-bad") value.kind = "bo";
+            if (arg == "loose") value.loose = "a";
+#elif defined(OPENAPI_CONST)
+            if (!arg.empty()) value.kind = acceptance::Kind{"box"};
+            if (arg == "maybe-null") value.maybe.emplace();
+            if (arg == "either-null") value.either.emplace();
 #elif defined(KIND_UNION)
             using A = yyjson::any_of_variant<yyjson::alt<std::string, yyjson::min_length(1)>,
                                              yyjson::alt<std::int64_t, yyjson::minimum(0), yyjson::maximum(9)>>;

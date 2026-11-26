@@ -1206,8 +1206,10 @@ namespace cpp_yyjson_codegen
                     {
                         if (kind == "string")
                         {
-                            s.allow({"type", "default", "title", "description", "$comment", "format", "enum",
+                            s.allow({"type", "default", "title", "description", "$comment", "format", "enum", "const",
                                      "examples", "minLength", "maxLength", "pattern"});
+                            if (language == dialect::openapi30 && s.get("const"))
+                                throw schema_error(s.at("const"), "unsupported keyword");
                             f.type = "::std::string";
                             valid = !d || d->is_string();
                             if (d && d->is_string()) init = literal(*d->as_string(), "::std::string");
@@ -1302,6 +1304,22 @@ namespace cpp_yyjson_codegen
                     f.annotations.push_back("::yyjson::enum_(" + join(values) + ")");
                     valid &= !d || contains_default;
                 }
+                if (const auto* c = s.get("const"))
+                {
+                    if (s.get("enum")) throw schema_error(s.at("const"), "const with enum is not supported");
+                    if (s.get("format")) throw schema_error(s.at("const"), "const with format is not supported");
+                    const auto str = c->as_string();
+                    if (!str || str->find('\0') != str->npos)
+                        throw schema_error(s.at("const"), "expected a string without a NUL character");
+                    // const_ rejects null, so the string alternative of a union with null takes an enum_ with null.
+                    if (s.null_branch)
+                        f.annotations.push_back("::yyjson::enum_(" + literal(*str) + ", nullptr)");
+                    else if (!fits_length(*str))
+                        throw schema_error(s.at("const"), "the constant does not satisfy the length bounds");
+                    else
+                        f.annotations.push_back("::yyjson::const_(" + literal(*str) + ")");
+                    valid &= !d || (d->is_string() && d->as_string() == str) || (s.null_branch && d->is_null());
+                }
             }
 
             // The generator checks a default with its own matcher, and the program gives the matcher of a read.
@@ -1312,6 +1330,7 @@ namespace cpp_yyjson_codegen
                 if (text->find('\0') != text->npos)
                     throw schema_error(s.at("pattern"), "a pattern cannot hold a NUL character");
                 if (s.get("enum")) throw schema_error(s.at("enum"), "enum with pattern is not supported");
+                if (s.get("const")) throw schema_error(s.at("const"), "const with pattern is not supported");
                 if (opts.no_pattern)
                 {
                     warn(s.at("pattern"), "accepts-invalid", "read", "--no-pattern drops this pattern");
@@ -1739,6 +1758,12 @@ namespace cpp_yyjson_codegen
                             d.kinds.emplace("null");
                         else if (const auto str = item.as_string(); str && text)
                             d.strings->emplace(*str);
+                    return d;
+                }
+                if (const auto* c = s.get("const"))
+                {
+                    value_domain d{{}, std::set<std::string>{}};
+                    if (const auto str = c->as_string(); str && text) d.strings->emplace(*str);
                     return d;
                 }
                 return value_domain{k, text ? std::nullopt : std::optional(std::set<std::string>{})};

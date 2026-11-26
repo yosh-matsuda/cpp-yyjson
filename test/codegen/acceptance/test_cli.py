@@ -665,6 +665,75 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertTrue(has_diagnostic(result.stderr, "<stdin>", base + "/properties/s/default",
                                                "schema-quality", "schema"))
 
+    def test_string_const(self):
+        string = {"type": "string"}
+        null = {"type": "null"}
+        text = "expected a string without a NUL character"
+        for schema, pointer, message in [
+            ({**string, "const": "a", "enum": ["a"]}, "/const", "const with enum is not supported"),
+            ({**string, "const": "a", "format": "date"}, "/const", "const with format is not supported"),
+            ({**string, "const": "a", "pattern": "a"}, "/const", "const with pattern is not supported"),
+            ({**string, "const": 1}, "/const", text),
+            ({**string, "const": None}, "/const", text),
+            ({**string, "const": "a\u0000"}, "/const", text),
+            ({"type": ["string", "null"], "const": None}, "/const", text),
+            ({**string, "const": "abc", "maxLength": 2}, "/const", "the constant does not satisfy the length bounds"),
+            ({"type": ["string", "null"], "const": "", "minLength": 1}, "/const",
+             "the constant does not satisfy the length bounds"),
+            ({"type": "integer", "const": 1}, "/const", "unsupported keyword"),
+            ({"type": "boolean", "const": True}, "/const", "unsupported keyword"),
+            ({"anyOf": [string, null], "const": "a"}, "/const", "unsupported keyword"),
+            ({"type": "array", "items": {**string, "const": "a", "enum": ["a"]}}, "/items/const",
+             "const with enum is not supported"),
+        ]:
+            for language, document, options, base in self.languages(lambda _: {"x": schema}, lambda _: {}):
+                if language == "3.0.3" and (isinstance(schema.get("type"), list) or "anyOf" in schema):
+                    continue
+                with self.subTest(schema=schema, language=language):
+                    result = self.invoke(document, *options)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    # OpenAPI 3.0 has no const.
+                    expected = "unsupported keyword" if language == "3.0.3" else message
+                    self.assertIn("<stdin>#" + base + "/properties/x" + pointer + ": " + expected, result.stderr)
+                    self.assertEqual(result.stdout, "")
+        for language, document, options, base in self.languages(
+                lambda ref: {"x": {"$ref": ref + "W", "const": "a"}}, lambda _: {"W": string}):
+            with self.subTest(sibling=language):
+                result = self.invoke(document, *options)
+                if language in ("draft7", "3.0.3"):
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertNotIn("const_", result.stdout)
+                    continue
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + base + "/properties/x/const: unsupported keyword", result.stderr)
+        # The constant does not make a local string definition a named type.
+        result = self.invoke({"$schema": DIALECT, "$defs": {"W": {**string, "const": "a"}},
+                              **obj({"x": {"$ref": "#/$defs/W"}})})
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/$defs/W: expected an object schema", result.stderr)
+        for language, document, options, base in self.languages(
+                lambda _: {"s": {**string, "const": "a"}, "n": {"type": ["string", "null"], "const": "a"},
+                           "u": {"anyOf": [{**string, "const": "a"}, null]},
+                           "e": {"anyOf": [null, {**string, "const": "abc", "maxLength": 2}]},
+                           "i": {"type": "array", "items": {**string, "const": "a"}},
+                           "m": dictionary({**string, "const": "a"}), "d": {**string, "const": "a", "default": "b"}},
+                lambda _: {}):
+            if language == "3.0.3":
+                continue
+            with self.subTest(accepted=language):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for line in ('::yyjson::field("s", ::yyjson::const_("a"))',
+                             '::yyjson::nullable<::std::string>> n{};', '::yyjson::field("n", ::yyjson::const_("a"))',
+                             '::yyjson::field("u", ::yyjson::enum_("a", nullptr))',
+                             '::yyjson::field("e", ::yyjson::max_length(2), ::yyjson::enum_("abc", nullptr))',
+                             '::yyjson::field("i", ::yyjson::items(::yyjson::const_("a")))',
+                             '::yyjson::field("m", ::yyjson::additional_properties(::yyjson::const_("a")))',
+                             '::std::string d{"b"};', '::yyjson::field("d", ::yyjson::const_("a"), ::yyjson::default_)'):
+                    self.assertIn(line, result.stdout)
+                self.assertTrue(has_diagnostic(result.stderr, "<stdin>", base + "/properties/d/default",
+                                               "schema-quality", "schema"))
+
     def test_string_pattern_boundaries(self):
         string = {"type": "string"}
         unknown = "cannot check the default against this pattern"

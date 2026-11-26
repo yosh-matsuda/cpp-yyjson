@@ -184,6 +184,7 @@ def generator_cases():
     yield from kind_union_cases()
     yield from examples_cases()
     yield from count_cases()
+    yield from const_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -1841,3 +1842,78 @@ def count_cases():
                       "box": {"$ref": "#/components/schemas/Box", **({"maxProperties": 0} if version == "3.0.3" else {})}})
         yield Case(f"openapi{version[0]}{version[2]}-count", openapi(version, {"Box": box, "Root": source}), oracle,
                    samples, probe="COUNT_OPENAPI", preserve=True, writes=writes)
+
+
+def const_cases():
+    const = lambda value, **more: {"type": "string", "const": value, **more}
+    null = {"type": "null"}
+    # The constant of a type list rejects null, and the string branch of a union with null does not.
+    schema = {"$defs": {"Box": obj({"kind": const("box")}, "kind")}, **obj({
+        "kind": const("box"), "mode": const("on", default="on"), "bad": const("on", default="off"),
+        "maybe": {"type": ["string", "null"], "const": "x"}, "either": {"anyOf": [const("x"), null]},
+        "blank": const(""), "tags": {"type": "array", "items": const("a")}, "labels": dictionary(const("v")),
+        "pair": const("日本", minLength=2, maxLength=2), "edge": {"anyOf": [const("abc", maxLength=2), null]},
+        "box": {"$ref": "#/$defs/Box"}}, "kind")}
+    k = {"kind": "box"}
+    # The writer omits a mode equal to its default, so the read of mode "on" stays out of the preserved samples.
+    yield schema_case("const-json-schema", schema,
+                      [({}, False), (k, True), ({"kind": "boxx"}, False), ({"kind": "Box"}, False),
+                       ({"kind": "box\u0000"}, False), ({"kind": "box\u0000x"}, False), ({"kind": None}, False),
+                       ({"kind": 1}, False), ({**k, "mode": "off"}, False),
+                       ({**k, "bad": "on"}, True), ({**k, "bad": "off"}, False), ({**k, "maybe": "x"}, True),
+                       ({**k, "maybe": None}, False), ({**k, "maybe": "y"}, False), ({**k, "either": None}, True),
+                       ({**k, "either": "x"}, True), ({**k, "either": "y"}, False), ({**k, "blank": ""}, True),
+                       ({**k, "blank": "a"}, False), ({**k, "tags": ["a", "a"]}, True), ({**k, "tags": ["b"]}, False),
+                       ({**k, "labels": {"p": "v"}}, True), ({**k, "labels": {"p": "w"}}, False),
+                       ({**k, "pair": "日本"}, True), ({**k, "pair": "日本語"}, False), ({**k, "edge": None}, True),
+                       ({**k, "edge": "abc"}, False), ({**k, "box": k}, True), ({**k, "box": {"kind": "bo"}}, False),
+                       ({**k, "box": {}}, False)],
+                      probe="CONST_JSON_SCHEMA", preserve=True, fields=[({**k}, ["on", "off"])],
+                      writes=[("", REJECT), ("kind", k), ("kind-bad", REJECT), ("mode", {**k, "mode": "on"}),
+                              ("bad", REJECT), ("maybe", {**k, "maybe": "x"}), ("maybe-null", REJECT),
+                              ("either-null", {**k, "either": None}), ("either-y", REJECT), ("blank-x", REJECT),
+                              ("tag-b", REJECT), ("label-w", REJECT), ("pair", {**k, "pair": "日本"}),
+                              ("edge-null", {**k, "edge": None}), ("edge", REJECT), ("box-bad", REJECT)])
+
+    # The constant tags separate the alternatives, so only the rejection of a large n by Cat remains.
+    integer = {"type": "integer"}
+    animal = lambda kind, **more: {"type": "object", "required": ["kind"], "properties": {"kind": kind, **more}}
+    schema = {"$defs": {"Cat": animal(const("cat"), n=integer), "Dog": animal(const("dog"))},
+              "oneOf": [{"$ref": "#/$defs/Cat"}, {"$ref": "#/$defs/Dog"}]}
+    yield schema_case("oneOf-int64-const", schema,
+                      [({"kind": "cat", "n": 1}, True), ({"kind": "dog", "n": 2**63}, True), ({"kind": "bird"}, False),
+                       ({"kind": "cat", "n": 2**63}, True, ("/$defs/Cat/properties/n/type", "rejects-valid", "read"))],
+                      probe="ONEOF_SEPARATED", writes=[("big", {"kind": "dog", "n": 2**63})])
+    # Both tags accept null, so they do not separate the alternatives.
+    schema = {"$defs": {"Cat": animal({"anyOf": [const("cat"), null]}, n=integer),
+                        "Dog": animal({"anyOf": [const("dog"), null]})},
+              "oneOf": [{"$ref": "#/$defs/Cat"}, {"$ref": "#/$defs/Dog"}]}
+    read, write = (("/oneOf", category, op) for category, op in (("accepts-invalid", "read"),
+                                                                 ("output-unchecked", "write")))
+    yield schema_case("oneOf-int64-const-null", schema,
+                      [({"kind": "cat", "n": 1}, True), ({"kind": "dog", "n": 2**63}, True), ({"kind": None}, False),
+                       ({"kind": None, "n": 1}, False), ({"kind": None, "n": 2**63}, False, read),
+                       ({"kind": "cat", "n": 2**63}, True, ("/$defs/Cat/properties/n/type", "rejects-valid", "read"))],
+                      probe="CONST_NULL_TAGS", writes=[("big", {"kind": "dog", "n": 2**63}),
+                                                       ("null-big", {"kind": None, "n": 2**63}, write)])
+
+    # Draft-07 ignores each sibling of $ref.
+    properties = {"kind": {"$ref": "#/definitions/Kind"}, "loose": {"$ref": "#/definitions/Word", "const": "z"},
+                  "list": {"type": "array", "items": {"$ref": "#/definitions/Kind"}}}
+    schema = {"$schema": DRAFT7, "definitions": {"Kind": const("box"), "Word": {"type": "string"}}, **obj(properties)}
+    yield Case("draft7-const", schema, {**schema, **obj({**properties, "loose": {"$ref": "#/definitions/Word"}})},
+               [({}, True), (k, True), ({"kind": "bo"}, False), ({"loose": "a"}, True), ({"list": ["box"]}, True),
+                ({"list": ["x"]}, False)],
+               probe="DRAFT7_CONST", preserve=True,
+               writes=[("", {}), ("kind", k), ("kind-bad", REJECT), ("loose", {"loose": "a"})])
+
+    ref = {"$ref": "#/components/schemas/Kind"}
+    maybe = {"type": ["string", "null"], "const": "x"}
+    source = obj({"kind": ref, "maybe": maybe, "either": {"anyOf": [ref, null]}}, "kind")
+    oracle = obj({"kind": const("box"), "maybe": maybe, "either": {"anyOf": [const("box"), null]}}, "kind")
+    yield Case("openapi31-const", openapi("3.1.1", {"Kind": const("box"), "Root": source}), oracle,
+               [({}, False), (k, True), ({"kind": "x"}, False), ({**k, "maybe": None}, False),
+                ({**k, "maybe": "x"}, True), ({**k, "either": None}, True), ({**k, "either": "box"}, True),
+                ({**k, "either": "x"}, False)],
+               probe="OPENAPI_CONST", preserve=True,
+               writes=[("", REJECT), ("kind", k), ("maybe-null", REJECT), ("either-null", {**k, "either": None})])

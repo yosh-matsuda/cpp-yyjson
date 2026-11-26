@@ -325,6 +325,8 @@ class UnionOverlap:
         if "enum" in s:
             return ({"null"} & kinds if None in s["enum"] else set(),
                     {v for v in s["enum"] if isinstance(v, str)} if "string" in kinds else set())
+        if "const" in s:
+            return set(), {s["const"]} if "string" in kinds and isinstance(s["const"], str) else set()
         return kinds - {"string"}, None if "string" in kinds else set()
 
     @staticmethod
@@ -491,8 +493,10 @@ def compare_schema(case, generated, model, operation, validator):
             if dump(outer) != dump(b):
                 errors.append(f"{path}: expected keywords {outer}, got {b}")
             return
-        # T is the type of X, so X takes the outer annotations and null.
+        # T is the type of X, so X takes the outer annotations and null. The constant of X admits null as well.
         copy = dict(target)
+        if "const" in copy:
+            copy["enum"] = [copy.pop("const")]
         origins = {}
         if "default" in copy:
             warnings.add((target_path + "/default", "metadata-loss", operation))

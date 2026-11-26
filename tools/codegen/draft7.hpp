@@ -226,7 +226,7 @@ namespace cpp_yyjson_codegen::detail
             if (!type && schema.get("properties")) throw schema_error(schema.path, "expected a draft-07 property type");
             const auto kind = draft7_registry::kind(schema).first;
             if (kind == "array" || kind == "object") return target;
-            schema.allow({"type", "title", "description", "$comment", "default", "enum", "examples", "format",
+            schema.allow({"type", "title", "description", "$comment", "default", "enum", "const", "examples", "format",
                           "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength",
                           "pattern"});
             if (kind != "string" && kind != "boolean" && kind != "integer" && kind != "number" && kind != "null")
