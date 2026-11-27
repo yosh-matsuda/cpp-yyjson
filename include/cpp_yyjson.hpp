@@ -38124,6 +38124,10 @@ namespace yyjson
                     {
                         return view_cast_document<U>(p);
                     }
+                    catch (const direct_read_unsupported&)
+                    {
+                        return view_cast_document<U>(p);
+                    }
                     catch (const yyjson::bad_cast&)
                     {
                         // the cast of a document gives the path within the value
@@ -39099,19 +39103,16 @@ namespace yyjson
                 }
             }
 
-            // Reads the object at `start` into the variant T as `caster<std::variant>::from_ranked` casts it: into the
-            // keyed alternatives that `untagged_key_ranking` ranks for its keys, in their order, and then into the
-            // other alternatives in order.  The first keyed alternative is read first, recording the keys of the
-            // object, and is kept if it ranks first, as it does for an object of its own keys; the object is
-            // read again into the others otherwise.  The keys are looked up on their own if it fails, or if it
-            // may hold the variant again: reading it twice at each depth would take time exponential in the depth.
+            // Reads the object at `start` into T in the order of `caster<std::variant>::from_ranked`. The first keyed
+            // alternative is read first and kept if it ranks first. A key map, a type that holds T again (a second
+            // read at each depth costs time exponential in the depth) or a failure makes it look up the keys alone.
             template <typename T, typename Make, typename Guard>
             void read_ranked_variant(Make& make, const char* start, const Guard& rereads)
             {
                 using ranking = yyjson::detail::untagged_key_ranking<std::remove_cv_t<T>>;
                 constexpr auto first = ranking::alternatives[0];
                 using first_type = std::remove_cv_t<std::variant_alternative_t<first, T>>;
-                if constexpr (yyjson::detail::keyed_struct<first_type> &&
+                if constexpr (yyjson::detail::keyed_struct<first_type> && !yyjson::detail::has_key_maps<first_type> &&
                               !yyjson::detail::type_reaches<std::remove_cv_t<T>, first_type> &&
                               !yyjson::detail::constrained_union_alternative<T, first>)
                 {
@@ -42126,14 +42127,14 @@ namespace yyjson
                 if (const auto j = d::adjacent_tag_index(rules, key); j < rules.tag_count)
                 {
                     if constexpr (d::has_pattern_fields<T>)
-                        if (d::key_patterns_of<T>().tags[j] != 0) fail();
+                        if (d::key_patterns_of<T>().tags[j] != 0) unsupported();
                     skip_value();
                     return;
                 }
                 if (is_internal_tag(open, key))
                 {
                     if constexpr (d::has_pattern_fields<T>)
-                        if (d::pattern_mask<T>(key) != 0) fail();
+                        if (d::pattern_mask<T>(key) != 0) unsupported();
                     skip_value();
                     return;
                 }
@@ -42141,7 +42142,7 @@ namespace yyjson
                 {
                     if (const auto p = d::first_pattern<T>(key); p != d::pattern_count<T>)
                     {
-                        if (owner == nullptr) fail();
+                        if (owner == nullptr) unsupported();
                         d::call_at_index<d::pattern_count<T>>(
                             p, [&]<std::size_t P>(std::integral_constant<std::size_t, P>) {
                                 read_key_map_member<T, d::pattern_field_indices<T>[P], Merge>(
@@ -42152,7 +42153,7 @@ namespace yyjson
                 }
                 if constexpr (d::has_extra_keys<T>)
                 {
-                    if (owner == nullptr) fail();
+                    if (owner == nullptr) unsupported();
                     read_key_map_member<T, d::extra_keys_index<T>, Merge>(d::extra_keys_field(*owner), key,
                                                                           d::pattern_count<T>);
                 }
@@ -42167,7 +42168,7 @@ namespace yyjson
             {
                 namespace d = yyjson::detail;
                 using E = typename M::mapped_type;
-                if constexpr (d::extra_values_count_input<T, R>()) fail();
+                if constexpr (d::extra_values_count_input<T, R>()) unsupported();
                 if constexpr (Merge)
                 {
                     if (*cur_ == 'n')
@@ -42246,10 +42247,10 @@ namespace yyjson
                 constexpr auto counting = d::missing_keys_policy | d::null_as_missing_policy;
                 if constexpr (!std::same_as<E, typename d::pattern_type<T, P>::mapped_type> ||
                               d::extra_values_count_input<T, r>())
-                    return false;
+                    unsupported();
                 else if (d::absence_sensitive<E> && (policies_ & counting) != counting)
                     // the pattern reads its value under both policies, which `e` may not have taken
-                    return false;
+                    unsupported();
                 else
                     return d::extra_key_violation<T, r>(key) == d::constraint_kind::none &&
                            d::extra_value_violation<T, r>(e) == d::constraint_kind::none;
@@ -42334,7 +42335,7 @@ namespace yyjson
                         // a pattern that matches the key of a field checks its value in the document
                         if constexpr (yyjson::detail::has_pattern_fields<T>)
                             if (yyjson::detail::key_patterns_of<T>().fields[index] != 0) [[unlikely]]
-                                fail();
+                                unsupported();
                         assign(index);
                         hint = index + 1;
                     }

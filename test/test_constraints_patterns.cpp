@@ -207,6 +207,202 @@ TEST(Constraints, PatternPropertiesUntagged)
     EXPECT_TRUE(expect_direct_read<std::vector<x_or_pair>>(R"([{"x":1,"y":2,"p1":3},{"x":1,"y":2,"q":3}])"));
 }
 
+// a struct whose pattern matches the key of its own field, which only a document checks, and one that reads the
+// same objects
+struct PatternNamedX
+{
+    double x = 0;
+    std::map<std::string, std::int64_t> extra;
+    bool operator==(const PatternNamedX&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<PatternNamedX> =
+    yyjson::annotate(yyjson::field("x", yyjson::required),
+                     yyjson::field("extra", yyjson::pattern_properties("^x$"),
+                                   yyjson::additional_properties(yyjson::maximum(5))));
+struct PatternRequiredX
+{
+    double x = 0;
+    bool operator==(const PatternRequiredX&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<PatternRequiredX> = yyjson::annotate(yyjson::field("x", yyjson::required));
+// structs that put the keys of no field into a map, first among the alternatives of a variant
+struct PatternFirstMap
+{
+    int x = 0;
+    std::map<std::string, int> extra;
+    bool operator==(const PatternFirstMap&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<PatternFirstMap> =
+    yyjson::annotate(yyjson::field("extra", yyjson::pattern_properties("^y")));
+struct PatternFirstExtra
+{
+    int x = 0;
+    std::map<std::string, int> extra;
+    bool operator==(const PatternFirstExtra&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<PatternFirstExtra> =
+    yyjson::annotate(yyjson::field("extra", yyjson::extra_keys));
+// a caster that reads PatternNamedX from a view, and gives -1 for any exception
+#if YYJSON_VERSION_HEX >= 0x000C00
+struct PatternViewed
+{
+    double x = 0;
+    bool operator==(const PatternViewed&) const = default;
+};
+template <>
+struct yyjson::caster<PatternViewed>
+{
+    static PatternViewed from_json(yyjson::json_view json)
+    {
+        try
+        {
+            return {json.cast<PatternNamedX>().x};
+        }
+        catch (...)
+        {
+            return {-1};
+        }
+    }
+    static double to_json(const PatternViewed& v) { return v.x; }
+};
+#endif
+
+TEST(Constraints, PatternPropertiesOnFieldsOfAlternatives)
+{
+    // the pattern on the key of a field is checked before a variant takes the struct or counts it as a match
+    using one_named = yyjson::one_of_variant<PatternNamedX, PatternRequiredX>;
+    using one_required = yyjson::one_of_variant<PatternRequiredX, PatternNamedX>;
+    using std_named = std::variant<PatternNamedX, PatternRequiredX>;
+    using any_named = yyjson::any_of_variant<PatternNamedX, PatternRequiredX>;
+    for (const auto* json : {R"({"x":3})", R"({"x":9})", R"({"x":1.5})"})
+    {
+        EXPECT_EQ(expect_direct_read<one_named>(json), !reads_directly) << json;
+        EXPECT_EQ(expect_direct_read<one_required>(json), !reads_directly) << json;
+        EXPECT_EQ(expect_direct_read<std_named>(json), !reads_directly) << json;
+        EXPECT_EQ(expect_direct_read<any_named>(json), !reads_directly) << json;
+    }
+    EXPECT_EQ(message_of(bad_cast_of([] { (void)yyjson::read<one_named>(R"({"x":3})"); })),
+              "the value matches more than one alternative; reading "
+              "yyjson::one_of_variant<PatternNamedX, PatternRequiredX>: the alternatives 0 and 1 match");
+    EXPECT_EQ(yyjson::read<one_named>(R"({"x":9})").index(), 1);
+    EXPECT_EQ(yyjson::read<std_named>(R"({"x":9})").index(), 1);
+    EXPECT_EQ(yyjson::read<std_named>(R"({"x":3})"), std_named(PatternNamedX{3, {}}));
+#if YYJSON_VERSION_HEX >= 0x000C00
+    // a caster that reads a view gets the struct that a document gives
+    EXPECT_EQ(yyjson::read<PatternViewed>(R"({"x":3})").x, 3);
+    EXPECT_EQ(yyjson::read<PatternViewed>(R"({"x":9})").x, -1);
+#endif
+
+    // the first alternative keeps the members that its map takes, without a document
+    const auto json = R"({"x":1,"y":2})";
+    using map_first = std::variant<PatternFirstMap, PatternRequiredX>;
+    EXPECT_EQ(yyjson::read<map_first>(json), map_first(PatternFirstMap{1, {{"y", 2}}}));
+    EXPECT_TRUE(expect_direct_read<map_first>(json));
+    using any_map_first = yyjson::any_of_variant<PatternFirstMap, PatternRequiredX>;
+    EXPECT_EQ(std::get<0>(yyjson::read<any_map_first>(json)), (PatternFirstMap{1, {{"y", 2}}}));
+    EXPECT_TRUE(expect_direct_read<any_map_first>(json));
+    using extra_first = std::variant<PatternFirstExtra, PatternRequiredX>;
+    EXPECT_EQ(yyjson::read<extra_first>(json), extra_first(PatternFirstExtra{1, {{"y", 2}}}));
+    EXPECT_TRUE(expect_direct_read<extra_first>(json));
+    EXPECT_EQ(yyjson::read<extra_first>(R"({"x":1.5,"y":2})").index(), 1);
+    EXPECT_TRUE(expect_direct_read<extra_first>(R"({"x":1.5,"y":2})"));
+}
+
+// structs whose read leaves a key of no field to a document, first among the alternatives of a variant
+struct PatternTwoTypes
+{
+    double x = 0;
+    std::map<std::string, int> a;
+    std::map<std::string, double> b;
+    bool operator==(const PatternTwoTypes&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<PatternTwoTypes> =
+    yyjson::annotate(yyjson::field("x", yyjson::required), yyjson::field("a", yyjson::pattern_properties("^y")),
+                     yyjson::field("b", yyjson::pattern_properties("y$")));
+struct PatternSpot
+{
+    int z = 0;
+    bool operator==(const PatternSpot&) const = default;
+};
+struct PatternTwoStructs
+{
+    double x = 0;
+    std::map<std::string, PatternSpot> a;
+    std::map<std::string, PatternSpot> b;
+    bool operator==(const PatternTwoStructs&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<PatternTwoStructs> =
+    yyjson::annotate(yyjson::field("x", yyjson::required), yyjson::field("a", yyjson::pattern_properties("^y")),
+                     yyjson::field("b", yyjson::pattern_properties("y$")));
+struct PatternCountedMap
+{
+    double x = 0;
+    std::map<std::string, float> rest;
+    bool operator==(const PatternCountedMap&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<PatternCountedMap> =
+    yyjson::annotate(yyjson::field("x", yyjson::required),
+                     yyjson::field("rest", yyjson::extra_keys, yyjson::additional_properties(yyjson::maximum(5))));
+struct PatternTagI
+{
+    int i = 0;
+    bool operator==(const PatternTagI&) const = default;
+};
+struct PatternTagO
+{
+    int o = 0;
+    bool operator==(const PatternTagO&) const = default;
+};
+struct PatternAdjacentTag
+{
+    double x = 0;
+    std::variant<PatternTagI, PatternTagO> a;
+    std::map<std::string, std::string> k;
+    bool operator==(const PatternAdjacentTag&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<PatternAdjacentTag> =
+    yyjson::annotate(yyjson::field("x", yyjson::required), yyjson::field("a", yyjson::adjacent_tag("kind", {"i", "o"})),
+                     yyjson::field("k", yyjson::pattern_properties("^kind$")));
+struct PatternInternal
+{
+    double x = 0;
+    std::map<std::string, std::string> k;
+    bool operator==(const PatternInternal&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<PatternInternal> =
+    yyjson::annotate(yyjson::field("x", yyjson::required), yyjson::field("k", yyjson::pattern_properties("^type$")));
+using PatternInternalTagged = std::variant<PatternInternal, PatternTagO>;
+template <>
+inline constexpr auto yyjson::annotations<PatternInternalTagged> =
+    yyjson::annotate(yyjson::internal_tag("type", {"p", "o"}));
+
+TEST(Constraints, PatternPropertiesLeftToDocumentsInAlternatives)
+{
+    // the first alternative takes each object below, which the document checks, and the direct read leaves to it
+    const auto first = []<typename T>(std::type_identity<T>, std::string_view json) {
+        using variant = std::variant<T, PatternRequiredX>;
+        EXPECT_EQ(yyjson::read<variant>(json).index(), 0) << json;
+        EXPECT_EQ(expect_direct_read<variant>(json), !reads_directly) << json;
+    };
+    first(std::type_identity<PatternTwoTypes>{}, R"({"x":1,"y":2})");
+    first(std::type_identity<PatternTwoStructs>{}, R"({"x":1,"y":{"z":1}})");
+    first(std::type_identity<PatternCountedMap>{}, R"({"x":1,"r":2})");
+    first(std::type_identity<PatternAdjacentTag>{}, R"({"x":1,"kind":"i","a":{"i":1}})");
+    // a variant tries a keyed struct first, and PatternInternalTagged is none
+    using internal = std::variant<PatternInternalTagged, std::string>;
+    EXPECT_EQ(yyjson::read<internal>(R"({"type":"p","x":1})").index(), 0);
+    EXPECT_EQ(expect_direct_read<internal>(R"({"type":"p","x":1})"), !reads_directly);
+}
+
 TEST(Constraints, PatternPropertiesMerged)
 {
     const auto merged = [](PatternMaps t, std::string_view json) {
