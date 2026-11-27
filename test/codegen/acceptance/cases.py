@@ -193,6 +193,7 @@ def generator_cases():
     yield from number_const_cases()
     yield from pattern_map_cases()
     yield from pattern_object_cases()
+    yield from pattern_combo_cases()
     yield from ref_sibling_cases()
     yield from root_id_cases()
     yield from const_union_cases()
@@ -2316,6 +2317,174 @@ def pattern_object_cases():
                                     (Raw('{"d":{"\\n":"s"}}'), True), (Raw('{"u":{"a\\n":1}}'), False),
                                     (Raw('{"u":{"a\\n":"s"}}'), True)],
                       ecma_writes=[("e-nl", {"e": {"a\n": 1}}), ("e-nl-taken", REJECT), ("u-nl", {"u": {"a\n": "s"}})])
+
+
+def pattern_combo_cases():
+    # A pattern can also match a named key. That field then keeps its presence, since the pattern checks its value.
+    integer, string = {"type": "integer"}, {"type": "string"}
+    combo = {"type": "object", "properties": {
+        "name": string, "x-a": {"type": "integer", "default": 7},
+        "x-o": obj({"n": {"type": "integer", "default": 0}}), "plain": {"type": "integer", "default": 3}},
+        "required": ["name"], "additionalProperties": False, "patternProperties": {
+            "^x-a$": {"type": "integer", "maximum": 5},
+            "^x-o$": {"type": "object", "properties": {"n": integer}, "required": ["n"]}, "^y": string}}
+    named = {"name": "n"}
+    yield schema_case("pattern-combo", combo,
+                      [(named, True), ({**named, "plain": 4}, True), ({**named, "x-a": 3}, True),
+                       ({**named, "x-a": 6}, False), ({**named, "x-a": None}, False),
+                       ({**named, "x-o": {"n": 0}}, True), ({**named, "x-o": {}}, False),
+                       ({**named, "x-o": {"n": 0, "q": 1}}, False), ({**named, "ya": "s"}, True),
+                       ({**named, "ya": 1}, False), ({**named, "z": 1}, False), ({}, False), ({"plain": 4}, False)],
+                      probe="PATTERN_COMBO", preserve=True,
+                      presence_defaults=("/properties/x-a/default", "/properties/x-o/properties/n/default"),
+                      writes=[("named", named), ("x-a-3", {**named, "x-a": 3}), ("x-a-9", REJECT),
+                              ("map-x-a", REJECT), ("ya-wrong-map", REJECT), ("ya", {**named, "ya": "s"}),
+                              ("x-o", {**named, "x-o": {"n": 0}})],
+                      # The plain write checks no pattern, and a pattern map must not hold a named key.
+                      fields=[("x-a-9", [{**named, "x-a": 9}, "bad_cast"]),
+                              ("map-x-a", ["invalid_argument", "invalid_argument"]),
+                              ("ya-wrong-map", [{**named, "ya": 1}, "bad_cast"]),
+                              ({**named, "x-o": {"n": 0}}, [{**named, "x-o": {"n": 0}}] * 2)])
+
+    # A default stays only where no pattern can match the key in any engine. Keys é and A differ between engines.
+    inner = obj({"n": {"type": "integer", "default": 0}})
+    need = {"type": "object", "properties": {"n": integer}, "required": ["n"]}
+    beside = lambda patterns, **keys: {"type": "object", "patternProperties": patterns, **keys}
+    nullable = {"type": ["integer", "null"]}
+    combos = obj({
+        "u8": beside({"^..$": need}, properties={"é": inner, "k": inner}),
+        "esc": beside({"^\\u0141$": need}, properties={"A": inner}),
+        "dig": beside({"^\\d+$": need}, properties={"abc": inner, "12": inner}),
+        "tab": beside({"^\tB$": need}, properties={"B": inner}),
+        "uni": beside({".*": string}, properties={"v": {"type": "string", "default": "d"}}),
+        "look": beside({"^(?!v$).+$": string}, properties={"v": {"type": "integer", "default": 1}}),
+        "names": beside({"^q": integer}, properties={"pattern1": string, "extra": string}),
+        "dep": beside({"^x": integer}, properties={"a": integer}, dependentRequired={"a": ["x1"]}),
+        "shut": beside({"^x": integer, "^y": string}, properties={"a": integer}, additionalProperties=False,
+                       dependentRequired={"x1": ["y1"]}),
+        "free": beside({"^x": integer, "^y": integer}, additionalProperties=False, dependentRequired={"x1": ["y1"]}),
+        "maybe": {**beside({"^x": integer}, properties={"n": integer}), "type": ["object", "null"]},
+        "two": beside({"^x": integer, "z$": {"type": "integer", "maximum": 5}}, properties={"xz": integer}),
+        "nul": beside({"^xn$": integer}, properties={"xn": nullable}),
+        "nul2": beside({"^xm$": nullable}, properties={"xm": nullable})})
+    samples = [
+        ({"u8": {"k": {}}}, True), ({"u8": {"k": {"n": "s"}}}, False), ({"u8": {"k": {"n": 1}}}, True),
+        ({"u8": {"ab": {"n": 1}}}, True), ({"u8": {"ab": {}}}, False), ({"u8": {"abc": 1}}, True),
+        ({"esc": {"A": {"n": 1}}}, True), ({"esc": {"B": {}}}, True),
+        ({"dig": {"abc": {}}}, True), ({"dig": {"12": {}}}, False), ({"dig": {"12": {"n": 1}}}, True),
+        ({"dig": {"7": {}}}, False), ({"tab": {"B": {}}}, True), ({"tab": {"B": {"n": "s"}}}, False),
+        ({"uni": {"v": "x"}}, True), ({"uni": {"v": 1}}, False), ({"uni": {"w": "s"}}, True),
+        ({"uni": {"w": 1}}, False),
+        ({"look": {"v": 2}}, True), ({"look": {"v": "s"}}, False), ({"look": {"w": "s"}}, True),
+        ({"look": {"w": 1}}, False),
+        ({"names": {"pattern1": "a", "extra": "b", "q1": 1}}, True), ({"names": {"q1": "s"}}, False),
+        ({"names": {"other": True}}, True),
+        ({"dep": {"a": 1, "x1": 2}}, True), ({"dep": {"a": 1}}, False), ({"dep": {"x1": "s"}}, False),
+        ({"dep": {"x2": 3}}, True),
+        ({"shut": {"x1": 1, "y1": "s"}}, True), ({"shut": {"x1": 1}}, False), ({"shut": {"a": 1}}, True),
+        ({"shut": {"z": 1}}, False), ({"shut": {"y1": 2}}, False),
+        ({"free": {"x1": 1, "y1": 2}}, True), ({"free": {"x1": 1}}, False), ({"free": {"z": 1}}, False),
+        ({"free": {"y1": "s"}}, False),
+        ({"maybe": None}, True), ({"maybe": {"n": 1, "x1": 2}}, True), ({"maybe": {"x1": "s"}}, False),
+        ({"two": {"xz": 3}}, True), ({"two": {"xz": 9}}, False), ({"two": {"az": 9}}, False),
+        ({"two": {"xz": "s"}}, False),
+        ({"nul": {"xn": 1}}, True), ({"nul": {"xn": None}}, False),
+        ({"nul2": {"xm": None}}, True), ({"nul2": {"xm": "s"}}, False)]
+    zero = lambda key, n: {"u8" if key in ("é", "k") else "esc": {key: {"n": 0} if n else {}}}
+    yield schema_case("pattern-combos", combos, samples, probe="PATTERN_COMBOS", preserve=True,
+                      presence_defaults=("/properties/u8/properties/é/properties/n/default",
+                                         "/properties/esc/properties/A/properties/n/default",
+                                         "/properties/dig/properties/12/properties/n/default",
+                                         "/properties/tab/properties/B/properties/n/default",
+                                         "/properties/uni/properties/v/default",
+                                         "/properties/look/properties/v/default"),
+                      writes=[("", {}), ("two-3", {"two": {"xz": 3}}), ("two-9", REJECT), ("nul-null", REJECT),
+                              ("nul2-null", {"nul2": {"xm": None}}), ("dep-missing", REJECT),
+                              ("dep", {"dep": {"a": 1, "x1": 2}}), ("shut-x", REJECT),
+                              ("shut", {"shut": {"x1": 1, "y1": "s"}}), ("uni-v", {"uni": {"v": "d"}}),
+                              ("look-v", {"look": {"v": 1}})],
+                      # libstdc++ matches ^..$ on the two bytes of é and ^\u0141$ on A, and Python matches neither.
+                      fields=[(zero("é", True), [zero("é", True)] * 2), (zero("A", True), [zero("A", True)] * 2),
+                              (zero("k", True), [zero("k", False)] * 2)])
+
+    # The pattern ^x$ narrows the named x of the first alternative, so a large integer x matches only the second.
+    number = {"type": "number"}
+    reach = {"oneOf": [{**obj({"x": number}, "x"), "patternProperties": {"^x$": integer}}, obj({"x": number}, "x")]}
+    read, write = (("/oneOf", category, op) for category, op in (("accepts-invalid", "read"),
+                                                                 ("output-unchecked", "write")))
+    yield schema_case("pattern-combo-reach", reach,
+                      [({"x": 1}, False), ({"x": 1.5}, True), ({"x": 2**63}, False, read), ({"x": "s"}, False)],
+                      probe="PATTERN_COMBO_REACH",
+                      writes=[("whole", REJECT), ("half", {"x": 1.5}), ("big", {"x": 1e19}, write)])
+
+    # The pattern checks the token of x, and the named double rounds it, so the read value fails the validated write.
+    exact = 9007199254740993
+    rounded = {"type": "object", "properties": {"x": number},
+               "patternProperties": {"^x$": {"type": "integer", "const": exact}}}
+    yield schema_case("pattern-combo-round", rounded,
+                      [({}, True), ({"x": exact - 1}, False), ({"x": 1.5}, False), ({"x": "s"}, False)],
+                      probe="PATTERN_COMBO_ROUND", writes=[("", {}), ("x", REJECT)],
+                      fields=[({"x": exact}, [{"x": float(exact - 1)}, "bad_cast"])])
+
+    # The named x writes V, and the only pattern checks that output, so its write schema takes both forms of V.
+    split = {"type": "number", "enum": [1, 1.5]}
+    schema = {"$defs": {"V": obj({"x": split})}, **obj({"x": {"$ref": "#/$defs/V"}, "y": {"$ref": "#/$defs/V"}}),
+              "patternProperties": {"^x$": {"$ref": "#/$defs/V"}}}
+    yield schema_case("pattern-combo-split", schema,
+                      [({"x": {"x": 1}}, True), ({"x": {"x": 2}}, False), ({"y": {"x": 1.5}}, True), ({"z": 1}, False),
+                       ({"x": True}, False)],
+                      probe="PATTERN_COMBO_SPLIT",
+                      writes=[("", {}), ("x", {"x": {"x": 1.5}}), ("y", {"y": {"x": 1.0}})],
+                      pattern_wrappers=frozenset({("schema-write", "/patternProperties/^x$")}))
+
+    # list reads Inner before x does, and the pattern on x needs n, so the one struct Inner keeps n present.
+    schema = {"$defs": {"Inner": obj({"n": {"type": "integer", "default": 0}})},
+              **obj({"list": {"type": "array", "items": {"$ref": "#/$defs/Inner"}}, "x": {"$ref": "#/$defs/Inner"}}),
+              "patternProperties": {"^x$": need}}
+    both = {"list": [{"n": 0}], "x": {"n": 0}}
+    yield schema_case("pattern-combo-shared", schema,
+                      [({}, True), ({"list": [{}]}, True), ({"x": {}}, False), ({"x": {"n": 0}}, True),
+                       ({"x": {"n": 0, "q": 1}}, False), ({"list": [{"n": "s"}]}, False), ({"y": 1}, False)],
+                      probe="PATTERN_COMBO_SHARED", preserve=True,
+                      presence_defaults=("/$defs/Inner/properties/n/default",),
+                      writes=[("", {}), ("x", {"x": {"n": 0}}), ("x-empty", REJECT), ("list", {"list": [{}]})],
+                      fields=[(both, [both] * 2)])
+
+    # D keeps its default at a and loses it at x, which the pattern ^x$ can also check.
+    schema = {"$schema": DRAFT7, "definitions": {
+        "D": {"type": "integer", "default": 0}, "Inner": obj({"n": {"type": "integer", "default": 0}})},
+        **obj({"a": {"$ref": "#/definitions/D"}, "x": {"$ref": "#/definitions/D"},
+               "o": {"$ref": "#/definitions/Inner"}}),
+        "patternProperties": {"^o$": need, "^x$": {"type": "integer", "maximum": 5}}}
+    both = {"x": 0, "o": {"n": 0}}
+    yield Case("draft7-pattern-combo", schema, schema,
+               [({}, True), ({"a": 6}, True), ({"x": 0}, True), ({"x": 6}, False), ({"o": {}}, False),
+                ({"o": {"n": 0}}, True), ({"z": 1}, False)],
+               probe="PATTERN_COMBO_DRAFT7", preserve=True,
+               presence_defaults=(("/properties/x", "/definitions/D/default"),
+                                  "/definitions/Inner/properties/n/default"),
+               writes=[("", {}), ("x-0", {"x": 0}), ("x-6", REJECT), ("o", {"o": {"n": 0}})],
+               fields=[(both, [both] * 2)])
+
+    # OpenAPI 3.1 keeps a required readOnly key, beside patterns as without them.
+    directional = {**obj({"id": {"type": "boolean", "readOnly": True}}, "id"), "patternProperties": {"^x-": string}}
+    yield Case("openapi31-pattern-combo", openapi("3.1.1", {"Root": directional}), directional,
+               [({}, False), ({"id": False}, True), ({"id": False, "x-a": "s"}, True), ({"id": False, "x-a": 1}, False),
+                ({"id": False, "z": 1}, False)], probe="ROLE", writes=[("", {"id": False})])
+
+    # Without the patterns and the closed fallback, x-a keeps its default and extra holds the other keys.
+    dropped = {"type": "object", "properties": {"name": string, "x-a": {"type": "integer", "default": 7}},
+               "required": ["name"], "additionalProperties": False,
+               "patternProperties": {"^x-a$": {"type": "integer", "maximum": 5}, "^y": string}}
+    at_x, at_y, at_ap = "/patternProperties/^x-a$", "/patternProperties/^y", "/additionalProperties"
+    yield schema_case("pattern-combo-dropped", dropped,
+                      [(named, True), ({**named, "x-a": 3}, True), ({**named, "x-a": "s"}, False), ({}, False),
+                       ({**named, "x-a": 6}, False, (at_x, "accepts-invalid", "read")), ({**named, "ya": "s"}, True),
+                       ({**named, "ya": 1}, False, (at_y, "accepts-invalid", "read")),
+                       ({**named, "z": 1}, False, (at_ap, "accepts-invalid", "read"))],
+                      probe="PATTERN_COMBO_DROPPED", no_pattern=True,
+                      writes=[("", named), ("x-a-9", {**named, "x-a": 9}, (at_x, "output-unchecked", "write")),
+                              ("z", {**named, "z": 1}, (at_ap, "output-unchecked", "write"))])
 
 
 def ref_sibling_cases():

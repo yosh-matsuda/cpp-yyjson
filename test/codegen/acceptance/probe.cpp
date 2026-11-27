@@ -3,6 +3,8 @@
 #include <cpp_yyjson_schema.hpp>
 #include <iostream>
 #include <regex>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -20,6 +22,55 @@ struct yyjson::pattern_matcher<>
 };
 
 using T = acceptance::Root;
+
+#if defined(PATTERN_COMBO) || defined(PATTERN_COMBOS) || defined(PATTERN_COMBO_ROUND) || \
+    defined(PATTERN_COMBO_SHARED) || defined(PATTERN_COMBO_DRAFT7)
+#define COMBO_OUTCOMES
+#endif
+
+#ifdef COMBO_OUTCOMES
+// The output of one write as JSON, or the name of the exception that stopped it.
+template <typename F>
+std::string written(F f)
+{
+    try
+    {
+        return f();
+    }
+    catch (const yyjson::bad_cast&)
+    {
+        return R"("bad_cast")";
+    }
+    catch (const std::invalid_argument&)
+    {
+        return R"("invalid_argument")";
+    }
+}
+
+void combo_setup(T& value, std::string_view arg);
+
+// Reads the JSON object, or builds the named setup, then prints the plain and the validated write.
+int outcomes(std::string_view arg)
+{
+    auto value = T();
+    if (arg.starts_with('{'))
+    {
+        try
+        {
+            value = yyjson::read<T>(arg);
+        }
+        catch (const yyjson::bad_cast&)
+        {
+            return 11;
+        }
+    }
+    else
+        combo_setup(value, arg.substr(1, arg.size() - 2));
+    std::cout << "[" << written([&] { return std::string(yyjson::write(value)); }) << ","
+              << written([&] { return std::string(yyjson::write(value, yyjson::with_validation)); }) << "]";
+    return 0;
+}
+#endif
 
 template <typename F>
 std::string text(const F& f)
@@ -304,6 +355,10 @@ int main(int argc, char** argv)
             const auto& open = v.open.value();
             std::cout << yyjson::write(std::tuple{open.pattern1, open.pattern2, open.extra});
         }
+#endif
+#ifdef COMBO_OUTCOMES
+        else if (op == "field")
+            return outcomes(arg);
 #endif
 #ifdef PATTERN_OBJECT_ORDER
         else if (op == "field")
@@ -1236,6 +1291,10 @@ int main(int argc, char** argv)
             if (arg == "whole") value.emplace<1>().n = 1;
             if (arg == "half") value.emplace<1>().n = 1.5;
             if (arg == "big") value.emplace<1>().n = 1e19;
+#elif defined(PATTERN_COMBO_REACH)
+            if (arg == "whole") value.emplace<1>().x = 1;
+            if (arg == "half") value.emplace<1>().x = 1.5;
+            if (arg == "big") value.emplace<1>().x = 1e19;
 #elif defined(STRING_DEFAULTS)
             if (arg == "brief") value.brief = "y";
             if (arg == "brief-ok") value.brief = "xy";
@@ -1478,6 +1537,15 @@ int main(int argc, char** argv)
 #elif defined(PATTERN_OBJECT_SPLIT)
             static_assert(std::is_same_v<decltype(T::pattern2), ACCEPTANCE_MAP<std::string, acceptance::V> >);
             if (arg == "b") value.pattern2["b1"].x = 1.5;
+#elif defined(PATTERN_COMBO_SPLIT)
+            static_assert(std::is_same_v<decltype(T::x), std::optional<acceptance::V> >);
+            if (arg == "x") value.x.emplace().x = 1.5;
+            if (arg == "y") value.y.emplace().x = 1;
+#elif defined(PATTERN_COMBO_DROPPED)
+            static_assert(std::is_same_v<decltype(T::extra), ACCEPTANCE_MAP<std::string, yyjson::value> >);
+            value.name = "n";
+            if (arg == "x-a-9") value.x_a = 9;
+            if (arg == "z") value.extra["z"] = yyjson::read("1");
 #elif defined(DRAFT7_PATTERN_OBJECTS)
             static_assert(std::is_same_v<member_t<decltype(T::np)>, yyjson::nullable<acceptance::NP> >);
             static_assert(std::is_same_v<decltype(acceptance::Root_inline_2::extra),
@@ -1501,6 +1569,17 @@ int main(int argc, char** argv)
             if (arg == "e-nl") value.e.emplace().extra["a\n"] = yyjson::read("1");
             if (arg == "e-nl-taken") value.e.emplace().extra["a"] = yyjson::read(R"("s")");
             if (arg == "u-nl") value.u.emplace()["a\n"] = "s";
+#elif defined(COMBO_OUTCOMES)
+            combo_setup(value, arg);
+            try
+            {
+                write(value);
+            }
+            catch (const std::invalid_argument&)
+            {
+                return 10;
+            }
+            return 0;
 #elif defined(COMMENTS) || defined(EXAMPLES) || defined(ANY) || defined(ANY_DRAFT7) || defined(ANY_OPENAPI30) || \
     defined(ANY_OPENAPI31) || defined(REF_SIBLINGS) || defined(ROOT_ID) || defined(UNKNOWN_KEYWORD) || \
     defined(STRING_PROPERTY_NAMES) || defined(DEPRECATED) || defined(ALT_DEFAULT) ||                         \
@@ -1552,3 +1631,70 @@ int main(int argc, char** argv)
     }
     return 0;
 }
+
+#if defined(PATTERN_COMBO)
+void combo_setup(T& value, std::string_view arg)
+{
+    // A key that a pattern can also match keeps its presence, and plain keeps its default.
+    constexpr bool read = std::is_same_v<decltype(T::plain), std::int64_t>;
+    static_assert(held<read, decltype(T::plain), std::int64_t>);
+    static_assert(std::is_same_v<decltype(T::x_a), std::optional<std::int64_t> >);
+    static_assert(std::is_same_v<decltype(acceptance::Root_x_o::n), std::optional<std::int64_t> >);
+    if (arg != "") value.name = "n";
+    if (arg == "x-a-3") value.x_a = 3;
+    if (arg == "x-a-9") value.x_a = 9;
+    if (arg == "map-x-a") value.pattern1["x-a"] = 1;
+    if (arg == "ya-wrong-map") value.pattern1["ya"] = 1;
+    if (arg == "ya") value.pattern3["ya"] = "s";
+    if (arg == "x-o") value.x_o.emplace().n = 0;
+}
+#endif
+#if defined(PATTERN_COMBOS)
+void combo_setup(T& value, std::string_view arg)
+{
+    // Keys that a pattern can match keep their presence. The field k checks that k keeps its default.
+    static_assert(std::is_same_v<decltype(acceptance::Root_u8::value), std::optional<acceptance::Root_u8_value> >);
+    static_assert(std::is_same_v<decltype(acceptance::Root_u8_value::n), std::optional<std::int64_t> >);
+    static_assert(std::is_same_v<decltype(acceptance::Root_esc_A::n), std::optional<std::int64_t> >);
+    static_assert(std::is_same_v<decltype(acceptance::Root_uni::v), std::optional<std::string> >);
+    static_assert(std::is_same_v<decltype(acceptance::Root_look::v), std::optional<std::int64_t> >);
+    static_assert(std::is_same_v<decltype(acceptance::Root_names::pattern1_2)::mapped_type, std::int64_t>);
+    if (arg == "two-3") value.two.emplace().xz = 3;
+    if (arg == "two-9") value.two.emplace().xz = 9;
+    if (arg == "nul-null") value.nul.emplace().xn = yyjson::nullable<std::int64_t>(std::nullopt);
+    if (arg == "nul2-null") value.nul2.emplace().xm = yyjson::nullable<std::int64_t>(std::nullopt);
+    if (arg == "dep-missing") value.dep.emplace().a = 1;
+    if (arg == "dep") value.dep.emplace().a = 1, value.dep->pattern1["x1"] = 2;
+    if (arg == "shut-x") value.shut.emplace().pattern1["x1"] = 1;
+    if (arg == "shut") value.shut.emplace().pattern1["x1"] = 1, value.shut->pattern2["y1"] = "s";
+    if (arg == "uni-v") value.uni.emplace().v = "d";
+    if (arg == "look-v") value.look.emplace().v = 1;
+}
+#endif
+#if defined(PATTERN_COMBO_ROUND)
+void combo_setup(T& value, std::string_view arg)
+{
+    static_assert(std::is_same_v<decltype(T::x), std::optional<double> >);
+    if (arg == "x") value.x = 9007199254740992.0;
+}
+#endif
+#if defined(PATTERN_COMBO_SHARED)
+void combo_setup(T& value, std::string_view arg)
+{
+    // list reads Inner too, and the n of that struct keeps its presence for the use through x.
+    static_assert(std::is_same_v<decltype(acceptance::Inner::n), std::optional<std::int64_t> >);
+    if (arg == "x") value.x.emplace().n = 0;
+    if (arg == "x-empty") value.x.emplace();
+    if (arg == "list") value.list.emplace().emplace_back();
+}
+#endif
+#if defined(PATTERN_COMBO_DRAFT7)
+void combo_setup(T& value, std::string_view arg)
+{
+    static_assert(std::is_same_v<decltype(T::x), std::optional<std::int64_t> >);
+    static_assert(std::is_same_v<decltype(acceptance::Inner::n), std::optional<std::int64_t> >);
+    if (arg == "x-0") value.x = 0;
+    if (arg == "x-6") value.x = 6;
+    if (arg == "o") value.o.emplace().n = 0;
+}
+#endif

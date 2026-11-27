@@ -78,6 +78,28 @@ class Fixtures(unittest.TestCase):
         errors = compare_schema(case, shared({}), "read", "schema-read", validator)[1]
         self.assertIn("/$defs/Labels/default: missing representable default", errors)
 
+    def test_presence_at_one_use_of_a_shared_default(self):
+        # x and y keep their presence, and a and b, which share the definitions, keep the defaults.
+        source = {"$schema": DRAFT7, "definitions": {
+            "D": {"type": "integer", "default": 0},
+            "N": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None}},
+            **obj({key: {"$ref": "#/definitions/" + ("D" if key in "ax" else "N")} for key in "axby"})}
+        case = Case("site", source, source, [], presence_defaults=(("/properties/x", "/definitions/D/default"),
+                                                                   ("/properties/y", "/definitions/N/default")))
+        integer, text = {"type": "integer"}, {"type": ["string", "null"]}
+
+        def generated(*kept):
+            fields = {"a": integer, "x": integer, "b": text, "y": text}
+            return {"$schema": DIALECT, **obj({key: {**value, **({"default": 0 if key in "ax" else None}
+                                                                if key in kept else {})}
+                                               for key, value in fields.items()})}
+
+        self.assertEqual(compare_schema(case, generated("a", "b"), "read", "schema-read", validator)[1], [])
+        for kept, wrong in [("abx", "D"), ("aby", "N"), ("b", "D"), ("a", "N")]:
+            with self.subTest(kept=kept):
+                errors = compare_schema(case, generated(*kept), "read", "schema-read", validator)[1]
+                self.assertTrue(any(e.startswith(f"/definitions/{wrong}/default") for e in errors), errors)
+
     def test_directional_metadata(self):
         for case in (c for c in cases() if c.role):
             preserved = compare_schema(case, case.oracle, "write", "schema-write", validator)

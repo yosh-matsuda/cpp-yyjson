@@ -254,8 +254,8 @@ namespace cpp_yyjson_codegen
                 members.erase("propertyNames");
             }
 
-            // An object, or an object or null, without a $ref and without a named key.
-            bool keyless_object() const
+            // An object, or an object or null, without a $ref.
+            bool object_type() const
             {
                 const auto* type = get("type");
                 if (!type || get("$ref")) return false;
@@ -270,7 +270,12 @@ namespace cpp_yyjson_codegen
                 }
                 else if (type->as_string() != "object")
                     return false;
-                return empty_or_absent("properties", false) && empty_or_absent("required", true) &&
+                return true;
+            }
+
+            bool keyless_object() const
+            {
+                return object_type() && empty_or_absent("properties", false) && empty_or_absent("required", true) &&
                        empty_or_absent("dependentRequired", false);
             }
 
@@ -338,7 +343,7 @@ namespace cpp_yyjson_codegen
             void classify_patterns()
             {
                 const auto* table = get("patternProperties");
-                if (!table || !table->is_object() || get("propertyNames") || !keyless_object()) return;
+                if (!table || !table->is_object() || get("propertyNames") || !object_type()) return;
                 const auto* extra = get("additionalProperties");
                 if (extra && !extra->is_bool() && !extra->is_object()) return;
                 const auto keyword = at("patternProperties");
@@ -355,7 +360,8 @@ namespace cpp_yyjson_codegen
                     if (entry.text.find('\0') != std::string::npos)
                         throw schema_error(keyword, "a pattern cannot hold a NUL character");
                 const auto& first = found.entries.front();
-                if (found.entries.size() == 1 && (first.text.empty() || first.text == ".*"))
+                // A named key keeps the struct, whose extra map then receives no key.
+                if (found.entries.size() == 1 && (first.text.empty() || first.text == ".*") && keyless_object())
                 {
                     found.kind = pattern_kind::universal;
                     drop("patternProperties");

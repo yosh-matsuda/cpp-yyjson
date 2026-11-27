@@ -2060,12 +2060,15 @@ namespace cpp_yyjson_codegen
                         if (const auto it = theirs.find(key); it != theirs.end() ? wide(it->second) : extra_wide(j))
                             return at;
                 const auto extra = covered(i) ? std::nullopt : additional_schema(i);
-                auto at = extra ? narrows(*extra) : std::nullopt;
+                const auto by_extra = extra ? narrows(*extra) : std::nullopt;
+                std::optional<location> by_pattern;
                 for (const auto& v : pattern_values(i))
-                    if (!at) at = narrows(v);
+                    if (!by_pattern) by_pattern = narrows(v);
+                const auto at = by_extra ? by_extra : by_pattern;
                 if (!at || extra_wide(j)) return at;
+                // A pattern of i can also check a named key of i, but additionalProperties cannot.
                 for (const auto& [key, v] : theirs)
-                    if (!mine.contains(key) && wide(v)) return at;
+                    if (wide(v) && (by_pattern || !mine.contains(key))) return mine.contains(key) ? by_pattern : at;
                 return std::nullopt;
             }
 
@@ -2633,7 +2636,7 @@ namespace cpp_yyjson_codegen
                     s.allow({"type", "properties", "required", "additionalProperties", "patternProperties", "title",
                              "description", "$comment", "examples", "dependentRequired", "minProperties",
                              "maxProperties"});
-                if (s.patterns && s.patterns->entries.size() > 64)
+                if (s.patterns && s.get("patternProperties") && s.patterns->entries.size() > 64)
                     throw schema_error(s.patterns->keyword,
                                        "more than 64 patterns need more than the 64 fields of "
                                        "yyjson::pattern_properties");
@@ -2702,7 +2705,7 @@ namespace cpp_yyjson_codegen
                         };
                         if (draft7)
                         {
-                            const bool keep = draft7_presence.contains({owner, s.path}) || counted;
+                            const bool keep = draft7_presence.contains({owner, s.path}) || counted || overlaps(s, key);
                             if (depth >= 100) throw schema_error(prop.path, "schema nesting exceeds 100 levels");
                             const auto site = prop.get("$ref") ? prop.at("$ref") : prop.path;
                             const auto outer = draft7->follow(prop, owner);
@@ -2748,7 +2751,8 @@ namespace cpp_yyjson_codegen
                             add(std::move(f));
                             continue;
                         }
-                        bool keep = presence.erase(key) > 0 || presence_objects.contains(s.path) || counted;
+                        bool keep =
+                            presence.erase(key) > 0 || presence_objects.contains(s.path) || counted || overlaps(s, key);
                         settings access;
                         if (opts.openapi)
                             for (const auto k : {std::string_view("readOnly"), std::string_view("writeOnly")})
@@ -2810,6 +2814,7 @@ namespace cpp_yyjson_codegen
                                                     ")");
                         fields.push_back(std::move(f));
                     }
+                std::erase_if(presence, [&](const std::string& key) { return overlaps(s, key); });
                 if (!presence.empty() && !open)
                     throw schema_error(s.at("dependentRequired"),
                                        "dependency names an undeclared key in a closed object");
@@ -3157,7 +3162,8 @@ namespace cpp_yyjson_codegen
                     {
                         const object fields(*props, s.at("properties"), shape::raw);
                         for (auto it = fields.members.rbegin(); it != fields.members.rend(); ++it)
-                            stack.push_back({it->second, fields.at(it->first), nullptr, keep, next.depth + 1});
+                            stack.push_back({it->second, fields.at(it->first), nullptr, keep || overlaps(s, it->first),
+                                             next.depth + 1});
                     }
                     else if (const auto* items = s.get("items"); items && items->is_object())
                         stack.push_back({*items, s.at("items"), nullptr, keep || unique_array(s), next.depth + 1});
@@ -3170,6 +3176,45 @@ namespace cpp_yyjson_codegen
             {
                 const auto* v = s.get("uniqueItems");
                 return v && v->is_true();
+            }
+
+            static bool printable(std::string_view text)
+            {
+                return std::ranges::all_of(text, [](char c) { return static_cast<unsigned char>(c) - 0x20u < 0x5fu; });
+            }
+
+            // The patterns whose search on a printable key std::regex and ecma::search agree on, in any locale. Other
+            // escapes of a letter or a digit, a POSIX bracket and an empty class read differently in std::regex.
+            static bool common_pattern(std::string_view p)
+            {
+                if (!printable(p)) return false;
+                for (std::size_t i = 0; i < p.size(); ++i)
+                {
+                    const auto next = p.substr(i + 1, 2);
+                    if (p[i] == '\\')
+                    {
+                        if (next.empty()) return false;
+                        const char c = next[0];
+                        const bool alnum = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+                        if (alnum && std::string_view("dDwWsSbB").find(c) == std::string_view::npos) return false;
+                        ++i;
+                    }
+                    else if (p[i] == '[' && !next.empty() &&
+                             (std::string_view(":.=]").find(next[0]) != std::string_view::npos || next == "^]"))
+                        return false;
+                }
+                return true;
+            }
+
+            // Whether a pattern can take a named key, which then keeps its presence. docs/json-schema.md gives the
+            // contract on the matcher of the program.
+            static bool overlaps(const object& s, std::string_view key)
+            {
+                if (!s.patterns || s.patterns->kind != pattern_kind::object) return false;
+                return !printable(key) || std::ranges::any_of(s.patterns->entries, [&](const auto& entry) {
+                           return !common_pattern(entry.text) ||
+                                  ecma::search(entry.text, key) != ecma::result::no_match;
+                       });
             }
 
             // Finds the draft-07 objects below an array with uniqueItems before draft7_struct() generates each
@@ -3215,7 +3260,8 @@ namespace cpp_yyjson_codegen
                     if (const auto* props = s.get("properties"); props && props->is_object())
                     {
                         const object fields(*props, s.at("properties"), shape::raw);
-                        for (const auto& [key, val] : fields.members) push(val, fields.at(key), next.keep);
+                        for (const auto& [key, val] : fields.members)
+                            push(val, fields.at(key), next.keep || overlaps(s, key));
                     }
                     if (s.patterns && s.get("patternProperties"))
                         for (const auto& entry : s.patterns->entries)

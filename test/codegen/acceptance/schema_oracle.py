@@ -271,19 +271,23 @@ UNIVERSAL = ("", ".*")  # The two pattern texts that match every key, the empty 
 NOTES = ("title", "description", "$comment", "examples", "default")
 
 
-def plain_object(s):
-    """The shape that both pattern forms share: an object with patterns and no named key."""
+def pattern_shape(s):
+    """The shape that every pattern form shares: an object with patterns, which can also name keys."""
     if not isinstance(s, dict) or "$ref" in s or "propertyNames" in s:
         return False
     if s.get("type") not in ("object", ["object", "null"], ["null", "object"]):
-        return False
-    if s.get("properties", {}) != {} or s.get("required", []) != [] or s.get("dependentRequired", {}) != {}:
         return False
     patterns = s.get("patternProperties")
     extra = s.get("additionalProperties", True)
     return (isinstance(patterns, dict) and len(patterns) > 0
             and all(isinstance(v, dict) or v is True for v in patterns.values())
             and (isinstance(extra, (bool, dict))))
+
+
+def plain_object(s):
+    """The pattern shape without a named key, which the map forms need."""
+    return (pattern_shape(s) and s.get("properties", {}) == {} and s.get("required", []) == []
+            and s.get("dependentRequired", {}) == {})
 
 
 def annotated(schema):
@@ -321,8 +325,8 @@ def universal_map(s):
 
 
 def pattern_object(s):
-    """Whether the schema is an open pattern object, which becomes a struct of pattern maps and a fallback."""
-    return plain_object(s) and key_pattern_map(s) is None and universal_map(s) is None
+    """Whether the schema becomes a struct of its named fields, its pattern maps and a fallback."""
+    return pattern_shape(s) and key_pattern_map(s) is None and universal_map(s) is None
 
 
 def covered(s):
@@ -425,9 +429,11 @@ class UnionOverlap:
         if any(self.narrows(v) and self.holds(j, k) for k, v in mine.items()):
             return True
         extra = i.get("additionalProperties")
-        values = [*pattern_values(i), *([extra] if isinstance(extra, dict) and not covered(i) else [])]
-        return any(self.narrows(v) for v in values) and (
-            self.extra_wide(j) or any(self.wide(v) for k, v in theirs.items() if k not in mine))
+        by_extra = isinstance(extra, dict) and not covered(i) and self.narrows(extra)
+        # A pattern can also check a named key of i, but additionalProperties cannot.
+        by_pattern = any(self.narrows(v) for v in pattern_values(i))
+        return (by_extra or by_pattern) and (
+            self.extra_wide(j) or any(self.wide(v) for k, v in theirs.items() if by_pattern or k not in mine))
 
     def domain(self, node, seen=frozenset()):
         """Return the kinds other than string, the allowed strings, and the allowed numbers and booleans.
@@ -610,11 +616,11 @@ def compare_schema(case, generated, model, operation, validator):
                     validator(read_bounds(left), case.assert_formats).is_valid(binary(double)) == source_valid)
         return source_valid, valid, fits
 
-    def compare_default(a, b, default_path, quality, field, required):
+    def compare_default(a, b, default_path, quality, field, required, site_presence=frozenset()):
         source_valid, valid, fits = quality
         if not source_valid:
             warnings.add((default_path, "schema-quality", "schema"))
-        presence = default_path in case.presence_defaults
+        presence = default_path in case.presence_defaults or default_path in site_presence
         # Only an optional field of the read model holds a default. The root and an alternative are no field.
         member = field and not required and model != "write"
         if (presence or not fits) and member:
@@ -629,7 +635,8 @@ def compare_schema(case, generated, model, operation, validator):
         elif not valid:
             errors.append(default_path + ": regenerated an invalid sentinel")
 
-    def visit_draft7_union(outer, target, right, path, target_path, required, context, element, field):
+    def visit_draft7_union(outer, target, right, path, target_path, required, context, element, field,
+                           site_presence):
         """Compare a draft-07 $ref to a union beside null with the schema of nullable<variant>, which no name holds.
 
         The field takes the annotations of the definition, and an outer annotation replaces the one of its key."""
@@ -656,7 +663,7 @@ def compare_schema(case, generated, model, operation, validator):
         if "default" in expected:
             if expected["default"] is not None:
                 raise ValueError(path + "/default: expected a null default")
-            compare_default(expected, b, path + "/default", (True, True, True), field, required)
+            compare_default(expected, b, path + "/default", (True, True, True), field, required, site_presence)
         if element:
             for key in notes:
                 if key in expected:
@@ -672,7 +679,7 @@ def compare_schema(case, generated, model, operation, validator):
         if dump(expected) != dump(b):
             errors.append(f"{path}: expected keywords {expected}, got {b}")
 
-    def visit_null_union(left, right, path, shape, required, context, element, field):
+    def visit_null_union(left, right, path, shape, required, context, element, field, site_presence=frozenset()):
         """Compare anyOf or oneOf [X, {"type": "null"}] with the schema of nullable<T>, where X gives T."""
         keyword, index = shape
         x_path, null_path = f"{path}/{keyword}/{index}", f"{path}/{keyword}/{1 - index}"
@@ -692,7 +699,8 @@ def compare_schema(case, generated, model, operation, validator):
         alts = target.get("anyOf", target.get("oneOf"))
         if (draft7 and "$ref" in x and "type" not in target and alts and len(alts) > 1 and not null_union(target)
                 and not all("const" in alt for alt in alts)):
-            visit_draft7_union(outer, target, right, path, target_path, required, target_context, element, field)
+            visit_draft7_union(outer, target, right, path, target_path, required, target_context, element, field,
+                               site_presence)
             return
         if ("$ref" in x and not draft7) or component or ("object" in kinds and not dictionary):
             # T names X, so the outer schema carries only the annotations of the field.
@@ -705,7 +713,7 @@ def compare_schema(case, generated, model, operation, validator):
             if "default" in outer:
                 if outer["default"] is not None:
                     raise ValueError(path + "/default: expected a null default")
-                compare_default(outer, b, path + "/default", (True, True, True), field, required)
+                compare_default(outer, b, path + "/default", (True, True, True), field, required, site_presence)
             if not element:
                 kept_examples(outer, path + "/examples", warnings, operation)
                 if "examples" in b:
@@ -741,7 +749,7 @@ def compare_schema(case, generated, model, operation, validator):
         copy["type"] = [copy["type"], "null"]
         if "enum" in copy:
             copy["enum"] = [*copy["enum"], None]
-        visit(copy, right, target_path, required, target_context, element, field, origins)
+        visit(copy, right, target_path, required, target_context, element, field, origins, site_presence)
 
     def field_deprecated(left, right, at):
         """Take deprecated from a property schema, the one site that keeps it. Draft-07 ignores it beside a $ref."""
@@ -755,8 +763,12 @@ def compare_schema(case, generated, model, operation, validator):
             errors.append(f"{at}/deprecated: expected {expected}, got {kept}")
         return left, right
 
-    def visit(left, right, path, required=False, context=None, element=False, field=False, origins=None):
+    def visit(left, right, path, required=False, context=None, element=False, field=False, origins=None,
+              presence=frozenset()):
         origin = lambda key: (origins or {}).get(key, path) + "/" + key
+        # A pair (use path, default path) keeps the presence at one use of a shared definition.
+        site_presence = presence | frozenset(entry[1] for entry in case.presence_defaults
+                                             if isinstance(entry, tuple) and entry[0] == path)
         referenced = isinstance(left, dict) and "$ref" in left
         comments, right_comments = [], []
         left, path, left_annotations, context = resolve(left, source, path, resources, context, comments)
@@ -805,10 +817,10 @@ def compare_schema(case, generated, model, operation, validator):
         if shape := null_union(left):
             if any(not first for *_, first in comments + right_comments) or left_annotations or right_annotations:
                 raise ValueError(path + ": unsupported reference beside a union with null")
-            visit_null_union(left, right, path, shape, required, context, element, field)
+            visit_null_union(left, right, path, shape, required, context, element, field, site_presence)
             return
         pair = (id(left), context[1], context[2], id(right), required, element, field, json.dumps(left_annotations),
-                json.dumps(right_annotations))
+                json.dumps(right_annotations), site_presence)
         if pair in visited:
             return
         visited[pair] = (left, right)
@@ -838,11 +850,12 @@ def compare_schema(case, generated, model, operation, validator):
         elif pattern_object(a):
             if "anyOf" in b and isinstance(a.get("type"), list) and "null" in a["type"]:
                 b = nullable_form(b, generated, path)
+            keyless = plain_object(a)
             patterns, b = a.pop("patternProperties"), dict(b)
             regenerated = b.pop("patternProperties", None)
             extra = a.get("additionalProperties", True)
             fallback = b.get("additionalProperties", None)
-            if b.get("properties") != {}:
+            if keyless and b.get("properties") != {}:
                 errors.append(path + ": expected the properties {} of a pattern object")
             if (fallback is None or (any_value(extra) and fallback != {}) or (extra is False) != (fallback is False)
                     or (isinstance(extra, dict) and not isinstance(fallback, dict))):
@@ -918,7 +931,8 @@ def compare_schema(case, generated, model, operation, validator):
                              (path + "/pattern", "output-unchecked", "write")})
             a.pop("pattern")
         if "default" in a:
-            compare_default(a, b, origin("default"), default_quality(left, a, context), field, required)
+            quality = default_quality(left, a, context)
+            compare_default(a, b, origin("default"), quality, field, required, site_presence)
 
         # An inline element that is not a struct, or one behind a draft-07 reference, has no member for its annotations.
         kinds = a.get("type") if isinstance(a.get("type"), list) else [a.get("type")]

@@ -1416,8 +1416,6 @@ class GeneratorCLI(unittest.TestCase):
         unsupported = "unsupported keyword"
         keyed = {"pattern": "^k"}
         for schema, pointer, message in [
-            (pattern_map(string, properties={"a": string}), "/patternProperties", unsupported),
-            (pattern_map(string, required=["a"]), "/patternProperties", unsupported),
             (pattern_map(string, propertyNames=keyed), "/patternProperties", unsupported),
             (pattern_map(False), "/patternProperties", unsupported),
             (dictionary(string, propertyNames={**string, **keyed}), "/propertyNames", unsupported),
@@ -1492,8 +1490,6 @@ class GeneratorCLI(unittest.TestCase):
             (patterns({"^a": string, "a\u0000": string}), "/patternProperties", "a pattern cannot hold a NUL character"),
             (patterns({"^a": string, "^b": False}), "/patternProperties", unsupported),
             (patterns({}), "/patternProperties", unsupported),
-            (patterns({"^a": string}, properties={"a": string}), "/patternProperties", unsupported),
-            (patterns({"^a": string}, required=["a"]), "/patternProperties", unsupported),
             (patterns({"^a": string}, propertyNames={"pattern": "^k"}), "/patternProperties", unsupported),
         ]:
             for language, document, options, base in self.languages(lambda _: {"x": schema}, lambda _: {}):
@@ -1642,6 +1638,111 @@ class GeneratorCLI(unittest.TestCase):
                     self.assertEqual(result.returncode, 1, result.stdout)
                     self.assertIn("<stdin>#" + pointer + "/$id: nested draft-07 identifiers are not supported",
                                   result.stderr)
+
+    def test_pattern_combos(self):
+        string = {"type": "string"}
+
+        def patterns(table, **keys):
+            return {"type": "object", "patternProperties": table, **keys}
+
+        # Named properties beside the patterns keep their own fields.
+        combo = patterns({"^a": string, "^b": string}, properties={"a": string})
+        for language, document, options, base in self.languages(lambda _: {"x": combo}, lambda _: {}):
+            with self.subTest(language=language):
+                result = self.invoke(document, *options)
+                if language == "3.0.3":
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn("<stdin>#" + base + "/properties/x/patternProperties: not an OpenAPI 3.0 keyword",
+                                  result.stderr)
+                    continue
+                self.assertEqual((result.returncode, result.stderr), (0, ""))
+                self.assertIn("::std::optional<::std::string> a{};", result.stdout)
+                self.assertIn('::yyjson::pattern_properties("^a")', result.stdout)
+
+        # A required key needs a property schema, also where a pattern matches the key.
+        for schema in [patterns({"^a": string}, required=["a"]),
+                       patterns({"^a": string}, properties={"b": string}, required=["a"])]:
+            for language, document, options, base in self.languages(lambda _: {"x": schema}, lambda _: {}):
+                if language == "3.0.3":
+                    continue
+                with self.subTest(required=schema, language=language):
+                    result = self.invoke(document, *options)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn("<stdin>#" + base + "/properties/x/required: required key has no property schema",
+                                  result.stderr)
+
+        # In a closed object, each key of a dependency is a property or can match a pattern. A pattern outside the
+        # common subset counts as a match, and an entry that requires no other key is dropped.
+        closed = {"properties": {"a": string}, "additionalProperties": False}
+        for pattern, dependencies, returncode in [
+                ("^x", {"a": ["y"]}, 1), ("^x", {"y": ["a"]}, 1), ("^x", {"a": ["x1"]}, 0),
+                ("^\\d+$", {"abc": ["a"]}, 1), ("^\\d+$", {"12": ["a"]}, 0), ("^\tx$", {"y": ["a"]}, 0),
+                ("^x", {"y": []}, 0), ("^x", {"y": ["y"]}, 0), ("^[a]$", {"y": ["a"]}, 1),
+                *((pattern, {"y": ["a"]}, 0) for pattern in ["^[:a]$", "^[.a]$", "^[=a]$", "^[]a]$", "^[^]x$"])]:
+            with self.subTest(pattern=pattern, dependencies=dependencies):
+                result = self.invoke(patterns({pattern: string}, **closed, dependentRequired=dependencies))
+                self.assertEqual(result.returncode, returncode, result.stderr)
+                if returncode:
+                    self.assertIn("<stdin>#/dependentRequired: dependency names an undeclared key in a closed object",
+                                  result.stderr)
+        result = self.invoke(patterns({"^x": string}, properties={"a": string}, dependentRequired={"a": ["y"]}))
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        # Without the patterns, a dependency keeps the struct, and its keys go to the extra field.
+        result = self.invoke(patterns({"^x": string}, additionalProperties=False, dependentRequired={"x1": ["x2"]}),
+                             "--no-pattern")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("::yyjson::dependent_required(\"x1\", {\"x2\"})", result.stdout)
+        self.assertIn("::std::map<::std::string, ::yyjson::value> extra{};", result.stdout)
+
+        # The bound of a pattern value can decide between alternatives that share a named property.
+        number = {"properties": {"x": {"type": "number"}}, "required": ["x"]}
+        bounded = {"type": "object", **number, "additionalProperties": {"type": "integer"}}
+        other = {"type": "object", **number, "additionalProperties": False}
+        result = self.invoke({"oneOf": [{**bounded, "patternProperties": {"^x$": {"type": "integer"}}}, other]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for category, operation in [("accepts-invalid", "read"), ("output-unchecked", "write")]:
+            self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/oneOf", category, operation), result.stderr)
+        self.assertIn("if the integer at <stdin>#/oneOf/0/patternProperties/^x$ is outside std::int64_t",
+                      result.stderr)
+        result = self.invoke({"oneOf": [bounded, other]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("<stdin>#/oneOf:", result.stderr)
+
+        # The pattern limit counts the patterns only, and --no-pattern removes it.
+        crowded = patterns({f"^p{i}$": string for i in range(65)}, properties={"a": string, "b": string})
+        result = self.invoke(crowded)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/patternProperties: more than 64 patterns need more than the 64 fields of "
+                      "yyjson::pattern_properties", result.stderr)
+        result = self.invoke(crowded, "--no-pattern")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for category, operation in [("accepts-invalid", "read"), ("output-unchecked", "write")]:
+            self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/patternProperties/^p64$", category, operation),
+                            result.stderr)
+
+        # The pattern fields and the field of the extra keys count toward the limit of C++20.
+        wide = patterns({"^a": string, "^b": string}, properties={f"k{i}": string for i in range(98)})
+        result = self.invoke(wide)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#: more than 100 fields require C++26 reflection", result.stderr)
+        self.assertEqual(self.invoke(wide, "--cpp26").returncode, 0)
+        self.assertEqual(self.invoke({**wide, "additionalProperties": False}).returncode, 0)
+
+        # --no-pattern stops when the patterns were the only difference between alternatives.
+        def alternative(key, pattern):
+            return patterns({pattern: {"type": "integer"}}, properties={"k": key}, required=["k"],
+                            additionalProperties=False)
+
+        result = self.invoke({"oneOf": [alternative(string, "^x"), alternative(string, "^y")]}, "--no-pattern")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/oneOf/0/patternProperties/^x: --no-pattern removes a pattern that can tell "
+                      "alternatives 0 and 1 apart", result.stderr)
+        for first, second in [({"type": "string", "enum": ["a"]}, {"type": "string", "enum": ["b"]}),
+                              (string, {"type": "integer"})]:
+            with self.subTest(disjoint=second):
+                result = self.invoke({"oneOf": [alternative(first, "^x"), alternative(second, "^y")]}, "--no-pattern")
+                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_string_property_names(self):
         # Every key is a string, so propertyNames {"type": "string"} adds nothing to any schema.
