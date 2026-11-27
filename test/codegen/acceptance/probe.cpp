@@ -1335,7 +1335,7 @@ int main(int argc, char** argv)
             if (arg == "keys") value.keys.emplace()["x"] = 1;
 #elif defined(COMMENTS) || defined(EXAMPLES) || defined(ANY) || defined(ANY_DRAFT7) || defined(ANY_OPENAPI30) || \
     defined(ANY_OPENAPI31) || defined(REF_SIBLINGS) || defined(ROOT_ID) || defined(UNKNOWN_KEYWORD) || \
-    defined(STRING_PROPERTY_NAMES)
+    defined(STRING_PROPERTY_NAMES) || defined(DEPRECATED)
             if (arg.starts_with('{'))
             {
                 try

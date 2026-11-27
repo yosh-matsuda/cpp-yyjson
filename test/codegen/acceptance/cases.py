@@ -192,6 +192,7 @@ def generator_cases():
     yield from const_union_cases()
     yield from unknown_keyword_cases()
     yield from string_key_cases()
+    yield from deprecated_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -2362,3 +2363,34 @@ def string_key_cases():
     for name, dialect in (("string-property-names", DIALECT), ("draft7-string-property-names", DRAFT7)):
         yield Case(name, {"$schema": dialect, **obj(document)}, {"$schema": dialect, **obj(properties)}, samples,
                    probe="STRING_PROPERTY_NAMES", preserve=True, writes=writes)
+
+
+def deprecated_cases():
+    # A direct property keeps a true deprecated on its field and drops false. Each oracle keeps both as the source.
+    code = {"type": "string", "maxLength": 3}
+    shapes = {"s": code, "u": {}, "o": obj({"a": {"type": "integer"}}), "e": {"type": "string", "enum": ["a", "b"]},
+              "k": {"anyOf": [{"type": "integer"}, {"type": "boolean"}]}}
+    nullable = {"type": ["string", "null"], "maxLength": 3}
+    full = {"s": "abc", "u": [1, {"a": None}], "o": {"a": 1}, "q": None, "e": "b", "k": True, "r": {"v": 9}, "f": 1}
+    samples = [({}, True), (full, True), ({"q": "abc"}, True), ({"s": "abcd"}, False), ({"o": {"a": "x"}}, False),
+               ({"q": 1}, False), ({"e": "c"}, False), ({"k": "x"}, False), ({"r": {"v": 10}}, False),
+               ({"f": "x"}, False)]
+    writes = [("{}", {}), (json.dumps(full), full)]
+    target = obj({"v": {"type": "integer", "maximum": 9}})
+    flagged = lambda schemas: {key: {**schema, "deprecated": True} for key, schema in schemas.items()}
+    unused = {"f": {"type": "integer", "deprecated": False}}
+    # Draft-07 ignores deprecated beside a $ref, so its field takes no annotation.
+    q = {"anyOf": [code, {"type": "null"}]}
+    for name, dialect, defs in (("deprecated", DIALECT, "$defs"), ("draft7-deprecated", DRAFT7, "definitions")):
+        properties = {**flagged({**shapes, "q": q}), "r": {"$ref": f"#/{defs}/Box", "deprecated": True}, **unused}
+        document = {"$schema": dialect, **obj(properties), defs: {"Box": target}}
+        yield Case(name, document, document, samples, probe="DEPRECATED", preserve=True, writes=writes)
+    # OpenAPI 3.0 ignores each sibling of a Reference Object. The oracle holds the component inline.
+    component = {"$ref": "#/components/schemas/Box", "deprecated": True}
+    for version, q in (("3.0.3", {**code, "nullable": True}), ("3.1.1", nullable)):
+        properties = {**flagged({**shapes, "q": q}), "r": component, **unused}
+        r = target if version == "3.0.3" else {**target, "deprecated": True}
+        oracle = obj({**flagged({**shapes, "q": nullable}), "r": r, **unused})
+        yield Case(f"openapi{version[0]}{version[2]}-deprecated",
+                   openapi(version, {"Box": target, "Root": obj(properties)}), oracle, samples, probe="DEPRECATED",
+                   preserve=True, writes=writes)

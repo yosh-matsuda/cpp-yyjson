@@ -2642,17 +2642,17 @@ class GeneratorCLI(unittest.TestCase):
                         self.assertEqual(text in result.stdout, kept, text)
                     self.assertNotIn(prefix + "/properties/a/", result.stderr)
 
-        # Only a direct property keeps them. Each other site rejects them, as it rejects default and deprecated.
+        # Only a direct property keeps them, and deprecated too. Each other site rejects all of them.
         ref = {"$ref": "#/$defs/A"}
         null = {"type": "null"}
         rejected = [
             (obj({"l": {"type": "array", "items": {**ref, "title": "t"}}}), "/properties/l/items/title"),
+            (obj({"l": {"type": "array", "items": {**ref, "deprecated": True}}}), "/properties/l/items/deprecated"),
             (obj({"m": dictionary({**ref, "examples": [1]})}), "/properties/m/additionalProperties/examples"),
             ({"oneOf": [{**ref, "description": "d"}]}, "/oneOf/0/description"),
             (obj({"n": {"anyOf": [{**ref, "description": "d"}, null]}}), "/properties/n/anyOf/0/description"),
             ({**ref, "description": "d"}, "/description"),
-            (obj({"a": {**ref, "default": {}}}), "/properties/a/default"),
-            (obj({"a": {**ref, "deprecated": True}}), "/properties/a/deprecated")]
+            (obj({"a": {**ref, "default": {}}}), "/properties/a/default")]
         for schema, pointer in rejected:
             with self.subTest(pointer=pointer):
                 result = self.invoke({"$schema": DIALECT, **schema, "$defs": {"A": a}})
@@ -2711,6 +2711,94 @@ class GeneratorCLI(unittest.TestCase):
                 result = self.invoke(openapi("3.0.3", {"A": a, "Root": obj({"a": {
                     "$ref": "#/components/schemas/A", key: value}})}), "--input=openapi")
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_deprecated(self):
+        # A direct property keeps a boolean deprecated on its field. Draft-07 and 3.0 ignore it beside a $ref.
+        a = obj({"k": {"type": "integer"}})
+        shapes = {"s": {"type": "string"}, "u": {}, "o": obj({"a": {"type": "integer"}}),
+                  "n": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "e": {"type": "string", "enum": ["a", "b"]},
+                  "k": {"anyOf": [{"type": "string"}, {"type": "boolean"}]}}
+
+        def documents(flag):
+            properties = lambda prefix: {key: {**schema, **flag} for key, schema in
+                                         {**shapes, "r": {"$ref": prefix + "A"}}.items()}
+            for language, document, options, prefix in self.languages(properties, lambda _: {"A": a}):
+                if language == "3.0.3":
+                    document["components"]["schemas"]["Root"]["properties"]["n"] = {
+                        "type": "string", "nullable": True, **flag}
+                yield language, document, options, prefix
+
+        for flag in (True, False):
+            for (language, document, options, prefix), (_, plain, _, _) in zip(documents({"deprecated": flag}),
+                                                                               documents({})):
+                kept = [*shapes, *(["r"] if language in ("2020-12", "3.1.1") else [])]
+                for extra in ([], ["--cpp26"]):
+                    with self.subTest(language=language, flag=flag, extra=extra):
+                        result, expected = self.invoke(document, *options, *extra), self.invoke(plain, *options, *extra)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        if flag:
+                            self.assertEqual(result.stderr, expected.stderr)
+                            self.assertEqual(result.stdout.count("::yyjson::deprecated"), len(kept))
+                            for key in kept if not extra else []:
+                                self.assertRegex(result.stdout,
+                                                 r'::yyjson::field\("' + key + r'",[^\n]*::yyjson::deprecated')
+                            continue
+                        self.assertEqual(result.stdout, expected.stdout)
+                        lost = "".join(f"<stdin>#{prefix}/properties/{key}/deprecated: warning [metadata-loss] [{op}]: "
+                                       "the regenerated schema omits the explicit false annotation\n"
+                                       for key in sorted(kept) for op in ("schema-read", "schema-write"))
+                        self.assertEqual("".join(line + "\n" for line in result.stderr.splitlines()
+                                                 if "/deprecated" in line), lost)
+                        self.assertEqual([line for line in result.stderr.splitlines() if "/deprecated" not in line],
+                                         expected.stderr.splitlines())
+
+        # Any other value is an error, but draft-07 and 3.0 still ignore every sibling of a $ref.
+        for key in ("s", "r"):
+            properties = lambda ref: {"s": {"type": "string"}, "r": {"$ref": ref + "A"}}
+            for language, document, options, prefix in self.languages(
+                    lambda ref: {**properties(ref), key: {**properties(ref)[key], "deprecated": "yes"}},
+                    lambda _: {"A": a}):
+                with self.subTest(language=language, key=key):
+                    result = self.invoke(document, *options)
+                    if key == "r" and language in ("draft7", "3.0.3"):
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertNotIn("deprecated", result.stdout + result.stderr)
+                        continue
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn(f"<stdin>#{prefix}/properties/{key}/deprecated: expected a boolean", result.stderr)
+                    self.assertEqual(result.stdout, "")
+
+        # Every other site stays unsupported: an element, a map value, a union alternative, a definition, the root.
+        def rejected(document, options, pointer):
+            with self.subTest(document=document):
+                result = self.invoke(document, *options)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#" + pointer + ": unsupported keyword", result.stderr)
+                self.assertEqual(result.stdout, "")
+
+        flagged = lambda schema: {**schema, "deprecated": True}
+        string = {"type": "string"}
+        defs = {"draft7": "/definitions/", "2020-12": "/$defs/", "3.0.3": "/components/schemas/",
+                "3.1.1": "/components/schemas/"}
+        for key, schema, pointer in (
+                ("l", {"type": "array", "items": flagged(string)}, "/items"),
+                ("m", dictionary(flagged(string)), "/additionalProperties"),
+                ("n", {"anyOf": [flagged(string), {"type": "null"}]}, "/anyOf/0"),
+                ("k", {"anyOf": [flagged(string), {"type": "boolean"}]}, "/anyOf/0")):
+            for language, document, options, prefix in self.languages(lambda _: {key: schema}, lambda _: {}):
+                if not (key == "n" and language == "3.0.3"):
+                    rejected(document, options, f"{prefix}/properties/{key}{pointer}/deprecated")
+        # A transparent struct wraps a map or a scalar definition and a map root. 2020-12 keeps a scalar out of $defs.
+        for name, schema in (("D", obj({"a": string})), ("M", dictionary(string)), ("S", string)):
+            for language, document, options, _ in self.languages(lambda ref: {"d": {"$ref": ref + name}},
+                                                                 lambda _: {name: flagged(schema)}):
+                if not (name == "S" and language == "2020-12"):
+                    rejected(document, options, f"{defs[language]}{name}/deprecated")
+        for language, document, options, prefix in self.languages(lambda _: {}, lambda _: {}):
+            (document["components"]["schemas"]["Root"] if prefix else document)["deprecated"] = True
+            rejected(document, options, prefix + "/deprecated")
+        for dialect in (DIALECT, DRAFT7):
+            rejected({"$schema": dialect, **flagged(dictionary(string))}, [], "/deprecated")
 
     def test_any_values(self):
         string = {"type": "string"}

@@ -2297,6 +2297,21 @@ namespace cpp_yyjson_codegen
                 return f;
             }
 
+            // Takes a boolean deprecated from the schema of a property. Draft-07 ignores it beside a $ref.
+            bool deprecated(object& prop, bool draft7)
+            {
+                const auto* v = prop.get("deprecated");
+                if (!v || (draft7 && prop.get("$ref"))) return false;
+                if (!v->is_bool()) throw schema_error(prop.at("deprecated"), "expected a boolean");
+                const bool flag = v->is_true();
+                if (!flag)
+                    for (const auto op : {"schema-read", "schema-write"})
+                        warn(prop.at("deprecated"), "metadata-loss", op,
+                             "the regenerated schema omits the explicit false annotation");
+                prop.members.erase("deprecated");
+                return flag;
+            }
+
             // Returns the number of property levels below a draft-07 struct.
             unsigned structure(const object& s, const std::string& name, unsigned depth,
                                const draft7_registry* draft7 = nullptr,
@@ -2365,6 +2380,14 @@ namespace cpp_yyjson_codegen
                         const auto member = unique_name(key, used);
                         auto prop = schema_at(val, properties.at(key), language);
                         bool needed = required.erase(key) > 0;
+                        const bool flagged = deprecated(prop, draft7 != nullptr);
+                        const auto add = [&](field f)
+                        {
+                            if (flagged) f.annotations.push_back("::yyjson::deprecated");
+                            if (member != key) f.annotations.push_back("::yyjson::rename(" + literal(key) + ")");
+                            f.name = member;
+                            fields.push_back(std::move(f));
+                        };
                         if (draft7)
                         {
                             const bool keep = presence_objects.contains(s.path) || counted;
@@ -2380,9 +2403,7 @@ namespace cpp_yyjson_codegen
                                                            below, init, valid, flawed);
                                 apply_default(f, u->outer, needed, keep, init, valid, flawed);
                                 height = std::max(height, below + 1);
-                                if (member != key) f.annotations.push_back("::yyjson::rename(" + literal(key) + ")");
-                                f.name = member;
-                                fields.push_back(std::move(f));
+                                add(std::move(f));
                                 continue;
                             }
                             if (const auto keyword = union_shape(outer.schema))
@@ -2392,9 +2413,7 @@ namespace cpp_yyjson_codegen
                                                       below);
                                 apply_default(f, outer.schema, needed, keep, std::nullopt, true, false);
                                 height = std::max(height, below + 1);
-                                if (member != key) f.annotations.push_back("::yyjson::rename(" + literal(key) + ")");
-                                f.name = member;
-                                fields.push_back(std::move(f));
+                                add(std::move(f));
                                 continue;
                             }
                             auto target = draft7->property(std::move(prop), opts.assert_formats, owner);
@@ -2412,9 +2431,7 @@ namespace cpp_yyjson_codegen
                             else
                                 f = property(target.schema, name + "_" + member, needed, keep, depth + 1);
                             height = std::max(height, below + 1);
-                            if (member != key) f.annotations.push_back("::yyjson::rename(" + literal(key) + ")");
-                            f.name = member;
-                            fields.push_back(std::move(f));
+                            add(std::move(f));
                             continue;
                         }
                         bool keep = presence.erase(key) > 0 || presence_objects.contains(s.path) || counted;
@@ -2449,9 +2466,7 @@ namespace cpp_yyjson_codegen
                                 }
                         auto f = property(prop, name + "_" + member, needed, keep, depth + 1);
                         f.annotations.insert(f.annotations.end(), access.begin(), access.end());
-                        if (member != key) f.annotations.push_back("::yyjson::rename(" + literal(key) + ")");
-                        f.name = member;
-                        fields.push_back(std::move(f));
+                        add(std::move(f));
                     }
                 }
                 if (!required.empty()) throw schema_error(s.at("required"), "required key has no property schema");

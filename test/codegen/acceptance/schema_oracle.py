@@ -284,6 +284,9 @@ class UnionOverlap:
         self.root, self.resources = root, resources
 
     def schema(self, node):
+        # A property keeps these annotations beside its $ref, and they change no value. The visit checks their site.
+        if isinstance(node, dict) and "$ref" in node:
+            node = {k: v for k, v in node.items() if k not in (*SITE, "deprecated")}
         node, _, annotations, _ = resolve(node, self.root, "", self.resources)
         merged = {**node, **annotations}
         found = key_pattern_map(merged)
@@ -469,7 +472,7 @@ def compare_schema(case, generated, model, operation, validator):
     source, generated = json_numbers(case.oracle), json_numbers(generated)
     resources = {uri: (base, json_numbers(schema)) for uri, (base, schema) in case.resources.items()}
     root_path = "/components/schemas/Root" if "openapi" in case.document else ""
-    visited = set()
+    visited = {}  # Keeps the schemas of each pair alive, so that no later schema reuses their id.
     warnings = set()
     errors = []
     # The generated schemas omit a 2020-12 root $id, also beside a root $ref. The validator keeps case.oracle.
@@ -581,6 +584,18 @@ def compare_schema(case, generated, model, operation, validator):
             copy["enum"] = [*copy["enum"], None]
         visit(copy, right, target_path, required, target_context, element, field, origins)
 
+    def field_deprecated(left, right, at):
+        """Take deprecated from a property schema, the one site that keeps it. Draft-07 ignores it beside a $ref."""
+        left, right = (dict(s) if isinstance(s, dict) else s for s in (left, right))
+        ignored = not isinstance(left, dict) or ("$ref" in left and source.get("$schema") in (DRAFT7, DRAFT7 + "#"))
+        given = None if ignored else left.pop("deprecated", None)
+        kept = right.pop("deprecated", None) if isinstance(right, dict) else None
+        if given is False:
+            warnings.add((at + "/deprecated", "metadata-loss", operation))
+        if kept is not (expected := True if given else None):
+            errors.append(f"{at}/deprecated: expected {expected}, got {kept}")
+        return left, right
+
     def visit(left, right, path, required=False, context=None, element=False, field=False, origins=None):
         origin = lambda key: (origins or {}).get(key, path) + "/" + key
         referenced = isinstance(left, dict) and "$ref" in left
@@ -635,7 +650,7 @@ def compare_schema(case, generated, model, operation, validator):
                 json.dumps(right_annotations))
         if pair in visited:
             return
-        visited.add(pair)
+        visited[pair] = (left, right)
         if not isinstance(left, dict) or not isinstance(right, dict):
             raise ValueError(f"{path}: expected a schema object")
         a = {**left, **left_annotations}
@@ -733,7 +748,8 @@ def compare_schema(case, generated, model, operation, validator):
         if props.keys() != actual.keys():
             errors.append(path + "/properties: different keys")
         for key in sorted(props.keys() & actual.keys()):
-            visit(props[key], actual[key], path + "/properties/" + token(key), key in a.get("required", []), context,
+            at = path + "/properties/" + token(key)
+            visit(*field_deprecated(props[key], actual[key], at), at, key in a.get("required", []), context,
                   field=True)
         if "items" in a or "items" in b:
             items, other = ({} if s is True else s for s in (a.pop("items", None), b.pop("items", None)))

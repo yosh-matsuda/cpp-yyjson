@@ -96,6 +96,28 @@ class Fixtures(unittest.TestCase):
         generated["properties"]["id"]["readOnly"] = False
         self.assertTrue(compare_schema(case, generated, "read", "schema-read", validator)[1])
 
+    def test_deprecated_stays_on_the_field(self):
+        defs = {"Id": {"type": "integer"}}
+        properties = {"id": {"$ref": "#/$defs/Id", "deprecated": True}, "n": {"type": "string", "deprecated": False}}
+        source = {"$schema": DIALECT, "$defs": defs, **obj(properties)}
+        case = Case("deprecated", source, source, [])
+        generated = lambda fields, definitions=defs: {"$schema": DIALECT, "$defs": definitions, **obj(fields)}
+        good = {"id": {"$ref": "#/$defs/Id", "deprecated": True}, "n": {"type": "string"}}
+        compare = lambda schema, c=case: compare_schema(c, schema, "read", "schema-read", validator)
+        self.assertEqual(compare(generated(good)), ({("/properties/n/deprecated", "metadata-loss", "schema-read")}, []))
+        # The annotation of the field must not move to the definition, and an explicit false must not stay.
+        moved = {**good, "id": {"$ref": "#/$defs/Id"}}
+        for wrong in (generated(moved, {"Id": {"type": "integer", "deprecated": True}}), generated(moved),
+                      generated(properties)):
+            with self.subTest(wrong=wrong):
+                self.assertTrue(compare(wrong)[1])
+        # Draft-07 ignores it beside a $ref, so the field must not take it.
+        draft7 = {"$schema": DRAFT7, "definitions": defs,
+                  **obj({"id": {"$ref": "#/definitions/Id", "deprecated": True}})}
+        case = Case("draft7-deprecated", draft7, draft7, [])
+        self.assertEqual(compare(generated({"id": {"$ref": "#/$defs/Id"}}), case), (set(), []))
+        self.assertTrue(compare(generated({"id": {"$ref": "#/$defs/Id", "deprecated": True}}), case)[1])
+
     def test_draft7_reference_context(self):
         case = next(c for c in generator_cases() if c.name == "draft7-object-external")
 
@@ -603,6 +625,7 @@ class Fixtures(unittest.TestCase):
                 (tagged(None), True),
                 (nullable, True),
                 ([{"$ref": "#/$defs/List"}, open_object], True),
+                ([obj({"l": {"$ref": "#/$defs/List", "title": "L", "deprecated": True}}), open_object], True),
                 ([obj({"n": integer}, "n"), obj({"n": {}}, "n")], True),
                 ([obj({"n": integer}, "n"), obj({"n": True}, "n")], True),
                 ([obj({"n": integer}, "n"), obj({"l": {"type": "array", "items": True}}, "l")], False),
