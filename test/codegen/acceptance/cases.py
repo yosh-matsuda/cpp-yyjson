@@ -191,6 +191,7 @@ def generator_cases():
     yield from root_id_cases()
     yield from const_union_cases()
     yield from unknown_keyword_cases()
+    yield from string_key_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -2344,3 +2345,20 @@ def unknown_keyword_cases():
                    writes=[("{}", {}), ('{"code":"ab","n":null}', {"code": "ab", "n": None})],
                    warnings=unknown("/components/schemas/Code/" + name, "/components/schemas/Root/properties/code/" + name,
                                     "/components/schemas/Root/properties/n/" + name, "/components/schemas/Root/x-root"))
+
+
+def string_key_cases():
+    # Every key is a string, so propertyNames {"type": "string"} changes nothing. Each oracle is the document without it.
+    code = {"type": "string", "maxLength": 3}
+    digit = {"type": "integer", "minimum": 0, "maximum": 9}
+    names = {"propertyNames": {"type": "string"}}
+    properties = {"m": dictionary(code), "s": obj({"a": code}), "p": pattern_map(digit), "u": {}}
+    document = {key: {**value, **names} for key, value in properties.items()}
+    full = {"m": {"k": "abc"}, "s": {"a": "x"}, "p": {"ab": 1}, "u": [1, {"a": None}]}
+    samples = [({}, True), (full, True), ({"m": {"k": "abcd"}}, False), ({"m": {"k": 1}}, False),
+               ({"s": {"b": "x"}}, False), ({"p": {"A": 1}}, False), ({"p": {"a": 10}}, False), ({"u": "x"}, True),
+               ({"m": []}, False), ({"s": None}, False)]
+    writes = [("{}", {}), (json.dumps(full), full)]
+    for name, dialect in (("string-property-names", DIALECT), ("draft7-string-property-names", DRAFT7)):
+        yield Case(name, {"$schema": dialect, **obj(document)}, {"$schema": dialect, **obj(properties)}, samples,
+                   probe="STRING_PROPERTY_NAMES", preserve=True, writes=writes)

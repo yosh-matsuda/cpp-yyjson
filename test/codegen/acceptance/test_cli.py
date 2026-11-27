@@ -1482,6 +1482,75 @@ class GeneratorCLI(unittest.TestCase):
         self.assertIn("<stdin>#/components/schemas/Root/discriminator/mapping/propertyNames: expected a string",
                       result.stderr)
 
+    def test_string_property_names(self):
+        # Every key is a string, so propertyNames {"type": "string"} adds nothing to any schema.
+        string = {"type": "string"}
+        names = {"propertyNames": string}
+        same = [(dictionary(string, **names), dictionary(string)), ({**obj({"a": string}), **names}, obj({"a": string})),
+                ({**pattern_map(string), **names}, pattern_map(string)), (names, {}),
+                ({"type": "object", **names}, {"type": "object"})]
+        given = self.languages(lambda _: {f"p{n}": s for n, (s, _) in enumerate(same)}, lambda _: {})
+        plain = self.languages(lambda _: {f"p{n}": s for n, (_, s) in enumerate(same)}, lambda _: {})
+        for (language, document, options, _), (_, oracle, _, _) in zip(given, plain):
+            if language == "3.0.3":
+                continue
+            with self.subTest(language=language):
+                result, without = self.invoke(document, *options), self.invoke(oracle, *options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, without.stderr)
+                self.assertEqual(result.stdout, without.stdout)
+        # An unknown name beside it is ignored with a warning. Any other rule stays unsupported.
+        result = self.invoke(obj({"m": dictionary(string, propertyNames={**string, "x-q": 1})}))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, self.invoke(obj({"m": dictionary(string)})).stdout)
+        self.assertIn("<stdin>#/properties/m/propertyNames/x-q: warning [unknown-keyword] [schema]: ", result.stderr)
+        for rule in [{"type": "integer"}, {"type": ["string"]}, {**string, "minLength": 1}, {**string, "pattern": "^k"},
+                     {**string, "$ref": "#/$defs/S"}, {}, {"type": "string", "title": "key"}]:
+            with self.subTest(rule=rule):
+                result = self.invoke({"$defs": {"S": string}, **obj({"m": dictionary(string, propertyNames=rule)})})
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#/properties/m/propertyNames: unsupported keyword", result.stderr)
+        result = subprocess.run([self.exe, "-"], input='{"type":"object","propertyNames":{"type":"string",'
+                                '"type":"string"}}', capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/propertyNames/type: duplicate key", result.stderr)
+        # An alternative of a union of string constants drops it too.
+        union = lambda extra: obj({"p": {"oneOf": [{"const": "a", **extra}, {"const": "b"}]}})
+        result = self.invoke(union({"propertyNames": {**string, "x-q": 1}}))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, self.invoke(union({})).stdout)
+        self.assertIn("<stdin>#/properties/p/oneOf/0/propertyNames/x-q: warning [unknown-keyword]", result.stderr)
+        self.assertNotIn("metadata-loss", result.stderr)
+        result = subprocess.run([self.exe, "-"], input='{"type":"object","properties":{"p":{"oneOf":[{"const":"a",'
+                                '"propertyNames":{"type":"string","type":"string"}},{"const":"b"}]}}}',
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/properties/p/oneOf/0/propertyNames/type: duplicate key", result.stderr)
+        for rule in [True, {"type": "integer"}, {**string, "minLength": 1}]:
+            with self.subTest(union=rule):
+                result = self.invoke(union({"propertyNames": rule}))
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#/properties/p/oneOf/0: expected an alternative", result.stderr)
+        # Draft-07 and OpenAPI 3.0 ignore the keywords beside $ref. 2020-12 and OpenAPI 3.1 keep rejecting it.
+        beside = {"propertyNames": {**string, "x-q": 1}}
+        for language, document, options, base in self.languages(lambda ref: {"x": {"$ref": ref + "A", **beside}},
+                                                                  lambda _: {"A": dictionary(string)}):
+            with self.subTest(ref=language):
+                result = self.invoke(document, *options, "--warnings-as-errors=unknown-keyword")
+                if language in ("2020-12", "3.1.1"):
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn(f"<stdin>#{base}/properties/x/propertyNames: unsupported keyword", result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+        # A property named propertyNames keeps its name, and OpenAPI 3.0 has no propertyNames.
+        result = self.invoke(obj({"propertyNames": string}))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("propertyNames", result.stdout)
+        result = self.invoke(openapi("3.0.3", {"Root": obj({"x": dictionary(string, **names)})}), "--input=openapi")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/components/schemas/Root/properties/x/propertyNames: not an OpenAPI 3.0 keyword",
+                      result.stderr)
+
     def test_property_counts(self):
         string = {"type": "string"}
         box = {"type": "object", "properties": {"n": string}}

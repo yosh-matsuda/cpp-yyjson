@@ -101,6 +101,8 @@ namespace cpp_yyjson_codegen
             std::map<std::string, location, std::less<>> origins;
             // The pattern that each key of a map must match.
             std::optional<key_rule> key_pattern;
+            // The site of a propertyNames that the schema dropped because every key satisfies it.
+            std::optional<location> string_names;
             std::optional<const_union> constants;
             // The document that holds the members that lower_const_union makes.
             std::shared_ptr<const yyjson::reader::value> made;
@@ -130,6 +132,7 @@ namespace cpp_yyjson_codegen
                         ignored.push_back(it->first);
                         it = members.erase(it);
                     }
+                    drop_string_names();
                     lower_key_pattern();
                     lower_const_union();
                 }
@@ -163,6 +166,43 @@ namespace cpp_yyjson_codegen
                 }
                 const auto table = v->as_object();
                 return table && table->empty();
+            }
+
+            // Every key is a string, so a propertyNames of {"type": "string"} constrains nothing. Gives the unknown
+            // names beside the type, or nothing for another rule.
+            static std::optional<std::vector<std::string_view>> string_key_rule(value rule)
+            {
+                const auto o = rule.as_object();
+                if (!o) return std::nullopt;
+                std::set<std::string_view> keys;
+                std::vector<std::string_view> unknown;
+                bool string = false;
+                for (const auto& [key, val] : *o)
+                {
+                    const std::string_view name(key);
+                    if (!keys.insert(name).second) return std::nullopt;
+                    if (name == "type" && val.as_string() == "string")
+                        string = true;
+                    else if (known_keyword(name))
+                        return std::nullopt;
+                    else
+                        unknown.push_back(name);
+                }
+                if (!string) return std::nullopt;
+                return unknown;
+            }
+
+            void drop_string_names()
+            {
+                const auto* names = get("propertyNames");
+                if (!names || !names->is_object() || get("$ref")) return;
+                const auto keyword = at("propertyNames");
+                static_cast<void>(object(*names, keyword, shape::raw));
+                const auto unknown = string_key_rule(*names);
+                if (!unknown) return;
+                for (const auto name : *unknown) ignore_keyword(keyword + ("/" + pointer_token(name)));
+                string_names = keyword;
+                members.erase("propertyNames");
             }
 
             // A map with one key pattern becomes a map with additionalProperties and key_pattern.
@@ -252,7 +292,8 @@ namespace cpp_yyjson_codegen
                                           : name == "examples" ? val.is_array()
                                           : name == "title" || name == "description" || name == "$comment"
                                               ? val.is_string()
-                                              : !known_keyword(name);
+                                          : name == "propertyNames" ? string_key_rule(val).has_value()
+                                                                    : !known_keyword(name);
                         if (!fits) return std::nullopt;
                     }
                     if (!text) return std::nullopt;
@@ -287,6 +328,11 @@ namespace cpp_yyjson_codegen
                     for (const auto& [key, val] : *(*list)[i].as_object())
                         if (const std::string_view k(key); !known_keyword(k))
                             ignore_keyword(item + ("/" + pointer_token(k)));
+                        else if (k == "propertyNames")
+                        {
+                            const auto unknown = string_key_rule(val);
+                            for (const auto n : *unknown) ignore_keyword(item + ("/propertyNames/" + pointer_token(n)));
+                        }
                         else if (k != "const" && k != "type")
                             record.annotations.push_back(item + ("/" + pointer_token(k)));
                     const auto c = *(*texts)[i].as_string();
@@ -368,6 +414,7 @@ namespace cpp_yyjson_codegen
             if (language == dialect::openapi30)
             {
                 if (s.key_pattern) throw schema_error(s.key_pattern->keyword, "not an OpenAPI 3.0 keyword");
+                if (s.string_names) throw schema_error(*s.string_names, "not an OpenAPI 3.0 keyword");
                 if (s.constants) throw schema_error(s.constants->first_const, "not an OpenAPI 3.0 keyword");
                 if (const auto* ref = s.get("$ref"))
                 {
