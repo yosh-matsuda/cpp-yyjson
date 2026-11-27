@@ -997,6 +997,133 @@ TEST(DirectReader, BoundedRanges)
     expect_bounded_reads<false>();
 }
 
+// structs whose read the reader leaves to a document for some texts, and a struct that reads any object
+struct DeferredI
+{
+    int i = 0;
+    bool operator==(const DeferredI&) const = default;
+};
+struct DeferredO
+{
+    int o = 0;
+    bool operator==(const DeferredO&) const = default;
+};
+struct DeferredAdjacent
+{
+    std::variant<DeferredI, DeferredO> v;
+    bool operator==(const DeferredAdjacent&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<DeferredAdjacent> =
+    yyjson::annotate(yyjson::field("v", yyjson::adjacent_tag("t", {"i", "o"})));
+struct DeferredCode
+{
+    int c = 0;
+    bool operator==(const DeferredCode&) const = default;
+};
+template <>
+struct yyjson::caster<DeferredCode>
+{
+    static DeferredCode from_json(int v) { return {v}; }
+    static int to_json(const DeferredCode& v) { return v.c; }
+};
+struct DeferredCodeField
+{
+    std::optional<DeferredCode> x = DeferredCode{1};
+    bool operator==(const DeferredCodeField&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<DeferredCodeField> = yyjson::annotate(yyjson::field("x", yyjson::minimum(0)));
+// a comparison of its own, which keeps the caster below from specializing a type that other tests may use
+struct DeferredLess : std::less<int>
+{
+};
+using deferred_set = std::optional<std::set<int, DeferredLess>>;
+struct DeferredSet
+{
+    deferred_set s;
+    bool operator==(const DeferredSet&) const = default;
+};
+template <>
+struct yyjson::caster<deferred_set>
+{
+    static deferred_set from_json(const std::vector<int>& v) { return std::set<int, DeferredLess>(v.begin(), v.end()); }
+    static std::vector<int> to_json(const deferred_set& v)
+    {
+        return v ? std::vector<int>(v->begin(), v->end()) : std::vector<int>();
+    }
+};
+template <>
+inline constexpr auto yyjson::annotations<DeferredSet> = yyjson::annotate(yyjson::field("s", yyjson::min_items(2)));
+// an array whose matrix the reader reads with a record, which its constrained neighbour asks for
+struct DeferredMatrix
+{
+    double m[1][1]{};
+    std::set<int> s;
+    bool operator==(const DeferredMatrix&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<DeferredMatrix> =
+    yyjson::annotate(yyjson::as_array, yyjson::field("s", yyjson::min_items(2)));
+struct DeferredOpen
+{
+    std::optional<int> z;
+    bool operator==(const DeferredOpen&) const = default;
+};
+
+// The variants with T first read `json` as a document does, and std::variant takes the alternative `index`.
+template <typename T>
+void expect_deferred_alternative(std::string_view json, std::size_t index)
+{
+    EXPECT_EQ(expect_direct_read<T>(json), !reads_directly) << json;
+    EXPECT_EQ((expect_direct_read<std::variant<T, DeferredOpen>>(json)), !reads_directly) << json;
+    EXPECT_EQ((expect_direct_read<yyjson::any_of_variant<T, DeferredOpen>>(json)), !reads_directly) << json;
+    EXPECT_EQ((expect_direct_read<yyjson::one_of_variant<T, DeferredOpen>>(json)), !reads_directly) << json;
+    EXPECT_EQ((yyjson::read<std::variant<T, DeferredOpen>>(json).index()), index) << json;
+}
+
+TEST(DirectReader, AlternativesLeftToDocuments)
+{
+    // a value that the reader leaves to a document does not make a variant pass over its alternative
+    expect_deferred_alternative<DeferredAdjacent>(R"({"t":"i","v":{"i":1},"v":{"i":2}})", 0);
+    expect_deferred_alternative<DeferredCodeField>(R"({"x":null})", 0);
+    expect_deferred_alternative<DeferredSet>(R"({"s":[1,1]})", 0);
+    expect_deferred_alternative<DeferredSet>(R"({"s":[1,2]})", 0);
+    expect_deferred_alternative<DeferredSet>(R"({"s":[1]})", 1);
+
+    // the alternatives that `yyjson::one_of_variant` tries match the same
+    const auto* matrix = "[[[1]],[1,2]]";
+    using rows = std::tuple<std::vector<std::vector<double>>, std::vector<int>>;
+    EXPECT_EQ(expect_direct_read<DeferredMatrix>(matrix), !reads_directly);
+    EXPECT_EQ((expect_direct_read<std::variant<DeferredMatrix, rows>>(matrix)), !reads_directly);
+    EXPECT_EQ((expect_direct_read<yyjson::any_of_variant<DeferredMatrix, rows>>(matrix)), !reads_directly);
+    EXPECT_EQ((expect_direct_read<yyjson::one_of_variant<DeferredMatrix, rows>>(matrix)), !reads_directly);
+    EXPECT_EQ((yyjson::read<std::variant<DeferredMatrix, rows>>(matrix).index()), 0);
+    EXPECT_EQ((std::get<0>(yyjson::read<yyjson::any_of_variant<DeferredMatrix, rows>>(matrix)).s), std::set<int>({1, 2}));
+    try
+    {
+        (void)yyjson::read<yyjson::one_of_variant<DeferredMatrix, rows>>(matrix);
+        ADD_FAILURE();
+    }
+    catch (const yyjson::bad_cast& e)
+    {
+        // the name of the tuple depends on the compiler
+        const auto what = what_without_position(e);
+        EXPECT_TRUE(what.starts_with("the value matches more than one alternative; reading yyjson::one_of_variant<"))
+            << what;
+        EXPECT_TRUE(what.ends_with(">: the alternatives 0 and 1 match")) << what;
+    }
+
+    // the reader still reads the values that it does not leave
+    using adjacent = std::variant<DeferredAdjacent, DeferredOpen>;
+    EXPECT_TRUE(expect_direct_read<adjacent>(R"({"t":"i","v":{"i":1}})"));
+    EXPECT_EQ(yyjson::read<adjacent>(R"({"t":"o","v":{"o":2}})"), adjacent(DeferredAdjacent{DeferredO{2}}));
+    using code = std::variant<DeferredCodeField, DeferredOpen>;
+    EXPECT_TRUE(expect_direct_read<code>(R"({"x":3})"));
+    EXPECT_TRUE(expect_direct_read<code>(R"({"x":-3})"));
+    EXPECT_EQ(yyjson::read<code>(R"({"x":-3})").index(), 1);
+}
+
 #endif
 
 // NOLINTEND

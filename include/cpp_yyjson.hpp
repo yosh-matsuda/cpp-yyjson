@@ -34975,10 +34975,9 @@ namespace yyjson
             }
         };
 
-        // Thrown by the direct reader at text that it leaves to yyjson, which a document may read: a number
-        // whose exponent has 6 digits or more, a number of 128 characters or more if yyjson is built without
-        // its fast conversion of reals, and nesting deeper than it skips.  A `std::variant` lets it through
-        // instead of trying the next alternative, which the cast from a document may not take.
+        // Thrown by the direct reader at a value that it leaves to the cast from a document, such as a number whose
+        // exponent has 6 digits or more, or nesting deeper than it skips.  A variant lets it through instead of
+        // trying the next alternative, which the cast from a document may not take.
         struct direct_read_unsupported
         {
         };
@@ -37805,8 +37804,8 @@ namespace yyjson
                     field = T::convert(std::move(source));
             }
 
-            // Calls `read` with `field`, the field K of S, which fails for the JSON value that a caster of the user
-            // reads into it if the keywords of the field reject it.  A read that leaves them unchecked fails too.
+            // Calls `read` with `field`, the field K of S.  Fails if its keywords reject what a caster of the user
+            // reads, and leaves the read to the document if `field` holds a value that no caster of the user checked.
             // `ByField` tells that `read` is `read_field`, which a translator from a scalar does without `read`.
             template <typename S, std::size_t K, bool ByField = false, typename F, typename Read>
             CPPYYJSON_ALWAYS_INLINE void read_caster_field(F& field, Read&& read)
@@ -37838,7 +37837,7 @@ namespace yyjson
                         const auto guard = restore{std::exchange(caster_check_, &check)};
                         std::forward<Read>(read)(field);
                         if (!check.done && d::held_value(std::as_const(field)) != nullptr) [[unlikely]]
-                            fail();
+                            unsupported();
                         if constexpr (schema::node.combinators != 0)
                             if (d::held_value(std::as_const(field)) != nullptr &&
                                 combinators_violated<schema>(field, at)) [[unlikely]]
@@ -38680,7 +38679,7 @@ namespace yyjson
                 using tags = yyjson::detail::struct_field_tags<T, I>;
                 constexpr auto j = yyjson::detail::adjacent_tag_field<T, I>;
                 if (adjacent.at[I] != nullptr) [[unlikely]]
-                    fail();
+                    unsupported();
                 auto index = std::variant_npos;
                 const char* const start = cur_;
                 if constexpr (j < struct_field_count<T>)
@@ -39768,7 +39767,7 @@ namespace yyjson
                 if constexpr (!std::is_array_v<F>)
                     field = read_recorded<F>(rec);
                 else if constexpr (std::rank_v<F> != 1)
-                    fail();
+                    unsupported();
                 else
                 {
                     using A = std::array<std::remove_cv_t<std::remove_extent_t<F>>, std::extent_v<F>>;
@@ -39837,7 +39836,7 @@ namespace yyjson
                 else if constexpr (!std::same_as<V, F>)
                 {
                     if constexpr (!std::derived_from<caster<F>, d::builtin_caster>)
-                        fail();
+                        unsupported();  // the document reads it through the caster of the user
                     else
                     {
                         if (*cur_ == 'n') return read_value<F>();
