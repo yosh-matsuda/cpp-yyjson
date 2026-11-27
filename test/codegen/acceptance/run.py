@@ -149,8 +149,12 @@ def observe(exe, op, arg):
 
 def diagnostic_errors(stderr, document, expected, promoted=None):
     seen = set()
+    lines = set()
     errors = []
     for line in stderr.splitlines():
+        if line in lines:
+            errors.append("duplicate diagnostic: " + line)
+        lines.add(line)
         match = re.fullmatch(r"([^#]+)#(.*?): (warning|error) \[([^]]+)\] \[([^]]+)\](?:[: ].*)?", line)
         if not match:
             errors.append("unexpected diagnostic: " + line)
@@ -244,6 +248,16 @@ def exercise(case, model, exe, report):
             preserve = model != "write" and (case.name in ("presence", "nested") or case.role or case.preserve)
             result = check("roundtrip", arg, None if model == "write" else "accept", data if preserve else REJECT)
             check_output("roundtrip " + arg, result)
+    # Python's re would judge these keys unlike ECMA-262, so the expectation is the hand-written one alone.
+    for data, valid in case.ecma_samples:
+        arg = sample_text(data)
+        for op in ("read", "strict", "cast"):
+            check(op, arg, None if model == "write" else "accept" if valid else "reject")
+        if valid and model != "write":
+            check("roundtrip", arg, "accept", data.value)
+    if model == "write":
+        for setup, output in case.ecma_writes:
+            check("write", setup, "reject" if output is REJECT else "accept", output)
     if case.probe in ("LIMIT", "REF_DEFAULT", "REF_NULLABLE") and model != "write":
         limit, _, annotations, _ = resolve(case.oracle["properties"]["limit"], case.oracle, "/properties/limit",
                                         case.resources)

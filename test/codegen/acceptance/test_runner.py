@@ -647,6 +647,120 @@ class Fixtures(unittest.TestCase):
             with self.subTest(alternatives=alternatives):
                 self.assertEqual(UnionOverlap(root)(alternatives), expected)
 
+    def test_pattern_object_overlap(self):
+        integer, string = {"type": "integer"}, {"type": "string"}
+        po = lambda patterns, **keys: {"type": "object", "patternProperties": patterns, **keys}
+        for alternatives, expected in (
+                # A pattern value reads x as std::int64_t, and a double of the other alternative keeps it.
+                ([po({"^x$": integer, "^y$": string}, additionalProperties=False), obj({"x": {"type": "number"}}, "x")],
+                 True),
+                ([obj({"x": {"type": "number"}}, "x"), po({"^x$": integer, "^y$": string}, additionalProperties=False)],
+                 True),
+                # A pattern can take the required key, so additionalProperties false does not separate them.
+                ([obj({"n": integer}, "n"), po({"^a": True, "^b": string}, additionalProperties=False)], True),
+                ([obj({"n": integer}, "n"), po({"^a": string, "^b": string}, additionalProperties=False)], False),
+                # A covered fallback receives no key, and a lowered universal map is a map of its value.
+                ([po({".*": string, "^b": {"type": "boolean"}}), obj({"n": integer}, "n")], False),
+                ([po({".*": string, "^b": True}), obj({"n": integer}, "n")], True),
+                ([po({"^a": string, "^b": string}), obj({"n": integer}, "n")], True),
+                ([po({".*": string}), obj({"n": integer}, "n")], False),
+                ([po({".*": True}), obj({"n": integer}, "n")], True)):
+            with self.subTest(alternatives=alternatives):
+                self.assertEqual(UnionOverlap({})(alternatives), expected)
+
+    def test_pattern_objects(self):
+        string, digit = {"type": "string"}, {"type": "integer", "minimum": 0, "maximum": 9}
+        po = lambda patterns, **keys: {"type": "object", "patternProperties": patterns, **keys}
+        source = obj({"o": po({"z$": string, "^a": digit}), "c": po({"^a": string, "^b": True}, additionalProperties=False),
+                      "n": {**po({"^x": string}, additionalProperties={"type": "boolean"}), "type": ["object", "null"]},
+                      "u": po({".*": digit}, additionalProperties={"$comment": "c"}),
+                      "w": po({"": string}, additionalProperties={"properties": {"title": string}})})
+        case = Case("patterns", {}, {"$schema": DIALECT, **source}, [])
+        struct = lambda patterns, fallback: {"type": "object", "properties": {}, "patternProperties": patterns,
+                                             "additionalProperties": fallback}
+        good = {"$schema": DIALECT, "$ref": "#/$defs/Root", "$defs": {
+            "Root": obj({"o": struct({"z$": string, "^a": digit}, {}), "c": struct({"^a": string, "^b": {}}, False),
+                         "n": {"anyOf": [{"$ref": "#/$defs/N"}, {"type": "null"}]},
+                         "u": {"type": "object", "additionalProperties": digit},
+                         "w": {"type": "object", "additionalProperties": string}}),
+            "N": struct({"^x": string}, {"type": "boolean"})}}
+        lost = {("/properties/u/additionalProperties", "metadata-loss", "schema-read")}
+        compare = lambda schema, c=case: compare_schema(c, schema, "read", "schema-read", validator)
+        self.assertEqual(compare(good), (lost, []))
+        text = json.dumps(good)
+        for old, new in (('"z$": {"type": "string"}, "^a"', '"^a": {"type": "integer", "minimum": 0, "maximum": 9}, "z$"'),
+                         ('"maximum": 9}}, "additionalProperties": {}', '"maximum": 8}}, "additionalProperties": {}'),
+                         ('"properties": {}, "patternProperties": {"z$"', '"patternProperties": {"z$"'),
+                         ('"maximum": 9}}, "additionalProperties": {}}', '"maximum": 9}}}'),
+                         ('"maximum": 9}}, "additionalProperties": {}}', '"maximum": 9}}, "additionalProperties": false}'),
+                         ('"^b": {}}, "additionalProperties": false', '"^b": {}}, "additionalProperties": {}'),
+                         ('"^b": {}}', '"^b": {}, "^c": {}}'), ('"^b": {}}', '"^b": {"type": "string"}}'),
+                         ('{"type": "boolean"}', '{}'),
+                         ('"additionalProperties": {"type": "string"}}', '"additionalProperties": {}}')):
+            with self.subTest(change=old):
+                schema = json.loads(text.replace(old, new, 1))
+                self.assertNotEqual(schema, good)
+                self.assertTrue(compare(schema)[1])
+        # Without the patterns, a pattern object is a map of any value, and the universal map keeps its value.
+        relaxed = replace(case, no_pattern=True)
+        dropped = {"type": "object"}
+        loose = json.loads(text)
+        loose["$defs"]["Root"]["properties"].update({"o": dropped, "c": dropped, "n": {"type": ["object", "null"]}})
+        expected = {(at, category, op) for at in ("/properties/o/patternProperties/z$",
+                                                  "/properties/o/patternProperties/^a",
+                                                  "/properties/c/patternProperties/^a",
+                                                  "/properties/c/patternProperties/^b",
+                                                  "/properties/c/additionalProperties",
+                                                  "/properties/n/patternProperties/^x",
+                                                  "/properties/n/additionalProperties")
+                    for category, op in (("accepts-invalid", "read"), ("output-unchecked", "write"))}
+        self.assertEqual(compare(loose, relaxed), (expected | lost, []))
+        self.assertTrue(compare(good, relaxed)[1])
+
+    def test_pattern_wrappers(self):
+        case = next(c for c in generator_cases() if c.name == "pattern-object-write-split")
+        number = {"type": "number", "enum": [1, 1.5], "minimum": -1.7976931348623157e308,
+                  "maximum": 1.7976931348623157e308}
+        v = {"type": "object", "properties": {"x": number}, "additionalProperties": False}
+        ref = lambda name: {"$ref": "#/$defs/acceptance." + name}
+        either = lambda name: {"anyOf": [ref(name), {"type": "boolean"}]}
+
+        def generated(b, c, *names):
+            root = {"type": "object", "properties": {}, "additionalProperties": False,
+                    "patternProperties": {"^a": {"type": "string"}, "^b": b, "^c": c}}
+            return {"$schema": DIALECT, "$ref": "#/$defs/acceptance.Root",
+                    "$defs": {"acceptance.Root": root, **{"acceptance." + name: v for name in names}}}
+
+        compare = lambda schema, op="schema-write": compare_schema(case, schema, "write", op, validator)
+        self.assertEqual(compare(generated(ref("V"), either("V"), "V"), "schema-read"), (set(), []))
+        written = {"anyOf": [ref("V-Output"), ref("V-Input")]}
+        wrapped = {"anyOf": [either("V-Output"), either("V-Input")]}
+        self.assertEqual(compare(generated(written, wrapped, "V-Output", "V-Input")), (set(), []))
+        self.assertTrue(compare(generated(written, wrapped, "V-Output", "V-Input"), "schema-read")[1])
+        for name, b, c in (("no ^b wrapper", ref("V-Input"), wrapped),
+                           ("same branches", {"anyOf": [ref("V-Output"), ref("V-Output")]}, wrapped),
+                           ("swapped", {"anyOf": [ref("V-Input"), ref("V-Output")]}, wrapped),
+                           ("no ^c wrapper", written, either("V-Output")),
+                           ("swapped ^c", written, {"anyOf": [either("V-Input"), either("V-Output")]})):
+            with self.subTest(mutation=name):
+                self.assertTrue(compare(generated(b, c, "V-Output", "V-Input"))[1])
+        schema = generated(written, wrapped, "V-Output", "V-Input")
+        schema["$defs"]["acceptance.Root"]["patternProperties"]["^a"] = {"anyOf": [{"type": "string"}, ref("V-Input")]}
+        self.assertTrue(compare(schema)[1])
+        # A site that the case does not list compares its value as it is, also when a wrapper holds two equal forms.
+        text = {"type": "string", "maxLength": 3}
+        source = {"$schema": DIALECT, "$defs": {"S": text}, "type": "object",
+                  "patternProperties": {"^a": {"type": "string"}, "^b": {"$ref": "#/$defs/S"}}, "additionalProperties": False}
+        two = Case("two-strings", {}, source, [])
+        root = {"type": "object", "properties": {}, "additionalProperties": False,
+                "patternProperties": {"^a": {"type": "string"}, "^b": ref("S")}}
+        plain = {"$schema": DIALECT, "$ref": "#/$defs/acceptance.Root",
+                 "$defs": {"acceptance.Root": root, "acceptance.S": text}}
+        self.assertEqual(compare_schema(two, plain, "write", "schema-write", validator), (set(), []))
+        root["patternProperties"]["^b"] = {"anyOf": [ref("S-Output"), ref("S-Input")]}
+        plain["$defs"].update({"acceptance.S-Output": text, "acceptance.S-Input": text})
+        self.assertTrue(compare_schema(two, plain, "write", "schema-write", validator)[1])
+
     def test_any_values(self):
         source = obj({"a": True, "b": {"title": "B", "default": {"k": [1, None]}}, "c": {"default": 2**64},
                       "l": {"type": "array", "items": True}, "n": {"type": "array", "items": {"title": "N"}},

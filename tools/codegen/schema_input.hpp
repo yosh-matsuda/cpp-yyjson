@@ -69,6 +69,20 @@ namespace cpp_yyjson_codegen
             if (ignored_keywords) ignored_keywords->insert(site);
         }
 
+        // Whether --no-pattern drops the patterns of the schemas that the current run reads.
+        inline thread_local bool drop_patterns = false;
+
+        class drop_patterns_scope
+        {
+            bool previous;
+
+        public:
+            explicit drop_patterns_scope(bool drop) : previous(drop_patterns) { drop_patterns = drop; }
+            ~drop_patterns_scope() { drop_patterns = previous; }
+            drop_patterns_scope(const drop_patterns_scope&) = delete;
+            drop_patterns_scope& operator=(const drop_patterns_scope&) = delete;
+        };
+
         // Only a schema lowers a key pattern into a map. A table of names, such as properties, keeps its keys.
         enum class shape
         {
@@ -80,6 +94,37 @@ namespace cpp_yyjson_codegen
         {
             std::string text;
             location at, keyword;
+        };
+
+        // How an object with patternProperties and no named key becomes a type. A universal pattern takes every
+        // key, so the object is a map of its value. A relaxed object is a pattern object under --no-pattern.
+        enum class pattern_kind
+        {
+            universal,
+            object,
+            relaxed
+        };
+
+        struct pattern_entry
+        {
+            std::string text;
+            value schema;
+            location at;
+        };
+
+        struct pattern_source
+        {
+            pattern_kind kind;
+            location keyword;
+            std::vector<pattern_entry> entries;  // in the order of the document
+        };
+
+        // A member that the schema removed, at its location in the source.
+        struct dropped_member
+        {
+            std::string key;
+            value schema;
+            location at;
         };
 
         // A oneOf or an anyOf of string constants that became an enum.
@@ -104,6 +149,9 @@ namespace cpp_yyjson_codegen
             // The site of a propertyNames that the schema dropped because every key satisfies it.
             std::optional<location> string_names;
             std::optional<const_union> constants;
+            std::optional<pattern_source> patterns;
+            // The members that classify_patterns removed. Only the checks of the source read them.
+            std::vector<dropped_member> dropped;
             // The document that holds the members that lower_const_union makes.
             std::shared_ptr<const yyjson::reader::value> made;
             // The unknown keywords that the schema ignores.
@@ -134,6 +182,7 @@ namespace cpp_yyjson_codegen
                     }
                     drop_string_names();
                     lower_key_pattern();
+                    classify_patterns();
                     lower_const_union();
                 }
             }
@@ -205,11 +254,11 @@ namespace cpp_yyjson_codegen
                 members.erase("propertyNames");
             }
 
-            // A map with one key pattern becomes a map with additionalProperties and key_pattern.
-            void lower_key_pattern()
+            // An object, or an object or null, without a $ref and without a named key.
+            bool keyless_object() const
             {
                 const auto* type = get("type");
-                if (!type || get("$ref")) return;
+                if (!type || get("$ref")) return false;
                 if (const auto list = type->as_array())
                 {
                     std::vector<std::string_view> names;
@@ -217,13 +266,18 @@ namespace cpp_yyjson_codegen
                         if (const auto name = item.as_string()) names.push_back(*name);
                     if (names.size() != list->size() || names.size() != 2 ||
                         !((names[0] == "object" && names[1] == "null") || (names[0] == "null" && names[1] == "object")))
-                        return;
+                        return false;
                 }
                 else if (type->as_string() != "object")
-                    return;
-                if (!empty_or_absent("properties", false) || !empty_or_absent("required", true) ||
-                    !empty_or_absent("dependentRequired", false))
-                    return;
+                    return false;
+                return empty_or_absent("properties", false) && empty_or_absent("required", true) &&
+                       empty_or_absent("dependentRequired", false);
+            }
+
+            // A map with one key pattern becomes a map with additionalProperties and key_pattern.
+            void lower_key_pattern()
+            {
+                if (!keyless_object()) return;
                 const auto* extra = get("additionalProperties");
                 const auto* names = get("propertyNames");
                 if (const auto* patterns = get("patternProperties"))
@@ -271,6 +325,51 @@ namespace cpp_yyjson_codegen
                 for (const auto name : unknown) ignore_keyword(keyword + ("/" + pointer_token(name)));
                 key_pattern = key_rule{std::string(*text), keyword + "/pattern", keyword};
                 members.erase("propertyNames");
+            }
+
+            void drop(std::string_view key)
+            {
+                const auto it = members.find(key);
+                dropped.push_back({it->first, it->second, at(key)});
+                members.erase(it);
+            }
+
+            // Sorts an object with patternProperties that lower_key_pattern left: docs/json-schema.md gives the forms.
+            void classify_patterns()
+            {
+                const auto* table = get("patternProperties");
+                if (!table || !table->is_object() || get("propertyNames") || !keyless_object()) return;
+                const auto* extra = get("additionalProperties");
+                if (extra && !extra->is_bool() && !extra->is_object()) return;
+                const auto keyword = at("patternProperties");
+                const object raw(*table, keyword, shape::raw);
+                if (raw.members.empty()) return;
+                pattern_source found{pattern_kind::object, keyword, {}};
+                for (const auto& [key, val] : *table->as_object())
+                {
+                    if (!val.is_object() && !val.is_true()) return;
+                    std::string text{std::string_view(key)};
+                    found.entries.push_back({text, val, keyword + ("/" + pointer_token(text))});
+                }
+                for (const auto& entry : found.entries)
+                    if (entry.text.find('\0') != std::string::npos)
+                        throw schema_error(keyword, "a pattern cannot hold a NUL character");
+                const auto& first = found.entries.front();
+                if (found.entries.size() == 1 && (first.text.empty() || first.text == ".*"))
+                {
+                    found.kind = pattern_kind::universal;
+                    drop("patternProperties");
+                    if (extra) drop("additionalProperties");
+                    members.emplace("additionalProperties", first.schema);
+                    origins.insert_or_assign("additionalProperties", first.at);
+                }
+                else if (drop_patterns)
+                {
+                    found.kind = pattern_kind::relaxed;
+                    drop("patternProperties");
+                    if (extra) drop("additionalProperties");
+                }
+                patterns = std::move(found);
             }
 
             // The constants of the alternatives, or nothing when an alternative is not a string constant.
@@ -416,6 +515,7 @@ namespace cpp_yyjson_codegen
                 if (s.key_pattern) throw schema_error(s.key_pattern->keyword, "not an OpenAPI 3.0 keyword");
                 if (s.string_names) throw schema_error(*s.string_names, "not an OpenAPI 3.0 keyword");
                 if (s.constants) throw schema_error(s.constants->first_const, "not an OpenAPI 3.0 keyword");
+                if (s.patterns) throw schema_error(s.patterns->keyword, "not an OpenAPI 3.0 keyword");
                 if (const auto* ref = s.get("$ref"))
                 {
                     const auto copy = *ref;

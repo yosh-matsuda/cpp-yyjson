@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 #include "draft7.hpp"
@@ -304,8 +305,11 @@ namespace cpp_yyjson_codegen
             std::set<std::string> names;
             std::string declarations, specializations;
             std::vector<diagnostic> warnings;
+            std::set<std::tuple<location, std::string, std::string, std::string>> warned;
             dialect language = dialect::json_schema;
             std::set<location> visited, presence_objects;
+            // The draft-07 objects that keep the presence of their fields, by the resource that holds each.
+            std::set<std::pair<const draft7_registry::resource*, location>> draft7_presence;
             std::set<location> dropped_constant_notes;  // draft-07 copies a definition into each use
 
             struct target
@@ -341,8 +345,10 @@ namespace cpp_yyjson_codegen
                 return (opts.ns.empty() ? "::" : "::" + opts.ns + "::") + name;
             }
 
+            // Draft-07 copies a definition into each use, so the same diagnostic can arise more than once.
             void warn(const location& path, std::string category, std::string operation, std::string message)
             {
+                if (!warned.emplace(path, category, operation, message).second) return;
                 warnings.push_back({path, std::move(category), std::move(operation), std::move(message)});
             }
 
@@ -462,7 +468,7 @@ namespace cpp_yyjson_codegen
                 };
                 const auto* ap = s.get("additionalProperties");
                 return found && empty("properties") && empty("required") && empty("dependentRequired") &&
-                       !(ap && ap->is_false());
+                       !(ap && ap->is_false()) && !s.get("patternProperties");
             }
 
             std::string map_type(const std::string& value)
@@ -512,9 +518,85 @@ namespace cpp_yyjson_codegen
                 return element(value, hint, depth);
             }
 
-            void map_of(field& f, const field& value, const object& s)
+            // Whether a schema position in v holds an annotation. A name in a table of schemas is no position.
+            static bool annotated(value v, const location& path, unsigned depth)
+            {
+                if (!v.is_object()) return false;
+                if (depth > 100) throw schema_error(path, "schema nesting exceeds 100 levels");
+                const object s(v, path, shape::raw);
+                for (const auto key : {"title", "description", "$comment", "examples", "default"})
+                    if (s.get(key)) return true;
+                constexpr std::array<std::string_view, 12> one{
+                    "items", "additionalItems", "additionalProperties", "contains", "not", "if", "then", "else",
+                    "propertyNames", "unevaluatedItems", "unevaluatedProperties", "contentSchema"};
+                constexpr std::array<std::string_view, 5> lists{"items", "prefixItems", "allOf", "anyOf", "oneOf"};
+                constexpr std::array<std::string_view, 6> tables{"properties", "patternProperties", "$defs",
+                                                                 "definitions", "dependentSchemas", "dependencies"};
+                auto in = [](const auto& names, std::string_view key) {
+                    return std::ranges::find(names, key) != names.end();
+                };
+                for (const auto& [key, c] : s.members)
+                {
+                    const auto at = s.at(key);
+                    if (in(one, key) && annotated(c, at, depth + 1)) return true;
+                    if (const auto list = c.as_array(); list && in(lists, key))
+                    {
+                        std::size_t i = 0;
+                        for (const auto& e : *list)
+                            if (annotated(e, at + "/" + std::to_string(i++), depth + 1)) return true;
+                    }
+                    if (c.is_object() && in(tables, key))
+                    {
+                        const object table(c, at, shape::raw);
+                        for (const auto& [name, e] : table.members)
+                            if (annotated(e, table.at(name), depth + 1)) return true;
+                    }
+                }
+                return false;
+            }
+
+            // Checks and reports the members that a map dropped: the patterns under --no-pattern, or the
+            // additionalProperties beside a universal pattern. Depth is the nesting level of each member.
+            void dropped_patterns(const object& s, unsigned depth)
+            {
+                const auto& p = *s.patterns;
+                const auto extra = std::ranges::find(s.dropped, "additionalProperties", &dropped_member::key);
+                const auto* ap = extra == s.dropped.end() ? nullptr : &*extra;
+                if (p.kind == pattern_kind::universal)
+                {
+                    if (ap && ap->schema.is_object())
+                        check_unused_schema(object(ap->schema, ap->at, shape::schema), depth);
+                    if (ap && annotated(ap->schema, ap->at, depth))
+                        for (const auto op : {"schema-read", "schema-write"})
+                            warn(ap->at, "metadata-loss", op,
+                                 "the regenerated schema omits additionalProperties, which no key reaches");
+                    return;
+                }
+                for (const auto& e : p.entries)
+                {
+                    const auto message = "--no-pattern drops this pattern and the schema of its values";
+                    warn(e.at, "accepts-invalid", "read", message);
+                    warn(e.at, "output-unchecked", "write", message);
+                    if (e.schema.is_object()) check_unused_schema(object(e.schema, e.at, shape::schema), depth);
+                }
+                if (!ap) return;
+                bool checked = ap->schema.is_false();
+                if (ap->schema.is_object())
+                {
+                    const object w(ap->schema, ap->at, shape::schema);
+                    check_unused_schema(w, depth);
+                    checked = !only_comment(w);
+                }
+                if (!checked) return;
+                const auto message = "--no-pattern drops the schema of the keys that no pattern matches";
+                warn(ap->at, "accepts-invalid", "read", message);
+                warn(ap->at, "output-unchecked", "write", message);
+            }
+
+            void map_of(field& f, const field& value, const object& s, unsigned depth)
             {
                 f.type = map_type(value.type);
+                if (s.patterns && s.patterns->kind != pattern_kind::object) dropped_patterns(s, depth + 1);
                 if (s.key_pattern && opts.no_pattern)
                 {
                     warn(s.key_pattern->at, "accepts-invalid", "read", "--no-pattern drops this pattern");
@@ -1264,7 +1346,7 @@ namespace cpp_yyjson_codegen
                                  "description", "$comment", "examples", "default", "minProperties", "maxProperties"});
                         metadata(s, f.annotations, element);
                         const auto min_properties = property_count(s, f.annotations);
-                        map_of(f, map_value(s, hint + "_value", depth + 1), s);
+                        map_of(f, map_value(s, hint + "_value", depth + 1), s, depth);
                         container_default(s, f.type, false, nullable, min_properties, init, valid);
                     }
                     else
@@ -1843,6 +1925,23 @@ namespace cpp_yyjson_codegen
                 return found;
             }
 
+            // The value schemas of the patterns that a struct keeps, in the order of the document.
+            std::vector<object> pattern_values(const object& s) const
+            {
+                std::vector<object> found;
+                if (s.patterns && s.patterns->kind == pattern_kind::object && s.get("patternProperties"))
+                    for (const auto& e : s.patterns->entries) found.push_back(schema_at(e.schema, e.at, language));
+                return found;
+            }
+
+            // A struct with a pattern that every key matches, so no key reaches its additionalProperties.
+            static bool covered(const object& s)
+            {
+                return s.patterns && s.patterns->kind == pattern_kind::object && s.get("patternProperties") &&
+                       std::ranges::any_of(s.patterns->entries,
+                                           [](const auto& e) { return e.text.empty() || e.text == ".*"; });
+            }
+
             std::optional<object> additional_schema(const object& s) const
             {
                 const auto* ap = s.get("additionalProperties");
@@ -1868,7 +1967,8 @@ namespace cpp_yyjson_codegen
                     }
                 if (const auto* items = s.get("items"); items && (items->is_object() || items->is_true()))
                     children.push_back(schema_at(*items, s.at("items"), language));
-                if (auto extra = additional_schema(s)) children.push_back(std::move(*extra));
+                for (auto& v : pattern_values(s)) children.push_back(std::move(v));
+                if (auto extra = covered(s) ? std::nullopt : additional_schema(s)) children.push_back(std::move(*extra));
                 for (const auto& child : children)
                     if (auto found = find(child, test, seen)) return found;
                 return std::nullopt;
@@ -1891,6 +1991,7 @@ namespace cpp_yyjson_codegen
 
             static bool open_extra(const object& s)
             {
+                if (covered(s)) return false;
                 const auto* ap = s.get("additionalProperties");
                 return !ap || ap->is_true() ||
                        (ap->is_object() && only_comment(object(*ap, s.at("additionalProperties"), shape::schema)));
@@ -1945,8 +2046,9 @@ namespace cpp_yyjson_codegen
 
             bool extra_wide(const object& s)
             {
-                const auto extra = additional_schema(s);
-                return open_extra(s) || (extra && wide(*extra));
+                const auto extra = covered(s) ? std::nullopt : additional_schema(s);
+                return open_extra(s) || (extra && wide(*extra)) ||
+                       std::ranges::any_of(pattern_values(s), [&](const object& v) { return wide(v); });
             }
 
             // Returns the integer of i that j can keep outside std::int64_t, below a key that both can match.
@@ -1957,8 +2059,10 @@ namespace cpp_yyjson_codegen
                     if (auto at = narrows(v))
                         if (const auto it = theirs.find(key); it != theirs.end() ? wide(it->second) : extra_wide(j))
                             return at;
-                const auto extra = additional_schema(i);
+                const auto extra = covered(i) ? std::nullopt : additional_schema(i);
                 auto at = extra ? narrows(*extra) : std::nullopt;
+                for (const auto& v : pattern_values(i))
+                    if (!at) at = narrows(v);
                 if (!at || extra_wide(j)) return at;
                 for (const auto& [key, v] : theirs)
                     if (!mine.contains(key) && wide(v)) return at;
@@ -2069,7 +2173,8 @@ namespace cpp_yyjson_codegen
                 auto need = required_of(i, mine);
                 const auto need_j = required_of(j, theirs);
                 const auto closed = [](const object& s) {
-                    return s.get("additionalProperties") && s.get("additionalProperties")->is_false();
+                    return s.get("additionalProperties") && s.get("additionalProperties")->is_false() &&
+                           !s.get("patternProperties");
                 };
                 const auto missing = [](const auto& keys, const auto& props) {
                     return std::ranges::any_of(keys, [&](const auto& k) { return !props.contains(k); });
@@ -2086,9 +2191,11 @@ namespace cpp_yyjson_codegen
             {
                 std::optional<location> dropped;
                 const auto has_pattern = [&](const object& t) {
+                    const bool relaxed = t.patterns && t.patterns->kind == pattern_kind::relaxed;
                     if (t.get("pattern")) dropped = t.at("pattern");
                     else if (t.key_pattern) dropped = t.key_pattern->at;
-                    return t.get("pattern") || t.key_pattern;
+                    else if (relaxed) dropped = t.patterns->entries.front().at;
+                    return t.get("pattern") || t.key_pattern || relaxed;
                 };
                 for (std::size_t i = 0; i < alts.size(); ++i)
                     for (std::size_t j = i + 1; j < alts.size(); ++j)
@@ -2490,7 +2597,7 @@ namespace cpp_yyjson_codegen
                 else
                     value = map_value(map.schema, hint + "_value", depth + 1);
                 height = v ? below + 1 : 0;
-                map_of(f, value, map.schema);
+                map_of(f, value, map.schema, depth);
                 draft7_containers.erase(key);
                 return f;
             }
@@ -2517,12 +2624,19 @@ namespace cpp_yyjson_codegen
             {
                 unsigned height = 0;
                 note(depth, s.path);
+                if (s.get("patternProperties") && (!s.patterns || s.patterns->kind != pattern_kind::object))
+                    throw schema_error(s.at("patternProperties"), "unsupported keyword");
                 if (draft7)
-                    s.allow({"type", "properties", "required", "additionalProperties", "title", "description",
-                             "$comment", "examples", "minProperties", "maxProperties"});
+                    s.allow({"type", "properties", "required", "additionalProperties", "patternProperties", "title",
+                             "description", "$comment", "examples", "minProperties", "maxProperties"});
                 else
-                    s.allow({"type", "properties", "required", "additionalProperties", "title", "description",
-                             "$comment", "examples", "dependentRequired", "minProperties", "maxProperties"});
+                    s.allow({"type", "properties", "required", "additionalProperties", "patternProperties", "title",
+                             "description", "$comment", "examples", "dependentRequired", "minProperties",
+                             "maxProperties"});
+                if (s.patterns && s.patterns->entries.size() > 64)
+                    throw schema_error(s.patterns->keyword,
+                                       "more than 64 patterns need more than the 64 fields of "
+                                       "yyjson::pattern_properties");
                 bool open = true;
                 if (const auto* ap = s.get("additionalProperties"); ap && ap->is_bool())
                     open = ap->is_true();
@@ -2588,7 +2702,7 @@ namespace cpp_yyjson_codegen
                         };
                         if (draft7)
                         {
-                            const bool keep = presence_objects.contains(s.path) || counted;
+                            const bool keep = draft7_presence.contains({owner, s.path}) || counted;
                             if (depth >= 100) throw schema_error(prop.path, "schema nesting exceeds 100 levels");
                             const auto site = prop.get("$ref") ? prop.at("$ref") : prop.path;
                             const auto outer = draft7->follow(prop, owner);
@@ -2670,6 +2784,32 @@ namespace cpp_yyjson_codegen
                     }
                 }
                 if (!required.empty()) throw schema_error(s.at("required"), "required key has no property schema");
+                if (s.patterns && s.get("patternProperties"))
+                    for (std::size_t i = 0; i < s.patterns->entries.size(); ++i)
+                    {
+                        const auto& entry = s.patterns->entries[i];
+                        const auto member = unique_name("pattern" + std::to_string(i + 1), used);
+                        const auto hint = name + "_" + member + "_value";
+                        const auto v = schema_at(entry.schema, entry.at, language);
+                        field value{any_type};
+                        unsigned below = 0;
+                        if (only_comment(v))
+                        {
+                            note(depth + 1, v.path);
+                            drop_comment(v);
+                        }
+                        else if (draft7)
+                            value = draft7_child(*draft7, v, owner, hint, depth + 1, below);
+                        else
+                            value = element(v, hint, depth + 1);
+                        height = std::max(height, below + 1);
+                        field f{map_type(value.type), member, "",
+                                {"::yyjson::pattern_properties(" + literal(entry.text) + ")"}};
+                        if (!value.annotations.empty())
+                            f.annotations.push_back("::yyjson::additional_properties(" + join(value.annotations) +
+                                                    ")");
+                        fields.push_back(std::move(f));
+                    }
                 if (!presence.empty() && !open)
                     throw schema_error(s.at("dependentRequired"),
                                        "dependency names an undeclared key in a closed object");
@@ -2685,7 +2825,7 @@ namespace cpp_yyjson_codegen
                         value = map_value(s, hint, depth + 1);
                     if (additional(s)) height = std::max(height, below + 1);
                     field f{"", extra, "", {"::yyjson::extra_keys"}};
-                    map_of(f, value, s);
+                    map_of(f, value, s, depth);
                     fields.push_back(std::move(f));
                 }
                 if (!opts.cpp26 && fields.size() > 100)
@@ -2724,7 +2864,9 @@ namespace cpp_yyjson_codegen
                         for (const auto& [name, item] : *table)
                             stack.emplace_back(item, site + ("/" + pointer_token(std::string_view(name))));
                 };
-                for (const auto& [key, v] : root.members) inspect(key, v, root.at(key));
+                for (const auto& [key, v] : root.members)
+                    if (!universal_value(root, key)) inspect(key, v, root.at(key));
+                for (const auto& d : root.dropped) inspect(d.key, d.schema, d.at);
                 while (!stack.empty())
                 {
                     const auto [node, path] = stack.back();
@@ -2738,12 +2880,28 @@ namespace cpp_yyjson_codegen
                 }
             }
 
+            // The additionalProperties that a universal pattern made from its value. The source walks skip it,
+            // because they reach the value through the dropped patternProperties.
+            static bool universal_value(const object& s, std::string_view key)
+            {
+                return s.patterns && s.patterns->kind == pattern_kind::universal && key == "additionalProperties";
+            }
+
+            // Annotated receives whether a schema position holds an annotation that a regenerated schema can lose.
             static void check_unused_schema(const object& schema, unsigned depth)
             {
                 if (depth > 100) throw schema_error(schema.path, "schema nesting exceeds 100 levels");
                 auto child = [&](value v, const location& path) {
                     if (!v.is_bool()) check_unused_schema(object(v, path, shape::schema), depth + 1);
                 };
+                for (const auto& d : schema.dropped)
+                    if (d.key == "patternProperties")
+                    {
+                        const object entries(d.schema, d.at, shape::raw);
+                        for (const auto& [name, entry] : entries.members) child(entry, entries.at(name));
+                    }
+                    else
+                        child(d.schema, d.at);
                 auto string_list = [](value v, const location& path, auto accepts) {
                     const auto list = v.as_array();
                     if (!list) throw schema_error(path, "expected an array");
@@ -2758,6 +2916,7 @@ namespace cpp_yyjson_codegen
                 for (const auto& [key, val] : schema.members)
                 {
                     const auto path = schema.at(key);
+                    if (universal_value(schema, key)) continue;
                     if (key == "type")
                     {
                         auto known = [](std::string_view s) {
@@ -2791,9 +2950,14 @@ namespace cpp_yyjson_codegen
                     }
                     else if (key == "required")
                         string_list(val, path, [](auto) { return true; });
-                    else if (key == "properties" || key == "$defs" || key == "dependentRequired")
+                    else if (key == "properties" || key == "$defs" || key == "dependentRequired" ||
+                             key == "patternProperties")
                     {
                         const object entries(val, path, shape::raw);
+                        if (key == "patternProperties")
+                            for (const auto& [name, entry] : entries.members)
+                                if (name.find('\0') != std::string::npos)
+                                    throw schema_error(path, "a pattern cannot hold a NUL character");
                         for (const auto& [name, entry] : entries.members)
                             if (key == "dependentRequired")
                                 string_list(entry, entries.at(name), [](auto) { return true; });
@@ -2865,8 +3029,8 @@ namespace cpp_yyjson_codegen
             {
                 if (root.get("$ref")) return draft7_root_reference(root, name);
                 root.allow({"$id", "definitions", "$defs", "type", "properties", "required", "additionalProperties",
-                            "title", "description", "$comment", "examples", "default", "minProperties",
-                            "maxProperties"});
+                            "patternProperties", "title", "description", "$comment", "examples", "default",
+                            "minProperties", "maxProperties"});
                 if (!plain_object(root))
                     throw schema_error(root.get("type") ? root.at("type") : root.path,
                                        "expected a draft-07 object schema");
@@ -2978,9 +3142,17 @@ namespace cpp_yyjson_codegen
                         stack.push_back({std::nullopt, {}, &resolve(s).schema, keep, 0});
                         continue;
                     }
-                    // The extra keys come after the properties, so they are pushed first.
+                    // The extra keys come after the patterns, and the patterns after the properties.
                     if (const auto* ap = s.get("additionalProperties"); ap && ap->is_object())
                         stack.push_back({*ap, s.at("additionalProperties"), nullptr, keep, next.depth + 1});
+                    if (s.patterns && s.get("patternProperties"))
+                    {
+                        const auto& entries = s.patterns->entries;
+                        for (auto it = entries.rbegin(); it != entries.rend(); ++it)
+                            if (it->schema.is_object())
+                                stack.push_back({it->schema, it->at, nullptr, keep || entries.size() >= 2,
+                                                 next.depth + 1});
+                    }
                     if (const auto* props = s.get("properties"))
                     {
                         const object fields(*props, s.at("properties"), shape::raw);
@@ -3013,7 +3185,7 @@ namespace cpp_yyjson_codegen
                     unsigned depth;
                 };
                 std::vector<step> stack{{start, owner, false, 0}};
-                std::set<location> ordinary;
+                std::set<std::pair<const draft7_registry::resource*, location>> ordinary;
                 while (!stack.empty())
                 {
                     auto next = std::move(stack.back());
@@ -3029,7 +3201,7 @@ namespace cpp_yyjson_codegen
                         continue;
                     }
                     const auto& s = r->schema;
-                    if (!(next.keep ? presence_objects : ordinary).insert(s.path).second) continue;
+                    if (!(next.keep ? draft7_presence : ordinary).insert({r->owner, s.path}).second) continue;
                     const auto push = [&](const value& v, const location& path, bool keep) {
                         if (v.is_object()) stack.push_back({object(v, path, shape::schema), r->owner, keep, next.depth + 1});
                     };
@@ -3045,6 +3217,9 @@ namespace cpp_yyjson_codegen
                         const object fields(*props, s.at("properties"), shape::raw);
                         for (const auto& [key, val] : fields.members) push(val, fields.at(key), next.keep);
                     }
+                    if (s.patterns && s.get("patternProperties"))
+                        for (const auto& entry : s.patterns->entries)
+                            push(entry.schema, entry.at, next.keep || s.patterns->entries.size() >= 2);
                     if (const auto* ap = s.get("additionalProperties"))
                         push(*ap, s.at("additionalProperties"), next.keep);
                     if (const auto* items = s.get("items"))
@@ -3094,6 +3269,7 @@ namespace cpp_yyjson_codegen
                 }
                 std::set<location> ignored;
                 const ignored_keyword_scope scope(ignored);
+                const drop_patterns_scope patterns(opts.no_pattern);
                 if (opts.openapi)
                     openapi(object(schema, sources.entry(), shape::raw));
                 else

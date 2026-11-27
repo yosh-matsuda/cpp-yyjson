@@ -85,6 +85,15 @@ namespace cpp_yyjson_codegen::detail
             const auto child = [&](value v, const location& path) {
                 if (v.is_object()) check_nested_ids(object(v, path, shape::raw), depth + 1);
             };
+            // A schema object of the root keeps the members that it lowered in dropped, not in members.
+            for (const auto& d : schema.dropped)
+                if (d.key == "patternProperties")
+                {
+                    const object entries(d.schema, d.at, shape::raw);
+                    for (const auto& [name, node] : entries.members) child(node, entries.at(name));
+                }
+                else
+                    child(d.schema, d.at);
             for (const auto key : {"definitions", "properties", "patternProperties", "dependencies"})
                 if (const auto* v = schema.get(key); v && v->is_object())
                 {

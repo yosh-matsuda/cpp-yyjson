@@ -1390,7 +1390,6 @@ class GeneratorCLI(unittest.TestCase):
             (dictionary(string, default={"a": "b"}), "/default", "nonempty map defaults are not supported"),
             (dictionary(default={"a": 1}), "/default", "nonempty map defaults are not supported"),
             (dictionary(string, propertyNames={"maxLength": 3}), "/propertyNames", ""),
-            (dictionary(string, patternProperties={"^a": string}), "/patternProperties", ""),
             (dictionary(dictionary(string, default={"a": "b"})), "/additionalProperties/default",
              "nonempty map defaults are not supported"),
             (dictionary(dictionary(1)), "/additionalProperties/additionalProperties", ""),
@@ -1417,11 +1416,6 @@ class GeneratorCLI(unittest.TestCase):
         unsupported = "unsupported keyword"
         keyed = {"pattern": "^k"}
         for schema, pointer, message in [
-            ({**pattern_map(string), "patternProperties": {"^a": string, "^b": string}}, "/patternProperties",
-             unsupported),
-            ({**pattern_map(string), "additionalProperties": True}, "/patternProperties", unsupported),
-            ({k: v for k, v in pattern_map(string).items() if k != "additionalProperties"}, "/patternProperties",
-             unsupported),
             (pattern_map(string, properties={"a": string}), "/patternProperties", unsupported),
             (pattern_map(string, required=["a"]), "/patternProperties", unsupported),
             (pattern_map(string, propertyNames=keyed), "/patternProperties", unsupported),
@@ -1481,6 +1475,173 @@ class GeneratorCLI(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("<stdin>#/components/schemas/Root/discriminator/mapping/propertyNames: expected a string",
                       result.stderr)
+
+    def test_pattern_objects(self):
+        string = {"type": "string"}
+        unsupported = "unsupported keyword"
+
+        def patterns(table, **keys):
+            return {"type": "object", "patternProperties": table, **keys}
+
+        def many(count):
+            return patterns({f"^p{i}$": string for i in range(count)})
+
+        for schema, pointer, message in [
+            (many(65), "/patternProperties",
+             "more than 64 patterns need more than the 64 fields of yyjson::pattern_properties"),
+            (patterns({"^a": string, "a\u0000": string}), "/patternProperties", "a pattern cannot hold a NUL character"),
+            (patterns({"^a": string, "^b": False}), "/patternProperties", unsupported),
+            (patterns({}), "/patternProperties", unsupported),
+            (patterns({"^a": string}, properties={"a": string}), "/patternProperties", unsupported),
+            (patterns({"^a": string}, required=["a"]), "/patternProperties", unsupported),
+            (patterns({"^a": string}, propertyNames={"pattern": "^k"}), "/patternProperties", unsupported),
+        ]:
+            for language, document, options, base in self.languages(lambda _: {"x": schema}, lambda _: {}):
+                if language == "3.0.3":
+                    continue
+                with self.subTest(schema=schema, language=language):
+                    result = self.invoke(document, *options)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn("<stdin>#" + base + "/properties/x" + pointer + ": " + message, result.stderr)
+                    self.assertEqual(result.stdout, "")
+        result = self.invoke(openapi("3.0.3", {"Root": obj({"x": patterns({"^a": string, "^b": string})})}),
+                             "--input=openapi")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/components/schemas/Root/properties/x/patternProperties: not an OpenAPI 3.0 keyword",
+                      result.stderr)
+        # Each shape below is neither a key-pattern map nor a universal map, so it becomes a pattern object.
+        for schema in [many(64), {**pattern_map(string), "patternProperties": {"^a": string, "^b": string}},
+                       {**pattern_map(string), "additionalProperties": True},
+                       {k: v for k, v in pattern_map(string).items() if k != "additionalProperties"},
+                       dictionary(string, patternProperties={"^a": string})]:
+            for language, document, options, _ in self.languages(lambda _: {"x": schema}, lambda _: {}):
+                if language == "3.0.3":
+                    continue
+                with self.subTest(accepted=schema, language=language):
+                    result = self.invoke(document, *options)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("::yyjson::pattern_properties(", result.stdout)
+        self.assertIn(" pattern64{};", self.invoke(obj({"x": many(64)})).stdout)
+
+        # A key that every pattern takes makes the plain map of the pattern value.
+        plain = self.invoke(obj({"x": dictionary(string)}))
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        for schema in [patterns({".*": string}), patterns({"": string}), patterns({".*": string}, additionalProperties=True),
+                       patterns({".*": string}, additionalProperties={}),
+                       patterns({".*": string}, additionalProperties={"type": "integer"}),
+                       patterns({".*": string}, additionalProperties={"properties": {"title": string}})]:
+            with self.subTest(universal=schema):
+                result = self.invoke(obj({"x": schema}))
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, plain.stdout, ""))
+        result = self.invoke(obj({"x": patterns({".*": string}, additionalProperties={"$comment": "c"})}))
+        self.assertEqual((result.returncode, result.stdout), (0, plain.stdout), result.stderr)
+        for operation in ("schema-read", "schema-write"):
+            self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/properties/x/additionalProperties",
+                                           "metadata-loss", operation))
+        self.assertEqual(len(result.stderr.splitlines()), 2, result.stderr)
+
+        # The nullable pattern object is a field type of draft-07, and never its root.
+        nullable = patterns({"^a": string, "^b": string}, type=["object", "null"])
+        result = self.invoke({"$schema": DRAFT7, **nullable})
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("expected a draft-07 object schema", result.stderr)
+        result = self.invoke({"$schema": DRAFT7, "definitions": {"N": nullable}, "$ref": "#/definitions/N"})
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("expected a draft-07 object schema", result.stderr)
+        result = self.invoke({"$schema": DRAFT7, "definitions": {"N": nullable}, **obj({"n": {"$ref": "#/definitions/N"}})})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("std::optional<::yyjson::nullable<::N>> n", result.stdout)
+
+        # A definition that only a pattern value reaches is a type of the header.
+        defs = {"$schema": DIALECT, "$defs": {"D": obj({"n": {"type": "integer"}})}}
+        result = self.invoke({**defs, **obj({"x": patterns({"^a": {"$ref": "#/$defs/D"}})})})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("struct D", result.stdout)
+
+        # Every pattern value is checked, also where no type reaches it.
+        bad = {"type": "integer", "minimum": "bad"}
+        for document, pointer, message in [
+            ({"$schema": DIALECT, "$defs": {"U": patterns({"^a": string, "^b": bad})}, **obj({})},
+             "/$defs/U/patternProperties/^b/minimum", "expected a number"),
+            (obj({"x": patterns({"^a": bad}, additionalProperties=False)}), "/properties/x/patternProperties/^a/minimum",
+             "expected a signed 64-bit integer bound"),
+            (obj({"x": patterns({".*": string}, additionalProperties=bad)}), "/properties/x/additionalProperties/minimum",
+             "expected a number"),
+        ]:
+            for options in ([], ["--no-pattern"]):
+                with self.subTest(pointer=pointer, options=options):
+                    result = self.invoke(document, *options)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn("<stdin>#" + pointer + ": " + message, result.stderr)
+        identified = {"$schema": DIALECT, "$id": "https://example.com/root.json"}
+        for schema, options in [(patterns({".*": string}, additionalProperties={"$ref": "other.json"}), []),
+                                (patterns({"^a": string}, additionalProperties={"$ref": "other.json"}), ["--no-pattern"])]:
+            with self.subTest(identified=schema):
+                result = self.invoke({**identified, **schema}, *options)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("<stdin>#/additionalProperties/$ref: references to other documents are not supported "
+                              "beside a root $id", result.stderr)
+
+        # Without the patterns, only the keys can tell these objects apart.
+        closed = lambda key: patterns({"^" + key: string, key + "$": string}, additionalProperties=False)
+        result = self.invoke({"oneOf": [closed("a"), closed("b")]}, "--no-pattern")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("<stdin>#/oneOf/0/patternProperties/^a: --no-pattern removes a pattern that can tell "
+                      "alternatives 0 and 1 apart", result.stderr)
+
+        # The pattern values count toward the nesting limit.
+        def nest(levels):
+            node = string
+            for _ in range(levels):
+                node = patterns({"^x": node})
+            return {"$schema": DIALECT, **node}
+        self.expect_nesting(nest(100), 0)
+        self.expect_nesting(nest(101), 1, "<stdin>#" + "/patternProperties/^x" * 101)
+
+        # A member that the map drops sits at the level of its value, so it takes the limit of a map value.
+        def array_nest(levels):
+            node = string
+            for _ in range(levels):
+                node = {"type": "array", "items": node}
+            return node
+        for name, wrap in [("pattern", lambda v: patterns({"^a": v})),
+                           ("additionalProperties", lambda v: patterns({".*": string}, additionalProperties=v))]:
+            for levels, code in [(99, 0), (100, 1)]:
+                with self.subTest(dropped=name, levels=levels):
+                    self.expect_nesting({"$schema": DIALECT, **wrap(array_nest(levels))}, code,
+                                        "<stdin>#/" + ("patternProperties/^a" if name == "pattern" else name)
+                                        + "/items" * 100, "--no-pattern")
+
+        # An annotation anywhere in the dropped additionalProperties is lost, also inside a union of constants.
+        texts = {"type": "string", "oneOf": [{"const": "a"}, {"const": "b"}]}
+        for ap, lost in [({"allOf": [{"title": "t"}]}, True),
+                         ({**texts, "oneOf": [{"const": "a", "title": "A"}, {"const": "b"}]}, True),
+                         ({"dependencies": {"k": {"default": 1}}}, True), (texts, False)]:
+            with self.subTest(annotated=ap):
+                result = self.invoke(obj({"x": patterns({".*": string}, additionalProperties=ap)}))
+                self.assertEqual((result.returncode, result.stdout), (0, plain.stdout), result.stderr)
+                self.assertEqual(len(result.stderr.splitlines()), 2 if lost else 0, result.stderr)
+
+        # A definition that draft-07 copies into two uses reports each dropped member once.
+        lossy = patterns({".*": string}, additionalProperties={"title": "t"})
+        result = self.invoke({"$schema": DRAFT7, "definitions": {"M": lossy},
+                              **obj({"a": {"$ref": "#/definitions/M"}, "b": {"$ref": "#/definitions/M"}})})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(result.stderr.splitlines()), 2, result.stderr)
+
+        # A dropped member of the root is a nested schema, so it cannot hold a draft-07 $id with --resource.
+        nested = {"$id": "urn:nested", "type": "string"}
+        with self.temporary_directory() as directory:
+            resource = Path(directory).resolve() / "r.json"
+            resource.write_text("{}")
+            for schema, pointer in [(patterns({".*": string}, additionalProperties=nested), "/additionalProperties"),
+                                    (patterns({"^a": nested}), "/patternProperties/^a")]:
+                with self.subTest(identified=pointer):
+                    result = self.invoke({"$schema": DRAFT7, **schema}, "--resource", "urn:r", resource,
+                                         "--no-pattern")
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn("<stdin>#" + pointer + "/$id: nested draft-07 identifiers are not supported",
+                                  result.stderr)
 
     def test_string_property_names(self):
         # Every key is a string, so propertyNames {"type": "string"} adds nothing to any schema.

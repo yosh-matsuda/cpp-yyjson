@@ -30,6 +30,9 @@ std::string text(const F& f)
         return f;
 }
 
+template <typename C>
+constexpr bool has_extra = requires(C c) { c.extra; };
+
 template <typename F>
 using member_t = typename std::remove_cvref_t<F>::value_type;
 
@@ -292,6 +295,21 @@ int main(int argc, char** argv)
 #else
             std::cout << yyjson::write(std::tuple{v.d, all});
 #endif
+        }
+#endif
+#ifdef PATTERN_OBJECTS
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            const auto& open = v.open.value();
+            std::cout << yyjson::write(std::tuple{open.pattern1, open.pattern2, open.extra});
+        }
+#endif
+#ifdef PATTERN_OBJECT_ORDER
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tuple{v.pattern1, v.pattern2});
         }
 #endif
         else if (op == "write")
@@ -1369,11 +1387,125 @@ int main(int argc, char** argv)
             if (arg == "counts") value.counts.emplace()["b"] = 1;
             if (arg == "ten") value.counts.emplace()["a/"] = 10;
             if (arg == "keys") value.keys.emplace()["x"] = 1;
+#elif defined(PATTERN_OBJECTS)
+            using ints_t = ACCEPTANCE_MAP<std::string, std::int64_t>;
+            using texts_t = ACCEPTANCE_MAP<std::string, std::string>;
+            using values_t = ACCEPTANCE_MAP<std::string, yyjson::value>;
+            static_assert(std::is_same_v<decltype(acceptance::Root_open::pattern1), ints_t>);
+            static_assert(std::is_same_v<decltype(acceptance::Root_open::pattern2), ints_t>);
+            static_assert(std::is_same_v<decltype(acceptance::Root_open::extra), values_t>);
+            static_assert(std::is_same_v<decltype(acceptance::Root_yes::extra), values_t>);
+            static_assert(std::is_same_v<decltype(acceptance::Root_empty::extra), values_t>);
+#ifdef ACCEPTANCE_FLAT_MAP
+            using flags_t =
+                std::flat_map<std::string, bool, std::less<std::string>, std::vector<std::string>, std::deque<bool> >;
+#else
+            using flags_t = ACCEPTANCE_MAP<std::string, bool>;
+#endif
+            static_assert(std::is_same_v<decltype(acceptance::Root_typed::extra), flags_t>);
+            static_assert(std::is_same_v<decltype(acceptance::Root_dot::extra), texts_t>);
+            static_assert(!has_extra<acceptance::Root_closed>);
+            static_assert(!has_extra<acceptance::Pat>);
+            static_assert(std::is_same_v<decltype(acceptance::Root_anyv::pattern1), values_t>);
+            static_assert(std::is_same_v<decltype(acceptance::Root_two::pattern2), texts_t>);
+            static_assert(std::is_same_v<member_t<decltype(T::uni)>, texts_t>);
+            static_assert(std::is_same_v<member_t<decltype(T::uni_true)>, texts_t>);
+            static_assert(std::is_same_v<member_t<decltype(T::uni_w)>, texts_t>);
+            static_assert(std::is_same_v<member_t<decltype(T::named)>, acceptance::Pat>);
+            if (arg.starts_with("open"))
+            {
+                auto& open = value.open.emplace();
+                if (arg == "open")
+                {
+                    open.pattern1["x1"] = 3;
+                    open.pattern2["zy"] = 4;
+                    open.extra["z"] = yyjson::read(R"("any")");
+                }
+                if (arg == "open-wrong-map") open.pattern1["zy"] = 1;
+                if (arg == "open-extra-taken") open.extra["x1"] = yyjson::read("1");
+                if (arg == "open-y-big") open.pattern2["zy"] = 7;
+                if (arg == "open-dup")
+                {
+                    open.pattern1["xy"] = 1;
+                    open.pattern2["xy"] = 1;
+                    try
+                    {
+                        write(value);
+                    }
+                    catch (const std::invalid_argument&)
+                    {
+                        return 10;
+                    }
+                    return 0;
+                }
+            }
+            if (arg == "closed-other") value.closed.emplace().pattern1["z"] = "s";
+            if (arg.starts_with("typed"))
+            {
+                auto& typed = value.typed.emplace();
+                if (arg == "typed") typed.pattern1["x"] = "s";
+                typed.extra[arg == "typed" ? "z" : "x"] = true;
+            }
+            if (arg == "sized-small") value.sized.emplace();
+            if (arg == "sized-big")
+            {
+                auto& sized = value.sized.emplace();
+                sized.pattern1["x"] = 1;
+                sized.extra["y"] = yyjson::read("2");
+                sized.extra["z"] = yyjson::read("3");
+            }
+            if (arg == "uni") value.uni.emplace()["a"] = "s";
+            if (arg == "maybe-null") value.maybe.emplace();
+            if (arg == "named") value.named.emplace().pattern1["x"] = 1;
+            if (arg == "nested") value.nested.emplace().pattern1["n1"].v = 1;
+#elif defined(PATTERN_OBJECT_ROOT)
+            static_assert(std::is_same_v<decltype(T::pattern1), ACCEPTANCE_MAP<std::string, std::int64_t> >);
+            static_assert(std::is_same_v<decltype(T::extra), ACCEPTANCE_MAP<std::string, std::string> >);
+            if (arg == "x") value.pattern1["x"] = 1;
+            if (arg == "wrong") value.pattern1["z"] = 1;
+#elif defined(PATTERN_OBJECT_INT64)
+            static_assert(std::is_same_v<decltype(std::variant_alternative_t<0, T>::pattern1),
+                                         ACCEPTANCE_MAP<std::string, std::int64_t> >);
+            if (arg == "empty") value.emplace<0>();
+            if (arg == "whole") value.emplace<1>().x = 1;
+            if (arg == "half") value.emplace<1>().x = 1.5;
+            if (arg == "big") value.emplace<1>().x = 1e19;
+#elif defined(PATTERN_OBJECT_UNIVERSAL)
+            static_assert(std::is_same_v<decltype(std::variant_alternative_t<0, T>::extra),
+                                         ACCEPTANCE_MAP<std::string, yyjson::value> >);
+            if (arg == "a") value.emplace<0>().pattern1["a"] = "s";
+            if (arg == "n") value.emplace<1>().n = 5;
+#elif defined(PATTERN_OBJECT_SPLIT)
+            static_assert(std::is_same_v<decltype(T::pattern2), ACCEPTANCE_MAP<std::string, acceptance::V> >);
+            if (arg == "b") value.pattern2["b1"].x = 1.5;
+#elif defined(DRAFT7_PATTERN_OBJECTS)
+            static_assert(std::is_same_v<member_t<decltype(T::np)>, yyjson::nullable<acceptance::NP> >);
+            static_assert(std::is_same_v<decltype(acceptance::Root_inline_2::extra),
+                                         ACCEPTANCE_MAP<std::string, std::int64_t> >);
+            if (arg == "np-null") value.np.emplace();
+            if (arg == "p-bad") value.p.emplace().pattern1["x"] = 10;
+#elif defined(OPENAPI_PATTERN_OBJECTS)
+            static_assert(std::is_same_v<decltype(T::p), acceptance::P>);
+            if (arg == "p-bad") value.p.pattern1["x"] = 10;
+#elif defined(PATTERN_OBJECT_DROPPED)
+            static_assert(std::is_same_v<member_t<decltype(T::o)>, ACCEPTANCE_MAP<std::string, yyjson::value> >);
+            static_assert(std::is_same_v<member_t<decltype(T::u)>, ACCEPTANCE_MAP<std::string, std::int64_t> >);
+            if (arg == "o") value.o.emplace()["x"] = yyjson::read(R"("s")");
+            if (arg == "u-ten") value.u.emplace()["a"] = 10;
+#elif defined(PATTERN_OBJECT_ORDER)
+            if (arg == "az") value.pattern1["az"] = "s";
+            if (arg == "az-long") value.pattern1["az"] = "long";
+            if (arg == "bz-long") value.pattern1["bz"] = "long";
+#elif defined(PATTERN_OBJECT_ECMA)
+            if (arg == "d") value.d.emplace().pattern1["a"] = 1;
+            if (arg == "e-nl") value.e.emplace().extra["a\n"] = yyjson::read("1");
+            if (arg == "e-nl-taken") value.e.emplace().extra["a"] = yyjson::read(R"("s")");
+            if (arg == "u-nl") value.u.emplace()["a\n"] = "s";
 #elif defined(COMMENTS) || defined(EXAMPLES) || defined(ANY) || defined(ANY_DRAFT7) || defined(ANY_OPENAPI30) || \
     defined(ANY_OPENAPI31) || defined(REF_SIBLINGS) || defined(ROOT_ID) || defined(UNKNOWN_KEYWORD) || \
     defined(STRING_PROPERTY_NAMES) || defined(DEPRECATED) || defined(ALT_DEFAULT) ||                         \
     defined(ALT_DEFAULT_PRESENCE) || defined(DRAFT7_ALT_DEFAULT) || defined(OPENAPI31_ALT_DEFAULT) ||         \
-    defined(OPENAPI30_ALT_DEFAULT) || defined(ALT_DEFAULT_NO_PATTERN)
+    defined(OPENAPI30_ALT_DEFAULT) || defined(ALT_DEFAULT_NO_PATTERN) || defined(PATTERN_OBJECT_PRESENCE)
             if (arg.starts_with('{'))
             {
                 try

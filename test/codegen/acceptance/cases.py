@@ -24,6 +24,11 @@ class Case:
     fields: list = field(default_factory=list)  # (JSON input, probe output) for the read model
     no_pattern: bool = False
     neutral: bool = False  # Generate again without $comment and compare every operation except the schemas.
+    # Samples and writes where Python's re and ECMA-262 disagree. Only the probe judges them, by hand.
+    ecma_samples: list = field(default_factory=list)  # (Raw JSON input, valid)
+    ecma_writes: list = field(default_factory=list)  # (C++ setup, expected JSON or REJECT)
+    # The (schema operation, source pointer) of each pattern value that the write schema wraps in [written, read].
+    pattern_wrappers: frozenset = frozenset()
 
 
 REJECT = object()
@@ -187,6 +192,7 @@ def generator_cases():
     yield from const_cases()
     yield from number_const_cases()
     yield from pattern_map_cases()
+    yield from pattern_object_cases()
     yield from ref_sibling_cases()
     yield from root_id_cases()
     yield from const_union_cases()
@@ -2126,6 +2132,190 @@ def pattern_map_cases():
                       probe="PATTERN_MAP_DROPPED", no_pattern=True,
                       writes=[("", {}), ("counts", {"counts": {"b": 1}}, (at, "output-unchecked", "write")),
                               ("ten", REJECT), ("keys", {"keys": {"x": 1}}, (keys, "output-unchecked", "write"))])
+
+
+def pattern_object(patterns, **keys):
+    return {"type": "object", "patternProperties": patterns, **keys}
+
+
+def pattern_object_cases():
+    # One pattern beside additionalProperties false is a key-pattern map, so each closed object here has two patterns.
+    po = pattern_object
+    integer, string = {"type": "integer"}, {"type": "string"}
+    digit = {"type": "integer", "minimum": 0, "maximum": 9}
+    schema = {"$defs": {"Pat": po({"^x": digit, "^y": string}, additionalProperties=False)}, **obj({
+        "open": po({"^x": integer, "y$": {"type": "integer", "maximum": 5}}),
+        "yes": po({"^x": string}, additionalProperties=True),
+        "empty": po({"^x": string}, additionalProperties={}),
+        "closed": po({"^x": string, "^y": digit}, additionalProperties=False),
+        "typed": po({"^x": string}, additionalProperties={"type": "boolean"}),
+        "maybe": {**po({"^x": string}), "type": ["object", "null"]},
+        "named": {"$ref": "#/$defs/Pat"},
+        "alt": {"oneOf": [po({"^x": string}), {"type": "null"}]},
+        "nested": po({"^n": obj({"v": integer}, "v")}),
+        "sized": po({"^x": digit}, minProperties=1, maxProperties=2),
+        "dot": po({".": digit}, additionalProperties=string),
+        "uni": po({".*": string}),
+        "uni_true": po({".*": string}, additionalProperties=True),
+        "uni_w": po({".*": string}, additionalProperties=integer),
+        "uni_all": po({".*": string}, additionalProperties={"allOf": [{"title": "t"}]}),
+        "uni_enum": po({".*": string}, additionalProperties={"type": "string",
+                                                              "oneOf": [{"const": "a", "title": "A"}, {"const": "b"}]}),
+        "anyv": po({"^x": True, "^y": string}, additionalProperties=False),
+        "two": po({".*": string, "^.*": {"type": "string", "maxLength": 2}})})}
+    yield schema_case("pattern-objects", schema,
+                      [({}, True), ({"open": {"x1": 3, "zy": 4, "z": "any"}}, True), ({"open": {"xy": 3}}, True),
+                       ({"open": {"xy": 7}}, False), ({"open": {"x": "s"}}, False), ({"open": []}, False),
+                       ({"yes": {"x": "s", "z": [1]}}, True), ({"yes": {"x": 1}}, False),
+                       ({"empty": {"z": None}}, True), ({"empty": {"x": 1}}, False),
+                       ({"closed": {"x": "s", "y": 3}}, True), ({"closed": {"z": 1}}, False),
+                       ({"closed": {"y": 10}}, False), ({"typed": {"x": "s", "z": True}}, True),
+                       ({"typed": {"z": 1}}, False), ({"typed": {"x": True}}, False), ({"maybe": None}, True),
+                       ({"maybe": {"x": "s", "z": 1}}, True), ({"maybe": {"x": 1}}, False),
+                       ({"named": {"x": 1, "y": "s"}}, True), ({"named": {"x": 10}}, False),
+                       ({"named": None}, False), ({"named": {"q": 1}}, False), ({"alt": None}, True),
+                       ({"alt": {"x": "s", "q": 1}}, True), ({"alt": {"x": 1}}, False),
+                       ({"nested": {"n1": {"v": 1}, "q": 1}}, True), ({"nested": {"n1": {}}}, False),
+                       ({"sized": {}}, False), ({"sized": {"x": 1}}, True), ({"sized": {"x": 1, "z": "s"}}, True),
+                       ({"sized": {"x": 1, "y": 2, "z": 3}}, False), ({"sized": {"x": 10}}, False),
+                       ({"dot": {"a": 1, "": "s"}}, True), ({"dot": {"": 1}}, False), ({"dot": {"a": "s"}}, False),
+                       ({"uni": {"a": "s", "": "t"}}, True), ({"uni": {"a": 1}}, False),
+                       ({"uni_true": {"a": "s"}}, True), ({"uni_true": {"a": 1}}, False),
+                       ({"uni_w": {"a": "s"}}, True), ({"uni_w": {"a": 1}}, False),
+                       ({"uni_all": {"a": "s"}}, True), ({"uni_enum": {"a": 1}}, False),
+                       ({"anyv": {"x": [1, None], "y": "s"}}, True), ({"anyv": {"q": 1}}, False),
+                       ({"anyv": {"y": 1}}, False), ({"two": {"ab": "s"}}, True), ({"two": {"a": "sss"}}, False)],
+                      probe="PATTERN_OBJECTS", preserve=True,
+                      writes=[("", {}), ("open", {"open": {"x1": 3, "zy": 4, "z": "any"}}),
+                              ("open-wrong-map", REJECT), ("open-extra-taken", REJECT), ("open-dup", REJECT),
+                              ("open-y-big", REJECT), ("closed-other", REJECT),
+                              ("typed", {"typed": {"x": "s", "z": True}}), ("typed-bad", REJECT),
+                              ("sized-small", REJECT), ("sized-big", REJECT), ("uni", {"uni": {"a": "s"}}),
+                              ("maybe-null", {"maybe": None}), ("named", {"named": {"x": 1}}),
+                              ("nested", {"nested": {"n1": {"v": 1}}})],
+                      fields=[({"open": {"xy": 3, "zy": 4, "q": True}}, [{"xy": 3}, {"zy": 4}, {"q": True}])])
+
+    root = po({"^x": digit}, additionalProperties=string)
+    root_samples = [({}, True), ({"x": 1, "z": "s"}, True), ({"x": 10}, False), ({"z": 1}, False), (None, False),
+                    ([], False)]
+    root_writes = [("", {}), ("x", {"x": 1}), ("wrong", REJECT)]
+    yield schema_case("pattern-object-root", root, root_samples, probe="PATTERN_OBJECT_ROOT", preserve=True,
+                      writes=root_writes)
+    document = {"$schema": DRAFT7, **root}
+    yield Case("draft7-pattern-object-root", document, document, root_samples, probe="PATTERN_OBJECT_ROOT",
+               preserve=True, writes=root_writes)
+
+    # The pattern map reads x as std::int64_t, and the object keeps it in a double, so a large x matches the object.
+    schema = {"oneOf": [po({"^x$": integer, "^y$": string}, additionalProperties=False),
+                        obj({"x": {"type": "number"}}, "x")]}
+    read, write = (("/oneOf", category, op) for category, op in (("accepts-invalid", "read"),
+                                                                 ("output-unchecked", "write")))
+    yield schema_case("pattern-object-oneof-int64", schema,
+                      [({"x": 1}, False), ({"x": 1.5}, True), ({}, True), ({"y": 1}, False),
+                       ({"x": 2**63}, False, read)],
+                      probe="PATTERN_OBJECT_INT64",
+                      writes=[("empty", {}), ("whole", REJECT), ("half", {"x": 1.5}), ("big", {"x": 1e19}, write)])
+
+    # Every key matches .*, so no key reaches the open fallback, and no integer can hide in a yyjson::value.
+    schema = {"oneOf": [po({".*": string, "^b": {"type": "boolean"}}), obj({"n": integer}, "n")]}
+    yield schema_case("pattern-object-oneof-universal", schema,
+                      [({"n": 5}, True), ({"a": "s"}, True), ({"b": "s"}, False), ({"n": "s"}, True), ({}, True),
+                       ({"n": 5, "a": "s"}, False)],
+                      probe="PATTERN_OBJECT_UNIVERSAL", writes=[("a", {"a": "s"}), ("n", {"n": 5})])
+
+    # The write schema of a later pattern of another type takes the written and the read form of V.
+    schema = {"$defs": {"V": obj({"x": {"type": "number", "enum": [1, 1.5]}})},
+              **po({"^a": string, "^b": {"$ref": "#/$defs/V"},
+                    "^c": {"anyOf": [{"$ref": "#/$defs/V"}, {"type": "boolean"}]}}, additionalProperties=False)}
+    yield schema_case("pattern-object-write-split", schema,
+                      [({"a1": "s", "b1": {"x": 1}, "c1": True}, True), ({"b1": {"x": 2}}, False),
+                       ({"c1": {"x": 1.5}}, True), ({"q": 1}, False), ({"b1": True}, False)],
+                      probe="PATTERN_OBJECT_SPLIT", writes=[("", {}), ("b", {"b1": {"x": 1.5}})],
+                      pattern_wrappers=frozenset({("schema-write", "/patternProperties/^b"),
+                                                  ("schema-write", "/patternProperties/^c")}))
+
+    # The key xy goes to the first map, and the second pattern needs n, so an explicit n must stay.
+    schema = po({"^x": obj({"n": {"type": "integer", "default": 0}}), "y$": obj({"n": integer}, "n")},
+                additionalProperties=False)
+    yield schema_case("pattern-object-presence", schema,
+                      [({"xy": {"n": 0}}, True), ({"xy": {}}, False), ({"x": {}}, True), ({"y": {}}, False),
+                       ({"x": {"n": 0}}, True)],
+                      probe="PATTERN_OBJECT_PRESENCE", preserve=True,
+                      presence_defaults=("/patternProperties/^x/properties/n/default",),
+                      writes=[('{"xy":{"n":0}}', {"xy": {"n": 0}}), ('{"x":{}}', {"x": {}})])
+
+    # Sorted keys would put ^a first. Both patterns match az, which the first pattern of the document keeps.
+    document = {"$schema": DIALECT, **po({"z$": string, "^a": {"type": "string", "maxLength": 3}},
+                                         additionalProperties=False)}
+    yield Case("pattern-object-order", document, document,
+               [({"az": "s"}, True), ({"az": "long"}, False), ({"bz": "long"}, True), ({"a": "long"}, False)],
+               probe="PATTERN_OBJECT_ORDER", source_bytes=json.dumps(document, separators=(",", ":")).encode(),
+               fields=[({"az": "s"}, [{"az": "s"}, {}])],
+               writes=[("az", {"az": "s"}), ("az-long", REJECT), ("bz-long", {"bz": "long"})])
+
+    schema = {"$schema": DRAFT7, "definitions": {
+        "P": po({"^x": digit}), "NP": {**po({"^x": digit}, additionalProperties=string), "type": ["object", "null"]}},
+        **obj({"p": {"$ref": "#/definitions/P"}, "np": {"$ref": "#/definitions/NP"},
+               "inline": po({"^y": string}, additionalProperties=integer)})}
+    yield Case("draft7-pattern-objects", schema, schema,
+               [({}, True), ({"p": {"x": 1, "z": [1]}}, True), ({"p": {"x": 10}}, False), ({"np": None}, True),
+                ({"np": {"x": 1, "q": "s"}}, True), ({"np": {"q": 1}}, False),
+                ({"inline": {"y": "s", "z": 1}}, True), ({"inline": {"z": "s"}}, False)],
+               probe="DRAFT7_PATTERN_OBJECTS", preserve=True,
+               writes=[("", {}), ("np-null", {"np": None}), ("p-bad", REJECT)])
+
+    # One file under two retrieval URIs gives two types, and an explicit n must stay in each of them.
+    pm = {"$schema": DRAFT7, "definitions": {"PM": po({"^x": {"$ref": "leaf.json#/definitions/D"},
+                                                       "y$": {"$ref": "leaf.json#/definitions/R"}},
+                                                      additionalProperties=False)}}
+    leaf = lambda d: {"$schema": DRAFT7, "definitions": {"D": obj({"n": d}), "R": obj({"n": integer}, "n")}}
+    a, b = "https://example.test/a/", "https://example.test/b/"
+    resources = {a + "shapes.json": ("shapes.json", pm), b + "shapes.json": ("shapes.json", pm),
+                 a + "leaf.json": ("leaf-a.json", leaf({"type": "integer", "default": 0})),
+                 b + "leaf.json": ("leaf-b.json", leaf({"type": "integer", "default": 0, "maximum": 9}))}
+    schema = {"$schema": DRAFT7, **obj({"pa": {"$ref": a + "shapes.json#/definitions/PM"},
+                                        "pb": {"$ref": b + "shapes.json#/definitions/PM"}})}
+    both = {"pa": {"xy": {"n": 0}}, "pb": {"xy": {"n": 0}}}
+    yield Case("draft7-pattern-presence-bases", schema, schema,
+               [(both, True), ({"pa": both["pa"]}, True), ({"pb": both["pb"]}, True), ({"pa": {"xy": {}}}, False),
+                ({"pb": {"x": {"n": 10}}}, False), ({"pa": {"x": {"n": 10}}}, True)],
+               probe="PATTERN_OBJECT_PRESENCE", preserve=True, resources=resources,
+               presence_defaults=("leaf-a.json#/definitions/D/properties/n/default",
+                                  "leaf-b.json#/definitions/D/properties/n/default"),
+               writes=[('{"pa":{"xy":{"n":0}},"pb":{"xy":{"n":0}}}', both), ('{"pb":{"xy":{"n":0}}}', {"pb": both["pb"]})])
+
+    p = po({"^x": digit})
+    q = po({"^y": string, "^z": integer}, additionalProperties=False)
+    source = obj({"p": {"$ref": "#/components/schemas/P"}, "q": q}, "p")
+    yield Case("openapi31-pattern-objects", openapi("3.1.1", {"P": p, "Root": source}), obj({"p": p, "q": q}, "p"),
+               [({"p": {}}, True), ({}, False), ({"p": {"x": 1, "w": 1}}, True), ({"p": {"x": 10}}, False),
+                ({"p": {}, "q": {"y": "s", "z": 1}}, True), ({"p": {}, "q": {"w": "s"}}, False)],
+               probe="OPENAPI_PATTERN_OBJECTS", preserve=True, writes=[("", {"p": {}}), ("p-bad", REJECT)])
+
+    # Without the patterns, the object takes any value for any key. A universal map has no pattern to drop.
+    at_x, at_ap = "/properties/o/patternProperties/^x", "/properties/o/additionalProperties"
+    schema = obj({"o": po({"^x": digit, "^y": string}, additionalProperties={"type": "boolean"}),
+                  "u": po({".*": digit})})
+    yield schema_case("pattern-object-dropped", schema,
+                      [({}, True), ({"o": {"x": 1, "y": "s", "z": True}}, True),
+                       ({"o": {"x": "s"}}, False, (at_x, "accepts-invalid", "read")),
+                       ({"o": {"z": 1}}, False, (at_ap, "accepts-invalid", "read")), ({"u": {"a": 1}}, True),
+                       ({"u": {"a": "s"}}, False), ({"u": {"a": 10}}, False)],
+                      probe="PATTERN_OBJECT_DROPPED", no_pattern=True,
+                      writes=[("", {}), ("o", {"o": {"x": "s"}}, (at_x, "output-unchecked", "write")),
+                              ("u-ten", REJECT)])
+
+    # ECMA-262 does not let $ match before a final newline, and a dot never matches a newline.
+    schema = obj({"e": po({"^.*$": string}), "d": po({".": digit}, additionalProperties=string),
+                  "u": po({".*": string})})
+    yield schema_case("pattern-object-ecma", schema,
+                      [({"e": {"a": "s", "": "t"}}, True), ({"e": {"a": 1}}, False), ({"d": {"a": 1}}, True),
+                       ({"d": {"": 1}}, False), ({"u": {"": "s"}}, True)],
+                      probe="PATTERN_OBJECT_ECMA", writes=[("", {}), ("d", {"d": {"a": 1}})],
+                      ecma_samples=[(Raw('{"e":{"a\\n":1}}'), True), (Raw('{"d":{"\\n":1}}'), False),
+                                    (Raw('{"d":{"\\n":"s"}}'), True), (Raw('{"u":{"a\\n":1}}'), False),
+                                    (Raw('{"u":{"a\\n":"s"}}'), True)],
+                      ecma_writes=[("e-nl", {"e": {"a\n": 1}}), ("e-nl-taken", REJECT), ("u-nl", {"u": {"a\n": "s"}})])
 
 
 def ref_sibling_cases():

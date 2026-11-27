@@ -267,6 +267,73 @@ def key_pattern_map(s):
     return dict(s), "/additionalProperties", "/propertyNames/pattern"
 
 
+UNIVERSAL = ("", ".*")  # The two pattern texts that match every key, the empty key and a newline too.
+NOTES = ("title", "description", "$comment", "examples", "default")
+
+
+def plain_object(s):
+    """The shape that both pattern forms share: an object with patterns and no named key."""
+    if not isinstance(s, dict) or "$ref" in s or "propertyNames" in s:
+        return False
+    if s.get("type") not in ("object", ["object", "null"], ["null", "object"]):
+        return False
+    if s.get("properties", {}) != {} or s.get("required", []) != [] or s.get("dependentRequired", {}) != {}:
+        return False
+    patterns = s.get("patternProperties")
+    extra = s.get("additionalProperties", True)
+    return (isinstance(patterns, dict) and len(patterns) > 0
+            and all(isinstance(v, dict) or v is True for v in patterns.values())
+            and (isinstance(extra, (bool, dict))))
+
+
+def annotated(schema):
+    """Whether a schema position of the schema holds an annotation. A name of a property is no position."""
+    if not isinstance(schema, dict):
+        return False
+    if any(key in schema for key in NOTES):
+        return True
+    children = [schema.get(key) for key in ("items", "additionalItems", "additionalProperties", "not", "propertyNames",
+                                            "contains", "if", "then", "else", "unevaluatedItems",
+                                            "unevaluatedProperties", "contentSchema")]
+    for key in ("properties", "patternProperties", "$defs", "definitions", "dependentSchemas", "dependencies"):
+        if isinstance(schema.get(key), dict):
+            children += schema[key].values()
+    for key in ("items", "oneOf", "anyOf", "allOf", "prefixItems"):
+        if isinstance(schema.get(key), list):
+            children += schema[key]
+    return any(annotated(child) for child in children)
+
+
+def universal_map(s):
+    """Return (the map form, the path of its value schema, the dropped additionalProperties), or None.
+
+    One pattern that matches every key leaves no key to additionalProperties, so the map takes the pattern value.
+    With additionalProperties false the shape is a key-pattern map, which key_pattern_map gives.
+    """
+    if not plain_object(s) or len(s["patternProperties"]) != 1 or s.get("additionalProperties") is False:
+        return None
+    (key, value), = s["patternProperties"].items()
+    if key not in UNIVERSAL:
+        return None
+    out = {k: v for k, v in s.items() if k not in ("patternProperties", "additionalProperties")}
+    out["additionalProperties"] = value
+    return out, "/patternProperties/" + token(key), s.get("additionalProperties")
+
+
+def pattern_object(s):
+    """Whether the schema is an open pattern object, which becomes a struct of pattern maps and a fallback."""
+    return plain_object(s) and key_pattern_map(s) is None and universal_map(s) is None
+
+
+def covered(s):
+    """Whether a pattern object has a pattern that takes every key, so that its fallback receives no key."""
+    return pattern_object(s) and any(key in UNIVERSAL for key in s["patternProperties"])
+
+
+def pattern_values(s):
+    return [{} if v is True else v for v in s.get("patternProperties", {}).values()] if pattern_object(s) else []
+
+
 def kinds_of(s):
     kinds = s.get("type")
     return set(kinds) if isinstance(kinds, list) else {kinds} - {None}
@@ -289,7 +356,7 @@ class UnionOverlap:
             node = {k: v for k, v in node.items() if k not in (*SITE, "deprecated")}
         node, _, annotations, _ = resolve(node, self.root, "", self.resources)
         merged = {**node, **annotations}
-        found = key_pattern_map(merged)
+        found = key_pattern_map(merged) or universal_map(merged)
         return node, found[0] if found else merged
 
     def reaches(self, node, test, seen):
@@ -297,9 +364,11 @@ class UnionOverlap:
         if id(target) in seen:
             return False
         seen.add(id(target))
-        children = [*s.get("properties", {}).values(), *s.get("oneOf", []), *s.get("anyOf", [])]
-        children += [s[key] for key in ("items", "additionalProperties") if isinstance(s.get(key), dict)
-                     or s.get(key) is True]
+        children = [*s.get("properties", {}).values(), *s.get("oneOf", []), *s.get("anyOf", []),
+                    *pattern_values(s)]
+        # No key reaches the fallback of a covered pattern object.
+        children += [s[key] for key in ("items", "additionalProperties") if (isinstance(s.get(key), dict)
+                     or s.get(key) is True) and not (key == "additionalProperties" and covered(s))]
         return test(s) or any(self.reaches(child, test, seen) for child in children)
 
     @staticmethod
@@ -311,7 +380,7 @@ class UnionOverlap:
 
     @staticmethod
     def open_object(s):
-        return "object" in kinds_of(s) and any_value(s.get("additionalProperties", True))
+        return "object" in kinds_of(s) and any_value(s.get("additionalProperties", True)) and not covered(s)
 
     @staticmethod
     def wide_number(s):
@@ -340,8 +409,11 @@ class UnionOverlap:
         return self.reaches(node, lambda s: self.open_object(s) or self.wide_number(s) or untyped(s), set())
 
     def extra_wide(self, s):
+        """Whether a key that no property of s names can keep an integer outside std::int64_t."""
+        if any(self.wide(v) for v in pattern_values(s)):
+            return True
         extra = s.get("additionalProperties", True)
-        return any_value(extra) or (isinstance(extra, dict) and self.wide(extra))
+        return not covered(s) and (any_value(extra) or (isinstance(extra, dict) and self.wide(extra)))
 
     def holds(self, j, key):
         """Whether alternative j can keep an integer outside std::int64_t somewhere below the key."""
@@ -353,7 +425,8 @@ class UnionOverlap:
         if any(self.narrows(v) and self.holds(j, k) for k, v in mine.items()):
             return True
         extra = i.get("additionalProperties")
-        return isinstance(extra, dict) and self.narrows(extra) and (
+        values = [*pattern_values(i), *([extra] if isinstance(extra, dict) and not covered(i) else [])]
+        return any(self.narrows(v) for v in values) and (
             self.extra_wide(j) or any(self.wide(v) for k, v in theirs.items() if k not in mine))
 
     def domain(self, node, seen=frozenset()):
@@ -407,9 +480,11 @@ class UnionOverlap:
     def separated(self, i, j):
         mine, theirs = i.get("properties", {}), j.get("properties", {})
         need_i, need_j = set(i.get("required", [])), set(j.get("required", []))
-        if j.get("additionalProperties") is False and need_i - theirs.keys():
+        # A pattern can take a key that the other alternative requires.
+        closed = lambda s: s.get("additionalProperties") is False and "patternProperties" not in s
+        if closed(j) and need_i - theirs.keys():
             return True
-        if i.get("additionalProperties") is False and need_j - mine.keys():
+        if closed(i) and need_j - mine.keys():
             return True
         return any(self.disjoint(self.domain(mine[k]), self.domain(theirs[k]))
                    for k in (need_i | need_j) & mine.keys() & theirs.keys())
@@ -449,12 +524,25 @@ class UnionOverlap:
                    for x, i in enumerate(alts) for y, j in enumerate(alts) if x != y)
 
 
+def written_read(written, read):
+    """Whether two branches differ only in references, the first to the -Output names and the second to -Input."""
+    x, y = dump(written), dump(read)
+    return (x != y and '-Input"' not in x and '-Output"' not in y and '-Output"' in x
+            and x.replace('-Output"', '-Input"') == y)
+
+
 def without_patterns(schema):
     """Remove the pattern of each subschema. A property named "pattern" stays."""
     if not isinstance(schema, dict):
         return schema
     if found := key_pattern_map(schema):
         schema = {key: value for key, value in found[0].items() if key != "propertyNames"}
+    elif found := universal_map(schema):
+        schema = found[0]
+    elif pattern_object(schema):
+        # The relaxed map takes any value for any key.
+        schema = {key: value for key, value in schema.items()
+                  if key not in ("patternProperties", "additionalProperties")}
     out = {key: value for key, value in schema.items() if key != "pattern" or not isinstance(value, str)}
     for key in ("items", "additionalProperties"):
         if key in out:
@@ -596,7 +684,8 @@ def compare_schema(case, generated, model, operation, validator):
         kinds = target.get("type") if isinstance(target.get("type"), list) else [target.get("type")]
         dictionary = ("object" in kinds
                       and not any(target.get(key) for key in ("properties", "required", "dependentRequired"))
-                      and (target.get("additionalProperties") is not False or key_pattern_map(target) is not None))
+                      and (case.no_pattern if pattern_object(target) else
+                           target.get("additionalProperties") is not False or key_pattern_map(target) is not None))
         draft7 = source.get("$schema") in (DRAFT7, DRAFT7 + "#")
         # The oracle of an OpenAPI case holds a component inline, and the document gives its $ref.
         component = bool(root_path) and resolve_openapi_path(case.document, x_path) != x_path
@@ -728,11 +817,52 @@ def compare_schema(case, generated, model, operation, validator):
         a = {**left, **left_annotations}
         b = {**right, **right_annotations}
         value_path = path + "/additionalProperties"
+        patterns = None
         if found := key_pattern_map(a):
             a, value_path, key_path = found[0], path + found[1], path + found[2]
             if case.no_pattern:
                 warnings.update({(key_path, "accepts-invalid", "read"), (key_path, "output-unchecked", "write")})
                 a.pop("propertyNames")
+        elif found := universal_map(a):
+            a, value_path = found[0], path + found[1]
+            if annotated(found[2]):
+                warnings.add((path + "/additionalProperties", "metadata-loss", operation))
+        elif pattern_object(a) and case.no_pattern:
+            # The relaxed map takes any value for any key.
+            extra = a.get("additionalProperties", True)
+            dropped = [path + "/patternProperties/" + token(key) for key in a["patternProperties"]]
+            if extra is False or (isinstance(extra, dict) and set(extra) - {"$comment"}):
+                dropped.append(path + "/additionalProperties")
+            warnings.update(w for at in dropped for w in ((at, "accepts-invalid", "read"), (at, "output-unchecked", "write")))
+            a = {key: value for key, value in a.items() if key not in ("patternProperties", "additionalProperties")}
+        elif pattern_object(a):
+            if "anyOf" in b and isinstance(a.get("type"), list) and "null" in a["type"]:
+                b = nullable_form(b, generated, path)
+            patterns, b = a.pop("patternProperties"), dict(b)
+            regenerated = b.pop("patternProperties", None)
+            extra = a.get("additionalProperties", True)
+            fallback = b.get("additionalProperties", None)
+            if b.get("properties") != {}:
+                errors.append(path + ": expected the properties {} of a pattern object")
+            if (fallback is None or (any_value(extra) and fallback != {}) or (extra is False) != (fallback is False)
+                    or (isinstance(extra, dict) and not isinstance(fallback, dict))):
+                errors.append(f"{path}: expected the fallback of {extra}, got {fallback}")
+            if not isinstance(regenerated, dict) or list(regenerated) != list(patterns):
+                errors.append(f"{path}/patternProperties: expected the patterns {list(patterns)} in this order")
+                patterns = {}
+            for key, value in patterns.items():
+                at, value = path + "/patternProperties/" + token(key), {} if value is True else value
+                if (operation, at) not in case.pattern_wrappers:
+                    visit(value, regenerated[key], at, True, context, True)
+                    continue
+                # The write schema takes the written form and the read form of a later pattern of another type.
+                wrapper = regenerated[key]
+                branches = wrapper.get("anyOf", []) if isinstance(wrapper, dict) and list(wrapper) == ["anyOf"] else []
+                if len(branches) != 2 or not written_read(*branches):
+                    errors.append(f"{at}: expected anyOf of the written form and the read form, got {wrapper}")
+                    continue
+                for branch in branches:
+                    visit(value, branch, at, True, context, True)
         if "anyOf" in a and "type" not in a and "anyOf" not in b and isinstance(b.get("type"), list):
             b = split_types(b, path)
         if union and "$comment" in a:
@@ -793,7 +923,7 @@ def compare_schema(case, generated, model, operation, validator):
         # An inline element that is not a struct, or one behind a draft-07 reference, has no member for its annotations.
         kinds = a.get("type") if isinstance(a.get("type"), list) else [a.get("type")]
         dictionary = ("object" in kinds and not any(a.get(key) for key in ("properties", "required", "dependentRequired"))
-                      and a.get("additionalProperties") is not False)
+                      and a.get("additionalProperties") is not False and patterns is None)
         loses = element and ("object" not in kinds or dictionary) and (not referenced or draft7)
         if not loses:
             kept_examples(a, origin("examples"), warnings, operation)
