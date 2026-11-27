@@ -205,6 +205,42 @@ int main(int argc, char** argv)
             std::cout << yyjson::write(std::tuple{static_cast<std::int64_t>(v.a.index()), index(v.b), index(v.p), k});
         }
 #endif
+#ifdef ALT_DEFAULT
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(
+                std::tuple{v.a, v.s, v.c, v.n, v.z, v.r, v.nest, v.own, v.t, v.e, v.nu, v.big});
+        }
+#endif
+#ifdef ALT_DEFAULT_NO_PATTERN
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tuple{v.p});
+        }
+#endif
+#ifdef DRAFT7_ALT_DEFAULT
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tuple{v.a, v.b, v.c, v.u, v.e, v.s});
+        }
+#endif
+#ifdef OPENAPI31_ALT_DEFAULT
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tuple{v.k, v.o, v.w, v.f, v.g, v.q, v.l});
+        }
+#endif
+#ifdef OPENAPI30_ALT_DEFAULT
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tuple{v.v, v.w, v.y});
+        }
+#endif
 #ifdef NULLABLE_STRUCT_DEFAULT
         else if (op == "field")
         {
@@ -1335,7 +1371,9 @@ int main(int argc, char** argv)
             if (arg == "keys") value.keys.emplace()["x"] = 1;
 #elif defined(COMMENTS) || defined(EXAMPLES) || defined(ANY) || defined(ANY_DRAFT7) || defined(ANY_OPENAPI30) || \
     defined(ANY_OPENAPI31) || defined(REF_SIBLINGS) || defined(ROOT_ID) || defined(UNKNOWN_KEYWORD) || \
-    defined(STRING_PROPERTY_NAMES) || defined(DEPRECATED)
+    defined(STRING_PROPERTY_NAMES) || defined(DEPRECATED) || defined(ALT_DEFAULT) ||                         \
+    defined(ALT_DEFAULT_PRESENCE) || defined(DRAFT7_ALT_DEFAULT) || defined(OPENAPI31_ALT_DEFAULT) ||         \
+    defined(OPENAPI30_ALT_DEFAULT) || defined(ALT_DEFAULT_NO_PATTERN)
             if (arg.starts_with('{'))
             {
                 try
@@ -1349,7 +1387,7 @@ int main(int argc, char** argv)
             }
             if (arg == "n-high")
                 [](auto& v) {
-                    if constexpr (requires { v.n; }) v.n = 10;
+                    if constexpr (requires { v.n = 10; }) v.n = 10;
                 }(value);
 #if defined(REF_SIBLINGS)
             [&arg](auto& v) {

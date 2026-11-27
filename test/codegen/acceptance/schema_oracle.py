@@ -481,8 +481,30 @@ def compare_schema(case, generated, model, operation, validator):
         warnings.add(("/$id", "metadata-loss", operation))
     overlap = UnionOverlap(source, resources)
 
-    def default_quality(left, a):
+    def union_kinds(node, context):
+        """The JSON kinds that a schema of known kinds accepts, where integer counts as number."""
+        node, _, _, context = resolve(node, source, "", resources, context)
+        if "type" in node or not ("anyOf" in node or "oneOf" in node):
+            kinds = node.get("type") if isinstance(node.get("type"), list) else [node.get("type")]
+            return {"number" if kind == "integer" else kind for kind in kinds}
+        return set().union(*(union_kinds(alt, context) for alt in node.get("anyOf", node.get("oneOf"))))
+
+    def union_leaf(node, value, context):
+        """The alternative of the JSON kind of a default in a union of distinct kinds, down to one that is no union."""
+        node, _, _, context = resolve(node, source, "", resources, context)
+        if "type" in node or not ("anyOf" in node or "oneOf" in node):
+            return node
+        kind = ("null" if value is None else "boolean" if isinstance(value, bool) else "string" if isinstance(value, str)
+                else "array" if isinstance(value, list) else "object" if isinstance(value, dict) else "number")
+        return next(union_leaf(alt, value, context) for alt in node.get("anyOf", node.get("oneOf"))
+                    if kind in union_kinds(alt, context))
+
+    def default_quality(left, a, context):
         """Whether the source and the model accept the default, and whether a field can hold it as the source gives it."""
+        # The alternative of the kind of the default decides it alone, because the kinds of the alternatives differ.
+        if "type" not in a and ("anyOf" in a or "oneOf" in a) and not null_union(a):
+            left = a = {**union_leaf({k: v for k, v in a.items() if k != "default"}, a["default"], context),
+                        "default": a["default"]}
         # The source decides the quality of a default. The model checks it without a pattern that it drops.
         source_valid = validator(left, case.assert_formats).is_valid(a["default"])
         kept = without_patterns(left) if case.no_pattern else left
@@ -519,6 +541,49 @@ def compare_schema(case, generated, model, operation, validator):
         elif not valid:
             errors.append(default_path + ": regenerated an invalid sentinel")
 
+    def visit_draft7_union(outer, target, right, path, target_path, required, context, element, field):
+        """Compare a draft-07 $ref to a union beside null with the schema of nullable<variant>, which no name holds.
+
+        The field takes the annotations of the definition, and an outer annotation replaces the one of its key."""
+        b = dict(right)
+        alts = b.pop("anyOf", [])
+        if len(alts) != 2 or {"type": "null"} not in alts:
+            errors.append(path + ": expected anyOf of a union and null")
+            return
+        if "examples" in outer:
+            raise ValueError(path + "/examples: unsupported beside a nullable reference")
+        notes = ("title", "description", "examples", "$comment")
+        inner = {key: value for key, value in target.items() if key not in notes}
+        visit(inner, alts[1 - alts.index({"type": "null"})], target_path, True, context, element)
+        expected = {key: target[key] for key in notes if key in target}
+        origins = dict.fromkeys(expected, target_path)
+        # The field keeps only the comment of the outer schema.
+        if "$comment" in expected:
+            warnings.add((target_path + "/$comment", "metadata-loss", operation))
+            del expected["$comment"]
+        for key, value in outer.items():
+            if key in expected:
+                warnings.add((target_path + "/" + key, "metadata-loss", operation))
+            expected[key], origins[key] = value, path
+        if "default" in expected:
+            if expected["default"] is not None:
+                raise ValueError(path + "/default: expected a null default")
+            compare_default(expected, b, path + "/default", (True, True, True), field, required)
+        if element:
+            for key in notes:
+                if key in expected:
+                    warnings.add((origins[key] + "/" + key, "metadata-loss", operation))
+                    del expected[key]
+            if "$comment" in b:
+                errors.append(path + ": an element holds a comment")
+                b.pop("$comment")
+        else:
+            kept_examples(expected, origins.get("examples", path) + "/examples", warnings, operation)
+            if "examples" in b:
+                b["examples"] = json_numbers(b["examples"])
+        if dump(expected) != dump(b):
+            errors.append(f"{path}: expected keywords {expected}, got {b}")
+
     def visit_null_union(left, right, path, shape, required, context, element, field):
         """Compare anyOf or oneOf [X, {"type": "null"}] with the schema of nullable<T>, where X gives T."""
         keyword, index = shape
@@ -535,6 +600,11 @@ def compare_schema(case, generated, model, operation, validator):
         draft7 = source.get("$schema") in (DRAFT7, DRAFT7 + "#")
         # The oracle of an OpenAPI case holds a component inline, and the document gives its $ref.
         component = bool(root_path) and resolve_openapi_path(case.document, x_path) != x_path
+        alts = target.get("anyOf", target.get("oneOf"))
+        if (draft7 and "$ref" in x and "type" not in target and alts and len(alts) > 1 and not null_union(target)
+                and not all("const" in alt for alt in alts)):
+            visit_draft7_union(outer, target, right, path, target_path, required, target_context, element, field)
+            return
         if ("$ref" in x and not draft7) or component or ("object" in kinds and not dictionary):
             # T names X, so the outer schema carries only the annotations of the field.
             b = dict(right)
@@ -619,10 +689,12 @@ def compare_schema(case, generated, model, operation, validator):
         if any(not first for _, _, first in right_comments):
             errors.append(path + ": a regenerated alias holds a comment")
         # An inline union has no target of its own, so its outer annotations are the site. A union with null that
-        # no $ref names compares its outer annotations in visit_null_union.
-        if inline and union and isinstance(right, dict) and (referenced or not null_union(left)):
+        # no $ref names compares its outer annotations in visit_null_union. A draft-07 union keeps those of its
+        # definition, because draft-07 ignores the annotations beside a $ref.
+        draft7 = source.get("$schema") in (DRAFT7, DRAFT7 + "#")
+        if inline and union and isinstance(right, dict) and ((referenced and not draft7) or not null_union(left)):
             right = dict(right)
-            keys = SITE if referenced else ("$comment",)
+            keys = SITE if referenced and not draft7 else ("$comment",)
             right_site = {key: right.pop(key) for key in keys if key in right}
         else:
             right_site = next((notes for _, notes, first in right_comments if first), {})
@@ -716,10 +788,9 @@ def compare_schema(case, generated, model, operation, validator):
                              (path + "/pattern", "output-unchecked", "write")})
             a.pop("pattern")
         if "default" in a:
-            compare_default(a, b, origin("default"), default_quality(left, a), field, required)
+            compare_default(a, b, origin("default"), default_quality(left, a, context), field, required)
 
         # An inline element that is not a struct, or one behind a draft-07 reference, has no member for its annotations.
-        draft7 = source.get("$schema") in (DRAFT7, DRAFT7 + "#")
         kinds = a.get("type") if isinstance(a.get("type"), list) else [a.get("type")]
         dictionary = ("object" in kinds and not any(a.get(key) for key in ("properties", "required", "dependentRequired"))
                       and a.get("additionalProperties") is not False)

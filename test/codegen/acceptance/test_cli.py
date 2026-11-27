@@ -2136,6 +2136,8 @@ class GeneratorCLI(unittest.TestCase):
     def test_kind_union_rejections(self):
         string, integer, null = {"type": "string"}, {"type": "integer"}, {"type": "null"}
         distinct, known = "expected alternatives of distinct JSON types", "expected an alternative of known JSON types"
+        kind, objects = "expected a default of the JSON type of an alternative", "object defaults are not supported"
+        struct = obj({"a": string})
 
         def doc(x, **outer):
             return {"$schema": DIALECT, **obj({"x": {**x, **outer}})}
@@ -2159,7 +2161,13 @@ class GeneratorCLI(unittest.TestCase):
                 # A union beside null keeps the rejection of a union with null.
                 (doc({"anyOf": [{"anyOf": [string, integer]}, null]}), "/properties/x/anyOf/0",
                  "expected a property with a type"),
-                (doc({"anyOf": [string, integer]}, default="a"), "/properties/x/default", "unsupported keyword"),
+                (doc({"anyOf": [string, integer]}, default=True), "/properties/x/default", kind),
+                (doc({"anyOf": [string, struct]}, default={}), "/properties/x/default", objects),
+                (doc({"anyOf": [string, {"type": "object", "additionalProperties": integer}]}, default={"a": 1}),
+                 "/properties/x/default", "nonempty map defaults are not supported"),
+                ({"$schema": DIALECT, "$defs": {"P": struct},
+                  **obj({"x": {"anyOf": [string, {"$ref": "#/$defs/P"}], "default": {}}})},
+                 "/properties/x/default", objects),
                 ({"$schema": DIALECT, "$defs": {"U": {"oneOf": [string, integer, null]}},
                   **obj({"x": {"anyOf": [{"$ref": "#/$defs/U"}, null]}})},
                  "/properties/x/anyOf/0", "expected an alternative that rejects null"),
@@ -2167,8 +2175,10 @@ class GeneratorCLI(unittest.TestCase):
                   **obj({"x": {"$ref": "#/$defs/D"}})}, "/$defs/D", "expected an object schema"),
                 (draft7({"anyOf": [string, {**string, "maxLength": 2}]}, {}), x1, distinct),
                 (draft7({"anyOf": [string, {}]}, {}), x1, known),
-                (draft7({"anyOf": [string, integer], "default": 1}, {}), "/properties/x/default",
-                 "unsupported keyword"),
+                (draft7({"anyOf": [string, {"type": "array", "items": integer}], "default": [1]}, {}),
+                 "/properties/x/default", "nonempty array defaults are not supported"),
+                (draft7({"anyOf": [string, {"anyOf": [null, struct]}], "default": {}}, {}), "/properties/x/default",
+                 objects),
                 (draft7({"$ref": "#/definitions/U"}, {"U": recursive}), "/definitions/U/anyOf/1",
                  "unsupported recursive reference"),
                 (draft7({"$ref": "#/definitions/U"}, {"U": {"anyOf": [string, {"$ref": "#/definitions/V"}]},
@@ -2193,8 +2203,12 @@ class GeneratorCLI(unittest.TestCase):
                 ("3.0.3", {"Root": obj({"x": {"anyOf": [{**string, "nullable": True},
                                                          {**integer, "nullable": True}]}})},
                  root + "/anyOf/1", distinct),
-                ("3.1.1", {"Root": obj({"x": {"anyOf": [string, integer], "default": "a"}})}, root + "/default",
-                 "unsupported keyword"),
+                ("3.1.1", {"Root": obj({"x": {"anyOf": [string, obj({"a": string})], "default": {}}})},
+                 root + "/default", "object defaults are not supported"),
+                # A named union of objects is a variant, which a default cannot initialize.
+                ("3.1.1", {"W": {"oneOf": [obj({"a": string}), obj({"b": integer})]},
+                           "Root": obj({"x": {"anyOf": [string, ref("W")], "default": {}}})}, root + "/default",
+                 "object defaults are not supported"),
                 ("3.1.1", {"U": {"anyOf": [string, {"type": "array", "items": ref("U")}]},
                            "Root": obj({"x": ref("U")})}, "/components/schemas/U/anyOf/1/items/$ref",
                  "unsupported recursive reference"),

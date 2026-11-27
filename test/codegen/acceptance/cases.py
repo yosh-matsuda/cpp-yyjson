@@ -193,6 +193,7 @@ def generator_cases():
     yield from unknown_keyword_cases()
     yield from string_key_cases()
     yield from deprecated_cases()
+    yield from union_default_cases()
     mode = {"type": ["string", "null"], "enum": ["on", "off"]}
     bounds = {"type": "integer", "exclusiveMinimum": -2, "exclusiveMaximum": 2}
     oracle = obj({"mode": mode, "n": bounds}, "n")
@@ -2394,3 +2395,141 @@ def deprecated_cases():
         yield Case(f"openapi{version[0]}{version[2]}-deprecated",
                    openapi(version, {"Box": target, "Root": obj(properties)}), oracle, samples, probe="DEPRECATED",
                    preserve=True, writes=writes)
+
+
+def union_default_cases():
+    # The JSON kind of a default picks the alternative that holds it.
+    null, boolean, string, integer = {"type": "null"}, {"type": "boolean"}, {"type": "string"}, {"type": "integer"}
+    digit = {"type": "integer", "minimum": 0, "maximum": 9}
+    nonempty = {"type": "string", "minLength": 1}
+    integers = {"type": "array", "items": integer}
+    maybe = {"type": ["array", "null"], "items": integer}
+    schema = obj({
+        "a": {"anyOf": [nonempty, digit], "default": 3},
+        "s": {"anyOf": [nonempty, digit], "default": "x"},
+        "c": {"oneOf": [boolean, integers], "default": []},
+        "n": {"anyOf": [boolean, maybe], "default": []},
+        "z": {"anyOf": [boolean, maybe], "default": None},
+        "r": {"anyOf": [string, {"type": "number"}], "default": 2.5},
+        "nest": {"anyOf": [boolean, {"anyOf": [string, integer]}], "default": 7},
+        "own": {"anyOf": [{**string, "default": "q"}, {**integer, "default": 5}], "default": 5},
+        # A default that breaks its alternative stays a sentinel of the read model.
+        "t": {"anyOf": [{"type": "boolean", "enum": [False]}, string], "default": True},
+        "e": {"anyOf": [boolean, {**integers, "minItems": 1}], "default": []},
+        # The null alternative makes the enum reachable, so the default 0 is a sentinel and no error.
+        "nu": {"anyOf": [boolean, {"anyOf": [null, {"type": "integer", "minimum": 1, "enum": [0]}]}], "default": 0},
+        "big": {"anyOf": [string, integer], "default": 2**63},
+        # The kind number picks the integer alternative, which rejects 2.5. A double cannot hold 2**53 + 1.
+        "ri": {"anyOf": [string, integer], "default": 2.5},
+        "rn": {"anyOf": [string, {"type": "number"}], "default": 2**53 + 1},
+        "xs": {"type": "array", "items": {"anyOf": [nonempty, digit], "default": 10}}})
+    values = {"a": "y", "n": None, "z": [1], "nest": "s"}
+    written = {"a": 3, "z": None, "n": [], "t": False, "big": "b"}
+    yield schema_case("union-default", schema,
+                      [({}, True), (values, True), ({"a": ""}, False), ({"a": 10}, False), ({"t": True}, False),
+                       ({"t": False}, True), ({"e": []}, False), ({"e": [1]}, True), ({"nu": 0}, False),
+                       ({"nu": None}, True), ({"c": ["x"]}, False), ({"r": "x"}, True), ({"ri": 2}, True),
+                       ({"ri": 2.5}, False), ({"xs": [1, "a"]}, True), ({"xs": [10]}, False)],
+                      probe="ALT_DEFAULT", preserve=True,
+                      writes=[("{}", {}), (json.dumps(written), written)],
+                      fields=[({}, [3, "x", [], [], None, 2.5, 7, 5, True, [], 0, None]),
+                              (values, ["y", "x", [], None, [1], 2.5, "s", 5, True, [], 0, None])])
+
+    # A required field, an element, and a field that keeps its presence hold no default.
+    either = {"anyOf": [string, integer], "default": 1}
+    schema = obj({"a": {"anyOf": [nonempty, digit], "default": 3},
+                  "x": {"type": "array", "items": {**either, "default": "d"}},
+                  "box": {**obj({"u": either}), "minProperties": 1}}, "a")
+    yield schema_case("union-default-presence", schema,
+                      [({}, False), ({"a": 3}, True), ({"a": 3, "x": ["d", 1]}, True), ({"a": 3, "box": {}}, False),
+                       ({"a": 3, "box": {"u": 1}}, True)],
+                      probe="ALT_DEFAULT_PRESENCE", preserve=True,
+                      presence_defaults=("/properties/box/properties/u/default",),
+                      writes=[('{"a":3}', {"a": 3}), ('{"a":"y","box":{"u":1}}', {"a": "y", "box": {"u": 1}})])
+
+    # Draft-07 follows each reference to the definition, which also holds a default of its own.
+    definitions = {"Small": digit, "Either": {"anyOf": [string, integer], "default": "e", "title": "Either",
+                                              "description": "E", "examples": ["x", 1], "$comment": "c"},
+                   "Word": {"anyOf": [string, integer], "default": "e", "title": "Word", "description": "W",
+                            "examples": ["w"], "$comment": "w"}}
+    # Each path of a reference to a union takes its own definition, so that no path hides the losses of another.
+    for name in ("Pair", "Item", "Alt"):
+        definitions[name] = {"anyOf": [string, integer], "title": name, "description": name, "examples": ["y"],
+                             "$comment": name}
+    definitions["MaybeStr"] = {"anyOf": [string, null], "title": "MaybeStr", "description": "M", "examples": ["m"],
+                               "$comment": "m"}
+    either, pair = {"$ref": "#/definitions/Either"}, {"$ref": "#/definitions/Pair"}
+    schema = {"$schema": DRAFT7, "definitions": definitions, **obj({
+        "a": {"anyOf": [boolean, {"$ref": "#/definitions/Small"}], "default": 4},
+        "b": {"anyOf": [null, either], "default": None, "title": "B", "$comment": "b"},
+        "c": {"oneOf": [boolean, {"type": "array", "items": string}], "default": []},
+        "d": {"type": "array", "items": {"anyOf": [string, integer], "default": 1}},
+        "u": {"anyOf": [boolean, {"anyOf": [null, either]}], "default": 2},
+        "e": {"$ref": "#/definitions/Word"},
+        "s": {"anyOf": [{"type": "string", "enum": ["x"]}, {"$ref": "#/definitions/Small"}], "default": 12},
+        "l": {"type": "array", "items": {"anyOf": [null, pair], "$comment": "l"}},
+        "le": {"type": "array", "items": {"$ref": "#/definitions/Item"}},
+        "alt": {"anyOf": [boolean, {"$ref": "#/definitions/Alt"}]},
+        "ms": {"$ref": "#/definitions/MaybeStr"},
+        "di": {"type": "array", "items": {"anyOf": [string, {"$ref": "#/definitions/Small"}], "default": 12}}})}
+    values = {"a": True, "b": "v", "u": None, "e": 1, "s": "x"}
+    yield Case("draft7-union-default", schema, schema,
+               [({}, True), (values, True), ({"a": 10}, False), ({"b": 1.5}, False), ({"d": [None]}, False),
+                ({"s": 12}, False), ({"u": []}, False), ({"l": [None, "x", 2]}, True), ({"l": [1.5]}, False),
+                ({"di": ["x", 9]}, True), ({"di": [12]}, False), ({"le": ["x", 1]}, True), ({"le": [None]}, False),
+                ({"alt": 1}, True), ({"alt": None}, False), ({"ms": None}, True), ({"ms": 1}, False)],
+               probe="DRAFT7_ALT_DEFAULT", preserve=True,
+               writes=[("{}", {}), (json.dumps(values), values)],
+               fields=[({}, [4, None, [], 2, "e", 12]), (values, [True, "v", [], None, 1, "x"])])
+
+    # --no-pattern drops the pattern, so the field keeps a default that breaks it.
+    pattern = {"type": "string", "pattern": "^a"}
+    yield schema_case("union-default-no-pattern", obj({"p": {"anyOf": [pattern, integer], "default": "b"}}),
+                      [({}, True), ({"p": "a"}, True), ({"p": 1}, True),
+                       ({"p": "b"}, False, ("/properties/p/anyOf/0/pattern", "accepts-invalid", "read"))],
+                      probe="ALT_DEFAULT_NO_PATTERN", preserve=True, no_pattern=True,
+                      writes=[('{"p":1}', {"p": 1}),
+                              ('{"p":"b"}', {"p": "b"}, ("/properties/p/anyOf/0/pattern", "output-unchecked", "write"))],
+                      fields=[({}, ["b"]), ({"p": 1}, [1])])
+
+    # A named union, a named union with null, and a named scalar or map hold the default in their struct.
+    def ref(name):
+        return {"$ref": "#/components/schemas/" + name}
+    components = {"Code": {"anyOf": [string, {"type": "integer", "minimum": 0}], "title": "Code", "default": 1},
+                  "Opt": {"oneOf": [string, null], "default": "d"},
+                  "Flag": boolean, "Tags": dictionary(string), "Level": {"type": "string", "enum": ["lo", "hi"]}}
+    named = {**components, "Opt": {**components["Opt"], "discriminator": {"propertyName": "kind"}}}
+    def root(alias):
+        return obj({"k": {"anyOf": [boolean, alias("Code")], "default": 5},
+                    "o": {"anyOf": [integer, alias("Opt")], "default": None},
+                    "w": {"anyOf": [integer, alias("Opt")], "default": "w"},
+                    "f": {"anyOf": [alias("Flag"), string], "default": False},
+                    "g": {"anyOf": [alias("Tags"), boolean], "default": {}},
+                    "q": {"anyOf": [boolean, {"anyOf": [null, alias("Code")]}], "default": "s"},
+                    "l": {"anyOf": [alias("Level"), integer], "default": "mid"}})
+    values = {"k": True, "o": 1, "w": None, "q": None, "l": "lo"}
+    yield Case("openapi31-union-default", openapi("3.1.1", {**named, "Root": root(ref)}),
+               root(lambda name: components[name]),
+               [({}, True), (values, True), ({"k": -1}, False), ({"o": 1.5}, False), ({"g": {"a": 1}}, False),
+                ({"l": "mid"}, False), ({"f": "x"}, True)],
+               probe="OPENAPI31_ALT_DEFAULT", preserve=True,
+               writes=[("{}", {}), (json.dumps(values), values)],
+               warnings=tuple(("/components/schemas/Opt/discriminator", "metadata-loss", op)
+                              for op in ("schema-read", "schema-write")),
+               fields=[({}, [5, None, "w", False, {}, "s", "mid"]), (values, [True, 1, None, False, {}, None, "lo"])])
+
+    # In OpenAPI 3.0, nullable adds null to the kinds of an alternative.
+    source = obj({"v": {"anyOf": [{**string, "nullable": True, "maxLength": 2}, {"type": "integer", "minimum": 0}],
+                        "default": None},
+                  "w": {"anyOf": [{**string, "nullable": True}, {"type": "integer", "minimum": 0}], "default": 7},
+                  "y": {"anyOf": [{**string, "nullable": True}, integer], "default": "abc"}})
+    oracle = obj({"v": {"anyOf": [{"type": ["string", "null"], "maxLength": 2}, {"type": "integer", "minimum": 0}],
+                        "default": None},
+                  "w": {"anyOf": [{"type": ["string", "null"]}, {"type": "integer", "minimum": 0}], "default": 7},
+                  "y": {"anyOf": [{"type": ["string", "null"]}, integer], "default": "abc"}})
+    values = {"v": "ab", "w": None, "y": 1}
+    yield Case("openapi30-union-default", openapi("3.0.3", {"Root": source}), oracle,
+               [({}, True), (values, True), ({"v": "abc"}, False), ({"w": -1}, False)],
+               probe="OPENAPI30_ALT_DEFAULT", preserve=True,
+               writes=[("{}", {}), (json.dumps(values), values)],
+               fields=[({}, [None, 7, "abc"]), (values, ["ab", None, 1])])
