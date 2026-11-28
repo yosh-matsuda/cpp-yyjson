@@ -1124,6 +1124,197 @@ TEST(DirectReader, AlternativesLeftToDocuments)
     EXPECT_EQ(yyjson::read<code>(R"({"x":-3})").index(), 1);
 }
 
+// a set that a caster of its own makes from null too
+struct NullSetLess : std::less<int>
+{
+};
+using null_set_pointer = std::shared_ptr<std::set<int, NullSetLess>>;
+template <>
+struct yyjson::caster<null_set_pointer>
+{
+    static null_set_pointer from_json(const std::optional<std::vector<int>>& v)
+    {
+        using set = std::set<int, NullSetLess>;
+        return std::make_shared<set>(v ? set(v->begin(), v->end()) : set{1, 2});
+    }
+    static std::vector<int> to_json(const null_set_pointer& v)
+    {
+        return v ? std::vector<int>(v->begin(), v->end()) : std::vector<int>();
+    }
+};
+struct RecordedNullVariant
+{
+    std::variant<null_set_pointer, int> s;
+};
+template <>
+inline constexpr auto yyjson::annotations<RecordedNullVariant> =
+    yyjson::annotate(yyjson::field("s", yyjson::min_items(2)));
+struct RecordedNullCondition
+{
+    null_set_pointer s;
+    std::optional<int> k;
+};
+template <>
+inline constexpr auto yyjson::annotations<RecordedNullCondition> = yyjson::annotate(yyjson::if_then_else(
+    yyjson::if_(yyjson::property("s", yyjson::min_items(2))), yyjson::then(yyjson::required("k"))));
+struct RecordedAdjacent
+{
+    std::variant<std::set<int>, int> s;
+    std::optional<int> k;
+};
+template <>
+inline constexpr auto yyjson::annotations<RecordedAdjacent> =
+    yyjson::annotate(yyjson::field("s", yyjson::adjacent_tag("t", {"set", "int"})),
+                     yyjson::if_then_else(yyjson::if_(yyjson::property("s", yyjson::min_items(2))),
+                                          yyjson::then(yyjson::required("k"))));
+struct RecordedIndirect
+{
+    yyjson::indirect<std::optional<std::set<int>>> s{std::in_place, std::set<int>{1, 2}};
+};
+template <>
+inline constexpr auto yyjson::annotations<RecordedIndirect> =
+    yyjson::annotate(yyjson::field("s", yyjson::min_items(2)));
+struct RecordedPointer
+{
+    std::shared_ptr<std::set<int>> s;
+};
+template <>
+inline constexpr auto yyjson::annotations<RecordedPointer> = yyjson::annotate(yyjson::field("s", yyjson::min_items(2)));
+struct RecordedDuplicate
+{
+    std::optional<std::set<int>> s;
+    std::optional<int> k;
+};
+template <>
+inline constexpr auto yyjson::annotations<RecordedDuplicate> = yyjson::annotate(yyjson::if_then_else(
+    yyjson::if_(yyjson::property("s", yyjson::min_items(2))), yyjson::then(yyjson::required("k"))));
+struct RecordedDuplicateVariant
+{
+    std::optional<std::variant<std::set<int>, int>> s;
+    std::optional<int> k;
+};
+template <>
+inline constexpr auto yyjson::annotations<RecordedDuplicateVariant> = yyjson::annotate(yyjson::if_then_else(
+    yyjson::if_(yyjson::property("s", yyjson::min_items(2))), yyjson::then(yyjson::required("k"))));
+struct NullOptionalLess : std::less<int>
+{
+};
+using null_optional = std::optional<std::variant<std::set<int, NullOptionalLess>, int>>;
+template <>
+struct yyjson::caster<null_optional>
+{
+    static null_optional from_json(const std::optional<std::vector<int>>& v)
+    {
+        using set = std::set<int, NullOptionalLess>;
+        return null_optional(std::in_place, v ? set(v->begin(), v->end()) : set{1, 2});
+    }
+    static std::vector<int> to_json(const null_optional&) { return {}; }
+};
+struct RecordedUserOptional
+{
+    null_optional s;
+    std::optional<int> k;
+};
+template <>
+inline constexpr auto yyjson::annotations<RecordedUserOptional> = yyjson::annotate(yyjson::if_then_else(
+    yyjson::if_(yyjson::property("s", yyjson::min_items(2))), yyjson::then(yyjson::required("k"))));
+using null_set_variant = yyjson::indirect<std::variant<null_set_pointer, int>>;
+struct RecordedElements
+{
+    std::vector<null_set_variant> s;
+};
+template <>
+inline constexpr auto yyjson::annotations<RecordedElements> =
+    yyjson::annotate(yyjson::field("s", yyjson::items(yyjson::min_items(2))));
+struct RecordedValues
+{
+    std::map<std::string, null_set_variant> s;
+};
+template <>
+inline constexpr auto yyjson::annotations<RecordedValues> =
+    yyjson::annotate(yyjson::field("s", yyjson::additional_properties(yyjson::min_items(2))));
+struct RecordedOptionalElements
+{
+    std::vector<std::optional<null_set_pointer>> s;
+};
+template <>
+inline constexpr auto yyjson::annotations<RecordedOptionalElements> =
+    yyjson::annotate(yyjson::field("s", yyjson::items(yyjson::min_items(2))));
+struct RecordedPosition
+{
+    std::variant<null_set_pointer, int> s;
+};
+template <>
+inline constexpr auto yyjson::annotations<RecordedPosition> =
+    yyjson::annotate(yyjson::as_array, yyjson::field("s", yyjson::min_items(2)));
+struct RecordedIndirectPosition
+{
+    yyjson::indirect<std::optional<std::set<int>>> s{std::in_place, std::set<int>{1, 2}};
+};
+template <>
+inline constexpr auto yyjson::annotations<RecordedIndirectPosition> =
+    yyjson::annotate(yyjson::as_array, yyjson::field("s", yyjson::min_items(2)));
+struct RecordedEmptyVariant
+{
+    std::variant<std::monostate, std::set<int>> s;
+    std::variant<std::shared_ptr<std::set<int>>, int> p;
+};
+template <>
+inline constexpr auto yyjson::annotations<RecordedEmptyVariant> =
+    yyjson::annotate(yyjson::field("s", yyjson::min_items(2)), yyjson::field("p", yyjson::min_items(2)));
+struct RecordedEmptyPosition
+{
+    std::variant<std::monostate, std::set<int>> s;
+};
+template <>
+inline constexpr auto yyjson::annotations<RecordedEmptyPosition> =
+    yyjson::annotate(yyjson::as_array, yyjson::field("s", yyjson::min_items(2)));
+
+TEST(DirectReader, RecordsLeftToDocuments)
+{
+    // a value made from null has no record of an array, and a value with an adjacent tag has none either
+    expect_deferred_alternative<RecordedNullVariant>(R"({"s":null})", 0);
+    expect_deferred_alternative<RecordedNullCondition>(R"({"s":null})", 1);
+    // `yyjson::one_of_variant` reads it with the policies of counting, which a later test checks
+    EXPECT_EQ(expect_direct_read<RecordedIndirect>(R"({"s":null})"), !reads_directly);
+    EXPECT_EQ((expect_direct_read<std::variant<RecordedIndirect, DeferredOpen>>(R"({"s":null})")), !reads_directly);
+    EXPECT_EQ((yyjson::read<std::variant<RecordedIndirect, DeferredOpen>>(R"({"s":null})").index()), 0);
+    expect_deferred_alternative<RecordedAdjacent>(R"({"t":"set","s":[1,2]})", 1);
+    expect_deferred_alternative<RecordedAdjacent>(R"({"s":[1,2],"t":"set"})", 1);
+    expect_deferred_alternative<RecordedAdjacent>(R"({"t":"set","s":[1,2],"k":1})", 0);
+    expect_deferred_alternative<RecordedAdjacent>(R"({"s":[1],"t":"set"})", 0);
+    EXPECT_EQ(*std::get<0>(yyjson::read<RecordedNullVariant>(R"({"s":null})").s),
+              (std::set<int, NullSetLess>{1, 2}));
+    EXPECT_EQ(**yyjson::read<RecordedIndirect>(R"({"s":null})").s, (std::set<int>{1, 2}));
+    expect_deferred_alternative<RecordedUserOptional>(R"({"s":null})", 1);
+    expect_deferred_alternative<RecordedElements>(R"({"s":[null]})", 0);
+    expect_deferred_alternative<RecordedValues>(R"({"s":{"a":null}})", 0);
+    expect_deferred_alternative<RecordedPosition>("[null]", 0);
+    expect_deferred_alternative<RecordedIndirectPosition>("[null]", 0);
+    EXPECT_EQ((yyjson::read<std::variant<RecordedOptionalElements, DeferredOpen>>(R"({"s":[null]})").index()), 0);
+
+    // the document checks the conditions against the first member of a key
+    expect_deferred_alternative<RecordedDuplicate>(R"({"s":[1],"s":[1,2]})", 0);
+    expect_deferred_alternative<RecordedDuplicate>(R"({"s":[1,2],"s":[1]})", 1);
+    expect_deferred_alternative<RecordedDuplicate>(R"({"s":[1,2],"s":null})", 1);
+    expect_deferred_alternative<RecordedDuplicateVariant>(R"({"s":[1],"s":[1,2]})", 0);
+    expect_deferred_alternative<RecordedDuplicateVariant>(R"({"s":[1,2],"s":null})", 1);
+
+    // the reader still reads a null that leaves the field without a value, and the values that are not null
+    EXPECT_TRUE(expect_direct_read<RecordedPointer>(R"({"s":null})"));
+    EXPECT_TRUE(expect_direct_read<RecordedPointer>(R"({"s":[1,2]})"));
+    EXPECT_TRUE((expect_direct_read<std::variant<RecordedPointer, DeferredOpen>>(R"({"s":[1]})")));
+    EXPECT_TRUE(expect_direct_read<RecordedNullVariant>(R"({"s":[1,2]})"));
+    EXPECT_TRUE(expect_direct_read<RecordedIndirect>(R"({"s":[3,4]})"));
+    EXPECT_TRUE(expect_direct_read<RecordedDuplicate>(R"({"s":null,"k":1})"));
+    EXPECT_TRUE((expect_direct_read<std::variant<RecordedDuplicate, DeferredOpen>>(R"({"s":[1,2]})")));
+    EXPECT_TRUE(expect_direct_read<RecordedDuplicate>(R"({"s":[1,2],"k":1})"));
+    EXPECT_TRUE(expect_direct_read<RecordedElements>(R"({"s":[[1,2],3]})"));
+    EXPECT_TRUE(expect_direct_read<RecordedPosition>("[[1,2]]"));
+    EXPECT_TRUE(expect_direct_read<RecordedEmptyVariant>(R"({"s":null,"p":null})"));
+    EXPECT_TRUE(expect_direct_read<RecordedEmptyPosition>("[null]"));
+}
+
 #endif
 
 // NOLINTEND

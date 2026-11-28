@@ -13775,6 +13775,7 @@ namespace yyjson
         struct condition_inputs<T, true>
         {
             typename field_inputs<T>::type inputs;
+            std::bitset<struct_field_count<T>> recorded;  // the fields whose value has a record in `inputs`
         };
         template <typename T>
         struct condition_keys<T, true> : condition_inputs<T>
@@ -22747,6 +22748,26 @@ namespace yyjson
             }
             else
                 return struct_json_violation<Schema, Tagged>(s, *input, tag, id);
+        }
+
+        // Whether `f` holds a value that `alternative_violation` checks: not empty, null, `std::monostate` or
+        // `std::nullptr_t`, in each variant that it holds.
+        template <typename F>
+        bool holds_checked_value(const F& f) noexcept
+        {
+            using V = constrained_value_t<F>;
+            const V* value = held_value(f);
+            if constexpr (std::same_as<V, std::monostate> || std::same_as<V, std::nullptr_t>)
+                return false;
+            else if (value == nullptr)
+                return false;
+            else if constexpr (variant_value<V>)
+            {
+                if (value->valueless_by_exception()) return false;
+                return std::visit([](const auto& b) { return holds_checked_value(b); }, as_std_variant(*value));
+            }
+            else
+                return true;
         }
 
         // The keyword of `Schema` that the alternative `a` of a variant, read from `whole` unless it is `no_input`,
@@ -38574,7 +38595,11 @@ namespace yyjson
                                                            Read&& read)
             {
                 if constexpr (yyjson::detail::adjacent_field<T, I>)
+                {
+                    // the tagged read keeps no record of the value
+                    if constexpr (!Merge && yyjson::detail::recorded_field<T, I>) unsupported();
                     read_adjacent_field<T, I, Merge>(t, adjacent);
+                }
                 else
                 {
                     if constexpr (yyjson::detail::holds_adjacent_tag<T, I>)
@@ -38603,6 +38628,13 @@ namespace yyjson
                             else
                                 return local;
                         }();
+                        if constexpr (yyjson::detail::struct_conditions_count_input<T>)
+                        {
+                            // the document checks the conditions against the first member of the key
+                            if (keys.recorded[I]) [[unlikely]]
+                                unsupported();
+                            keys.recorded.set(I);
+                        }
                         rec = std::remove_cvref_t<decltype(rec)>();
                         const bool null = *cur_ == 'n';
                         read_caster_field<T, I>(struct_field<I>(t),
@@ -38612,12 +38644,16 @@ namespace yyjson
                                                     else
                                                         read_recorded_into(field, rec);
                                                 });
+                        // the conditions take such a null as a missing key, as `condition_keys::note` does
+                        if (null && (yyjson::detail::null_missing_field<field_type> ||
+                                     (!yyjson::detail::struct_conditions_count_input<T> &&
+                                      yyjson::detail::null_reads_as_missing<field_type>)))
+                            return;
+                        // a value made from null has no record, and the document checks it against null
+                        if (null && yyjson::detail::holds_checked_value(struct_field<I>(t))) [[unlikely]]
+                            unsupported();
                         if constexpr (yyjson::detail::constrained_field<T, I>)
                         {
-                            if (null &&
-                                (yyjson::detail::null_takes_default<T, yyjson::detail::struct_declared_index<T, I>> ||
-                                 yyjson::detail::null_reads_as_missing<field_type>))
-                                return;
                             if (yyjson::detail::field_read_violation<T, I>(struct_field<I>(t), &rec) !=
                                 yyjson::detail::constraint_kind::none) [[unlikely]]
                                 fail();
@@ -39839,7 +39875,14 @@ namespace yyjson
                         unsupported();  // the document reads it through the caster of the user
                     else
                     {
-                        if (*cur_ == 'n') return read_value<F>();
+                        if (*cur_ == 'n')
+                        {
+                            auto v = read_value<F>();
+                            // a value made from null has no record, and the document checks it against null
+                            if (d::holds_checked_value(v)) [[unlikely]]
+                                unsupported();
+                            return v;
+                        }
                         if constexpr (d::owning_pointer<F>)
                             return d::is_owning_pointer<F>::make(
                                 read_recorded<typename d::is_owning_pointer<F>::value_type>(rec));
@@ -39978,6 +40021,7 @@ namespace yyjson
                         fail();
                 }
                 ++size;
+                [[maybe_unused]] const bool null = *cur_ == 'n';
                 read_caster_field<T, K, !(Recording && !std::is_empty_v<d::record_t<F>>)>(
                     field, [&](F& f) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
                         if constexpr (Recording && !std::is_empty_v<d::record_t<F>>)
@@ -39990,6 +40034,12 @@ namespace yyjson
                         else
                             read_field(f, d::array_field_replaceable<K>(result));
                     });
+                if constexpr (Recording && !std::is_empty_v<d::record_t<F>>)
+                {
+                    // a value made from null has no record, and the document checks it against null
+                    if (null && d::holds_checked_value(field)) [[unlikely]]
+                        unsupported();
+                }
                 if constexpr (d::constrained_field<T, K> && Recording)
                 {
                     if (d::field_read_violation<T, K>(field, &std::get<K>(rec->positions)) != d::constraint_kind::none)
