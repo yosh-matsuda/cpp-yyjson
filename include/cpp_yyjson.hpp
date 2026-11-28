@@ -20298,6 +20298,9 @@ namespace yyjson
         concept borrows_strings = std::is_class_v<S> && (!std::same_as<S, std::string_view>) &&
                                   (!std::same_as<S, json_view>) &&
                                   (type_reaches<std::string_view, S> || type_reaches<const char*, S>);
+        // A type that holds a view of a JSON value, which sees the members of the object that it views.
+        template <typename S>
+        concept holds_json_view = std::same_as<std::remove_cv_t<S>, json_view> || type_reaches<json_view, S>;
 
         // T is read by this library rather than by a `from_json` of the user, in any form.
         template <typename T>
@@ -35423,6 +35426,9 @@ namespace yyjson
             // strings that they unescaped, the documents of the members that their lookups read past, and the copies
             // of the text that those documents are in.
             int view_depth_ = 0;
+            // Whether the casters that take a `json_view` are left to a document, as in a `yyjson::one_of_variant`
+            // that the cast reads again under other policies.
+            bool views_left_ = false;
             std::forward_list<std::string> view_strings_;
             std::vector<std::unique_ptr<yyjson_doc, free_doc>> view_docs_;
             std::vector<std::unique_ptr<char[]>> view_copies_;
@@ -37394,6 +37400,7 @@ namespace yyjson
                             view_owner_ = owner;
                         }
                     };
+                    if (views_left_) unsupported();
                     [[maybe_unused]] caster_check* check = nullptr;
                     if constexpr (caster_checked<T>) check = take_caster_check();
                     ++view_depth_;
@@ -38082,21 +38089,37 @@ namespace yyjson
 
             // Throws the `yyjson::bad_cast` of a document of the value at `start`, which gives the reason of each
             // alternative of the variant T that did not read it, unless the read of T under `rereads` is nested.
+            // Leaves the read to a document if that document reads the value under the policies and the tags here.
             template <typename T, typename Guard>
             [[noreturn]] CPPYYJSON_COLD void fail_variant(const char* start, const Guard& rereads)
             {
                 cur_ = start;
                 [[maybe_unused]] const auto scope = rereads.select();
+                const auto policies = yyjson::detail::exact_policy_scope(policies_);
                 try
                 {
-                    (void)const_value_ref(view_document(start)).template cast<std::remove_cv_t<T>>();
+                    (void)cast_tagged<std::remove_cv_t<T>>(view_document(start), start, tags_);
                 }
                 catch (yyjson::bad_cast& e)
                 {
                     yyjson::detail::bad_cast_access::set_text_value(e, start);
                     throw;
                 }
-                fail_kind<T>(mismatch::value, start);
+                unsupported();
+            }
+            // Casts `root`, the copy of the value at `open`, to T with the keys of the tags in `tags` of that value.
+            // A view in T would outlive those keys, so a tagged T that holds views is left to a document.
+            template <typename T>
+            static T cast_tagged(yyjson_val* root, const char* open, const tag_context* tags)
+            {
+                for (; tags != nullptr; tags = tags->outer)
+                {
+                    if (tags->object != open) continue;
+                    if constexpr (yyjson::detail::holds_json_view<T>) unsupported();
+                    const auto key = yyjson::detail::internal_tag_key(root, tags->key);
+                    return cast_tagged<T>(root, open, tags->outer);
+                }
+                return const_value_ref(root).template cast<T>();
             }
 
             // The value at `p` in a document that is kept until the outermost caster that takes a view returns,
@@ -38122,14 +38145,18 @@ namespace yyjson
             template <typename U>
             U view_cast(const char* p)
             {
+                // a view of the text would see the keys of the tags, which a view of the cast does not see
+                if constexpr (yyjson::detail::holds_json_view<U>)
+                    for (auto* tags = tags_; tags != nullptr; tags = tags->outer)
+                        if (tags->object == p) unsupported();
                 // the strings that U borrows are those of a document, as they are for a view of a document
                 if constexpr (std::same_as<U, std::string_view>)
                 {
                     if (*p == '"') return view_string(p);
-                    return const_value_ref(view_document(p)).template cast<U>();
+                    return cast_tagged<U>(view_document(p), p, tags_);
                 }
                 else if constexpr (std::same_as<U, const char*> || yyjson::detail::borrows_strings<U>)
-                    return const_value_ref(view_document(p)).template cast<U>();
+                    return cast_tagged<U>(view_document(p), p, tags_);
                 else
                 {
                     const auto guard = cursor_guard{*this, cur_};
@@ -38156,12 +38183,12 @@ namespace yyjson
                 }
             }
             // Casts the value at `p` from a document after the direct read of U failed, for the caster to get the
-            // `yyjson::bad_cast` or the result that the cast of a view of a document gives.  Text that is not valid
-            // JSON fails again in the document.
+            // `yyjson::bad_cast` or the result that the cast of a view of a document gives, with the keys of the
+            // tags of that value.  Text that is not valid JSON fails again in the document.
             template <typename U>
             CPPYYJSON_NOINLINE CPPYYJSON_COLD U view_cast_document(const char* p)
             {
-                return const_value_ref(view_document(p)).template cast<U>();
+                return cast_tagged<U>(view_document(p), p, tags_);
             }
 
             // The first member or element of the container at `p`, or null if it is empty.
@@ -39001,7 +39028,20 @@ namespace yyjson
                         if ((alternative_kinds<T>[i] & kind) == 0) failing.set(i);
                     }
                     const auto rereads = yyjson::detail::variant_reread_guard<V, const_value_ref>(kind);
-                    const auto scope = exact_policy_guard(*this, static_cast<std::uint8_t>(policies_ | counting));
+                    const auto exact = static_cast<std::uint8_t>(policies_ | counting);
+                    const auto scope = exact_policy_guard(*this, exact);
+                    // for the documents that the casters of views cast, as the cast sets them when `proven`
+                    const auto document_scope =
+                        yyjson::detail::exact_policy_scope(proven ? exact : yyjson::detail::read_policies);
+                    // otherwise the cast reads the choice again under the policies of the call, and a caster of a
+                    // view casts under either
+                    struct views_guard
+                    {
+                        bool& left;
+                        bool saved;
+                        ~views_guard() { left = saved; }
+                    };
+                    const auto views = views_guard{views_left_, std::exchange(views_left_, views_left_ || !proven)};
                     auto pairs = &cast::overlap;
                     if constexpr (cast::tag_sensitive)
                     {
