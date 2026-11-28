@@ -20837,10 +20837,10 @@ namespace yyjson
 
     namespace detail
     {
-        // A `json_view` views a value of an immutable document, so a caster that takes one is given a view of a
-        // copy of a value of a mutable document.
+        // A `json_view` views a value of an immutable document, so a caster that takes one, or a source that
+        // holds one, is given a view of a copy of a value of a mutable document, which lives until it returns.
         template <typename S, typename Json>
-        concept views_copy = std::same_as<S, json_view> && !castable<Json, json_view>;
+        concept views_copy = holds_json_view<S> && !castable<Json, json_view>;
 
         template <typename T>
         template <typename Json>
@@ -20848,8 +20848,13 @@ namespace yyjson
         {
             [[maybe_unused]] const auto guard = recursion_guard<T>();
             check_caster_members<T>(json);
-            if constexpr (views_copy<from_json_in_place_source<T>, Json>)
+            if constexpr (std::same_as<from_json_in_place_source<T>, json_view> &&
+                          views_copy<from_json_in_place_source<T>, Json>)
                 json_view_of_copy<Json>::apply(json, [&](auto view) { assign(t, view); });
+            else if constexpr (views_copy<from_json_in_place_source<T>, Json>)
+                json_value_of_copy<Json>::apply(json, [&](const auto& copy) {
+                    assign(t, cast_nested<from_json_in_place_source<T>>(copy));
+                });
             else
                 assign(t, cast_nested<from_json_in_place_source<T>>(json));
         }
@@ -20873,9 +20878,13 @@ namespace yyjson
                     return json_value_of_copy<Json>::apply(
                         json, [](const auto& copy) { return caster<T>::from_json(copy); });
             }
-            else if constexpr (views_copy<from_json_source<T>, Json>)
+            else if constexpr (std::same_as<from_json_source<T>, json_view> && views_copy<from_json_source<T>, Json>)
                 return json_view_of_copy<Json>::apply(
                     json, [](auto view) { return from_json_translator<T>::convert(view); });
+            else if constexpr (views_copy<from_json_source<T>, Json>)
+                return json_value_of_copy<Json>::apply(json, [](const auto& copy) {
+                    return from_json_translator<T>::convert(cast_nested<from_json_source<T>>(copy));
+                });
             else
                 return from_json_translator<T>::convert(cast_nested<from_json_source<T>>(json));
         }
@@ -35430,7 +35439,14 @@ namespace yyjson
             // that the cast reads again under other policies.
             bool views_left_ = false;
             std::forward_list<std::string> view_strings_;
-            std::vector<std::unique_ptr<yyjson_doc, free_doc>> view_docs_;
+            // A document that the views keep, and the value at the start of the text that its root was read from.
+            struct view_doc
+            {
+                std::unique_ptr<yyjson_doc, free_doc> doc;
+                const char* begin;
+                const char* end;
+            };
+            std::vector<view_doc> view_docs_;
             std::vector<std::unique_ptr<char[]>> view_copies_;
             // The ends of values that the views read, which are not skipped again.  A value ends where it ends for
             // every view, so that they are kept as long as the reader.
@@ -37237,11 +37253,7 @@ namespace yyjson
                 const char* const p = cur_;
                 // a value in the root ends before its closing bracket, and only the root itself reaches `end_`
                 const char* const end = p == first_ ? end_ : last_;
-                if (alc_ == nullptr)
-                {
-                    alc_.reset(yyjson_alc_dyn_new());
-                    if (alc_ == nullptr) throw std::bad_alloc();
-                }
+                local_allocator();
                 if (local_ == nullptr || p < local_from_ || p < local_kept_)
                 {
                     if (local_kept_ != nullptr)
@@ -37299,23 +37311,81 @@ namespace yyjson
                     chunk = len * 4;
                 }
             }
+            yyjson_alc* local_allocator()
+            {
+                if (alc_ == nullptr)
+                {
+                    alc_.reset(yyjson_alc_dyn_new());
+                    if (alc_ == nullptr) throw std::bad_alloc();
+                }
+                return alc_.get();
+            }
+            // Reads the value at `cur_` into a document that holds its own copy of the text and moves past it, for
+            // a document that lives while other values are read, which may write into or free the shared copy.
+            yyjson_doc* read_own_document()
+            {
+                const char* const p = cur_;
+                skip_value();
+                auto err = yyjson_read_err();
+                auto* const doc = yyjson_read_opts(const_cast<char*>(p), static_cast<std::size_t>(cur_ - p),
+                                                   detail::to_underlying(flg_) & ~YYJSON_READ_INSITU,
+                                                   local_allocator(), &err);
+                if (doc == nullptr)
+                {
+                    if (err.code == YYJSON_READ_ERROR_MEMORY_ALLOCATION) throw std::bad_alloc();
+                    fail();
+                }
+                return doc;
+            }
+
+            // Whether T, which is read from a document, holds a view of that document.
+            template <typename T>
+            static constexpr bool keeps_views = [] {
+                if constexpr (std::is_void_v<T>)
+                    return false;
+                else
+                    return yyjson::detail::holds_json_view<T>;
+            }();
+
+            // Whether the caster of T, which reads the source S from a document, can keep a view of that document.
+            template <typename S, typename T>
+            static constexpr bool source_keeps_views = keeps_views<T> || yyjson::detail::holds_json_view<S>;
 
             // Calls `f` with the value at `cur_` read into a document of its own, for the casters that take one.
-            // The documents come from an allocator that keeps the memory of the previous one.  T is the type that
-            // the caster reads, whose keywords are checked on the document.
-            template <typename T = void, typename F>
+            // T is the type that the caster reads, whose keywords are checked on the document.  Keeps tells whether
+            // the result of `f` can hold a view of the document, which then lives until the outermost view scope ends.
+            template <typename T = void, bool Keeps = keeps_views<T>, typename F>
             decltype(auto) with_document(F&& f)
             {
                 [[maybe_unused]] caster_check* check = nullptr;
                 if constexpr (caster_checked<T>) check = take_caster_check();
-                const auto doc = std::unique_ptr<yyjson_doc, free_doc>(read_local_document());
-                const auto root = const_value_ref(yyjson_doc_get_root(doc.get()));
+                // the views see the document until the outermost caster that takes a view returns, which a caster
+                // of the user may also call with a view that it kept in a value
+                if constexpr (Keeps)
+                    for (auto* tags = tags_; tags != nullptr; tags = tags->outer)
+                        if (tags->object == cur_) unsupported();
+                if (Keeps || view_depth_ != 0)
+                {
+                    const char* end;
+                    auto* const root = view_document(cur_, end);
+                    cur_ = end;
+                    return with_checked_root<T>(root, check, std::forward<F>(f));
+                }
+                else
+                {
+                    const auto doc = std::unique_ptr<yyjson_doc, free_doc>(read_local_document());
+                    return with_checked_root<T>(yyjson_doc_get_root(doc.get()), check, std::forward<F>(f));
+                }
+            }
+            template <typename T, typename F>
+            decltype(auto) with_checked_root(yyjson_val* val, [[maybe_unused]] caster_check* check, F&& f)
+            {
+                const auto root = const_value_ref(val);
                 if constexpr (caster_checked<T>)
                     if (check != nullptr && check->json(root)) [[unlikely]]
                         fail();
                 if constexpr (caster_counted<T>)
-                    if (yyjson_is_obj(yyjson_doc_get_root(doc.get())) &&
-                        yyjson::detail::caster_object_rejected<T>(yyjson_doc_get_root(doc.get()))) [[unlikely]]
+                    if (yyjson_is_obj(val) && yyjson::detail::caster_object_rejected<T>(val)) [[unlikely]]
                         fail();
                 if constexpr (caster_typed<T>)
                     if (yyjson::detail::constraint_violation<yyjson::detail::caster_type_schema<T>>(root) !=
@@ -37323,7 +37393,6 @@ namespace yyjson
                         fail();
                 return std::forward<F>(f)(root);
             }
-
             template <typename T>
             T read_by_document()
             {
@@ -37386,25 +37455,14 @@ namespace yyjson
             decltype(auto) with_source(F&& f)
             {
                 constexpr bool counted = caster_counted<T>;
+                // the views in a source, or in the values that its casters keep, are kept until the caster returns
+                [[maybe_unused]] const auto scope =
+                    std::conditional_t<caster_scalar_source<S>, no_view_scope, view_scope>(*this);
                 if constexpr (std::same_as<S, yyjson::json_view>)
                 {
-                    // the text of the value is checked as far as the caster reads it, and after it returns
-                    struct depth_guard
-                    {
-                        direct_reader& r;
-                        const direct_reader* owner;
-                        ~depth_guard()
-                        {
-                            if (--r.view_depth_ != 0) return;
-                            r.view_release();
-                            view_owner_ = owner;
-                        }
-                    };
                     if (views_left_) unsupported();
                     [[maybe_unused]] caster_check* check = nullptr;
                     if constexpr (caster_checked<T>) check = take_caster_check();
-                    ++view_depth_;
-                    const auto guard = depth_guard{*this, std::exchange(view_owner_, this)};
                     const char* const start = cur_;
                     // the keywords are checked on the view that the caster read, before it is closed
                     const auto close = [&] {
@@ -37445,7 +37503,7 @@ namespace yyjson
                 }
                 // a source whose keywords compare JSON values reads from a document too
                 else if constexpr (yyjson::detail::borrows_strings<S> || yyjson::detail::compares_json_values<S>)
-                    return with_document<T>(
+                    return with_document<T, source_keeps_views<S, T>>(
                         [&](const const_value_ref& v) -> decltype(auto) { return f(v.template cast<S>()); });
                 else if constexpr (caster_checked<T> && caster_scalar_source<S> && !caster_typed<T>)
                 {
@@ -37474,7 +37532,7 @@ namespace yyjson
                 {
                     // the document checks the keywords, and the number of the members of an object
                     if (caster_typed<T> || caster_check_at() || (counted && *cur_ == '{')) [[unlikely]]
-                        return with_document<T>(
+                        return with_document<T, source_keeps_views<S, T>>(
                             [&](const const_value_ref& v) -> decltype(auto) { return f(v.template cast<S>()); });
                     return f(read_value<S>());
                 }
@@ -37947,6 +38005,32 @@ namespace yyjson
                 view_strings_.clear();
                 view_counts_.fill({});
             }
+            // The scope of a caster that takes a view or a source that holds views, at the end of the outermost of
+            // which what the views kept is released.  The text of a view is checked as far as the caster reads it,
+            // and after it returns.
+            class view_scope
+            {
+                direct_reader& r_;
+                const direct_reader* owner_;
+
+            public:
+                explicit view_scope(direct_reader& r) noexcept : r_(r), owner_(std::exchange(view_owner_, &r))
+                {
+                    ++r.view_depth_;
+                }
+                view_scope(const view_scope&) = delete;
+                view_scope& operator=(const view_scope&) = delete;
+                ~view_scope()
+                {
+                    if (--r_.view_depth_ != 0) return;
+                    r_.view_release();
+                    view_owner_ = owner_;
+                }
+            };
+            struct no_view_scope
+            {
+                explicit no_view_scope(direct_reader&) noexcept {}
+            };
 
             const char* view_known_end(const char* p) const noexcept
             {
@@ -38123,16 +38207,24 @@ namespace yyjson
             }
 
             // The value at `p` in a document that is kept until the outermost caster that takes a view returns,
-            // and in `end` the end of the value.
+            // and in `end` the end of the value.  A value that is read again before the copy that is kept is found
+            // among the documents, which would otherwise copy the rest of the text again each time.
             yyjson_val* view_document(const char* p, const char*& end)
             {
+                if (p < local_kept_ || p < local_from_)
+                    for (auto it = view_docs_.rbegin(); it != view_docs_.rend(); ++it)
+                        if (it->begin == p)
+                        {
+                            end = it->end;
+                            return yyjson_doc_get_root(it->doc.get());
+                        }
                 const auto guard = cursor_guard{*this, cur_};
                 cur_ = p;
                 view_docs_.reserve(view_docs_.size() + 1);
                 auto* const doc = read_local_document();
-                view_docs_.emplace_back(doc);
-                local_kept_ = local_used_;
                 end = cur_;
+                view_docs_.push_back({std::unique_ptr<yyjson_doc, free_doc>(doc), p, end});
+                local_kept_ = local_used_;
                 view_add_end(p, end);
                 return yyjson_doc_get_root(doc);
             }
@@ -38760,7 +38852,7 @@ namespace yyjson
                 if (index == std::variant_npos)
                 {
                     cur_ = start;
-                    adjacent.docs[I].reset(read_local_document());
+                    adjacent.docs[I].reset(read_own_document());
                     return;
                 }
                 if constexpr (Merge)
@@ -38896,9 +38988,12 @@ namespace yyjson
                 }
                 else
                     index = find_variant_tag<V, tags>(adjacent.open);
-                const auto doc = std::move(adjacent.docs[I]);
+                auto doc = std::move(adjacent.docs[I]);
                 auto* const root = yyjson_doc_get_root(doc.get());
                 const auto value = const_value_ref(root);
+                // the views in the field, or in an exception from its caster, see the document until the outermost
+                // caster that takes a view returns
+                if (keeps_views<V> || view_depth_ != 0) view_docs_.push_back({std::move(doc), nullptr, nullptr});
                 try
                 {
                     if constexpr (Merge)

@@ -217,6 +217,320 @@ struct yyjson::caster<ViewedRecovered<T>>
     }
 };
 
+// casters that keep the views that they cast from their view or take as a source, and read them after the casts:
+// each element from the last, each from the first, then the first again, which a caster casts as often as it needs
+struct ViewedElements
+{
+    std::string text;
+    bool operator==(const ViewedElements&) const = default;
+};
+
+namespace
+{
+    std::string describe_views(const std::vector<std::optional<yyjson::json_view>>& views)
+    {
+        auto out = std::string();
+        auto strings = std::vector<std::string_view>();
+        for (const auto& view : views)
+        {
+            if (view)
+                describe(*view, out, strings, 2);
+            else
+                out += "-";
+            out += ";";
+        }
+        for (const auto s : strings) out += s;
+        return out;
+    }
+}  // namespace
+
+template <>
+struct yyjson::caster<ViewedElements>
+{
+    static ViewedElements from_json(yyjson::json_view v)
+    {
+        const auto a = *v.as_array();
+        auto views = std::vector<std::optional<yyjson::json_view>>();
+        for (auto i = a.size(); i-- != 0;) views.push_back(a[i].cast<std::optional<yyjson::json_view>>());
+        for (auto i = std::size_t{0}; i < a.size(); ++i) views.push_back(a[i].cast<std::optional<yyjson::json_view>>());
+        for (auto i = 0; i < 100 && !a.empty(); ++i) views.push_back(a[0].cast<std::optional<yyjson::json_view>>());
+        return {describe_views(views)};
+    }
+};
+
+struct ViewedPair
+{
+    std::string text;
+    bool operator==(const ViewedPair&) const = default;
+};
+
+template <>
+struct yyjson::caster<ViewedPair>
+{
+    static ViewedPair from_json(std::pair<std::optional<yyjson::json_view>, std::optional<yyjson::json_view>> p)
+    {
+        return {describe_views({p.first, p.second})};
+    }
+};
+
+using ViewedMembersSource = std::tuple<std::pair<std::string, std::optional<yyjson::json_view>>,
+                                       std::pair<std::string, std::optional<yyjson::json_view>>>;
+struct ViewedMembers
+{
+    std::string text;
+    bool operator==(const ViewedMembers&) const = default;
+};
+
+template <>
+struct yyjson::caster<ViewedMembers>
+{
+    static ViewedMembers from_json(ViewedMembersSource s)
+    {
+        return {std::get<0>(s).first + std::get<1>(s).first +
+                describe_views({std::get<0>(s).second, std::get<1>(s).second})};
+    }
+};
+
+// a view in a field tagged by an adjacent tag, and a value before its tag that the document of its object keeps
+// while a caster after it reads the text before the views that it cast
+struct TaggedViewSource
+{
+    std::variant<int, yyjson::json_view> v;
+    std::string t;
+    std::optional<yyjson::json_view> w;
+};
+template <>
+inline constexpr auto yyjson::annotations<TaggedViewSource> =
+    yyjson::annotate(yyjson::field("v", yyjson::adjacent_tag("t", {"i", "v"})));
+struct ViewedTagged
+{
+    std::string text;
+    bool operator==(const ViewedTagged&) const = default;
+};
+
+template <>
+struct yyjson::caster<ViewedTagged>
+{
+    static ViewedTagged from_json(TaggedViewSource s)
+    {
+        if (s.v.index() == 0) return {std::format("{}", std::get<0>(s.v)) + describe_views({s.w})};
+        return {describe_views({std::get<1>(s.v), s.w})};
+    }
+};
+
+struct TaggedBeforeViews
+{
+    std::variant<int, std::string> v;
+    ViewedElements x;
+    std::string t;
+    bool operator==(const TaggedBeforeViews&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<TaggedBeforeViews> =
+    yyjson::annotate(yyjson::field("v", yyjson::adjacent_tag("t", {"i", "s"})));
+
+// the views of a value before its tag that an alternative cast before it failed
+struct TaggedStrictSource
+{
+    std::variant<int, yyjson::json_view> v;
+    std::string t;
+    int n;
+};
+template <>
+inline constexpr auto yyjson::annotations<TaggedStrictSource> =
+    yyjson::annotate(yyjson::field("v", yyjson::adjacent_tag("t", {"i", "v"})));
+struct ViewedRetried
+{
+    std::string text;
+    bool operator==(const ViewedRetried&) const = default;
+};
+
+template <>
+struct yyjson::caster<ViewedRetried>
+{
+    static ViewedRetried from_json(std::variant<TaggedStrictSource, TaggedViewSource> s)
+    {
+        if (s.index() == 0) return {"strict"};
+        return {yyjson::caster<ViewedTagged>::from_json(std::get<1>(s)).text};
+    }
+};
+
+// a caster that keeps a view of its source in a type that does not show it, and a caster that casts two of them
+// out of order
+template <typename S>
+struct ViewedLater
+{
+    std::function<std::string()> text;
+};
+struct ViewedLaterSource
+{
+    std::string_view prefix;
+    std::optional<yyjson::json_view> body;
+};
+template <>
+inline constexpr auto yyjson::annotations<ViewedLater<std::optional<yyjson::json_view>>> =
+    yyjson::annotate(yyjson::min_properties(1));
+
+template <typename S>
+struct yyjson::caster<ViewedLater<S>>
+{
+    static ViewedLater<S> from_json(S s)
+    {
+        if constexpr (std::same_as<S, ViewedLaterSource>)
+            return {[p = std::string(s.prefix), v = *s.body] { return p + describe_views({v}); }};
+        else
+            return {[v = *s] { return describe_views({v}); }};
+    }
+};
+template <typename S>
+struct ViewedLaterPair
+{
+    std::string text;
+    bool operator==(const ViewedLaterPair&) const = default;
+};
+
+template <typename S>
+struct yyjson::caster<ViewedLaterPair<S>>
+{
+    static ViewedLaterPair<S> from_json(yyjson::json_view v)
+    {
+        const auto a = *v.as_array();
+        const auto second = a[1].cast<ViewedLater<S>>();
+        const auto first = a[0].cast<ViewedLater<S>>();
+        return {first.text() + "|" + second.text()};
+    }
+};
+
+// a caster whose source holds a view of the object of an internal tag, and casts it to a closed struct
+struct ViewedClosed
+{
+    int x = 0;
+    bool operator==(const ViewedClosed&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<ViewedClosed> = yyjson::annotate(yyjson::additional_properties(false));
+template <typename S>
+struct ViewedOfTag
+{
+    int x = 0;
+    bool operator==(const ViewedOfTag&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<ViewedOfTag<std::optional<yyjson::json_view>>> =
+    yyjson::annotate(yyjson::min_properties(1));
+
+template <typename S>
+struct yyjson::caster<ViewedOfTag<S>>
+{
+    static ViewedOfTag<S> from_json(S s)
+    {
+        if constexpr (std::same_as<S, std::optional<yyjson::json_view>>)
+            return {s->template cast<ViewedClosed>().x};
+        else
+            return {std::get<1>(s).template cast<ViewedClosed>().x};
+    }
+};
+template <typename S>
+using ViewedTagOf = std::variant<int, ViewedOfTag<S>>;
+template <>
+inline constexpr auto yyjson::annotations<ViewedTagOf<std::optional<yyjson::json_view>>> =
+    yyjson::annotate(yyjson::internal_tag("t", {"i", "o"}));
+template <>
+inline constexpr auto yyjson::annotations<ViewedTagOf<std::variant<std::string_view, yyjson::json_view>>> =
+    yyjson::annotate(yyjson::internal_tag("t", {"i", "o"}));
+
+// types that hide a view of a value that is read from a document of its own, and a caster that casts two of them
+// out of order
+using HiddenView = ViewedLater<std::optional<yyjson::json_view>>;
+struct AdjacentLater
+{
+    std::variant<int, HiddenView> v;
+    std::string t;
+};
+template <>
+inline constexpr auto yyjson::annotations<AdjacentLater> =
+    yyjson::annotate(yyjson::field("v", yyjson::adjacent_tag("t", {"i", "v"})));
+struct MidSource
+{
+    std::string_view prefix;
+    HiddenView body;
+};
+struct MidLater
+{
+    std::function<std::string()> text;
+};
+template <>
+struct yyjson::caster<MidLater>
+{
+    static MidLater from_json(MidSource s)
+    {
+        return {[p = std::string(s.prefix), f = s.body.text] { return p + f(); }};
+    }
+};
+using TupleLater = std::tuple<std::pair<std::string_view, HiddenView>>;
+struct DomLater
+{
+    std::function<std::string()> text;
+};
+template <>
+struct yyjson::caster<DomLater>
+{
+    static DomLater from_json(const yyjson::reader::const_value_ref& v)
+    {
+        return {[w = v.cast<yyjson::json_view>()] { return describe_views({w}); }};
+    }
+};
+
+namespace
+{
+    std::string hidden_text(const AdjacentLater& t)
+    {
+        return t.v.index() == 0 ? std::format("{}", std::get<0>(t.v)) : std::get<1>(t.v).text();
+    }
+    std::string hidden_text(const MidLater& t) { return t.text(); }
+    std::string hidden_text(const TupleLater& t)
+    {
+        return std::string(std::get<0>(t).first) + std::get<0>(t).second.text();
+    }
+    std::string hidden_text(const DomLater& t) { return t.text(); }
+}  // namespace
+
+template <typename H>
+struct ViewedHidden
+{
+    std::string text;
+    bool operator==(const ViewedHidden&) const = default;
+};
+
+template <typename H>
+struct yyjson::caster<ViewedHidden<H>>
+{
+    static ViewedHidden<H> from_json(yyjson::json_view v)
+    {
+        const auto a = *v.as_array();
+        const auto second = a[1].cast<H>();
+        const auto first = a[0].cast<H>();
+        return {hidden_text(first) + "|" + hidden_text(second)};
+    }
+};
+
+// a translator whose source hides two views, which it uses after it read both
+struct PairSource
+{
+    HiddenView a;
+    HiddenView b;
+};
+struct PairLater
+{
+    std::string text;
+    bool operator==(const PairLater&) const = default;
+};
+template <>
+struct yyjson::caster<PairLater>
+{
+    static PairLater from_json(PairSource s) { return {s.a.text() + "|" + s.b.text()}; }
+};
+
 TEST(JsonView, TextAndDocument)
 {
     using namespace yyjson;
@@ -355,6 +669,113 @@ TEST(JsonView, TextAndDocument)
     recovered(std::type_identity<std::variant<int, std::string>>{}, R"(true)");
     EXPECT_EQ((read<ViewedRecovered<ViewedLimited>>(R"({"x":0})").result), 1);
     EXPECT_THROW(((void)read<ViewedRecovered<ViewedLimited>>(R"({"x":tru})")), read_error);
+
+    // the views that a caster casts or takes live until it returns, also beyond the chunk of a document
+    auto zeros = std::string("0");
+    for (auto i = 1; i < 6000; ++i) zeros += ",0";
+    const auto padded = R"([{"a":"s\n1","b":[1,2]},"q\n2",{"pad":[)" + zeros + R"(]},"t"])";
+    for (const auto& json : {std::string(R"([{"a":"s\n1","b":[1,2]},null,[3,"x\n"]])"), padded})
+    {
+        check(std::type_identity<ViewedElements>{}, json);
+        check(std::type_identity<std::vector<ViewedElements>>{}, "[" + json + "," + json + "]");
+    }
+    for (const auto* json : {R"([{"a":"s\n1"},[1,"x"]])", R"([null,"y"])", R"([{"a":1},null])"})
+    {
+        check(std::type_identity<ViewedPair>{}, json);
+        check(std::type_identity<std::vector<ViewedPair>>{}, std::format("[{},{}]", json, json));
+    }
+    check(std::type_identity<ViewedPair>{}, R"([{"pad":[)" + zeros + R"(]},{"a":"s\n2"}])");
+    for (const auto& json : {std::string(R"({"k\n1":{"a":"s\n1"},"k2":[1,"x"]})"), std::string(R"({"a":null,"b":"y"})"),
+                             R"({"p":{"pad":[)" + zeros + R"(]},"q":{"a":"s\n2"}})"})
+    {
+        check(std::type_identity<ViewedMembers>{}, json);
+        check(std::type_identity<std::vector<ViewedMembers>>{}, "[" + json + "," + json + "]");
+    }
+    for (const auto& json : {std::string(R"({"t":"v","v":{"a":"s\n1"},"w":[5,"y\n"]})"),
+                             std::string(R"({"v":{"a":"s\n1"},"t":"v","w":[5,"y\n"]})"),
+                             std::string(R"({"v":[1,"x\n"],"t":"v"})"), std::string(R"({"v":2,"t":"i","w":{"b":6}})"),
+                             R"({"v":{"pad":[)" + zeros + R"(],"a":"s\n2"},"t":"v","w":{"b":"z\n"}})"})
+    {
+        check(std::type_identity<ViewedTagged>{}, json);
+        check(std::type_identity<std::vector<ViewedTagged>>{}, "[" + json + "," + json + "]");
+    }
+    for (const auto& json : {R"({"v":"s\n0 a string longer than the short ones","x":)" + padded + R"(,"t":"s"})",
+                             std::string(R"({"v":"s\n0","x":[{"a":"s\n1"},"q\n2","r\n3"],"t":"s"})"),
+                             std::string(R"({"t":"s","v":"s\n0","x":["q\n2","r\n3"]})")})
+    {
+        check(std::type_identity<TaggedBeforeViews>{}, json);
+        check(std::type_identity<std::vector<TaggedBeforeViews>>{}, "[" + json + "," + json + "]");
+    }
+
+    for (const auto& json : {std::string(R"({"v":[1,"x\n"],"t":"v","n":"no","w":{"a":"s\n1"}})"),
+                             R"({"v":{"pad":[)" + zeros + R"(],"a":"s\n2"},"t":"v","w":["y\n"],"n":null})"})
+    {
+        check(std::type_identity<ViewedRetried>{}, json);
+        check(std::type_identity<std::vector<ViewedRetried>>{}, "[" + json + "," + json + "]");
+    }
+    for (const auto* json : {R"({"v":"s\n0","x":["q\n2"],"t":"s"})", R"({"t":"i","v":3,"x":[]})"})
+    {
+        auto merged = TaggedBeforeViews();
+        merge_into(json, merged);
+        EXPECT_EQ(merged, read(json).cast<TaggedBeforeViews>()) << json;
+    }
+    // an invalid value before its tag fails the read, as the document does
+    for (const auto* json : {R"({"v":[1,tru],"t":"v"})", R"({"v":{"a":1}x,"t":"v"})"})
+    {
+        EXPECT_THROW((void)read(json), read_error) << json;
+        EXPECT_THROW((void)read<ViewedTagged>(json), read_error) << json;
+        EXPECT_THROW((void)read<std::vector<ViewedTagged>>(std::format("[{}]", json)), read_error) << json;
+    }
+    EXPECT_THROW((void)read<TaggedBeforeViews>(R"({"v":[1,tru],"x":[],"t":"s"})"), read_error);
+
+    // the views that a caster keeps in a type that does not show them live until the outer caster returns
+    for (const auto& json : {std::string(R"([{"prefix":"p\n0","body":"s\n1"},{"prefix":"p\n1","body":[1,"x\n"]}])"),
+                             R"([{"prefix":"p\n0","body":{"a":"s\n2"}},{"pad":[)" + zeros + R"(],"body":"y\n"}])"})
+    {
+        check(std::type_identity<ViewedLaterPair<ViewedLaterSource>>{}, json);
+        check(std::type_identity<std::vector<ViewedLaterPair<ViewedLaterSource>>>{}, "[" + json + "," + json + "]");
+    }
+    for (const auto& json : {std::string(R"([{"a":"s\n1"},{"b":[1,"x\n"]}])"),
+                             R"([{"a":"s\n2"},{"pad":[)" + zeros + R"(],"b":"y\n"}])"})
+    {
+        using S = std::optional<json_view>;
+        check(std::type_identity<ViewedLaterPair<S>>{}, json);
+        check(std::type_identity<std::vector<ViewedLaterPair<S>>>{}, "[" + json + "," + json + "]");
+    }
+    const auto hidden = [&]<typename H>(std::type_identity<H>, const std::string& first, const std::string& second) {
+        const auto at = second.rfind(R"({"b":)");
+        const auto padded_second = second.substr(0, at + 1) + R"("pad":[)" + zeros + "]," + second.substr(at + 1);
+        for (const auto& json : {"[" + first + "," + second + "]", "[" + first + "," + padded_second + "]"})
+        {
+            check(std::type_identity<ViewedHidden<H>>{}, json);
+            check(std::type_identity<std::vector<ViewedHidden<H>>>{}, "[" + json + "," + json + "]");
+        }
+    };
+    hidden(std::type_identity<AdjacentLater>{}, R"({"v":{"a":"s\n1"},"t":"v"})", R"({"v":{"b":[1,"x\n"]},"t":"v"})");
+    hidden(std::type_identity<MidLater>{}, R"({"prefix":"p\n0","body":{"a":"s\n1"}})",
+           R"({"prefix":"p\n1","body":{"b":[1,"x\n"]}})");
+    hidden(std::type_identity<TupleLater>{}, R"({"k\n0":{"a":"s\n1"}})", R"({"k\n1":{"b":[1,"x\n"]}})");
+    hidden(std::type_identity<DomLater>{}, R"({"a":"s\n1"})", R"({"b":[1,"x\n"]})");
+    for (const auto& json : {std::string(R"({"a":{"x":"s\n1"},"b":{"y":[1,"x\n"]}})"),
+                             R"({"a":{"x":"s\n2"},"b":{"pad":[)" + zeros + R"(],"y":"y\n"}})"})
+    {
+        // a mutable document gives each field a copy that lives only while the caster of the field runs
+        const auto expected = read(json).cast<PairLater>();
+        EXPECT_EQ(direct(std::type_identity<PairLater>{}, json), expected) << json.substr(0, 200);
+        EXPECT_EQ(read<PairLater>(json), expected) << json.substr(0, 200);
+        const auto twice = "[" + json + "," + json + "]";
+        EXPECT_EQ(read<std::vector<PairLater>>(twice), (std::vector{expected, expected})) << json.substr(0, 200);
+    }
+    // a view of the object of an internal tag is left to the document, which casts it without the tag
+    const auto tagged = [&]<typename T>(std::type_identity<T>, const std::string& json) {
+        EXPECT_FALSE(expect_direct_read<T>(json)) << json;
+        EXPECT_EQ(writer::value(read(json)).cast<T>(), read(json).cast<T>()) << json;
+    };
+    for (const auto* json : {R"({"t":"o","x":7})", R"({"x":7,"t":"o"})"})
+    {
+        tagged(std::type_identity<ViewedTagOf<std::optional<json_view>>>{}, json);
+        tagged(std::type_identity<ViewedTagOf<std::variant<std::string_view, json_view>>>{}, json);
+    }
 
     // a view is cast from a document as from any value of it
     const auto doc = read(R"({"a":[1,2]})");
