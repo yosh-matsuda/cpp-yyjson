@@ -1545,7 +1545,10 @@ int& id = account.id;  // the wrapper converts to a reference to the value that 
 
 The rules:
 
-*   `X` takes the forms of a caster: a [translator](#translator), an [in-place translator](#reading-into-an-existing-field), an [emitter](#writing-members-with-an-emitter), a `from_json` that takes a [`json_view` or a JSON value](#reading-a-json-value-in-a-caster), and a `to_json` that [fills a JSON value](#writing-into-a-json-value-in-a-caster). `X` without `from_json` and `to_json` is a compile error.
+*   `X` takes the forms of a caster: a [translator](#translator), an [in-place translator](#reading-into-an-existing-field), an [emitter](#writing-members-with-an-emitter), a `from_json` that takes a [`json_view` or a JSON value](#reading-a-json-value-in-a-caster), and a `to_json` that [fills a JSON value](#writing-into-a-json-value-in-a-caster). If `X` is an incomplete type, or has neither `from_json` nor `to_json`, `yyjson::readable` and `yyjson::writable` of the wrapper are `false`. A read or a write of the wrapper is then a compile error.
+*   If `X` has a `to_json` that cannot take a `const T&`, `yyjson::writable` of the wrapper is `false`, and a write of it is a compile error. The wrapper is then not written as the `T` that it holds. In the same way, if `X` has a `from_json` that gives no `T`, `yyjson::readable` of the wrapper is `false`.
+*   If `X` is `final`, the library finds a `to_json` or a `from_json` with overloads or a template only when it can call it with `T`. Suppose that such a function cannot convert `T`, and that `X` converts `T` in the other direction. Then the library ignores the function. That direction converts `T` as the caster of `T` does, as version 2.2 did.
+*   `yyjson::value v(w)` and the assignment `v = w` write a wrapper `w` with `X`, if the JSON value accepts the result of `X`. These expressions do not compile if `X` cannot write `T`. Other forms convert the wrapper to `T&` first, and `X` is not called: the copy-initialization `yyjson::value v = w`, a braced list such as `arr.emplace_back({w})`, and an overload of a fixed type such as `emplace_back(yyjson::empty_array)`.
 *   A direction that `X` leaves out converts `T` as the caster of `T` does. In the example, `Mask` has no `from_json`, so `password` reads the JSON string as it is. Such a field does not read back what it writes: `"***"` is read as `"***"`.
 *   `merge_into` replaces the whole `T` when `X` has no `from_json`, as for a [translator](#translator).
 *   A field of the wrapper is omitted when `X` has [`should_omit`](#omitting-a-field-with-no-value) and it returns `true`. The `should_omit` of the caster of `T` is not called.
@@ -1618,3 +1621,26 @@ auto json = write(expr);
 *   A class `T` is constructed from a `T` or a class derived from it. Other arguments go after `std::in_place`, as in `indirect<std::string>(std::in_place, "text")`. This is the one place where the interface differs from `std::indirect`, whose constructor takes any argument that `T` is constructible from. The reflection of C++20 counts the fields of a struct by asking whether the struct is constructible from such arguments. A member that holds the struct through `std::indirect` then asks the same question about the struct again, which fails to compile.
 
 `std::indirect` of C++26 is read and written in the same way. `yyjson::indirect` stays the class of the library under every standard. The [reflection](#reflection) of C++20 can fail to compile for a struct that holds itself through `std::indirect`, because of the constructor of `std::indirect`. For example, it fails when that member is the first one. The reflection of C++26 (`-freflection`) and `VISITABLE_STRUCT` convert such a struct. Use `yyjson::indirect` in code that has to compile with the reflection of C++20.
+
+### A type that holds itself through a derived container
+
+A type can hold itself through a class derived from a standard container, such as `Twigs` below. `yyjson::write` writes such a type through the elements of the container, and `yyjson::writable` does not check its fields again. Version 2.2 checked the fields, and wrote another conversion when a field could not be written. Version 2.3 does not choose that other conversion:
+
+```cpp
+struct Twig;
+struct Twigs : std::vector<Twig> {};
+struct Twig
+{
+    int* raw;  // cannot be written
+    Twigs kids;
+};
+```
+
+*   A struct that holds a `Twigs` and converts to `std::string_view` is not writable. Version 2.2 wrote it as the string.
+*   Suppose that a struct holds a `Twigs` and has a `final` caster. If `to_json` of the caster has an overload or is a template, the struct is not writable. Version 2.2 wrote the struct with the caster. Declare one `to_json`, or remove `final`.
+*   Suppose that the caster of `T` returns a value that holds such a struct. `writable<T>` is still true, but `yyjson::write(t)` does not compile, if `to_json` has an overload or is a template. The same is true if the value holds a type that has a caster of the user. Version 2.2 found that `T` could not be written, and wrote a map of `T` with the caster of that map.
+*   If a part of that value converts to a string, version 2.2 wrote that part as the string. Version 2.3 does not, and the write of `T` or of a type that holds `T` does not compile.
+*   If that value holds `T` again, `writable<T>` itself does not compile.
+*   Suppose that the caster of a range `T` returns a value that holds such a struct, and that `to_json` is one function. `writable<T>` is false, and `yyjson::write(t)` does not compile. Version 2.2 did not call the caster, and wrote `T` as a range.
+*   Suppose that the values of a map lead back to the map through another class derived from a container. Suppose also that the caster of the map returns an array. If a field behind that other class cannot be written, the map is not writable. Version 2.2 wrote the map with the caster.
+*   A caster of the user can have a template `to_json` that requires `yyjson::writable` of its argument. If such a type is in a type that holds itself through a derived container, `writable` of an outer type does not compile. Version 2.2 did not check it when the caster of an outer type wrote the value. Declare `to_json` as a function that takes `const T&`.

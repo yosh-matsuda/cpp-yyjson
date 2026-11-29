@@ -1846,6 +1846,41 @@ namespace yyjson
         struct is_with_caster<yyjson::with_caster<T, X>> : std::true_type
         {
         };
+        // A `with_caster` whose value the caster of the library writes, since X has no `to_json`.  Specialized
+        // after that caster.
+        template <typename T>
+        struct library_writes_with_caster : std::false_type
+        {
+        };
+        template <typename X>
+        concept complete_converter = requires { sizeof(X); };
+        // A `with_caster` whose X is incomplete, whose caster is not instantiated where the wrapper is only named,
+        // as in a template argument.
+        template <typename T>
+        struct incomplete_with_caster : std::false_type
+        {
+        };
+        template <typename T, typename X>
+        requires (!complete_converter<X>)
+        struct incomplete_with_caster<yyjson::with_caster<T, X>> : std::true_type
+        {
+        };
+        // A `with_caster` whose X names a `to_json` that cannot write T, or has no conversion.  Specialized after
+        // the caster.
+        template <typename T>
+        struct library_cannot_write_with_caster : std::false_type
+        {
+        };
+        // A `with_caster` whose X names a `from_json` that cannot read T, or has no conversion.  Specialized after
+        // the caster.
+        template <typename T>
+        struct library_cannot_read_with_caster : std::false_type
+        {
+        };
+        // The class whose `to_json` writes T, and the type that it takes.  Defined after the caster of
+        // `with_caster`, whose X writes the value.
+        template <typename T>
+        struct caster_to_json_of;
 
         // The type of the elements of the `std::initializer_list` that T is constructed from, or a type that no
         // braced list gives.
@@ -6627,11 +6662,12 @@ namespace yyjson
         // A node of the graph in which a class leads to the types of its fields, or to its template arguments
         // when it has no fields to reflect, which is how a JSON value of one type can hold one of another.
         // Without `StructRanges`, a visitable struct does not lead to the elements of the container it derives from.
-        template <typename T, bool StructRanges = true>
+        template <typename T, bool StructRanges = true, bool DerivedRanges = true>
         struct type_node
         {
             template <typename... Us>
-            static auto nodes(type_list<Us...>) -> type_list<type_node<std::remove_cvref_t<Us>, StructRanges>...>;
+            static auto nodes(type_list<Us...>)
+                -> type_list<type_node<std::remove_cvref_t<Us>, StructRanges, DerivedRanges>...>;
             static consteval auto edges_of()
             {
                 if constexpr (std::is_array_v<T>)
@@ -6643,7 +6679,8 @@ namespace yyjson
                         return decltype(nodes(joined_types(
                             type_list<decltype(std::declval<T&>().*
                                                yyjson::detail::member_pointer<Is>(visit_struct<T>::members))...>{},
-                            std::conditional_t<StructRanges, decltype(derived_range_children<T>()), type_list<>>{}))){};
+                            std::conditional_t < StructRanges && DerivedRanges, decltype(derived_range_children<T>()),
+                            type_list < >> {}))){};
                     }(std::make_index_sequence<
                                std::tuple_size_v<std::remove_cv_t<decltype(visit_struct<T>::members)>>>{});
                 else if constexpr (std_array<T>)
@@ -6653,8 +6690,9 @@ namespace yyjson
                         return decltype(nodes(type_list<field_reflection::field_type<T, Is>...>{})){};
                     }(reflected_fields<T>{});
                 else
-                    return decltype(nodes(
-                        joined_types(typename template_type_args<T>::type{}, derived_range_children<T>()))){};
+                    return decltype(nodes(joined_types(
+                        typename template_type_args<T>::type{},
+                        std::conditional_t<DerivedRanges, decltype(derived_range_children<T>()), type_list<>>{}))){};
             }
             using edges = decltype(edges_of());
         };
@@ -6835,6 +6873,40 @@ namespace yyjson
             graph_search(&graph_node<type_node<std::remove_cvref_t<T>, StructRanges>>,
                          &graph_node<type_node<std::remove_cvref_t<Target>, StructRanges>>);
 
+        template <typename N>
+        struct type_of_node;
+        template <typename T, bool StructRanges, bool DerivedRanges>
+        struct type_of_node<type_node<T, StructRanges, DerivedRanges>>
+        {
+            using type = T;
+        };
+        template <typename T>
+        concept complete_class_range = std::is_class_v<T> && requires { sizeof(T); } && std::ranges::input_range<T&>;
+        // A node of the graph of `type_node` that also leads from a range to its elements, which `type_node` does
+        // not see in a range that is not a template or that hides its container.
+        template <typename T>
+        struct element_node
+        {
+            template <typename... Ns>
+            static auto nodes(type_list<Ns...>) -> type_list<element_node<typename type_of_node<Ns>::type>...>;
+            static consteval auto edges_of()
+            {
+                using fields = decltype(nodes(typename type_node<T>::edges{}));
+                if constexpr (complete_class_range<T>)
+                    return decltype(joined_types(
+                        fields{}, type_list<element_node<std::remove_cvref_t<std::ranges::range_value_t<T&>>>>{})){};
+                else
+                    return fields{};
+            }
+            using edges = decltype(edges_of());
+        };
+        // Whether a value of type T can hold a value of type `Target`, or is one, through the elements of a range
+        // too.
+        template <typename Target, typename T>
+        constexpr bool element_reaches = std::is_same_v<std::remove_cvref_t<Target>, std::remove_cvref_t<T>> ||
+                                         graph_search(&graph_node<element_node<std::remove_cvref_t<T>>>,
+                                                      &graph_node<element_node<std::remove_cvref_t<Target>>>);
+
         // A class that holds a value of its own type, through its fields.  Whether it can be read or written is not
         // checked through its fields, which would depend on itself.  A cycle through the elements of a visitable
         // struct is not one, so that its elements are checked as usual and the struct is still read from an object.
@@ -6843,6 +6915,24 @@ namespace yyjson
             std::is_class_v<std::remove_cvref_t<T>> &&
             graph_search(&graph_node<type_node<std::remove_cvref_t<T>, false>>,
                          &graph_node<type_node<std::remove_cvref_t<T>, false>>);
+        // A recursive class whose cycle does not pass through the elements of a class derived from a container.
+        // The writer does not check it through its fields.
+        template <typename T>
+        concept recursive_by_fields = std::is_class_v<std::remove_cvref_t<T>> &&
+                                      graph_search(&graph_node<type_node<std::remove_cvref_t<T>, false, false>>,
+                                                   &graph_node<type_node<std::remove_cvref_t<T>, false, false>>);
+        // A recursive class of another kind that is not written by its fields, such as a container or an optional
+        // value.  The writer does not check it where a struct or a container holds it, which would depend on itself.
+        // A variant is checked, since it does not check its alternatives that lead back to it.
+        template <typename T>
+        concept recursive_child = recursive_type<T> && !recursive_by_fields<T> && !visitable<std::remove_cvref_t<T>> &&
+                                  (std_array<std::remove_cvref_t<T>> || !reflectable<std::remove_cvref_t<T>>) &&
+                                  !requires { std::variant_size<std::remove_cvref_t<T>>::value; };
+        // Whether the recursive types that an element of a range leads to can be written, for a range that a caster
+        // of the user can also write.  The caster of the element is checked for the element as T gives it, as
+        // `create_element_callable` checks it.
+        template <typename T>
+        consteval bool element_converts_recursive_types();
         // A class whose value read from JSON can hold another of its own, through any cycle, which the limit of
         // nested values counts.
         template <typename T>
@@ -16077,13 +16167,15 @@ namespace yyjson
             concept create_value_callable =
                 create_primitive_callable<T> || create_object_callable<T> || create_array_callable<T>;
 
+            template <typename T>
+            concept create_field_callable = yyjson::detail::recursive_child<T> || create_value_callable<T>;
             template <typename T, std::size_t... Is>
             consteval bool directly_create_reflected_object_impl(std::index_sequence<Is...>)
             {
-                if constexpr (yyjson::detail::recursive_type<T>)
+                if constexpr (yyjson::detail::recursive_by_fields<T>)
                     return true;
                 else
-                    return (create_value_callable<field_reflection::field_type<T, Is>> && ...);
+                    return (create_field_callable<field_reflection::field_type<T, Is>> && ...);
             }
 
             // The structs written field by field without their casters: those that have no `to_json` of
@@ -16107,11 +16199,11 @@ namespace yyjson
             template <typename T>
             consteval bool visitable_fields_creatable()
             {
-                if constexpr (yyjson::detail::recursive_type<T>)
+                if constexpr (yyjson::detail::recursive_by_fields<T>)
                     return true;
                 else
                     return []<std::size_t... Is>(std::index_sequence<Is...>) {
-                        return yyjson::detail::all_true({create_value_callable<visitable_member_t<T, Is>>...});
+                        return yyjson::detail::all_true({create_field_callable<visitable_member_t<T, Is>>...});
                     }(std::make_index_sequence<visitable_member_count<T>>{});
             }
             template <typename T>
@@ -16147,11 +16239,39 @@ namespace yyjson
             // The elements of ranges and the values of maps that can be written.  An element of a recursive type
             // is not checked, which would depend on itself, as the fields of a recursive struct are not.
             template <typename T>
-            concept create_element_callable = yyjson::detail::recursive_type<T> || create_value_callable<T>;
+            concept create_element_callable = yyjson::detail::recursive_by_fields<T> || create_field_callable<T>;
 
-            template <typename Pair>
+            // A caster of the user that has a `to_json` for T.  A `final` caster cannot be looked into by name.
+            template <typename T>
+            concept user_caster_has_to_json = requires { sizeof(caster<std::remove_cvref_t<T>>); } &&
+                                              !std::derived_from<caster<std::remove_cvref_t<T>>, builtin_caster> &&
+                                              (yyjson::detail::caster_names_to_json<std::remove_cvref_t<T>> ||
+                                               (std::is_final_v<caster<std::remove_cvref_t<T>>> && (requires {
+                                                    &caster<std::remove_cvref_t<T>>::to_json;
+                                                } || to_json_inp_usr_defined<T> || to_json_usr<T>)));
+            // A range whose caster or element caster is the user's is written only when the recursive types that it
+            // leads to can be written, which the cut of `create_element_callable` hides.  A recursive range or
+            // element, or one that an element leads back to, keeps the cut, since its caster can lead back here.
+            template <typename Range, typename E>
+            concept caster_checks_elements = !std::is_void_v<Range> && !yyjson::detail::recursive_type<Range> &&
+                                             !yyjson::detail::element_reaches<Range, E> &&
+                                             (user_caster_has_to_json<Range> ||
+                                              (!yyjson::detail::recursive_type<std::ranges::range_value_t<Range>> &&
+                                               user_caster_has_to_json<std::ranges::range_value_t<Range>>));
+            // A pair P of a tuple whose caster is the user's is written as a member only when the recursive types
+            // that its value leads to can be written, as an element of a map is.  P is the type that `std::get` gives.
+            template <typename P>
+            concept tuple_member_callable =
+                !user_caster_has_to_json<P> || yyjson::detail::recursive_type<std::remove_cvref_t<P>> ||
+                yyjson::detail::element_converts_recursive_types<decltype(std::get<1>(std::declval<P>()))>();
+            template <typename Range, typename E>
+            concept range_element_callable =
+                create_element_callable<E> &&
+                (!caster_checks_elements<Range, E> || yyjson::detail::element_converts_recursive_types<E>());
+
+            template <typename Pair, typename Range = void>
             concept key_value_like_create_value_callable =
-                key_value_like<Pair> && create_element_callable<std::tuple_element_t<1, Pair>>;
+                key_value_like<Pair> && range_element_callable<Range, std::tuple_element_t<1, Pair>>;
 
             // A range whose elements are of its own type, such as `nanobind::handle`, is not one: it would be an
             // array of arrays without end, and the check of its elements would depend on itself.
@@ -16159,8 +16279,8 @@ namespace yyjson
             concept create_value_range =
                 std::ranges::input_range<Range> &&
                 (!std::same_as<std::remove_cvref_t<std::ranges::range_value_t<Range>>, std::remove_cvref_t<Range>>) &&
-                create_element_callable<std::ranges::range_value_t<Range>> && (!create_primitive_callable<Range>) &&
-                (!convertible_to_create_array_callable<Range>);
+                range_element_callable<Range, std::ranges::range_value_t<Range>> &&
+                (!create_primitive_callable<Range>) && (!convertible_to_create_array_callable<Range>);
 
             // The types `set_value` stores straight into the value it is handed.
             template <typename T>
@@ -16182,7 +16302,7 @@ namespace yyjson
             template <typename Range>
             concept create_value_key_value_range =
                 std::ranges::input_range<Range> &&
-                key_value_like_create_value_callable<std::ranges::range_value_t<Range>> &&
+                key_value_like_create_value_callable<std::ranges::range_value_t<Range>, Range> &&
                 (!convertible_to_create_object_callable<Range>);
 
             template <typename T>
@@ -16351,6 +16471,10 @@ namespace yyjson
                 {
                     return yyjson_mut_strn(ptrs->self, yyjson::detail::c_chars(v), v.size());
                 }
+                // not the string that the wrapper converts to, which would write T without X
+                template <typename T, typename... Ts>
+                requires yyjson::detail::library_cannot_write_with_caster<std::remove_cvref_t<T>>::value
+                yyjson_mut_val* create_primitive(T&&, Ts...) = delete;
                 yyjson_mut_val* create_primitive(const std::string& v, copy_string_t) noexcept
                 {
                     return create_string(v, copy_string);
@@ -17726,6 +17850,13 @@ namespace yyjson
                 }
                 mutable_value_base(const mutable_value_base&) = default;
                 mutable_value_base(mutable_value_base&&) noexcept = default;
+                // not the value that the wrapper converts to, which would write T without X
+                template <typename T>
+                requires yyjson::detail::library_cannot_write_with_caster<std::remove_cvref_t<T>>::value
+                mutable_value_base(T&&) = delete;
+                template <typename T>
+                requires yyjson::detail::library_cannot_write_with_caster<std::remove_cvref_t<T>>::value
+                mutable_value_base& operator=(T&&) = delete;
                 mutable_value_base& operator=(const mutable_value_base& t)
                 {
                     base::doc_.set_value(base::val_, t, base::get_has_parent());
@@ -18286,6 +18417,13 @@ namespace yyjson
                 }
                 mutable_array_base(const mutable_array_base&) = default;
                 mutable_array_base(mutable_array_base&&) noexcept = default;
+                // not the value that the wrapper converts to, which would write T without X
+                template <typename T>
+                requires yyjson::detail::library_cannot_write_with_caster<std::remove_cvref_t<T>>::value
+                mutable_array_base(T&&) = delete;
+                template <typename T>
+                requires yyjson::detail::library_cannot_write_with_caster<std::remove_cvref_t<T>>::value
+                mutable_array_base& operator=(T&&) = delete;
 
                 mutable_array_base& operator=(const mutable_array_base& t)
                 {
@@ -18981,6 +19119,13 @@ namespace yyjson
                 }
                 mutable_object_base(const mutable_object_base&) = default;
                 mutable_object_base(mutable_object_base&&) noexcept = default;
+                // not the value that the wrapper converts to, which would write T without X
+                template <typename T>
+                requires yyjson::detail::library_cannot_write_with_caster<std::remove_cvref_t<T>>::value
+                mutable_object_base(T&&) = delete;
+                template <typename T>
+                requires yyjson::detail::library_cannot_write_with_caster<std::remove_cvref_t<T>>::value
+                mutable_object_base& operator=(T&&) = delete;
 
                 mutable_object_base& operator=(const mutable_object_base& t)
                 {
@@ -19250,17 +19395,20 @@ namespace yyjson
                 return std::nullopt;
             }
 
+            // The field I of T as `object_ref::emplace` takes it, or a null pointer for one that it would not check.
+            template <typename T, std::size_t I>
+            using emplaced_field_t =
+                std::conditional_t<yyjson::detail::recursive_child<field_reflection::field_type<T, I>>, std::nullptr_t,
+                                   decltype(field_reflection::get_field<I>(std::declval<const T&>()))>;
             template <typename T, std::size_t... Is>
             consteval bool to_json_with_reflection_impl(std::index_sequence<Is...>)
             {
-                if constexpr (yyjson::detail::recursive_type<T>)
+                if constexpr (yyjson::detail::recursive_by_fields<T>)
                     return yyjson::detail::reflectable<T>;
                 else
-                    return yyjson::detail::reflectable<T>&&
-                    requires
-                    {
+                    return yyjson::detail::reflectable<T> && requires {
                         (std::declval<object_ref&>().emplace(yyjson::detail::field_key<T, Is>,
-                                                             field_reflection::get_field<Is>(std::declval<const T&>())),
+                                                             std::declval<emplaced_field_t<T, Is>>()),
                          ...);
                     };
             }
@@ -19276,15 +19424,18 @@ namespace yyjson
             // Whether every member of a visitable struct can be put in an object, as above for a reflected struct.
             // A member of a DOM type such as `yyjson::object` can, although `visitable_fields_creatable` excludes
             // it from the paths that create the members directly.
+            template <typename M>
+            concept emplaceable_member = yyjson::detail::recursive_child<M> || requires(const M& member) {
+                std::declval<object_ref&>().emplace(std::string_view(), member);
+            };
             template <typename T, std::size_t... Is>
             consteval bool visitable_fields_emplaceable(std::index_sequence<Is...>)
             {
-                if constexpr (yyjson::detail::recursive_type<T>)
+                if constexpr (yyjson::detail::recursive_by_fields<T>)
                     return true;
                 else
-                    return yyjson::detail::count_true<requires(const visitable_member_t<T, Is>& member) {
-                               std::declval<object_ref&>().emplace(std::string_view(), member);
-                           }...> == sizeof...(Is);
+                    return yyjson::detail::count_true<emplaceable_member<visitable_member_t<T, Is>>...> ==
+                           sizeof...(Is);
             }
             template <typename T>
             concept to_json_with_visitable =
@@ -20420,20 +20571,28 @@ namespace yyjson
         template <typename T>
         concept reads_by_default =
             (!caster_names_from_json<T> && !final_caster_reads_into<T>) || std::derived_from<caster<T>, builtin_caster>;
-        // A caster of the user whose `to_json` the writer calls for T, in the order of `create_value`: a primitive,
-        // an object, then an array.  The in-place forms come first, for the reason that `to_json_usr_translator`
-        // gives.  Checked only for a recursive T, whose elements the checks of the writer do not look into.
-        template <typename T>
+        // A caster of the user whose `to_json` the writer calls for T given as Ref, after a value of the DOM API and
+        // the in-place forms, as `create_value` orders them.  Checked only where the checks of the writer do not look
+        // into T: a recursive T, and the elements of a map that cannot write its values.
+        template <typename T, typename Ref = const T&>
         concept user_caster_writes =
-            !std::derived_from<caster<T>, builtin_caster> &&
+            !writer::detail::base_of_value<Ref> && !reader::detail::base_of_value_ref<Ref> &&
+            requires { sizeof(caster<T>); } && !std::derived_from<caster<T>, builtin_caster> &&
+            (caster_names_to_json<T> || final_user_caster<T>) &&
+            (writer::detail::to_json_inp_usr_defined<Ref> ||
+             (!writer::detail::to_json_inp_def_defined<Ref> && writer::detail::to_json_usr<Ref> &&
+              (writer::detail::convertible_to_create_primitive_callable<Ref> ||
+               writer::detail::convertible_to_json_value<Ref> ||
+               (!writer::detail::create_primitive_callable<Ref> &&
+                (writer::detail::convertible_to_create_object_callable<Ref> ||
+                 (!writer::detail::create_object_callable<Ref> &&
+                  writer::detail::convertible_to_create_array_callable<Ref>))))));
+        // A `final` caster of the user whose `to_json` the writer calls for a `const T&`.
+        template <typename T>
+        concept final_caster_writes =
+            final_user_caster<T> &&
             (writer::detail::to_json_inp_usr_defined<const T&> ||
-             (!writer::detail::to_json_inp_def_defined<const T&> && writer::detail::to_json_usr<const T&> &&
-              (writer::detail::convertible_to_create_primitive_callable<const T&> ||
-               writer::detail::convertible_to_json_value<const T&> ||
-               (!writer::detail::create_primitive_callable<const T&> &&
-                (writer::detail::convertible_to_create_object_callable<const T&> ||
-                 (!writer::detail::create_object_callable<const T&> &&
-                  writer::detail::convertible_to_create_array_callable<const T&>))))));
+             (!writer::detail::to_json_inp_def_defined<const T&> && writer::detail::to_json_usr<const T&>));
         // A `std::string` that the reader without a document can read straight into its buffer.
         template <typename T>
         concept default_string = std::same_as<T, std::string> && reads_by_default<T>;
@@ -20560,6 +20719,11 @@ namespace yyjson
         struct element
         {
         };
+        // The value that the caster of T returns to be written.
+        template <typename T, typename Cause>
+        struct caster_result
+        {
+        };
     }  // namespace diagnostic
 
     namespace detail
@@ -20608,6 +20772,12 @@ namespace yyjson
         {
             template <typename Cause>
             using wrap = diagnostic::element<T, Cause>;
+        };
+        template <typename T>
+        struct caster_result_label
+        {
+            template <typename Cause>
+            using wrap = diagnostic::caster_result<T, Cause>;
         };
         template <typename Label, typename C>
         struct cause_child
@@ -20776,11 +20946,36 @@ namespace yyjson
                     return true;
             }
         };
-        // The writer writes a recursive T by its fields or elements unless it calls the caster of T.  Other types
-        // stop where `opaque` does, since `user_caster_writes` would depend on itself through a translated type.
+        template <typename N>
+        struct type_of_result_node;
+        template <typename T>
+        struct type_of_result_node<element_node<T>>
+        {
+            using type = T;
+        };
+        // A node of the graph of `element_node`, which also leads from a range to its elements, marked at a type
+        // that is recursive only through the elements of a class derived from a container.
+        template <typename T>
+        struct result_element_node
+        {
+            template <typename... Ns>
+            static auto nodes(type_list<Ns...>)
+                -> type_list<result_element_node<typename type_of_result_node<Ns>::type>...>;
+            using edges = decltype(nodes(typename element_node<T>::edges{}));
+            static constexpr bool marked = recursive_type<T> && !recursive_by_fields<T>;
+        };
+        // The writer writes a recursive T by its fields or elements unless it calls its caster.  Others stop where
+        // `opaque` does, and at a `final` caster that the writer calls.  Overloads or a template of it are asked only
+        // of a range that leads to such a recursive type, since asking them of a class can depend on the class.
         template <typename T>
         concept writes_by_caster =
-            (recursive_type<T> && user_caster_writes<T>) || (!recursive_type<T> && write_conversion::opaque<T>);
+            (recursive_type<T> && user_caster_writes<T>) ||
+            (!recursive_type<T> && ((write_conversion::opaque<T> && !library_writes_with_caster<T>::value) || requires {
+                requires final_user_caster<T>;
+                requires requires { &caster<T>::to_json; } ||
+                             (complete_class_range<T> && graph_search(&graph_node<result_element_node<T>>));
+                requires final_caster_writes<T>;
+            }));
         // How `yyjson::writable` and the cause of its failure see a type, which `writes_by_caster` stops.
         struct writable_conversion : write_conversion
         {
@@ -20793,6 +20988,93 @@ namespace yyjson
             }
         };
 
+        // The type that `to_json` of C returns, when it is one function that the writer can call with a `const T&`.
+        // The call keeps the default arguments, which the type of the function drops.
+        template <typename C, typename T>
+        struct plain_to_json_result
+        {
+        };
+        template <typename C, typename T>
+        requires requires(C& c, const T& t) {
+            &C::to_json;
+            c.to_json(t);
+        }
+        struct plain_to_json_result<C, T>
+        {
+            using type = std::remove_cvref_t<decltype(std::declval<C&>().to_json(std::declval<const T&>()))>;
+        };
+        template <typename C, typename T>
+        requires (!requires(C& c, const T& t) { c.to_json(t); }) && requires(C& c, const T& t) {
+            &C::to_json;
+            c.to_json(t, copy_string);
+        }
+        struct plain_to_json_result<C, T>
+        {
+            using type =
+                std::remove_cvref_t<decltype(std::declval<C&>().to_json(std::declval<const T&>(), copy_string))>;
+        };
+        template <typename T>
+        using caster_result_t = typename plain_to_json_result<typename caster_to_json_of<T>::converter,
+                                                              typename caster_to_json_of<T>::value>::type;
+        // A node of `type_node` marked at a type recursive only through a class derived from a container.  With
+        // `Casters`, it is marked at a type that a caster of the user converts, or that converts to a string and
+        // leads to such a type, which version 2.2 could write as the string.
+        template <typename T, bool Casters>
+        struct result_type_node
+        {
+            template <typename... Ns>
+            static auto nodes(type_list<Ns...>)
+                -> type_list<result_type_node<typename type_of_node<Ns>::type, Casters>...>;
+            template <typename U>
+            struct value_edges
+            {
+                using type = type_list<result_type_node<typename U::value_type, Casters>>;
+            };
+            // The caster of the library writes only the value of a `with_caster`, and not X.
+            using edges =
+                typename std::conditional_t<library_writes_with_caster<T>::value, value_edges<T>,
+                                            std::type_identity<decltype(nodes(typename type_node<T>::edges{}))>>::type;
+            static constexpr bool marked = [] {
+                if constexpr (Casters)
+                {
+                    if constexpr (!std::is_class_v<T> || !requires { sizeof(T); })
+                        return false;
+                    else if constexpr (requires {
+                                           requires key_type<const T&>;
+                                           requires graph_search(&graph_node<result_type_node<T, false>>);
+                                       })
+                        return true;
+                    else if constexpr (incomplete_with_caster<T>::value)
+                        return false;
+                    else if constexpr (!requires { sizeof(caster<T>); })
+                        return false;
+                    else
+                        return !std::derived_from<caster<T>, builtin_caster> && !library_writes_with_caster<T>::value &&
+                               !library_cannot_write_with_caster<T>::value &&
+                               (caster_names_to_json<T> || final_user_caster<T>);
+                }
+                else
+                    return recursive_type<T> && !recursive_by_fields<T>;
+            }();
+        };
+        // The value that the caster of T returns, which is checked as T is when its recursive types were not
+        // recursive in version 2.2, which checked them through the caster, and no caster of the user converts any
+        // part of it.  A T that is recursive by its fields is not checked so.
+        template <typename T>
+        concept checks_caster_result = requires {
+            requires !recursive_by_fields<T>;
+            requires !writer::detail::base_of_value<const T&> && !reader::detail::base_of_value_ref<const T&>;
+            requires writer::detail::to_json_usr_translator<const T&>;
+            typename caster_result_t<T>;
+            requires graph_search(&graph_node<result_type_node<caster_result_t<T>, false>>);
+            requires !graph_search(&graph_node<result_type_node<caster_result_t<T>, true>>);
+            requires user_caster_writes<T>;
+        };
+
+        // Whether the recursive types that the keys and the values of the map T lead to can be converted.
+        template <typename P, typename T>
+        consteval bool map_values_convert();
+
         // The fields and elements of T that are converted with it, through which a failure to convert T is looked
         // for.
         template <typename P, typename T>
@@ -20800,10 +21082,21 @@ namespace yyjson
         {
             if constexpr (std::is_array_v<T>)
                 return type_list<cause_child<element_label<T>, std::remove_extent_t<T>>>{};
-            else if constexpr (!std::is_class_v<T>)
+            else if constexpr (!std::is_class_v<T> && (!std::is_enum_v<T> || !requires { sizeof(caster<T>); }))
                 return type_list<>{};
             else if constexpr (P::template stops<T>)
+            {
+                if constexpr (!std::derived_from<P, write_conversion>)
+                    return type_list<>{};
+                else if constexpr (checks_caster_result<T>)
+                    return type_list<cause_child<caster_result_label<T>, caster_result_t<T>>>{};
+                else
+                    return type_list<>{};
+            }
+            else if constexpr (std::is_enum_v<T>)
                 return type_list<>{};
+            else if constexpr (std::derived_from<P, write_conversion> && library_writes_with_caster<T>::value)
+                return type_list<cause_child<element_label<T>, typename T::value_type>>{};
             else if constexpr (visitable<T>)
                 return []<std::size_t... Is>(std::index_sequence<Is...>) {
                     return type_list<cause_child<
@@ -20829,12 +21122,36 @@ namespace yyjson
                     return type_list<
                         cause_child<reflected_field_label<T, Is>, field_reflection::field_type<T, Is>>...>{};
                 }(reflected_fields<T>{});
+            // A range of output iterators has no elements to look into.
+            else if constexpr (std::ranges::range<T> && !std::ranges::input_range<T>)
+                return type_list<>{};
             else if constexpr (std::ranges::range<T> && requires {
                                    typename T::key_type;
                                    typename T::mapped_type;
                                })
-                return type_list<cause_child<element_label<T>, typename T::key_type>,
-                                 cause_child<element_label<T>, typename T::mapped_type>>{};
+            {
+                // The writer writes a map as an array of its elements, such as pairs, when its keys are not strings
+                // or when it cannot write the values.  A caster of the user can write the elements then.
+                if constexpr (std::derived_from<P, write_conversion> &&
+                              (requires {
+                                  requires !key_value_like<std::ranges::range_value_t<T>>;
+                                  requires recursive_type<std::ranges::range_value_t<T>>;
+                              } || requires {
+                                  requires !element_reaches<T, std::ranges::range_value_t<T>>;
+                                  requires !map_values_convert<P, T>();
+                                  // A template `to_json` can require `writable` of the element, which would depend on
+                                  // this answer.  It is asked when the element leads to a type that is recursive only
+                                  // through a class derived from a container, which version 2.2 wrote by this caster.
+                                  requires requires { &caster<std::ranges::range_value_t<T>>::to_json; } ||
+                                               graph_search(
+                                                   &graph_node<result_element_node<std::ranges::range_value_t<T>>>);
+                                  requires user_caster_writes<std::ranges::range_value_t<T>>;
+                              }))
+                    return type_list<cause_child<element_label<T>, std::ranges::range_value_t<T>>>{};
+                else
+                    return type_list<cause_child<element_label<T>, typename T::key_type>,
+                                     cause_child<element_label<T>, typename T::mapped_type>>{};
+            }
             else if constexpr (std::ranges::range<T>)
                 return type_list<cause_child<element_label<T>, std::ranges::range_value_t<T>>>{};
             else if constexpr (tuple_like<T>)
@@ -20869,6 +21186,12 @@ namespace yyjson
         // every cycle of types passes through one.
         template <typename P, typename T>
         concept converts_recursive_types = !graph_search(&graph_node<conversion_node<P, T>>);
+        template <typename P, typename T>
+        consteval bool map_values_convert()
+        {
+            return converts_recursive_types<P, std::remove_cv_t<typename T::key_type>> &&
+                   converts_recursive_types<P, std::remove_cv_t<typename T::mapped_type>>;
+        }
 
         // `yyjson::castable<yyjson::reader::const_value_ref, T>` that also checks the fields of recursive types.
         // Those are checked first: a type that holds a recursive type which cannot be converted can make the
@@ -20893,6 +21216,18 @@ namespace yyjson
 
     namespace detail
     {
+        template <typename T>
+        consteval bool element_converts_recursive_types()
+        {
+            if constexpr (requires {
+                              requires recursive_type<T>;
+                              requires user_caster_writes<std::remove_cvref_t<T>, T>;
+                          })
+                return true;
+            else
+                return converts_recursive_types<writable_conversion, std::remove_cvref_t<T>>;
+        }
+
         struct read_cause_policy : read_conversion
         {
             template <typename T>
@@ -23983,14 +24318,12 @@ namespace yyjson
             writer::detail::from_json_def_obj_defined<T> || reader::detail::from_json_def_obj_defined<T> ||
             writer::detail::from_json_def_arr_defined<T> || reader::detail::from_json_def_arr_defined<T>;
 
-        // A type that no kind of JSON value can be read into is not castable, rather than castable but failing for
-        // every JSON value: a struct that cannot be read field by field, as one with a const or reference field
-        // cannot, a range of elements that cannot be read, `std::forward_list`, or a class with private fields.
-        // Neither is a type whose caster in this library names a `from_json` that cannot read it, such as
-        // `std::optional` of such a struct, which would otherwise be read from null only.
+        // Not castable, rather than failing for every JSON value: a type that no JSON value can be read into, such as
+        // a struct with a const field, `std::forward_list` or a class with private fields, and a type whose caster in
+        // this library cannot read it, such as `std::optional` of such a struct or a `with_caster` of an unusable X.
         template <typename T>
-        concept default_readable =
-            (!caster_names_from_json<T> || !std::derived_from<caster<T>, builtin_caster>) && reads_some_json<T>;
+        concept default_readable = (!caster_names_from_json<T> || !std::derived_from<caster<T>, builtin_caster>) &&
+                                   !library_cannot_read_with_caster<T>::value && reads_some_json<T>;
     }  // namespace detail
 
     template <typename T>
@@ -25006,7 +25339,14 @@ namespace yyjson
             converter_writes_into<writer::value_ref, T, X> || converter_writes_into<writer::array_ref, T, X> ||
             converter_writes_into<writer::object_ref, T, X> || converter_writes_into<object_emitter, T, X> ||
             converter_writes_into<array_emitter, T, X>;
-
+        // X has a `from_json` or a `to_json`, which the caster checks when it reads or writes the value.
+        template <typename T, typename X>
+        concept converter_converts = converter_names_from_json<X> || converter_names_to_json<X> ||
+                                     converter_reads<T, X> || converter_writes<T, X>;
+        // A base of the caster of the library for `with_caster`, which tells it from a caster of the user.
+        struct with_caster_library_tag
+        {
+        };
         // The `from_json` of `caster<with_caster<T, X>>`, in the form of X so that the library tells the same form.
         template <typename T, typename X, typename R = typename converter_return_param<T, X>::type,
                   typename I = typename converter_in_place_param<T, X>::type>
@@ -25052,6 +25392,12 @@ namespace yyjson
             {
                 X::from_json(w.value, json);
             }
+            // X names a `from_json` that cannot give T, which is deleted so that the value is not read as T
+            template <typename Json>
+            requires (!converter_reads_dom<T, X>)
+            static with_caster<T, X> from_json(const Json&) = CPPYYJSON_DELETED_FUNCTION(
+                "X::from_json of with_caster<T, X> cannot be called: declare one non-template `T from_json(U)` or "
+                "`void from_json(T&, U)`, or a `from_json` that takes a JSON value");
         };
         // no `from_json` in X, which leaves T to be read as `cast<T>` reads it
         template <typename T, typename X>
@@ -25066,13 +25412,16 @@ namespace yyjson
         {
         };
 
+        // X names no `to_json`, or is `final` and has none that takes T, which leaves T to be written as T.
+        template <typename T, typename X>
+        concept with_caster_writes_in_place = !converter_names_to_json<X> && !converter_writes<T, X>;
         // The `to_json` of `caster<with_caster<T, X>>`.  A template for the wrapper, which a reference to the value
-        // that the writer is given does not convert to.
-        template <typename T, typename X, bool Writes = converter_writes<T, X>>
+        // that the writer is given does not convert to.  X is called only when the value is written.
+        template <typename T, typename X>
         struct with_caster_writer
         {
             template <typename Self>
-            requires std::same_as<std::remove_cvref_t<Self>, with_caster<T, X>> &&
+            requires std::same_as<std::remove_cvref_t<Self>, with_caster<T, X>> && converter_writes<T, X> &&
                      requires(X& x, Self&& s) { x.to_json(std::forward<Self>(s).value); } &&
                      requires(Self&& s) { X::to_json(std::forward<Self>(s).value); }
             static decltype(auto) to_json(Self&& s)
@@ -25080,7 +25429,7 @@ namespace yyjson
                 return X::to_json(std::forward<Self>(s).value);
             }
             template <typename Self>
-            requires std::same_as<std::remove_cvref_t<Self>, with_caster<T, X>> &&
+            requires std::same_as<std::remove_cvref_t<Self>, with_caster<T, X>> && converter_writes<T, X> &&
                      requires(X& x, Self&& s) { x.to_json(std::forward<Self>(s).value, copy_string); } &&
                      requires(Self&& s) { X::to_json(std::forward<Self>(s).value, copy_string); }
             static decltype(auto) to_json(Self&& s, copy_string_t)
@@ -25089,7 +25438,7 @@ namespace yyjson
             }
             template <typename V, typename Self>
             requires writer::detail::to_json_inp_target<V> &&
-                     std::same_as<std::remove_cvref_t<Self>, with_caster<T, X>> &&
+                     std::same_as<std::remove_cvref_t<Self>, with_caster<T, X>> && converter_writes<T, X> &&
                      requires(X& x, V& v, Self&& s) { x.to_json(v, std::forward<Self>(s).value); } &&
                      requires(V& v, Self&& s) { X::to_json(v, std::forward<Self>(s).value); }
             static void to_json(V& v, Self&& s)
@@ -25098,7 +25447,7 @@ namespace yyjson
             }
             template <typename V, typename Self>
             requires writer::detail::to_json_inp_target<V> &&
-                     std::same_as<std::remove_cvref_t<Self>, with_caster<T, X>> &&
+                     std::same_as<std::remove_cvref_t<Self>, with_caster<T, X>> && converter_writes<T, X> &&
                      requires(X& x, V& v, Self&& s) { x.to_json(v, std::forward<Self>(s).value, copy_string); } &&
                      requires(V& v, Self&& s) { X::to_json(v, std::forward<Self>(s).value, copy_string); }
             static void to_json(V& v, Self&& s, copy_string_t)
@@ -25106,19 +25455,23 @@ namespace yyjson
                 X::to_json(v, std::forward<Self>(s).value, copy_string);
             }
             static bool should_omit(const with_caster<T, X>& w)
-            requires requires {
+            requires (!with_caster_writes_in_place<T, X>) && requires {
                 { X::should_omit(w.value) } -> std::convertible_to<bool>;
             }
             {
                 return X::should_omit(w.value);
             }
-        };
-        // T written as T: the value goes into the document in place, without a copy
-        template <typename T, typename X>
-        struct with_caster_writer<T, X, false>
-        {
+            // X names a `to_json` that cannot take T, which is deleted so that the value is not written as T
+            template <typename Self>
+            requires std::same_as<std::remove_cvref_t<Self>, with_caster<T, X>> && converter_names_to_json<X> &&
+                         (!converter_writes<T, X>)
+            static void to_json(Self&&) = CPPYYJSON_DELETED_FUNCTION(
+                "X::to_json of with_caster<T, X> cannot be called with a const T&: declare `to_json(const T&)`, "
+                "`to_json(const T&, copy_string_t)` or `to_json(V&, const T&)` for a reference or an emitter V");
+            // T written as T: the value goes into the document in place, without a copy
             template <typename Self, typename... Ts>
             requires std::same_as<std::remove_cvref_t<Self>, with_caster<T, X>> && copy_string_args<Ts...> &&
+                     with_caster_writes_in_place<T, X> &&
                      requires(writer::value_ref& v, Self&& s) { v = std::forward<Self>(s).value; }
             static void to_json(writer::value_ref& v, Self&& s, Ts...)
             {
@@ -25129,26 +25482,83 @@ namespace yyjson
                     v = std::forward<Self>(s).value;
             }
         };
+        // the caster of a `with_caster` whose X is incomplete or has no conversion, so that the wrapper is neither
+        // read nor written as T
+        template <typename T, typename X>
+        struct with_caster_without_converter
+        {
+            template <typename Self>
+            requires std::same_as<std::remove_cvref_t<Self>, with_caster<T, X>>
+            static void to_json(Self&&) = CPPYYJSON_DELETED_FUNCTION(
+                "X of with_caster<T, X> is incomplete or has no from_json nor to_json for T");
+            template <typename Json>
+            static with_caster<T, X> from_json(const Json&) = CPPYYJSON_DELETED_FUNCTION(
+                "X of with_caster<T, X> is incomplete or has no from_json nor to_json for T");
+        };
+        template <typename T, typename X>
+        struct with_caster_converter : with_caster_reader<T, X>, with_caster_writer<T, X>
+        {
+        };
+        // A partial specialization, so that X is not looked into before it is known to be complete.
+        template <typename T, typename X>
+        struct with_caster_bases
+        {
+            using type = with_caster_without_converter<T, X>;
+        };
+        template <typename T, typename X>
+        requires complete_converter<X> && converter_converts<T, X>
+        struct with_caster_bases<T, X>
+        {
+            using type = with_caster_converter<T, X>;
+        };
     }  // namespace detail
 
     // `yyjson::with_caster<T, X>`, which X reads and writes in the forms of a caster of T.  A caster of the user,
     // whose forms the library tells as for any other.
     template <typename T, typename X>
-    struct caster<with_caster<T, X>> : detail::with_caster_reader<T, X>, detail::with_caster_writer<T, X>
+    struct caster<with_caster<T, X>> : detail::with_caster_library_tag, detail::with_caster_bases<T, X>::type
     {
-        static_assert(detail::converter_names_from_json<X> || detail::converter_names_to_json<X> ||
-                          detail::converter_reads<T, X> || detail::converter_writes<T, X>,
-                      "X of with_caster<T, X> has no from_json nor to_json for T");
-        static_assert(!detail::converter_names_from_json<X> || detail::converter_reads<T, X>,
-                      "X::from_json of with_caster<T, X> cannot be called: declare one non-template `T from_json(U)` "
-                      "or `void from_json(T&, U)`, or a `from_json` that takes a JSON value");
-        static_assert(!detail::converter_names_to_json<X> || detail::converter_writes<T, X>,
-                      "X::to_json of with_caster<T, X> cannot be called with a const T&: declare `to_json(const T&)`, "
-                      "`to_json(const T&, copy_string_t)` or `to_json(V&, const T&)` for a reference or an emitter V");
     };
 
     namespace detail
     {
+        // The caster of the library for `with_caster<T, X>`, which a caster of the user can replace.
+        template <typename T, typename X>
+        concept library_with_caster_of = requires { sizeof(caster<with_caster<T, X>>); } &&
+                                         std::derived_from<caster<with_caster<T, X>>, with_caster_library_tag>;
+        template <typename T, typename X>
+        concept library_converts_with_caster =
+            complete_converter<X> && library_with_caster_of<T, X> && converter_converts<T, X>;
+        template <typename T, typename X>
+        requires library_with_caster_of<T, X> &&
+                 (!library_converts_with_caster<T, X> || (converter_names_to_json<X> && !converter_writes<T, X>))
+        struct library_cannot_write_with_caster<yyjson::with_caster<T, X>> : std::true_type
+        {
+        };
+        template <typename T, typename X>
+        requires library_with_caster_of<T, X> &&
+                 (!library_converts_with_caster<T, X> || (converter_names_from_json<X> && !converter_reads<T, X>))
+        struct library_cannot_read_with_caster<yyjson::with_caster<T, X>> : std::true_type
+        {
+        };
+        template <typename T, typename X>
+        requires library_converts_with_caster<T, X> && with_caster_writes_in_place<T, X>
+        struct library_writes_with_caster<yyjson::with_caster<T, X>> : std::true_type
+        {
+        };
+        template <typename T>
+        struct caster_to_json_of
+        {
+            using converter = caster<T>;
+            using value = T;
+        };
+        template <typename T, typename X>
+        requires library_converts_with_caster<T, X> && (!with_caster_writes_in_place<T, X>)
+        struct caster_to_json_of<yyjson::with_caster<T, X>>
+        {
+            using converter = X;
+            using value = T;
+        };
         template <typename T>
         consteval bool transparent_field_may_be_object();
     }
@@ -30007,9 +30417,9 @@ namespace yyjson
 
         template <typename... Args>
         requires detail::copy_string_args<Args...> && (detail::key_value_like<Ts> && ...) &&
-                 requires {
-                     (std::declval<writer::object_ref&>().emplace(std::get<0>(std::declval<Ts>()),
-                                                                  std::get<1>(std::declval<Ts>())),
+                 (writer::detail::tuple_member_callable<const Ts&> && ...) && requires {
+                     (std::declval<writer::object_ref&>().emplace(std::get<0>(std::declval<const Ts&>()),
+                                                                  std::get<1>(std::declval<const Ts&>())),
                       ...);
                  }
         static void to_json(writer::object_ref& obj, const Tuple<Ts...>& t, Args... args)
@@ -30021,9 +30431,9 @@ namespace yyjson
         }
         template <typename... Args>
         requires detail::copy_string_args<Args...> && (detail::key_value_like<Ts> && ...) &&
-                 requires {
-                     (std::declval<writer::object_ref&>().emplace(std::get<0>(std::declval<Ts>()),
-                                                                  std::get<1>(std::declval<Ts>())),
+                 (writer::detail::tuple_member_callable<Ts &&> && ...) && requires {
+                     (std::declval<writer::object_ref&>().emplace(std::get<0>(std::declval<Ts&&>()),
+                                                                  std::get<1>(std::declval<Ts&&>())),
                       ...);
                  }
         static void to_json(writer::object_ref& obj, Tuple<Ts...>&& t, Args... args)

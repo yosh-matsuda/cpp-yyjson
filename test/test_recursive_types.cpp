@@ -1039,4 +1039,131 @@ TEST(RecursiveTypes, Validate)
                    "/level");
 }
 
+// A recursive type is writable when the writer can write it, which the check of its fields and elements does not
+// assume.  A caster that writes the type hides its fields.
+template <bool Final>
+struct RecPanel
+{
+    RecBadTree tree;
+};
+struct RecBox
+{
+    int x = 0;
+};
+struct RecPointerKeys
+{
+    std::map<int*, RecPointerKeys> m;
+};
+struct RecCounted
+{
+    int raw = 0;
+    std::vector<RecCounted> kids;
+};
+struct RecSpine
+{
+    std::vector<RecSpine> kids;
+};
+struct RecMovedOnly
+{
+    std::vector<RecMovedOnly> kids;
+    int* raw = nullptr;
+};
+struct RecMover
+{
+    std::vector<RecMover> kids;
+};
+struct RecSplit
+{
+    std::vector<RecSplit> kids;
+};
+struct RecOptionalSplit
+{
+    std::vector<RecOptionalSplit> kids;
+};
+struct RecPointerSplit
+{
+    std::vector<RecPointerSplit> kids;
+};
+template <>
+struct yyjson::caster<RecPanel<true>> final
+{
+    static int to_json(const RecPanel<true>&) { return 42; }
+};
+template <>
+struct yyjson::caster<RecPanel<false>>
+{
+    static int to_json(const RecPanel<false>&) { return 42; }
+};
+template <>
+struct yyjson::caster<RecBox>
+{
+    static RecBadTree to_json(const RecBox&) { return {}; }
+};
+template <>
+struct yyjson::caster<RecCounted>
+{
+    static int* to_json(const RecCounted&) { return nullptr; }
+};
+template <>
+struct yyjson::caster<RecSpine>
+{
+    static RecBadTree to_json(const RecSpine&) { return {}; }
+};
+template <>
+struct yyjson::caster<RecMovedOnly>
+{
+    static int to_json(RecMovedOnly&&) { return 9; }
+};
+template <>
+struct yyjson::caster<RecMover>
+{
+    static std::vector<RecMovedOnly> to_json(const RecMover&) { return std::vector<RecMovedOnly>(1); }
+};
+template <>
+struct yyjson::caster<RecSplit>
+{
+    static RecBadTree to_json(const RecSplit&) { return {}; }
+    static int to_json(RecSplit&&) { return 9; }
+};
+template <>
+struct yyjson::caster<RecOptionalSplit>
+{
+    static std::optional<RecSplit> to_json(const RecOptionalSplit&) { return RecSplit{}; }
+};
+template <>
+struct yyjson::caster<RecPointerSplit>
+{
+    static std::shared_ptr<RecSplit> to_json(const RecPointerSplit&) { return nullptr; }
+};
+
+TEST(RecursiveTypes, WritableCasters)
+{
+    static_assert(yyjson::writable<RecPanel<false>>);
+    EXPECT_EQ(std::string_view(yyjson::write(RecPanel<false>{})), "42");
+    EXPECT_EQ(std::string_view(yyjson::value(RecPanel<false>{}).write()), "42");
+    // A `final` caster with one `to_json` hides the fields of its type too, which version 2.2 did not do.
+    static_assert(yyjson::writable<RecPanel<true>>);
+    EXPECT_EQ(std::string_view(yyjson::write(RecPanel<true>{})), "42");
+    EXPECT_EQ(std::string_view(yyjson::value(RecPanel<true>{}).write()), "42");
+    static_assert(!yyjson::writable<RecPointerKeys>);
+    static_assert(!yyjson::writable<RecCounted> && !yyjson::writable<std::vector<RecCounted>>);
+    // The writer gives the elements of a vector that a caster returns as rvalues, to a caster that takes one.
+    static_assert(yyjson::writable<RecMover>);
+    EXPECT_EQ(std::string_view(yyjson::write(RecMover{})), "[9]");
+    EXPECT_EQ(std::string_view(yyjson::value(RecMover{}).write()), "[9]");
+    // An optional value gives its value as an rvalue too, and a pointer gives an lvalue.
+    static_assert(yyjson::writable<RecOptionalSplit>);
+    EXPECT_EQ(std::string_view(yyjson::write(RecOptionalSplit{})), "9");
+    EXPECT_EQ(std::string_view(yyjson::value(RecOptionalSplit{}).write()), "9");
+}
+
+// Not yet: `writable` does not check the value that a caster returns when it holds a type that was recursive in
+// version 2.2, which did not check it either.  The writer fails to write these.
+TEST(RecursiveTypes, DISABLED_WritableCasterResult)
+{
+    EXPECT_FALSE(yyjson::writable<RecBox>);
+    EXPECT_FALSE(yyjson::writable<RecSpine>);
+    EXPECT_FALSE(yyjson::writable<RecPointerSplit>);
+}
+
 // NOLINTEND

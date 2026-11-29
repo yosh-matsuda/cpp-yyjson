@@ -1311,6 +1311,7 @@ Calling `yyjson::write`, `yyjson::read<T>`, `yyjson::read_into` or `yyjson::merg
 | --- | --- |
 | `field<Struct, name<N>{"member"}, Cause>` | the field `member` of `Struct`, named as declared rather than by its JSON key, cannot be converted, because of `Cause` |
 | `element<Container, Cause>` | the elements, the values of a map, the alternatives of a variant or the value of an optional or a pointer in `Container` cannot be converted, because of `Cause` |
+| `caster_result<T, Cause>` | the value that the caster of `T` returns cannot be written, because of `Cause`. It is named only when `yyjson::write` calls the caster of `T`, and the value holds a type that holds itself through a class derived from a container. It is not named when a caster of the user converts a part of the value, or when a part of the value converts to a string and holds such a type. See [A type that holds itself through a derived container](conversions.md#a-type-that-holds-itself-through-a-derived-container) |
 | `not_writable<T>`, `not_readable<T>` | `T` itself cannot be converted, and none of its fields or elements is the reason |
 
 For example, writing the following `P` gives this error with GCC, which shows that the field `d` of the elements of the field `items` is a `std::chrono::seconds`:

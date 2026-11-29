@@ -2474,6 +2474,7 @@ concept writable = /* see below */;
 
 *   `readable<T>` holds when all of these are true: `T` is not a reference, `T` is move-constructible, `castable<yyjson::reader::const_value_ref, T>` holds for `T` and the types that it holds, and `T` owns its strings, unlike `std::string_view` and `yyjson::json_view`. `yyjson::read_into` and `yyjson::merge_into` also need `T` to be move-assignable and not `const`.
 *   `writable<T>` holds when a `yyjson::value` can be constructed from a `T`, and so `yyjson::write(t)` compiles.
+*   For a type that holds itself through a class derived from a standard container, `writable<T>` can be true when `yyjson::write(t)` does not compile. [A type that holds itself through a derived container](conversions.md#a-type-that-holds-itself-through-a-derived-container) lists the cases.
 
 See [Conversion rules](conversions.md#conversion-rules) and [Compile errors](validation.md#compile-errors).
 
