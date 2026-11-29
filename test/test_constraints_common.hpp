@@ -21,6 +21,7 @@
 bool r14_valid_text(std::string_view s);
 bool r15_nested_checks(std::string_view s);
 bool r16_nested_reads(std::string_view s);
+bool r16_final_reads(std::string_view s);
 template <>
 struct yyjson::format_checker<>
 {
@@ -31,6 +32,7 @@ struct yyjson::format_checker<>
         if (name == "valid-text") return r14_valid_text(s);
         if (name == "nested-checks") return r15_nested_checks(s);
         if (name == "nested-reads") return r16_nested_reads(s);
+        if (name == "final-reads") return r16_final_reads(s);
         return name == "upper" && std::ranges::all_of(s, [](char c) { return c >= 'A' && c <= 'Z'; });
     }
 };

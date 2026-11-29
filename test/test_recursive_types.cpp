@@ -14,6 +14,33 @@ struct RecTree
     std::vector<RecTree> kids;
     bool operator==(const RecTree&) const = default;
 };
+// a tree whose children are in a class derived from a container
+struct DTree;
+struct DKids : std::vector<DTree>
+{
+};
+struct DTree
+{
+    int v = 0;
+    DKids kids;
+    bool operator==(const DTree&) const = default;
+};
+struct DTreeViews
+{
+    DKids kids;
+    std::string_view name;
+};
+// the same tree, whose children are in a visitable struct that is read from an array as its container
+struct VTree;
+struct VKids : std::vector<VTree>
+{
+    int index = 0;
+};
+struct VTree
+{
+    int v = 0;
+    VKids kids;
+};
 struct RecList
 {
     int v = 0;
@@ -65,6 +92,7 @@ struct RecVisitable
     bool operator==(const RecVisitable&) const = default;
 };
 VISITABLE_STRUCT(RecVisitable, v, kids);
+VISITABLE_STRUCT(VKids, index);
 // any JSON value, read and written by a caster of the user through a variant
 struct RecJson
 {
@@ -195,6 +223,8 @@ static_assert(yyjson::detail::recursive_type<RecA> && yyjson::detail::recursive_
 static_assert(yyjson::detail::recursive_type<RecVisitable>);
 static_assert(yyjson::detail::recursive_type<RecJson>);
 static_assert(yyjson::detail::recursive_type<std::vector<RecTree>>);
+static_assert(yyjson::detail::recursive_type<DTree> && yyjson::readable<DTree> && yyjson::writable<DTree>);
+static_assert(!yyjson::readable<DTreeViews>);
 static_assert(!yyjson::detail::recursive_type<ReflectionRecord>);
 static_assert(!yyjson::detail::recursive_type<DiamondChain<40>>);
 static_assert(!yyjson::detail::recursive_type<PimplOwner>);
@@ -680,6 +710,7 @@ TEST(Reader, RecursiveTypes)
 {
     expect_recursive<RecTree>(R"({"v":1,"kids":[{"v":2,"kids":[{"v":3,"kids":[]}]},{"v":4}]})");
     expect_recursive<std::vector<RecTree>>(R"([{"v":1,"kids":[{"v":2}]},{"v":3}])");
+    expect_recursive<DTree>(R"({"v":1,"kids":[{"v":2,"kids":[{"v":3,"kids":[]}]},{"v":4}]})");
     expect_recursive<RecList>(R"({"v":1,"next":{"v":2,"next":{"v":3,"next":null}}})");
     expect_recursive<RecUList>(R"({"v":1,"next":{"v":2,"next":{"v":3,"next":null}},"kids":[{"v":4},null]})");
     expect_recursive<RecDict>(R"({"v":1,"children":{"x":{"v":2,"children":{"y":{"v":3}}},"z":{}}})");
@@ -768,6 +799,12 @@ TEST(Reader, RecursiveTransparent)
 TEST(Reader, RecursionDepthLimit)
 {
     expect_depth_limit<RecTree>([](std::size_t depth) {
+        return nested(depth - 1, R"({"v":1,"kids":[)", R"({"v":2})", "]}");
+    });
+    expect_depth_limit<DTree>([](std::size_t depth) {
+        return nested(depth - 1, R"({"v":1,"kids":[)", R"({"v":2})", "]}");
+    });
+    expect_depth_limit<VTree>([](std::size_t depth) {
         return nested(depth - 1, R"({"v":1,"kids":[)", R"({"v":2})", "]}");
     });
     expect_depth_limit<RecList>([](std::size_t depth) { return nested(depth, R"({"next":)", "null", "}"); });

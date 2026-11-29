@@ -1136,9 +1136,22 @@ struct DeferredSingle
     int a = 0;
     bool operator==(const DeferredSingle&) const = default;
 };
-struct DeferredPairs : std::vector<std::variant<DeferredPair, int>>
+// a range of the user, whose elements the walk of the types does not reach from a class derived from it
+template <typename E>
+class DeferredOpaque
 {
-    using vector::vector;
+public:
+    using value_type = E;
+    auto begin() const { return items_.begin(); }
+    auto end() const { return items_.end(); }
+    void push_back(E e) { items_.push_back(std::move(e)); }
+    const E& operator[](std::size_t i) const { return items_[i]; }
+
+private:
+    std::vector<E> items_;
+};
+struct DeferredPairs : DeferredOpaque<std::variant<DeferredPair, int>>
+{
 };
 // casters that cast views of the elements by the three ways that may leave them to documents
 struct DeferredViewPair
@@ -1186,18 +1199,15 @@ struct yyjson::caster<DeferredLookups>
         return {o["k1"].cast<DeferredPair>()};
     }
 };
-// ranges that a struct that is not a template derives, which the policies of a `yyjson::one_of_variant` do not reach
-struct DeferredViewPairs : std::vector<DeferredViewPair>
+// ranges that derive a range of the user, which the policies of a `yyjson::one_of_variant` do not reach
+struct DeferredViewPairs : DeferredOpaque<DeferredViewPair>
 {
-    using vector::vector;
 };
-struct DeferredBorrowedPairs : std::vector<DeferredBorrowedPair>
+struct DeferredBorrowedPairs : DeferredOpaque<DeferredBorrowedPair>
 {
-    using vector::vector;
 };
-struct DeferredLookupsRange : std::vector<DeferredLookups>
+struct DeferredLookupsRange : DeferredOpaque<DeferredLookups>
 {
-    using vector::vector;
 };
 // a caster that casts the view of the object with the tag to a view, and casts that view later
 struct DeferredReturnedView
@@ -1241,9 +1251,8 @@ struct yyjson::caster<DeferredDuplicateView>
         return {};
     }
 };
-struct DeferredDuplicateViews : std::vector<DeferredDuplicateView>
+struct DeferredDuplicateViews : DeferredOpaque<DeferredDuplicateView>
 {
-    using vector::vector;
 };
 struct DeferredChoiceView
 {
@@ -1258,9 +1267,8 @@ struct yyjson::caster<DeferredChoiceView>
                     .index()};
     }
 };
-struct DeferredChoiceViews : std::vector<DeferredChoiceView>
+struct DeferredChoiceViews : DeferredOpaque<DeferredChoiceView>
 {
-    using vector::vector;
 };
 struct DeferredChoiceOptional
 {
@@ -1275,9 +1283,8 @@ struct yyjson::caster<DeferredChoiceOptional>
                     .index()};
     }
 };
-struct DeferredChoiceOptionals : std::vector<DeferredChoiceOptional>
+struct DeferredChoiceOptionals : DeferredOpaque<DeferredChoiceOptional>
 {
-    using vector::vector;
 };
 struct DeferredChoiceValue
 {
@@ -1292,9 +1299,8 @@ struct yyjson::caster<DeferredChoiceValue>
                     .index()};
     }
 };
-struct DeferredChoiceValues : std::vector<DeferredChoiceValue>
+struct DeferredChoiceValues : DeferredOpaque<DeferredChoiceValue>
 {
-    using vector::vector;
 };
 // casters that cast the view of the object with the tag to a type that holds a view
 struct DeferredOptionalView

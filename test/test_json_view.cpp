@@ -291,6 +291,22 @@ struct yyjson::caster<ViewedMembers>
     }
 };
 
+// views in a class derived from a container
+struct DerivedViews : std::vector<std::optional<yyjson::json_view>>
+{
+};
+struct ViewedDerived
+{
+    std::string text;
+    bool operator==(const ViewedDerived&) const = default;
+};
+
+template <>
+struct yyjson::caster<ViewedDerived>
+{
+    static ViewedDerived from_json(const DerivedViews& v) { return {describe_views(v)}; }
+};
+
 // a view in a field tagged by an adjacent tag, and a value before its tag that the document of its object keeps
 // while a caster after it reads the text before the views that it cast
 struct TaggedViewSource
@@ -678,6 +694,8 @@ TEST(JsonView, TextAndDocument)
     {
         check(std::type_identity<ViewedElements>{}, json);
         check(std::type_identity<std::vector<ViewedElements>>{}, "[" + json + "," + json + "]");
+        check(std::type_identity<ViewedDerived>{}, json);
+        check(std::type_identity<std::vector<ViewedDerived>>{}, "[" + json + "," + json + "]");
     }
     for (const auto* json : {R"([{"a":"s\n1"},[1,"x"]])", R"([null,"y"])", R"([{"a":1},null])"})
     {

@@ -50,6 +50,7 @@ add_executable(
   test_conversions.cpp
   test_conversion_variants.cpp
   test_conversion_direct.cpp
+  test_derived_ranges.cpp
   test_casters.cpp
   test_read_into.cpp
   test_reflection.cpp

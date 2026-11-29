@@ -152,6 +152,114 @@ TEST(Constraints, NestedReadInASpeculativeBranchChecksAll)
     EXPECT_EQ(r16_nested_accepted, 0);
 }
 
+// a nested cast in a speculative branch runs a `final` caster as it runs one that is not `final`
+template <bool Final>
+struct R16Cast
+{
+    int v = 0;
+};
+template <>
+struct yyjson::caster<R16Cast<false>>
+{
+    static R16Cast<false> from_json(int v) { return {v}; }
+};
+template <>
+struct yyjson::caster<R16Cast<true>> final
+{
+    static R16Cast<true> from_json(int v) { return {v}; }
+};
+inline std::vector<int> r16_cast_values;
+template <typename T>
+void r16_record_cast()
+{
+    try
+    {
+        r16_cast_values.push_back(yyjson::read("7").cast<T>().v);
+    }
+    catch (const yyjson::bad_cast&)
+    {
+        r16_cast_values.push_back(-1);
+    }
+}
+bool r16_final_reads(std::string_view)
+{
+    r16_record_cast<R16Cast<false>>();
+    r16_record_cast<R16Cast<true>>();
+    return true;
+}
+struct R16FinalGate
+{
+    R14Text2 f;
+};
+template <>
+inline constexpr auto yyjson::annotations<R16FinalGate> = yyjson::annotate(yyjson::field(
+    "f", yyjson::if_then_else(yyjson::if_(yyjson::satisfies<r14_positive>), yyjson::then(yyjson::min_properties(1)),
+                              yyjson::else_(yyjson::property("s", yyjson::format_assertion("final-reads"))))));
+
+TEST(Constraints, NestedCastInASpeculativeBranchRunsAFinalCaster)
+{
+    r16_cast_values.clear();
+    auto t = R16FinalGate{};
+    EXPECT_NO_THROW(yyjson::merge_into(R"({"f":{"x":1}})", t));
+    ASSERT_FALSE(r16_cast_values.empty());
+    EXPECT_EQ(r16_cast_values, std::vector<int>(r16_cast_values.size(), 7));
+}
+
+// `yyjson::unique_items` compares the values that a `final` caster reads as it compares those of any caster
+enum class R16Color
+{
+    red,
+    green
+};
+enum class R16FinalColor
+{
+    red,
+    green
+};
+template <>
+struct yyjson::caster<R16Color>
+{
+    static R16Color from_json(std::string_view s) { return s == "r" || s == "red" ? R16Color::red : R16Color::green; }
+};
+template <>
+struct yyjson::caster<R16FinalColor> final
+{
+    static R16FinalColor from_json(std::string_view s)
+    {
+        return s == "r" || s == "red" ? R16FinalColor::red : R16FinalColor::green;
+    }
+};
+template <typename C>
+struct R16Colors
+{
+    std::vector<C> v;
+};
+template <typename C>
+inline constexpr auto yyjson::annotations<R16Colors<C>> = yyjson::annotate(yyjson::field("v", yyjson::unique_items));
+
+TEST(Constraints, UniqueItemsOfAFinalCaster)
+{
+    const auto accepts = []<typename T>(std::type_identity<T>, const char* json) {
+        const auto ok = [](auto&& f) {
+            try
+            {
+                (void)f();
+                return true;
+            }
+            catch (const yyjson::bad_cast&)
+            {
+                return false;
+            }
+        };
+        return std::array{ok([&] { return yyjson::read(json).template cast<T>(); }),
+                          ok([&] { return yyjson::read<T>(json); })};
+    };
+    for (const auto* json : {R"({"v":["r","red"]})", R"({"v":["r","r"]})", R"({"v":["r","g"]})"})
+        EXPECT_EQ(accepts(std::type_identity<R16Colors<R16FinalColor>>{}, json),
+                  accepts(std::type_identity<R16Colors<R16Color>>{}, json))
+            << json;
+}
+
 TEST(Constraints, RepeatedKeysNeedNoSpeculationState)
 {
     EXPECT_TRUE((std::is_empty_v<yyjson::detail::independent_checks_for<std::multimap<std::string, int>>>));
