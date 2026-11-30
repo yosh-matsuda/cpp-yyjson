@@ -1082,8 +1082,8 @@ TEST(DerivedRanges, RecursiveMapEntries)
 }
 
 // A `final` caster does not hide the fields of its type from `writable`, which does not resolve its `to_json` when
-// a field cannot be written.  A `to_json` that requires `writable` of its own type would depend on itself.  The
-// writer calls the `final` caster of a range whose elements it cannot write.
+// an earlier reflected field cannot be written.  A `to_json` that requires `writable` of its own type would depend
+// on itself.  The writer calls the `final` caster of a range whose elements it cannot write.
 namespace derived
 {
     struct Thicket
