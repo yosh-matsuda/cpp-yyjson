@@ -1,5 +1,7 @@
 #include "test_constraints_common.hpp"
 
+#include <memory_resource>
+
 // NOLINTBEGIN
 
 // The alternatives of `yyjson::one_of_variant`
@@ -280,6 +282,40 @@ namespace
     constexpr bool one_of_overlapping = yyjson::detail::one_of_relations<V>::template overlapping<J>[I];
 }  // namespace
 
+// a value that a key of its default fills, which the counting of a `yyjson::one_of_variant` requires, in a type that
+// the reader reads from a document, in a value before its adjacent tag, and in a caster that takes a view
+struct OneOfDefaulted
+{
+    int x = 42;
+};
+using OneOfDocumentPairs = yyjson::one_of_variant<std::tuple<std::pair<std::pmr::string, OneOfDefaulted>>, int>;
+struct OneOfAdjacentRow
+{
+    std::variant<OneOfDefaulted, int> v;
+    std::string t;
+};
+template <>
+inline constexpr auto yyjson::annotations<OneOfAdjacentRow> =
+    yyjson::annotate(yyjson::field("v", yyjson::adjacent_tag("t", {"o", "i"})));
+struct OneOfAdjacentRows : std::vector<OneOfAdjacentRow>
+{
+};
+struct OneOfAdjacentExtra
+{
+    std::map<std::string, OneOfAdjacentRow> extra;
+};
+template <>
+inline constexpr auto yyjson::annotations<OneOfAdjacentExtra> = yyjson::annotate(yyjson::field("extra", yyjson::extra_keys));
+struct OneOfViewed
+{
+    std::size_t index = 0;
+};
+template <>
+struct yyjson::caster<OneOfViewed>
+{
+    static OneOfViewed from_json(yyjson::json_view v) { return {v.cast<OneOfDocumentPairs>().index()}; }
+};
+
 TEST(Constraints, OneOfReading)
 {
     // the struct that misses a key without a default under yyjson::reject_missing_keys does not match
@@ -350,6 +386,18 @@ TEST(Constraints, OneOfReading)
                              yyjson::detail::variant_name<OrderedOrList>()));
     EXPECT_THROW((void)yyjson::read<XOrText>(R"({"x":1,"x":2})", yyjson::reject_duplicates), yyjson::bad_cast);
     EXPECT_THROW((void)yyjson::read(R"({"x":1,"x":2})").cast<XOrText>(yyjson::reject_duplicates), yyjson::bad_cast);
+    // a document that the counting does not prove misses the required key that the policies of counting give
+    const auto defaulted = R"({"a":{}})";
+    const auto expect_none = [&]<typename T>(std::type_identity<T>, std::string_view json) {
+        EXPECT_THROW((void)yyjson::read<T>(json, yyjson::reject_duplicates), yyjson::bad_cast) << json;
+        EXPECT_THROW((void)yyjson::read(json).cast<T>(yyjson::reject_duplicates), yyjson::bad_cast) << json;
+    };
+    expect_none(std::type_identity<OneOfDocumentPairs>{}, defaulted);
+    expect_none(std::type_identity<OneOfViewed>{}, defaulted);
+    expect_none(std::type_identity<yyjson::one_of_variant<OneOfAdjacentRows, int>>{}, R"([{"v":{},"t":"o"}])");
+    expect_none(std::type_identity<yyjson::one_of_variant<OneOfAdjacentExtra, int>>{}, R"({"r":{"v":{},"t":"o"}})");
+    expect_alternative<OneOfDocumentPairs>(R"({"a":{"x":1}})", 0, yyjson::reject_duplicates);
+    EXPECT_THROW((void)yyjson::read<OneOfDocumentPairs>(defaulted), yyjson::bad_cast);
 
     // the settings of an alternative decide whether it matches
     using SignedX = yyjson::one_of_variant<yyjson::alt<OneOfX, yyjson::property("x", yyjson::minimum(0))>,

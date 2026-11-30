@@ -36085,9 +36085,10 @@ namespace yyjson
             // strings that they unescaped, the documents of the members that their lookups read past, and the copies
             // of the text that those documents are in.
             int view_depth_ = 0;
-            // Whether the casters that take a `json_view` are left to a document, as in a `yyjson::one_of_variant`
-            // that the cast reads again under other policies.
-            bool views_left_ = false;
+            // Whether the values that this reader would read from a document, and the casters that take a
+            // `json_view`, are left to the document of the caller, as in a `yyjson::one_of_variant` whose trial the
+            // policies of counting do not prove: a document here would cast under the policies of the call alone.
+            bool documents_left_ = false;
             std::forward_list<std::string> view_strings_;
             // A document that the views keep, and the value at the start of the text that its root was read from.
             struct view_doc
@@ -37900,6 +37901,7 @@ namespace yyjson
             // value earlier in the text is read.
             yyjson_doc* read_local_document()
             {
+                if (documents_left_) unsupported();
                 const char* const p = cur_;
                 // a value in the root ends before its closing bracket, and only the root itself reaches `end_`
                 const char* const end = p == first_ ? end_ : last_;
@@ -37974,6 +37976,7 @@ namespace yyjson
             // a document that lives while other values are read, which may write into or free the shared copy.
             yyjson_doc* read_own_document()
             {
+                if (documents_left_) unsupported();
                 const char* const p = cur_;
                 skip_value();
                 auto err = yyjson_read_err();
@@ -38112,7 +38115,7 @@ namespace yyjson
                 {
                     // a view of the object of a tag would see its key, also after the caster catches what a cast of
                     // the view throws to leave the object to the document
-                    if (views_left_ || tagged_at(cur_)) unsupported();
+                    if (documents_left_ || tagged_at(cur_)) unsupported();
                     [[maybe_unused]] caster_check* check = nullptr;
                     if constexpr (caster_checked<T>) check = take_caster_check();
                     const char* const start = cur_;
@@ -38870,6 +38873,8 @@ namespace yyjson
             // among the documents, which would otherwise copy the rest of the text again each time.
             yyjson_val* view_document(const char* p, const char*& end)
             {
+                // a document that is kept from before would be cast under the policies of the call too
+                if (documents_left_) unsupported();
                 if (p < local_kept_ || p < local_from_)
                     for (auto it = view_docs_.rbegin(); it != view_docs_.rend(); ++it)
                         if (it->begin == p)
@@ -39798,7 +39803,8 @@ namespace yyjson
                         bool saved;
                         ~views_guard() { left = saved; }
                     };
-                    const auto views = views_guard{views_left_, std::exchange(views_left_, views_left_ || !proven)};
+                    const auto views =
+                        views_guard{documents_left_, std::exchange(documents_left_, documents_left_ || !proven)};
                     auto pairs = &cast::overlap;
                     if constexpr (cast::tag_sensitive)
                     {
