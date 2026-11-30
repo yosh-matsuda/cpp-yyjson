@@ -1095,9 +1095,8 @@ TEST(Constraints, FinalCastersCheckAsOthers)
     check(std::false_type());
 }
 
-// the two conversions that a `final` caster keeps from version 2.2, which docs/conversions.md describes: a key whose
-// `final` caster converts it to a string makes an object of a map, and the default of a field compares the JSON of a
-// `final` caster rather than `operator==`
+// a key with a caster makes an array of pairs of a map, also when the caster is `final` and returns a string; the
+// default of a field compares the JSON of a `final` caster rather than `operator==`, as version 2.2 did
 template <bool Final>
 struct FcKey
 {
@@ -1120,6 +1119,50 @@ struct yyjson::caster<FcKey<true>> final : FcKeyCodec<FcKey<true>>
 template <>
 struct yyjson::caster<FcKey<false>> : FcKeyCodec<FcKey<false>>
 {
+};
+// keys that convert to a string, whose caster writes a number, or writes in place a value of a kind that is not known
+template <bool Final>
+struct FcNumKey
+{
+    int n = 0;
+    FcNumKey() = default;
+    explicit FcNumKey(int v) : n(v) {}
+    operator std::string_view() const { return "n"; }
+    bool operator<(const FcNumKey& k) const { return n < k.n; }
+};
+template <typename K>
+struct FcNumKeyCodec
+{
+    static int to_json(const K& k) { return k.n; }
+    static K from_json(int n) { return K{n}; }
+};
+template <>
+struct yyjson::caster<FcNumKey<true>> final : FcNumKeyCodec<FcNumKey<true>>
+{
+};
+template <>
+struct yyjson::caster<FcNumKey<false>> : FcNumKeyCodec<FcNumKey<false>>
+{
+};
+struct FcPlaceKey : FcKey<true>
+{
+    using FcKey::FcKey;
+};
+template <>
+struct yyjson::caster<FcPlaceKey> final
+{
+    static void to_json(yyjson::writer::value_ref& v, const FcPlaceKey& k) { v = k.s; }
+    static FcPlaceKey from_json(const std::string& s) { return FcPlaceKey{s}; }
+};
+struct FcPrefixKey : FcKey<true>
+{
+    using FcKey::FcKey;
+};
+template <>
+struct yyjson::caster<FcPrefixKey> final
+{
+    static std::string to_json(const FcPrefixKey& k) { return "#" + k.s; }
+    static FcPrefixKey from_json(const std::string& s) { return FcPrefixKey{std::string_view(s).substr(1)}; }
 };
 template <bool Final>
 struct FcParity
@@ -1153,10 +1196,25 @@ TEST(Constraints, FinalCastersKeepTheirFormats)
 {
     using final_keys = std::map<FcKey<true>, int>;
     using keys = std::map<FcKey<false>, int>;
-    EXPECT_EQ(std::string(yyjson::write(final_keys{{FcKey<true>("s"), 1}})), R"({"s":1})");
+    EXPECT_EQ(std::string(yyjson::write(final_keys{{FcKey<true>("s"), 1}})), R"([["s",1]])");
+    EXPECT_EQ(std::string(yyjson::value(final_keys{{FcKey<true>("s"), 1}}).write()), R"([["s",1]])");
     EXPECT_EQ(std::string(yyjson::write(keys{{FcKey<false>("s"), 1}})), R"([["s",1]])");
-    EXPECT_EQ(yyjson::read<final_keys>(R"({"s":1})").at(FcKey<true>("s")), 1);
+    EXPECT_EQ(yyjson::read<final_keys>(R"([["s",1]])").at(FcKey<true>("s")), 1);
+    EXPECT_ANY_THROW(yyjson::read<final_keys>(R"({"s":1})"));
     EXPECT_EQ(yyjson::read<keys>(R"([["s",1]])").at(FcKey<false>("s")), 1);
+    using final_numbers = std::map<FcNumKey<true>, int>;
+    using numbers = std::map<FcNumKey<false>, int>;
+    EXPECT_EQ(std::string(yyjson::write(final_numbers{{FcNumKey<true>{42}, 7}})), "[[42,7]]");
+    EXPECT_EQ(std::string(yyjson::write(numbers{{FcNumKey<false>{42}, 7}})), "[[42,7]]");
+    EXPECT_EQ(std::string(yyjson::value(final_numbers{{FcNumKey<true>{42}, 7}}).write()), "[[42,7]]");
+    EXPECT_EQ(yyjson::read<final_numbers>("[[42,7]]").at(FcNumKey<true>{42}), 7);
+    using placed = std::map<FcPlaceKey, int>;
+    EXPECT_EQ(std::string(yyjson::write(placed{{FcPlaceKey("s"), 1}})), R"([["s",1]])");
+    EXPECT_EQ(yyjson::read<placed>(R"([["s",1]])").at(FcPlaceKey("s")), 1);
+    using prefixed = std::map<FcPrefixKey, int>;
+    EXPECT_EQ(std::string(yyjson::write(prefixed{{FcPrefixKey("a"), 1}})), R"([["#a",1]])");
+    EXPECT_EQ(yyjson::read<prefixed>(R"([["#a",1]])").at(FcPrefixKey("a")), 1);
+    EXPECT_NO_THROW(yyjson::validate(prefixed{{FcPrefixKey("a"), 1}, {FcPrefixKey("b"), 2}}));
 
     EXPECT_EQ(std::string(yyjson::write(FcDefaulted<true>{{2}})), R"({"v":2})");
     EXPECT_EQ(std::string(yyjson::write(FcDefaulted<false>{{2}})), "{}");

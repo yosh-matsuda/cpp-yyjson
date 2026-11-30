@@ -5012,13 +5012,14 @@ namespace yyjson
         };
 
         // A class that converts to a string is a key of a JSON object only when the string is what it is written
-        // as.  A caster, its fields or `VISITABLE_STRUCT` may write another JSON value, so that a map with such
-        // keys is an array of pairs.  A key of a standard string is the string, even with a caster of the user.
+        // as.  A caster, also a `final` one, its fields or `VISITABLE_STRUCT` may write another JSON value, so that a
+        // map with such keys is an array of pairs.  A key of a standard string is the string, even with a caster.
         template <typename T>
         concept string_key =
             key_type<T> && (!std::is_class_v<T> || is_basic_string<T>::value || is_basic_string_view<T>::value ||
                             ((!caster_names_from_json<T>) && (!caster_names_to_json<T>) && (!reflectable<T>) &&
-                             (!visitable<T>)));
+                             (!visitable<T>) &&
+                             (!std::is_final_v<caster<T>> || std::derived_from<caster<T>, builtin_caster>)));
         template <typename Pair>
         concept key_value_like = pair_like<Pair> && (string_key<std::remove_cv_t<std::tuple_element_t<0, Pair>>> ||
                                                      enum_key<std::remove_cv_t<std::tuple_element_t<0, Pair>>>);
