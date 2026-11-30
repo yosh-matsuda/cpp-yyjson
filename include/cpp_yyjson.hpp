@@ -19401,17 +19401,34 @@ namespace yyjson
             using emplaced_field_t =
                 std::conditional_t<yyjson::detail::recursive_child<field_reflection::field_type<T, I>>, std::nullptr_t,
                                    decltype(field_reflection::get_field<I>(std::declval<const T&>()))>;
+            // Whether the fields at the positions [First, First + Count) of the reflected fields of T can be put in
+            // an object.  The check stops at the first field that cannot, as a requires-expression does, so that a
+            // later field whose check depends on T is not checked.  The halves keep the depth logarithmic.
+            template <typename T, std::size_t First, std::size_t Count>
+            consteval bool fields_emplaceable()
+            {
+                if constexpr (Count == 0)
+                    return true;
+                else if constexpr (Count == 1)
+                {
+                    constexpr auto i = yyjson::detail::reflected_field_index<T, First>;
+                    return requires {
+                        std::declval<object_ref&>().emplace(yyjson::detail::field_key<T, i>,
+                                                            std::declval<emplaced_field_t<T, i>>());
+                    };
+                }
+                else if constexpr (fields_emplaceable<T, First, Count / 2>())
+                    return fields_emplaceable<T, First + Count / 2, Count - Count / 2>();
+                else
+                    return false;
+            }
             template <typename T, std::size_t... Is>
             consteval bool to_json_with_reflection_impl(std::index_sequence<Is...>)
             {
                 if constexpr (yyjson::detail::recursive_by_fields<T>)
                     return yyjson::detail::reflectable<T>;
                 else
-                    return yyjson::detail::reflectable<T> && requires {
-                        (std::declval<object_ref&>().emplace(yyjson::detail::field_key<T, Is>,
-                                                             std::declval<emplaced_field_t<T, Is>>()),
-                         ...);
-                    };
+                    return yyjson::detail::reflectable<T> && fields_emplaceable<T, 0, sizeof...(Is)>();
             }
 
             // `std::array` is written as a JSON array, as the reader casts it from one.  Other aggregates

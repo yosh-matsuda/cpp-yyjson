@@ -1946,8 +1946,9 @@ namespace derived
     };
     struct ReadSelfTag
     {
-        template <typename Json>
-        requires yyjson::writable<yyjson::with_caster<int, ReadSelfTag>>
+        // `Self` delays the check until a call, after the caster of the type is specialized below.
+        template <typename Json, typename Self = ReadSelfTag>
+        requires yyjson::writable<yyjson::with_caster<int, Self>>
         static int from_json(const Json&);
     };
     struct BrokenParsingTag
@@ -2139,7 +2140,13 @@ struct yyjson::caster<derived::Sprigs>
 template <typename U>
 struct yyjson::caster<derived::Lazy<U>>
 {
+#if defined(__clang__)
+    // Clang deduces the return type of a `to_json` that a call names, even when the call fails.
+    template <std::same_as<std::nullptr_t> N>
+    static auto to_json(N)
+#else
     static auto to_json(std::nullptr_t)
+#endif
     {
         static_assert(sizeof(U) == 0);
         return 0;
