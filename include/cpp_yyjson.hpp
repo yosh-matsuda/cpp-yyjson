@@ -20563,12 +20563,6 @@ namespace yyjson
         {
         };
 
-        // A source of a translator that can hold more than one string borrowed from the JSON read.
-        template <typename S>
-        concept borrows_strings = std::is_class_v<S> && (!std::same_as<S, std::string_view>) &&
-                                  (!std::same_as<S, json_view>) &&
-                                  (type_reaches<std::string_view, S> || type_reaches<const char*, S>);
-
         // A `caster` of the user declared `final`, whose members `caster_names_from_json` cannot look up.  Its
         // `from_json` reads a whole T, or with `_into` may read only a field of type T in place.
         template <typename T>
@@ -20640,10 +20634,33 @@ namespace yyjson
                 std::type_identity<type_list<>>, read_type_edges<T>>::type;
         };
 
-        // A value of T read from JSON can hold a value of type U.
-        template <typename U, typename T>
-        constexpr bool reads_type =
-            std::is_same_v<T, U> || graph_search(&graph_node<read_type_node<T>>, &graph_node<read_type_node<U>>);
+        enum class read_parts
+        {
+            retained,
+            mapped,
+            candidates,
+            legacy_view
+        };
+        template <template <typename> class Node, typename T, read_parts Parts>
+        struct read_part_edges;
+        template <typename T>
+        struct retained_read_type_node : read_part_edges<retained_read_type_node, T, read_parts::retained>
+        {
+        };
+        template <typename T>
+        struct candidate_read_type_node : read_part_edges<candidate_read_type_node, T, read_parts::candidates>
+        {
+        };
+        template <typename U, typename T, template <typename> class Node = retained_read_type_node>
+        constexpr bool reads_type = std::is_same_v<T, U> || graph_search(&graph_node<Node<T>>, &graph_node<Node<U>>);
+
+        // A source of a translator that can hold more than one string borrowed from the JSON read.
+        template <typename S>
+        concept borrows_strings =
+            std::is_class_v<S> && (!std::same_as<S, std::string_view>) && (!std::same_as<S, json_view>) &&
+            (type_reaches<std::string_view, S> || type_reaches<const char*, S> ||
+             reads_type<std::string_view, S, candidate_read_type_node> ||
+             reads_type<const char*, S, candidate_read_type_node>);
 
         // A value of T read from JSON can hold a string that points into the JSON or into a document, which
         // `yyjson::read<T>` frees before it returns.
@@ -20688,21 +20705,18 @@ namespace yyjson
                           "`void from_json(T&, U)`, or a `from_json` that takes a JSON value");
             return true;
         }
+        template <typename T>
+        struct usable_read_type_node;
         template <typename... Ts>
-        constexpr void assert_from_json_usable(type_list<read_type_node<Ts>...>) noexcept
+        constexpr void assert_from_json_usable(type_list<usable_read_type_node<Ts>...>) noexcept
         {
             [[maybe_unused]] constexpr auto all = (assert_from_json_usable<Ts>() && ...);
         }
         // A node of the graph of `read_type_node` that is marked when a caster names a `from_json` that cannot be
         // called.
         template <typename T>
-        struct usable_read_type_node;
-        template <typename... Us>
-        auto usable_read_type_nodes(type_list<read_type_node<Us>...>) -> type_list<usable_read_type_node<Us>...>;
-        template <typename T>
-        struct usable_read_type_node
+        struct usable_read_type_node : read_part_edges<usable_read_type_node, T, read_parts::mapped>
         {
-            using edges = decltype(usable_read_type_nodes(typename read_type_node<T>::edges{}));
             static constexpr bool marked = from_json_unusable<T>;
         };
         // Every type that is read for a value of T, which a `caster` of the user reads or this library does, has a
@@ -20714,7 +20728,7 @@ namespace yyjson
         {
             // the types are listed only to name the one that fails
             if constexpr (!reads_with_usable_from_json<std::remove_cv_t<T>>)
-                assert_from_json_usable(closure_t<type_list<read_type_node<std::remove_cv_t<T>>>>{});
+                assert_from_json_usable(closure_t<type_list<usable_read_type_node<std::remove_cv_t<T>>>>{});
         }
         // A value of T read from JSON passes the static assertions of `yyjson::read<T>`.
         template <typename T>
@@ -24391,71 +24405,151 @@ namespace yyjson
         {
             return decltype(joined_types(type_list<As...>{}, concat_types(rest...))){};
         }
+        template <typename Key, typename Value, read_parts Parts>
+        consteval auto object_read_parts()
+        {
+            using K = std::remove_cvref_t<Key>;
+            using V = std::remove_cvref_t<Value>;
+            if constexpr (Parts == read_parts::mapped)
+                return type_list<V>{};
+            else
+            {
+                // A constructed key can borrow text even if its from_json caster would not.
+                const auto borrowed = []<typename S>() {
+                    if constexpr (!std::same_as<K, S> && type_reaches<S, K>)
+                        return type_list<S>{};
+                    else
+                        return type_list<>{};
+                };
+                return concat_types(type_list<K, V>{}, borrowed.template operator()<std::string_view>(),
+                                    borrowed.template operator()<const char*>());
+            }
+        }
         // The keys and the values of a map of `yyjson::extra_keys` or `yyjson::pattern_properties`.
-        template <typename M>
+        template <typename M, read_parts Parts>
         struct key_map_parts
         {
             using type = type_list<>;
         };
-        template <typename M>
+        template <typename M, read_parts Parts>
         requires requires {
             typename M::key_type;
             typename M::mapped_type;
         }
-        struct key_map_parts<M>
+        struct key_map_parts<M, Parts>
         {
-            using type =
-                type_list<std::remove_cvref_t<typename M::key_type>, std::remove_cvref_t<typename M::mapped_type>>;
+            using type = decltype(object_read_parts<typename M::key_type, typename M::mapped_type, Parts>());
         };
-        template <typename T, std::size_t R>
-        using key_map_parts_t = typename key_map_parts<
-            std::remove_cvref_t<decltype(field_reflection::get_field<R>(std::declval<T&>()))>>::type;
-        // The parts of T that a read reads but that are not among the fields and the template arguments that
-        // `type_node` leads to: the elements of a class range, and the keys and the values of the maps of the keys
-        // of no field.
+        template <typename T, std::size_t R, read_parts Parts>
+        using key_map_parts_t =
+            typename key_map_parts<std::remove_cvref_t<decltype(field_reflection::get_field<R>(std::declval<T&>()))>,
+                                   Parts>::type;
         template <typename T>
+        consteval auto candidate_range_parts()
+        {
+            if constexpr (!complete_class_range<T> || dom_value<T> || is_basic_string<T>::value)
+                return type_list<>{};
+            else
+            {
+                using E = std::remove_cvref_t<std::ranges::range_value_t<T&>>;
+                const auto pair = [] {
+                    if constexpr (pair_like<E>)
+                        return type_list<std::remove_cvref_t<std::tuple_element_t<0, E>>,
+                                         std::remove_cvref_t<std::tuple_element_t<1, E>>>{};
+                    else
+                        return type_list<>{};
+                }();
+                const auto map = [] {
+                    if constexpr (requires {
+                                      typename T::key_type;
+                                      typename T::mapped_type;
+                                  })
+                        return type_list<
+                            typename T::key_type, typename T::mapped_type,
+                            std::pair<std::remove_const_t<typename T::key_type>, typename T::mapped_type>>{};
+                    else
+                        return type_list<>{};
+                }();
+                const auto tuple = [] {
+                    if constexpr (std_array<T>)
+                        return type_list<>{};
+                    else if constexpr (tuple_like<T>)
+                        return []<std::size_t... Is>(std::index_sequence<Is...>) {
+                            return type_list<std::remove_cvref_t<std::tuple_element_t<Is, T>>...>{};
+                        }(std::make_index_sequence<std::tuple_size_v<T>>{});
+                    else
+                        return type_list<>{};
+                }();
+                return concat_types(type_list<E, std::remove_cvref_t<array_element_t<T>>>{}, pair, map, tuple);
+            }
+        }
+        template <typename T, read_parts Parts>
+        concept includes_annotated_read_maps =
+            Parts == read_parts::candidates || Parts == read_parts::legacy_view ||
+            ((std::derived_from<caster<T>, builtin_caster> ||
+              (!caster_assigns_from_json<T, reader::const_value_ref> && !from_json_translator<T>::in_place)) &&
+             reflected_object_castable<T, reader::const_object_ref> && reader::detail::from_json_def_obj_defined<T>);
+
+        template <typename T, read_parts Parts>
         consteval auto hidden_read_parts()
         {
             if constexpr (!std::is_class_v<T> || !requires { sizeof(T); })
                 return type_list<>{};
             else if constexpr (!reads_value_by_default<T>)
                 return type_list<>{};
-            else if constexpr (reads_class_range<T>)
+            else if constexpr (Parts == read_parts::legacy_view && reads_class_range<T>)
                 return type_list<std::remove_cvref_t<std::ranges::range_value_t<T&>>>{};
-            else if constexpr (!reflectable<T>)
-                return type_list<>{};
-            else if constexpr (!has_key_maps<T>)
-                return type_list<>{};
             else
             {
-                const auto patterns = []<std::size_t... Ps>(std::index_sequence<Ps...>) {
-                    return concat_types(key_map_parts_t<T, pattern_field_indices<T>[Ps]> {}...);
-                }(std::make_index_sequence<pattern_count<T>>{});
-                if constexpr (has_extra_keys<T>)
-                    return concat_types(patterns, key_map_parts_t<T, extra_keys_index<T>>{});
+                const auto range = [] {
+                    if constexpr (Parts == read_parts::candidates)
+                        return candidate_range_parts<T>();
+                    else
+                        return type_list<>{};
+                }();
+                if constexpr (Parts == read_parts::candidates && as_array_struct<T>)
+                {
+                    if constexpr (has_extra_items<T>)
+                        return concat_types(
+                            range,
+                            type_list<std::ranges::range_value_t<struct_field_type<T, array_position_count<T>>>>{});
+                    else
+                        return range;
+                }
+                else if constexpr (!reflectable<T>)
+                    return range;
+                else if constexpr (!has_key_maps<T>)
+                    return range;
+                else if constexpr (!includes_annotated_read_maps<T, Parts>)
+                    return range;
                 else
-                    return patterns;
+                {
+                    const auto patterns = []<std::size_t... Ps>(std::index_sequence<Ps...>) {
+                        return concat_types(key_map_parts_t<T, pattern_field_indices<T>[Ps], Parts> {}...);
+                    }(std::make_index_sequence<pattern_count<T>>{});
+                    if constexpr (has_extra_keys<T>)
+                        return concat_types(range, patterns, key_map_parts_t<T, extra_keys_index<T>, Parts>{});
+                    else
+                        return concat_types(range, patterns);
+                }
             }
         }
-        // A node of the graph of `read_type_node` that also leads to `hidden_read_parts`, for a view among them.
-        template <typename T>
-        struct view_read_type_node;
-        template <typename... Us>
-        auto view_read_type_nodes(type_list<read_type_node<Us>...>) -> type_list<view_read_type_node<Us>...>;
-        template <typename... Us>
-        auto view_part_nodes(type_list<Us...>) -> type_list<view_read_type_node<Us>...>;
-        template <typename T>
-        struct view_read_type_node
+        template <template <typename> class Node, typename T, read_parts Parts>
+        struct read_part_edges
         {
-            using edges = decltype(joined_types(view_read_type_nodes(typename read_type_node<T>::edges{}),
-                                                view_part_nodes(hidden_read_parts<T>())));
+            template <typename... Us, typename... Vs>
+            static auto nodes(type_list<read_type_node<Us>...>, type_list<Vs...>)
+                -> type_list<Node<Us>..., Node<Vs>...>;
+            using edges = decltype(nodes(typename read_type_node<T>::edges{}, hidden_read_parts<T, Parts>()));
+        };
+        template <typename T>
+        struct view_read_type_node : read_part_edges<view_read_type_node, T, read_parts::legacy_view>
+        {
         };
         template <typename T>
         struct reads_json_view_of
         {
-            static constexpr bool value =
-                std::is_same_v<T, json_view> ||
-                graph_search(&graph_node<view_read_type_node<T>>, &graph_node<view_read_type_node<json_view>>);
+            static constexpr bool value = reads_type<json_view, T, view_read_type_node>;
         };
     }  // namespace detail
 
@@ -29876,13 +29970,8 @@ namespace yyjson
         template <typename... As>
         inline constexpr bool reads_by_policies<any_of_variant<As...>> = true;
         template <typename T>
-        struct policy_read_type_node;
-        template <typename... Us>
-        auto policy_read_type_nodes(type_list<read_type_node<Us>...>) -> type_list<policy_read_type_node<Us>...>;
-        template <typename T>
-        struct policy_read_type_node
+        struct policy_read_type_node : read_part_edges<policy_read_type_node, T, read_parts::candidates>
         {
-            using edges = decltype(policy_read_type_nodes(typename read_type_node<T>::edges{}));
             static constexpr bool marked = reads_by_policies<T>;
         };
         template <typename T>
@@ -29891,13 +29980,8 @@ namespace yyjson
         // Whether a value of T may read otherwise under `missing_keys_policy` and `null_as_missing_policy`: it may
         // hold a struct, or a value that `reads_by_policies`.
         template <typename T>
-        struct absence_read_type_node;
-        template <typename... Us>
-        auto absence_read_type_nodes(type_list<read_type_node<Us>...>) -> type_list<absence_read_type_node<Us>...>;
-        template <typename T>
-        struct absence_read_type_node
+        struct absence_read_type_node : read_part_edges<absence_read_type_node, T, read_parts::candidates>
         {
-            using edges = decltype(absence_read_type_nodes(typename read_type_node<T>::edges{}));
             static constexpr bool marked = reflectable<T> || visitable<T> || reads_by_policies<T>;
         };
         template <typename T>
@@ -29992,16 +30076,8 @@ namespace yyjson
         // Whether a read of T may call code of the program, which a variant that tries its alternatives may call
         // for an alternative that the document does not try.
         template <typename T>
-        struct program_read_type_node;
-        template <typename... Us>
-        auto program_read_type_nodes(type_list<read_type_node<Us>...>) -> type_list<program_read_type_node<Us>...>;
-        template <typename T>
-        struct program_read_type_node
+        struct program_read_type_node : read_part_edges<program_read_type_node, T, read_parts::candidates>
         {
-            template <typename... Us>
-            static auto part_nodes(type_list<Us...>) -> type_list<program_read_type_node<Us>...>;
-            using edges = decltype(joined_nodes(program_read_type_nodes(typename read_type_node<T>::edges{}),
-                                                part_nodes(hidden_read_parts<T>())));
             static constexpr bool marked = reads_program_code<T>();
         };
         template <typename T>
@@ -30009,15 +30085,11 @@ namespace yyjson
         // Whether a merge into T may check the JSON of the merged object, which takes the values that the merge read
         // anew from the patch alone: T may hold a struct with keywords or a type whose caster of the user has some.
         template <typename T>
-        struct merged_json_type_node;
-        template <typename... Us>
-        auto merged_json_type_nodes(type_list<read_type_node<Us>...>) -> type_list<merged_json_type_node<Us>...>;
-        template <typename T>
         struct merged_json_type_node
         {
-            using edges =
-                decltype(joined_nodes(merged_json_type_nodes(typename read_type_node<T>::edges{}),
-                                      key_map_value_nodes<merged_json_type_node, T, validation_conversion>()));
+            using parts = read_part_edges<merged_json_type_node, T, read_parts::candidates>;
+            using edges = decltype(joined_nodes(
+                typename parts::edges{}, key_map_value_nodes<merged_json_type_node, T, validation_conversion>()));
             static constexpr bool marked =
                 [] {
                     if constexpr (read_conversion::opaque<T>)
@@ -30142,13 +30214,10 @@ namespace yyjson
         constexpr bool type_compares_json_v = type_compares_json<T>();
         // A node marked for a type whose keywords compare JSON values that a typed comparison cannot.
         template <typename T>
-        struct json_equality_type_node;
-        template <typename... Us>
-        auto json_equality_type_nodes(type_list<read_type_node<Us>...>) -> type_list<json_equality_type_node<Us>...>;
-        template <typename T>
         struct json_equality_type_node
         {
-            using edges = decltype(joined_nodes(json_equality_type_nodes(typename read_type_node<T>::edges{}),
+            using parts = read_part_edges<json_equality_type_node, T, read_parts::candidates>;
+            using edges = decltype(joined_nodes(typename parts::edges{},
                                                 key_map_value_nodes<json_equality_type_node, T, read_conversion>()));
             static constexpr bool marked = type_compares_json_v<T>;
         };

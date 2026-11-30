@@ -52,6 +52,7 @@ add_executable(
   test_conversion_direct.cpp
   test_derived_ranges.cpp
   test_casters.cpp
+  test_read_graph.cpp
   test_read_into.cpp
   test_reflection.cpp
   test_recursive_types.cpp

@@ -162,7 +162,7 @@ auto points = read<std::vector<Point>>(R"([{"x":1,"y":2},{"x":3,"y":4}])");
 // -> {{1, 2}, {3, 4}}
 ```
 
-A `T` that would refer into the JSON string, such as `std::string_view`, `const char*`, or a struct or a range that holds one, is a compile error for `read<T>`, `read_into` and `merge_into`: the string that it would point into does not outlive the call. Use `std::string`, or cast such types from a `yyjson::reader::value` that outlives them. The parameter of a [translator `from_json`](conversions.md#translator) may still be a `std::string_view`, which is valid during the call.
+A `T` that would refer into the JSON string, such as `std::string_view`, `const char*`, or a struct or a range that holds one, is a compile error for `read<T>`, `read_into` and `merge_into`: the string that it would point into does not outlive the call. Use `std::string`, or cast such types from a `yyjson::reader::value` that outlives them. The parameter of a [translator `from_json`](conversions.md#translator) may still be a `std::string_view`, which is valid during the call. The check also covers the maps of `yyjson::extra_keys` and `yyjson::pattern_properties` that the read fills through the fields of a struct. It cannot see the storage of a class that is a range. Such a class must copy each string that the read inserts into it.
 
 #### Direct reads and the fallback to a document
 

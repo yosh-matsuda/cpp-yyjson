@@ -1400,7 +1400,7 @@ TEST(DirectReader, AlternativesLeftToDocuments)
     EXPECT_EQ(yyjson::read(R"({"t":"in","row":[7,1]})").cast<DeferredViewTagged>(), view_tagged);
     EXPECT_EQ(yyjson::read<DeferredViewTagged>(R"({"t":"in","row":[7,1]})"), view_tagged);
     using pairs = yyjson::one_of_variant<DeferredPairs, std::vector<DeferredSingle>>;
-    EXPECT_TRUE(expect_direct_read<pairs>(R"([{"a":1}])"));
+    EXPECT_EQ(expect_direct_read<pairs>(R"([{"a":1}])"), !reads_directly);
     EXPECT_EQ(yyjson::read<pairs>(R"([{"a":1}])").index(), 1);
     // the casters of views read their documents under the counting of a `yyjson::one_of_variant` too
     using view_pairs = yyjson::one_of_variant<DeferredViewPairs, int>;
@@ -1427,7 +1427,8 @@ TEST(DirectReader, AlternativesLeftToDocuments)
     using choice_views = yyjson::one_of_variant<DeferredChoiceViews, int>;
     EXPECT_EQ(std::get<0>(yyjson::read(R"([[{"a":"x"}]])").cast<choice_views>(yyjson::reject_duplicates))[0].index, 0);
     EXPECT_EQ(std::get<0>(yyjson::read<choice_views>(R"([[{"a":"x"}]])", yyjson::reject_duplicates))[0].index, 0);
-    EXPECT_EQ(std::get<0>(yyjson::read<choice_views>(R"([[{"a":"x"}]])"))[0].index, 1);
+    EXPECT_EQ(std::get<0>(yyjson::read(R"([[{"a":"x"}]])").cast<choice_views>())[0].index, 0);
+    EXPECT_EQ(std::get<0>(yyjson::read<choice_views>(R"([[{"a":"x"}]])"))[0].index, 0);
     // casters that do not take a view cast under the policies of the call, as the cast reads the choice again
     using choice_optionals = yyjson::one_of_variant<DeferredChoiceOptionals, int>;
     EXPECT_EQ(
