@@ -96,8 +96,7 @@ namespace yyjson
         inline constexpr char field_tag = 0;
 
         template <typename T>
-        concept user_caster = (yyjson::detail::caster_names_from_json<T> || yyjson::detail::caster_names_to_json<T>) &&
-                              !std::derived_from<caster<T>, yyjson::detail::builtin_caster>;
+        concept user_caster = yyjson::detail::user_caster_type<T>;
         // `with_caster` whose X has no `to_json`, so that its value is written as the library writes it.
         template <typename T>
         concept library_written = yyjson::detail::is_with_caster<T>::value &&
@@ -118,7 +117,7 @@ namespace yyjson
         {
             namespace yd = yyjson::detail;
             using translator = yd::from_json_translator<T>;
-            if constexpr (!yd::caster_names_from_json<T>)
+            if constexpr (!yd::user_caster_forms<T>::reads)
                 return caster_source::library;
             else if constexpr (Field && yd::caster_assigns_from_json<T, reader::const_value_ref>)
                 return caster_source::json;
@@ -1766,7 +1765,7 @@ namespace yyjson
             emit_caster_keywords<T>(out, tags);
             // the keywords on the type check the JSON that the caster reads or writes; the library checks its own
             if constexpr (yd::caster_type_keywords<T>)
-                if (writing_ ? yd::caster_names_to_json<T> : yd::caster_names_from_json<T>)
+                if (writing_ ? yd::user_caster_forms<T>::writes : yd::user_caster_forms<T>::reads)
                     emit_node<yd::caster_type_schema<T>, yyjson::value, T>(conjunct(out));
         }
 
@@ -1804,7 +1803,7 @@ namespace yyjson
             tags_ = tags;
             if constexpr (library_written<T>)
                 emit<typename T::value_type>(out);
-            else if constexpr (!yyjson::detail::caster_names_to_json<T>)
+            else if constexpr (!yyjson::detail::user_caster_forms<T>::writes)
                 emit<T, false>(out);
             else if constexpr (wd::to_json_obj_usr<const T&>)
                 out.emplace("type", "object");
@@ -1821,7 +1820,7 @@ namespace yyjson
         void generator::emit_caster_keywords(object_ref out, const registry::tag_keys& tags)
         {
             namespace yd = yyjson::detail;
-            constexpr bool reads = yd::caster_names_from_json<T> && yd::caster_checks_object<T>;
+            constexpr bool reads = yd::user_caster_forms<T>::reads && yd::caster_checks_object<T>;
             if constexpr (reads || yd::caster_writes_checked_object<T>)
             {
                 if (writing_ ? !yd::caster_checks_written_object<T> : !reads) return;
@@ -1839,7 +1838,7 @@ namespace yyjson
                 {
                     auto keys = std::vector<std::string_view>(tags.begin(), tags.end());
                     tags_used_ = tags_used_ || !tags.empty();
-                    if constexpr (!yd::caster_names_to_json<T> && yd::reflectable<T>)
+                    if constexpr (!yd::user_caster_forms<T>::writes && yd::reflectable<T>)
                     {
                         [&]<std::size_t... Ks>(std::index_sequence<Ks...>) {
                             (keys.emplace_back(yd::struct_field_key<T, Ks>), ...);

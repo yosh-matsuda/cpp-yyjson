@@ -4965,10 +4965,14 @@ namespace yyjson
         struct builtin_caster
         {
         };
+        // Whether a `from_json` of the user reads T and a `to_json` of the user writes T, also of a `final` caster,
+        // whose members `caster_names_from_json` and `caster_names_to_json` cannot look up.  Defined after the
+        // concepts of the casters.
+        template <typename T>
+        struct user_caster_forms;
         // A type that a caster of the user reads or writes in place of its own JSON value.
         template <typename T>
-        concept user_caster_type =
-            (caster_names_from_json<T> || caster_names_to_json<T>) && !std::derived_from<caster<T>, builtin_caster>;
+        concept user_caster_type = user_caster_forms<T>::reads || user_caster_forms<T>::writes;
 
         template <typename T>
         concept visitable = visit_struct<T>::value;
@@ -11965,13 +11969,11 @@ namespace yyjson
 
         // A type that a caster of the user reads from the JSON value of any kind.
         template <typename V>
-        concept caster_reads_json = caster_names_from_json<V> && (!std::derived_from<caster<V>, builtin_caster>) &&
-                                    (!dom_json_value<V>) && (!variant_value<V>);
+        concept caster_reads_json = user_caster_forms<V>::reads && (!dom_json_value<V>) && (!variant_value<V>);
         // A type that a caster of the user reads or writes, whose JSON value the keywords check.
         template <typename V>
         concept caster_json_type =
-            caster_reads_json<V> || (caster_names_to_json<V> && !std::derived_from<caster<V>, builtin_caster> &&
-                                     !dom_json_value<V> && !variant_value<V>);
+            caster_reads_json<V> || (user_caster_forms<V>::writes && !dom_json_value<V> && !variant_value<V>);
         template <typename Schema>
         inline constexpr bool field_root = false;
         template <typename S, std::size_t R>
@@ -12025,13 +12027,13 @@ namespace yyjson
                     return converted_kinds<typename sig::result>();
             };
             unsigned kinds = 0;
-            if constexpr (!caster_names_from_json<V>)
+            if constexpr (!user_caster_forms<V>::reads)
                 kinds |= json_kinds_of<V>();
             else if constexpr (requires { &caster<V>::from_json; })
                 kinds |= of(std::type_identity<decltype(&caster<V>::from_json)>(), true);
             else
                 kinds |= every_kind;
-            if constexpr (!caster_names_to_json<V>)
+            if constexpr (!user_caster_forms<V>::writes)
                 kinds |= json_kinds_of<V>();
             else if constexpr (requires { &caster<V>::to_json; })
                 kinds |= of(std::type_identity<decltype(&caster<V>::to_json)>(), false);
@@ -15024,7 +15026,7 @@ namespace yyjson
         // object of T.
         template <typename T>
         inline constexpr bool caster_checks_object = [] {
-            if constexpr (!caster_names_from_json<T> || std::derived_from<caster<T>, builtin_caster>)
+            if constexpr (!user_caster_forms<T>::reads)
                 return false;
             else
             {
@@ -15038,8 +15040,7 @@ namespace yyjson
         // which no caster reads.
         template <typename T>
         inline constexpr bool caster_writes_checked_object = [] {
-            if constexpr (caster_names_from_json<T> || !caster_names_to_json<T> ||
-                          std::derived_from<caster<T>, builtin_caster>)
+            if constexpr (user_caster_forms<T>::reads || !user_caster_forms<T>::writes)
                 return false;
             else
                 return struct_property_counts<T> || struct_closed<T> || struct_property_names<T>;
@@ -15051,7 +15052,7 @@ namespace yyjson
         template <typename T, typename Val>
         bool caster_key_closed(const Val* obj, std::string_view key)
         {
-            if constexpr (!caster_names_to_json<T> && reflectable<T>)
+            if constexpr (!user_caster_forms<T>::writes && reflectable<T>)
             {
                 const auto& rules = struct_rules<T>;
                 if (rules.find(key, 0) < rules.size || rules.is_adjacent_tag(key)) return false;
@@ -20589,7 +20590,14 @@ namespace yyjson
         concept final_caster_writes =
             final_user_caster<T> &&
             (writer::detail::to_json_inp_usr_defined<const T&> ||
-             (!writer::detail::to_json_inp_def_defined<const T&> && writer::detail::to_json_usr<const T&>));
+             (writer::detail::to_json_usr<const T&> && !writer::detail::to_json_inp_def_defined<const T&>));
+        template <typename T>
+        struct user_caster_forms
+        {
+            static constexpr bool reads = !reads_by_default<T>;
+            static constexpr bool writes =
+                (caster_names_to_json<T> && !std::derived_from<caster<T>, builtin_caster>) || final_caster_writes<T>;
+        };
         // A `std::string` that the reader without a document can read straight into its buffer.
         template <typename T>
         concept default_string = std::same_as<T, std::string> && reads_by_default<T>;
@@ -20647,13 +20655,13 @@ namespace yyjson
         // `caster<T>` names `from_json` but no form of it can be called, as when the translator form is overloaded
         // or a template, or takes another parameter: T would then be read as if the caster had no `from_json`.
         template <typename T>
-        concept from_json_unusable =
-            caster_names_from_json<T> && (!std::derived_from<caster<T>, builtin_caster>) &&
-            (!from_json_translator<T>::returns) && (!from_json_translator<T>::in_place) &&
-            !caster_from_json_value<T, reader::const_value_ref> &&
-            !caster_from_json_value<T, writer::detail::const_value_ref> &&
-            !caster_from_json_into<T, reader::const_value_ref> &&
-            !caster_from_json_into<T, writer::detail::const_value_ref>;
+        concept from_json_unusable = ((caster_names_from_json<T> && !std::derived_from<caster<T>, builtin_caster>) ||
+                                      (final_user_caster<T> && requires { &caster<T>::from_json; })) &&
+                                     (!from_json_translator<T>::returns) && (!from_json_translator<T>::in_place) &&
+                                     !caster_from_json_value<T, reader::const_value_ref> &&
+                                     !caster_from_json_value<T, writer::detail::const_value_ref> &&
+                                     !caster_from_json_into<T, reader::const_value_ref> &&
+                                     !caster_from_json_into<T, writer::detail::const_value_ref>;
         template <typename T>
         constexpr bool assert_from_json_usable() noexcept
         {
@@ -20951,6 +20959,20 @@ namespace yyjson
                     }(reflected_fields<T>{});
                 else
                     return true;
+            }
+        };
+        // How a validated write sees a type: a caster of the user writes it in place of its parts, also a `final`
+        // caster, which `write_conversion` does not look into.
+        struct validation_conversion : write_conversion
+        {
+            template <typename T>
+            static constexpr bool opaque = write_conversion::opaque<T> || user_caster_forms<T>::writes;
+            template <typename T>
+            static constexpr bool stops = opaque<T>;
+            template <typename T>
+            static consteval bool converts_recursive()
+            {
+                return write_conversion::converts_recursive<T, validation_conversion>();
             }
         };
         template <typename N>
@@ -21689,7 +21711,7 @@ namespace yyjson
         // The values that the keywords of arrays and objects constrain, by the JSON that this library writes them
         // as.  A caster of the user, a struct and a value of the DOM are left out.
         template <typename V>
-        concept user_written_value = caster_names_to_json<V> && !std::derived_from<caster<V>, builtin_caster>;
+        concept user_written_value = user_caster_forms<V>::writes;
         template <typename V>
         concept object_written_range =
             std::ranges::forward_range<const V> && (!user_written_value<V>) && (!reflected_range_aggregate<V>) &&
@@ -25765,17 +25787,19 @@ namespace yyjson
         {
             yyjson_val number{};
         };
-        // A range keeps the number of the elements of the array, and each element as read, in their order.
+        // A range keeps the number of the elements of the array, and each element as read, in their order, unless
+        // a caster of the user reads it.
         template <typename V>
-        requires (input_sensitive<V>() && array_written_range<V>)
+        requires (input_sensitive<V>() && array_written_range<V> && !caster_reads_json<V>)
         struct input_record<V>
         {
             std::size_t size = 0;
             std::vector<recorded_value<constrained_element_t<V>>> elements;
         };
-        // A map keeps the number of the members of the object, and each value as read, in their order.
+        // A map keeps the number of the members of the object, and each value as read, in their order, unless a
+        // caster of the user reads it.
         template <typename V>
-        requires (input_sensitive<V>() && object_written_range<V>)
+        requires (input_sensitive<V>() && object_written_range<V> && !caster_reads_json<V>)
         struct input_record<V>
         {
             std::size_t size = 0;
@@ -25817,10 +25841,11 @@ namespace yyjson
         // A variant or a tuple keeps its JSON value in a document of its own, as the alternative that it reads may
         // depend on the whole value, and so does a type that a caster of the user converts.
         template <typename V>
-        requires (input_sensitive<V>() && (variant_value<V> || array_written_tuple<V> ||
-                                           (caster_json_type<V> && !object_struct_value<V>() && !as_array_struct<V> &&
-                                            !std::floating_point<V> && !enum_name_or_integer<V> &&
-                                            !array_written_range<V> && !object_written_range<V>)))
+        requires (input_sensitive<V>() &&
+                  (variant_value<V> || array_written_tuple<V> ||
+                   (caster_json_type<V> && !object_struct_value<V>() && !as_array_struct<V> &&
+                    !std::floating_point<V> && !enum_name_or_integer<V> &&
+                    (caster_reads_json<V> || (!array_written_range<V> && !object_written_range<V>)))))
         struct input_record<V>
         {
             std::shared_ptr<yyjson_doc> doc;
@@ -26086,7 +26111,7 @@ namespace yyjson
         {
             if constexpr (!std::same_as<V, std::remove_cv_t<V>>)
                 return json_fast_read<std::remove_cv_t<V>>();
-            else if constexpr (!reads_by_default<V> || write_conversion::opaque<V>)
+            else if constexpr (!reads_by_default<V> || user_caster_forms<V>::writes)
                 return false;
             else if constexpr (std::same_as<V, bool>)
                 return true;
@@ -29973,8 +29998,9 @@ namespace yyjson
         template <typename T>
         struct merged_json_type_node
         {
-            using edges = decltype(joined_nodes(merged_json_type_nodes(typename read_type_node<T>::edges{}),
-                                                key_map_value_nodes<merged_json_type_node, T>()));
+            using edges =
+                decltype(joined_nodes(merged_json_type_nodes(typename read_type_node<T>::edges{}),
+                                      key_map_value_nodes<merged_json_type_node, T, validation_conversion>()));
             static constexpr bool marked =
                 [] {
                     if constexpr (read_conversion::opaque<T>)
@@ -29984,7 +30010,7 @@ namespace yyjson
                                struct_property_names<T> || pattern_overlaps_in_place<T>();
                 }() ||
                 has_constraints<T> ||
-                (write_conversion::opaque<T> &&
+                (validation_conversion::opaque<T> &&
                  (caster_checks_object<T> || caster_writes_checked_object<T> || caster_type_keywords<T>));
         };
         template <typename T>
@@ -44380,8 +44406,8 @@ namespace yyjson
         // The structs whose fields `yyjson::validate` walks, as `cause_children` gives their fields.
         template <typename T>
         concept validated_struct =
-            std::is_class_v<T> && (!write_conversion::opaque<T>) && (!writer::detail::base_of_value<T>) &&
-            (!reader::detail::base_of_value_ref<T>) &&
+            std::is_class_v<T> && (!write_conversion::opaque<T>) && (!user_caster_forms<T>::writes) &&
+            (!writer::detail::base_of_value<T>) && (!reader::detail::base_of_value_ref<T>) &&
             (visitable<T> ||
              ((!is_std_optional<T>::value) && (!nullable_value<T>) && (!owning_pointer<T>) && (!indirect_value<T>) &&
               (!requires { std::variant_size<T>::value; }) &&
@@ -44448,9 +44474,22 @@ namespace yyjson
         template <typename T>
         consteval bool repeats_written_keys()
         {
+            // a tuple of pairs of keys and values is an object unless a caster of the user writes it otherwise, which
+            // is not asked of the writer of the tuple, as the tuple can hold T again
             if constexpr (tuple_like<T> && !std::ranges::range<T>)
-                return std::tuple_size_v<T> > 1 &&
-                       std::same_as<writer::detail::to_json_input_ref<T>, writer::detail::object_ref>;
+            {
+                if constexpr (std::tuple_size_v<T> > 1 && []<std::size_t... Is>(std::index_sequence<Is...>) {
+                                  return (key_value_like<std::remove_cv_t<std::tuple_element_t<Is, T>>> && ...);
+                              }(std::make_index_sequence<std::tuple_size_v<T>>{}))
+                {
+                    if constexpr (user_written_value<T>)
+                        return writer::detail::to_json_obj_usr<const T&>;
+                    else
+                        return true;
+                }
+                else
+                    return false;
+            }
             else if constexpr (!object_written_range<T>)
                 return false;
             else if constexpr (unique_set<T>)
@@ -44521,12 +44560,12 @@ namespace yyjson
         // Whether the keywords of the object of T check the JSON object that its caster of the user writes and reads.
         template <typename T>
         inline constexpr bool caster_checks_written_object =
-            write_conversion::opaque<T> &&
+            (write_conversion::opaque<T> || user_caster_forms<T>::writes) &&
             (caster_checks_object<T> || caster_writes_checked_object<T> || caster_type_keywords<T>);
 
         // A value of T that write rejects: an enumeration without a name, or an indirect value without a value.
         template <typename T>
-        concept rejected_by_write = (enum_name_only<T> || indirect_value<T>) && !write_conversion::opaque<T> &&
+        concept rejected_by_write = (enum_name_only<T> || indirect_value<T>) && !validation_conversion::opaque<T> &&
                                     !writer::detail::to_json_usr_translator<T>;
         // Whether write gives the keys of T, a map, by the names of an enumeration.
         template <typename T>
@@ -44545,7 +44584,7 @@ namespace yyjson
         {
             if constexpr (std::same_as<A, std::monostate>)
                 return false;
-            else if constexpr (object_struct_value<A>() && !write_conversion::opaque<A>)
+            else if constexpr (object_struct_value<A>() && !validation_conversion::opaque<A>)
                 return has_key_maps<A> || writes_member_of_key<A>(Tags::key);
             else
                 return true;
@@ -44570,7 +44609,7 @@ namespace yyjson
             if constexpr (rejects_internal_alternative<tags, A>())
             {
                 constexpr auto tagless_struct = [] {
-                    if constexpr (object_struct_value<A>() && !write_conversion::opaque<A>)
+                    if constexpr (object_struct_value<A>() && !validation_conversion::opaque<A>)
                         return !writes_member_of_key<A>(tags::key);
                     else
                         return false;
@@ -44625,7 +44664,8 @@ namespace yyjson
         }
         // Whether a caster of the user writes T as the value that its `to_json` returns.
         template <typename T>
-        concept written_by_translator = write_conversion::opaque<T> && writer::detail::to_json_usr_translator<const T&>;
+        concept written_by_translator = (write_conversion::opaque<T> || user_caster_forms<T>::writes) &&
+                                        writer::detail::to_json_usr_translator<const T&>;
         template <written_by_translator T>
         using translated_t = std::remove_cvref_t<decltype(writer::detail::to_json_wrapper(std::declval<const T&>()))>;
         // Whether each `from_json` of the caster of T reads the value that its `to_json` returns.
@@ -44669,12 +44709,13 @@ namespace yyjson
         template <typename T>
         struct validation_node;
         template <typename... Ts>
-        auto validation_nodes(type_list<conversion_node<write_conversion, Ts>...>) -> type_list<validation_node<Ts>...>;
+        auto validation_nodes(type_list<conversion_node<validation_conversion, Ts>...>)
+            -> type_list<validation_node<Ts>...>;
         template <typename T>
         struct validation_node
         {
             using edges = decltype(joined_nodes(
-                joined_nodes(validation_nodes(typename conversion_node<write_conversion, T>::edges{}),
+                joined_nodes(validation_nodes(typename conversion_node<validation_conversion, T>::edges{}),
                              translation_nodes<validation_node, T>()),
                 library_written_nodes<validation_node, T>()));
             static constexpr bool marked = validates_itself<T>();
@@ -44723,14 +44764,14 @@ namespace yyjson
         template <typename T>
         struct floating_point_node;
         template <typename... Ts>
-        auto floating_point_nodes(type_list<conversion_node<write_conversion, Ts>...>)
+        auto floating_point_nodes(type_list<conversion_node<validation_conversion, Ts>...>)
             -> type_list<floating_point_node<Ts>...>;
         template <typename T>
         struct floating_point_node
         {
             using edges = decltype(joined_nodes(
-                joined_nodes(floating_point_nodes(typename conversion_node<write_conversion, T>::edges{}),
-                             key_map_value_nodes<floating_point_node, T>()),
+                joined_nodes(floating_point_nodes(typename conversion_node<validation_conversion, T>::edges{}),
+                             key_map_value_nodes<floating_point_node, T, validation_conversion>()),
                 joined_nodes(translation_nodes<floating_point_node, T>(),
                              library_written_nodes<floating_point_node, T>())));
             static constexpr bool marked = std::floating_point<T>;
@@ -44769,14 +44810,14 @@ namespace yyjson
         template <typename T>
         struct written_json_node;
         template <typename... Ts>
-        auto written_json_nodes(type_list<conversion_node<write_conversion, Ts>...>)
+        auto written_json_nodes(type_list<conversion_node<validation_conversion, Ts>...>)
             -> type_list<written_json_node<Ts>...>;
         template <typename T>
         struct written_json_node
         {
             using edges = decltype(joined_nodes(
-                joined_nodes(written_json_nodes(typename conversion_node<write_conversion, T>::edges{}),
-                             key_map_value_nodes<written_json_node, T>()),
+                joined_nodes(written_json_nodes(typename conversion_node<validation_conversion, T>::edges{}),
+                             key_map_value_nodes<written_json_node, T, validation_conversion>()),
                 translation_nodes<written_json_node, T>()));
             static constexpr bool marked = counts_written_json<T>() || caster_checks_written_object<T>;
         };
@@ -44913,13 +44954,13 @@ namespace yyjson
         template <typename T>
         struct dom_node;
         template <typename... Ts>
-        auto dom_nodes(type_list<conversion_node<write_conversion, Ts>...>) -> type_list<dom_node<Ts>...>;
+        auto dom_nodes(type_list<conversion_node<validation_conversion, Ts>...>) -> type_list<dom_node<Ts>...>;
         template <typename T>
         struct dom_node
         {
             using edges = decltype(joined_nodes(
-                joined_nodes(dom_nodes(typename conversion_node<write_conversion, T>::edges{}),
-                             key_map_value_nodes<dom_node, T>()),
+                joined_nodes(dom_nodes(typename conversion_node<validation_conversion, T>::edges{}),
+                             key_map_value_nodes<dom_node, T, validation_conversion>()),
                 joined_nodes(translation_nodes<dom_node, T>(), library_written_nodes<dom_node, T>())));
             static constexpr bool marked = dom_checked<T>;
         };
@@ -44932,14 +44973,14 @@ namespace yyjson
         template <typename T>
         struct in_place_writer_node;
         template <typename... Ts>
-        auto in_place_writer_nodes(type_list<conversion_node<write_conversion, Ts>...>)
+        auto in_place_writer_nodes(type_list<conversion_node<validation_conversion, Ts>...>)
             -> type_list<in_place_writer_node<Ts>...>;
         template <typename T>
         struct in_place_writer_node
         {
             using edges = decltype(joined_nodes(
-                joined_nodes(in_place_writer_nodes(typename conversion_node<write_conversion, T>::edges{}),
-                             key_map_value_nodes<in_place_writer_node, T>()),
+                joined_nodes(in_place_writer_nodes(typename conversion_node<validation_conversion, T>::edges{}),
+                             key_map_value_nodes<in_place_writer_node, T, validation_conversion>()),
                 joined_nodes(translation_nodes<in_place_writer_node, T>(),
                              library_written_nodes<in_place_writer_node, T>())));
             static constexpr bool marked =
@@ -45382,13 +45423,13 @@ namespace yyjson
         template <typename T>
         struct user_read_node;
         template <typename... Ts>
-        auto user_read_nodes(type_list<conversion_node<write_conversion, Ts>...>) -> type_list<user_read_node<Ts>...>;
+        auto user_read_nodes(type_list<conversion_node<validation_conversion, Ts>...>)
+            -> type_list<user_read_node<Ts>...>;
         template <typename T>
         struct user_read_node
         {
-            using edges = decltype(user_read_nodes(typename conversion_node<write_conversion, T>::edges{}));
-            static constexpr bool marked = is_with_caster<T>::value ||
-                                           (caster_names_from_json<T> && !std::derived_from<caster<T>, builtin_caster>);
+            using edges = decltype(user_read_nodes(typename conversion_node<validation_conversion, T>::edges{}));
+            static constexpr bool marked = is_with_caster<T>::value || user_caster_forms<T>::reads;
         };
         // Whether a read of T can call a `from_json` of the user, which the read back of a null must not call.
         template <typename T>
@@ -45462,11 +45503,11 @@ namespace yyjson
         template <typename T>
         struct struct_node;
         template <typename... Ts>
-        auto struct_nodes(type_list<conversion_node<write_conversion, Ts>...>) -> type_list<struct_node<Ts>...>;
+        auto struct_nodes(type_list<conversion_node<validation_conversion, Ts>...>) -> type_list<struct_node<Ts>...>;
         template <typename T>
         struct struct_node
         {
-            using edges = decltype(struct_nodes(typename conversion_node<write_conversion, T>::edges{}));
+            using edges = decltype(struct_nodes(typename conversion_node<validation_conversion, T>::edges{}));
             static constexpr bool marked = validated_struct<T> && !transparent_struct<T>;
         };
         // Whether a value of T can hold a struct whose fields are positions of their own.
@@ -45517,8 +45558,7 @@ namespace yyjson
         }
         // Whether a `from_json` of the user, or of the converter of a `with_caster`, reads T.
         template <typename T>
-        concept read_by_user_caster =
-            is_with_caster<T>::value || (caster_names_from_json<T> && !std::derived_from<caster<T>, builtin_caster>);
+        concept read_by_user_caster = is_with_caster<T>::value || user_caster_forms<T>::reads;
         // Whether the check of an infinity or a NaN reads the whole JSON that the caster of T writes at some
         // position, as the type that read gives the `from_json` of that caster there, and not by its positions.
         template <typename T>

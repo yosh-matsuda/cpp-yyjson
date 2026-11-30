@@ -451,6 +451,11 @@ namespace derived
     {
         int index = 0;
     };
+    // a list has no reader of an array
+    struct FrozenList : std::forward_list<Frozen>
+    {
+        int index = 0;
+    };
     struct FrozenTree
     {
         const int x = 0;
@@ -501,6 +506,7 @@ namespace derived
 }  // namespace derived
 
 VISITABLE_STRUCT(derived::FrozenKids, index);
+VISITABLE_STRUCT(derived::FrozenList, index);
 VISITABLE_STRUCT(derived::LeafKids, index);
 VISITABLE_STRUCT(derived::Kids, index);
 VISITABLE_STRUCT(derived::Pieces, index);
@@ -525,6 +531,7 @@ TEST(DerivedRanges, VisitableStructs)
     static_assert(!yyjson::readable<LeafTree>);
     static_assert(!yyjson::detail::recursive_type<FrozenTree>);
     expect_read_from_object_only<FrozenKids>();
+    expect_read_from_object_only<FrozenList>();
     expect_read_from_object_only<LeafKids>();
 
     static_assert(yyjson::readable<Tree>);
@@ -632,7 +639,7 @@ TEST(DerivedRanges, IgnoredToJson)
 }
 
 // A type whose caster translates it to a type that holds it is read without a check that depends on itself.
-// A write with validation finds the NaN in the field of `Gauge`, which its caster returns.
+// A write with validation finds the NaN that the caster of `Gauge` returns, with or without `final`.
 namespace derived
 {
     struct Label
@@ -647,7 +654,7 @@ namespace derived
     template <bool Final>
     struct Gauge
     {
-        double x = std::numeric_limits<double>::quiet_NaN();
+        double x = 1;
     };
 }  // namespace derived
 
@@ -660,13 +667,13 @@ struct yyjson::caster<derived::Label>
 template <>
 struct yyjson::caster<derived::Gauge<true>> final
 {
-    static double to_json(const derived::Gauge<true>& g) { return g.x; }
+    static double to_json(const derived::Gauge<true>&) { return std::numeric_limits<double>::quiet_NaN(); }
     static derived::Gauge<true> from_json(double d) { return {d}; }
 };
 template <>
 struct yyjson::caster<derived::Gauge<false>>
 {
-    static double to_json(const derived::Gauge<false>& g) { return g.x; }
+    static double to_json(const derived::Gauge<false>&) { return std::numeric_limits<double>::quiet_NaN(); }
     static derived::Gauge<false> from_json(double d) { return {d}; }
 };
 

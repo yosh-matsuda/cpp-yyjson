@@ -715,4 +715,451 @@ TEST(Constraints, PairValuesFromTheArrayForm)
     }
 }
 
+// casters with and without `final`, whose types the keywords check alike: the keys of a closed object that the
+// caster reads and writes, the number of the elements of the JSON array that it reads, the JSON that it writes, and
+// a `from_json` that no read can call
+template <typename T>
+struct FcObjectCodec
+{
+    static T from_json(const std::map<std::string, int>& m) { return T{static_cast<int>(m.size())}; }
+    static std::map<std::string, int> to_json(const T& t) { return {{t.x == 0 ? "x" : "z", t.x}}; }
+};
+template <bool Final>
+struct FcClosed
+{
+    int x = 0;
+};
+template <bool Final>
+inline constexpr auto yyjson::annotations<FcClosed<Final>> = yyjson::annotate(yyjson::additional_properties(false));
+template <>
+struct yyjson::caster<FcClosed<true>> final : FcObjectCodec<FcClosed<true>>
+{
+};
+template <>
+struct yyjson::caster<FcClosed<false>> : FcObjectCodec<FcClosed<false>>
+{
+};
+template <bool Final>
+struct FcRange
+{
+    std::size_t n = 0;
+    void resize(std::size_t k) { n = k; }
+    std::size_t size() const { return n; }
+};
+template <typename R>
+struct FcRangeCodec
+{
+    static R from_json(const std::vector<int>& v)
+    {
+        auto r = R();
+        r.resize(v.size() == 2 ? 0 : 2);
+        return r;
+    }
+    static std::vector<int> to_json(const R& r) { return std::vector<int>(r.size()); }
+};
+template <>
+struct yyjson::caster<FcRange<true>> final : FcRangeCodec<FcRange<true>>
+{
+};
+template <>
+struct yyjson::caster<FcRange<false>> : FcRangeCodec<FcRange<false>>
+{
+};
+template <bool Final>
+struct FcRangeHolder
+{
+    FcRange<Final> r;
+};
+template <bool Final>
+inline constexpr auto yyjson::annotations<FcRangeHolder<Final>> =
+    yyjson::annotate(yyjson::field("r", yyjson::min_items(2), yyjson::max_items(2)));
+template <bool Final>
+struct FcWritten
+{
+    int x = 0;
+};
+template <bool Final>
+inline constexpr auto yyjson::annotations<FcWritten<Final>> = yyjson::annotate(yyjson::field("x", yyjson::minimum(0)));
+template <>
+struct yyjson::caster<FcWritten<true>> final
+{
+    static int to_json(const FcWritten<true>&) { return 1; }
+};
+template <>
+struct yyjson::caster<FcWritten<false>>
+{
+    static int to_json(const FcWritten<false>&) { return 1; }
+};
+template <bool Final>
+struct FcUncallable
+{
+    int x = 0;
+};
+template <>
+struct yyjson::caster<FcUncallable<true>> final
+{
+    static FcUncallable<true> from_json(int, int);
+};
+template <>
+struct yyjson::caster<FcUncallable<false>>
+{
+    static FcUncallable<false> from_json(int, int);
+};
+static_assert(!yyjson::readable<FcUncallable<true>>);
+static_assert(!yyjson::readable<FcUncallable<false>>);
+// a translator that writes NaN, which a validated write rejects with or without `final`
+template <bool Final>
+struct FcNan
+{
+    double x = 0;
+};
+template <typename T>
+struct FcNanCodec
+{
+    static T from_json(double x) { return {x}; }
+    static double to_json(const T&) { return std::numeric_limits<double>::quiet_NaN(); }
+};
+template <>
+struct yyjson::caster<FcNan<true>> final : FcNanCodec<FcNan<true>>
+{
+};
+template <>
+struct yyjson::caster<FcNan<false>> : FcNanCodec<FcNan<false>>
+{
+};
+
+template <bool Final>
+struct FcProperty
+{
+    int x = 0;
+};
+template <bool Final>
+inline constexpr auto yyjson::annotations<FcProperty<Final>> =
+    yyjson::annotate(yyjson::additional_properties(false), yyjson::property("z", yyjson::minimum(0)));
+template <typename T>
+struct FcPropertyCodec
+{
+    static T from_json(const std::map<std::string, int>& m) { return T{m.empty() ? 0 : m.begin()->second}; }
+    static std::map<std::string, int> to_json(const T& t) { return {{"z", t.x}}; }
+};
+template <>
+struct yyjson::caster<FcProperty<true>> final : FcPropertyCodec<FcProperty<true>>
+{
+};
+template <>
+struct yyjson::caster<FcProperty<false>> : FcPropertyCodec<FcProperty<false>>
+{
+};
+struct FcNegative
+{
+    int x = 0;
+};
+template <>
+inline constexpr auto yyjson::annotations<FcNegative> = yyjson::annotate(yyjson::field("x", yyjson::minimum(0)));
+template <bool Final>
+struct FcElementsWritten : std::vector<FcNegative>
+{
+};
+template <>
+struct yyjson::caster<FcElementsWritten<true>> final
+{
+    static int to_json(const FcElementsWritten<true>&) { return 1; }
+};
+template <>
+struct yyjson::caster<FcElementsWritten<false>>
+{
+    static int to_json(const FcElementsWritten<false>&) { return 1; }
+};
+template <bool Final>
+struct FcDomWritten
+{
+    yyjson::value v;
+};
+template <>
+struct yyjson::caster<FcDomWritten<true>> final
+{
+    static int to_json(const FcDomWritten<true>&) { return 1; }
+};
+template <>
+struct yyjson::caster<FcDomWritten<false>>
+{
+    static int to_json(const FcDomWritten<false>&) { return 1; }
+};
+template <bool Final>
+struct FcEnumOf
+{
+    enum class type
+    {
+        a,
+        b
+    };
+};
+template <bool Final>
+using FcEnum = typename FcEnumOf<Final>::type;
+template <>
+struct yyjson::caster<FcEnum<true>> final
+{
+    static int to_json(FcEnum<true>) { return 17; }
+};
+template <>
+struct yyjson::caster<FcEnum<false>>
+{
+    static int to_json(FcEnum<false>) { return 17; }
+};
+template <bool Final>
+struct FcRepeated
+{
+    std::vector<FcEnum<Final>> v;
+};
+template <bool Final>
+inline constexpr auto yyjson::annotations<FcRepeated<Final>> =
+    yyjson::annotate(yyjson::field("v", yyjson::unique_items));
+template <bool Final>
+struct FcMergeOuter
+{
+    int a = 0;
+    FcClosed<Final> c;
+};
+template <bool Final>
+struct FcNode;
+template <bool Final>
+using FcNodeSource = std::pair<int, std::vector<FcNode<Final>>>;
+template <bool Final>
+struct FcNode
+{
+    int id = 0;
+};
+template <typename T, typename S>
+struct FcNodeCodec
+{
+    static T from_json(S s) { return {s.first}; }
+    static S to_json(const T& n) { return {n.id, {}}; }
+};
+template <>
+struct yyjson::caster<FcNode<true>> final : FcNodeCodec<FcNode<true>, FcNodeSource<true>>
+{
+};
+template <>
+struct yyjson::caster<FcNode<false>> : FcNodeCodec<FcNode<false>, FcNodeSource<false>>
+{
+};
+
+template <bool Final>
+struct FcOmitted
+{
+    int x = 0;
+};
+template <bool Final>
+inline constexpr auto yyjson::annotations<FcOmitted<Final>> = yyjson::annotate(yyjson::additional_properties(false));
+template <typename T>
+struct FcOmittedCodec
+{
+    static bool should_omit(const T& t) { return t.x == 0; }
+};
+template <>
+struct yyjson::caster<FcOmitted<true>> final : FcOmittedCodec<FcOmitted<true>>
+{
+};
+template <>
+struct yyjson::caster<FcOmitted<false>> : FcOmittedCodec<FcOmitted<false>>
+{
+};
+template <bool Final>
+struct FcReadRange : std::vector<int>
+{
+};
+template <typename R>
+struct FcReadRangeCodec
+{
+    static R from_json(const std::vector<int>& v)
+    {
+        auto r = R();
+        r.resize(v.size() == 2 ? 0 : 2);
+        return r;
+    }
+};
+template <>
+struct yyjson::caster<FcReadRange<true>> final : FcReadRangeCodec<FcReadRange<true>>
+{
+};
+template <>
+struct yyjson::caster<FcReadRange<false>> : FcReadRangeCodec<FcReadRange<false>>
+{
+};
+template <bool Final>
+struct FcReadRanges
+{
+    std::vector<FcReadRange<Final>> rs;
+};
+template <bool Final>
+inline constexpr auto yyjson::annotations<FcReadRanges<Final>> =
+    yyjson::annotate(yyjson::field("rs", yyjson::items(yyjson::min_items(2), yyjson::max_items(2))));
+template <bool Final>
+struct FcExtraDom
+{
+    std::map<std::string, yyjson::value> extra;
+};
+template <bool Final>
+inline constexpr auto yyjson::annotations<FcExtraDom<Final>> =
+    yyjson::annotate(yyjson::field("extra", yyjson::extra_keys));
+template <>
+struct yyjson::caster<FcExtraDom<true>> final
+{
+    static int to_json(const FcExtraDom<true>&) { return 1; }
+};
+template <>
+struct yyjson::caster<FcExtraDom<false>>
+{
+    static int to_json(const FcExtraDom<false>&) { return 1; }
+};
+template <bool Final>
+struct FcObjectNode;
+template <bool Final>
+using FcObjectSource =
+    std::tuple<std::pair<std::string, int>, std::pair<std::string, std::vector<FcObjectNode<Final>>>>;
+template <bool Final>
+struct FcObjectNode
+{
+    int id = 0;
+};
+template <typename T, typename S>
+struct FcObjectNodeCodec
+{
+    static T from_json(S s) { return {std::get<0>(s).second}; }
+    static S to_json(const T& n) { return {{"id", n.id}, {"kids", {}}}; }
+};
+template <>
+struct yyjson::caster<FcObjectNode<true>> final : FcObjectNodeCodec<FcObjectNode<true>, FcObjectSource<true>>
+{
+};
+template <>
+struct yyjson::caster<FcObjectNode<false>> : FcObjectNodeCodec<FcObjectNode<false>, FcObjectSource<false>>
+{
+};
+
+TEST(Constraints, FinalCastersCheckAsOthers)
+{
+    const auto check = [&]<bool Final>(std::bool_constant<Final>) {
+        using closed = FcClosed<Final>;
+        EXPECT_EQ(yyjson::read<closed>("{}").x, 0);
+        EXPECT_EQ(yyjson::read("{}").template cast<closed>().x, 0);
+        for (const auto* json : {R"({"x":1})", R"({"z":1})"})
+        {
+            EXPECT_THROW((void)yyjson::read<closed>(json), yyjson::bad_cast) << json;
+            EXPECT_THROW((void)yyjson::read(json).template cast<closed>(), yyjson::bad_cast) << json;
+        }
+        EXPECT_THROW((void)yyjson::write(closed{0}, yyjson::with_validation), yyjson::bad_cast);
+        EXPECT_THROW((void)yyjson::write(closed{1}, yyjson::with_validation), yyjson::bad_cast);
+
+        using holder = FcRangeHolder<Final>;
+        EXPECT_THROW((void)yyjson::read<holder>(R"({"r":[0]})"), yyjson::bad_cast);
+        EXPECT_EQ(yyjson::read<holder>(R"({"r":[0,1]})").r.size(), 0U);
+        EXPECT_EQ(yyjson::read(R"({"r":[0,1]})").template cast<holder>().r.size(), 0U);
+        EXPECT_THROW((void)yyjson::read<holder>(R"({"r":[0,1,2]})"), yyjson::bad_cast);
+
+        EXPECT_EQ(std::string(yyjson::write(FcWritten<Final>{-1}, yyjson::with_validation)), "1");
+        EXPECT_THROW(
+            (void)yyjson::write(FcNan<Final>{1.5}, yyjson::WriteFlag::InfAndNanAsNull, yyjson::with_validation),
+            yyjson::bad_cast);
+
+        // the name of a property of the JSON of the caster, which is no member of the type
+        using property = FcProperty<Final>;
+        EXPECT_EQ(yyjson::read<property>(R"({"z":1})").x, 1);
+        EXPECT_THROW((void)yyjson::read<property>(R"({"z":-1})"), yyjson::bad_cast);
+        EXPECT_THROW((void)yyjson::read<property>(R"({"x":1})"), yyjson::bad_cast);
+        EXPECT_EQ(std::string(yyjson::write(property{1}, yyjson::with_validation)), R"({"z":1})");
+        // the elements that the caster writes, and not those of the range or the fields that it holds
+        EXPECT_EQ(std::string(yyjson::write(FcElementsWritten<Final>{{FcNegative{-1}}}, yyjson::with_validation)), "1");
+        EXPECT_EQ(std::string(yyjson::write(FcDomWritten<Final>{}, yyjson::with_validation)), "1");
+        EXPECT_THROW(
+            (void)yyjson::write(FcRepeated<Final>{{FcEnum<Final>::a, FcEnum<Final>::b}}, yyjson::with_validation),
+            yyjson::bad_cast);
+        // a merge checks the merged object of a closed caster before it changes the struct
+        auto outer = FcMergeOuter<Final>{};
+        EXPECT_THROW(yyjson::merge_into(R"({"a":9,"c":{"z":1}})", outer), yyjson::bad_cast);
+        EXPECT_EQ(outer.a, 0);
+        // a translator to a pair or an object that holds the type again
+        EXPECT_EQ(yyjson::read<FcNode<Final>>("[1,[]]").id, 1);
+        EXPECT_EQ(yyjson::read<FcObjectNode<Final>>(R"({"id":1,"kids":[]})").id, 1);
+        // a caster that only omits leaves the struct writable
+        static_assert(yyjson::writable<FcOmitted<Final>>);
+        EXPECT_EQ(std::string(yyjson::write(FcOmitted<Final>{1})), R"({"x":1})");
+        // a range that a caster reads is read by the caster also where a keyword counts its elements
+        const auto ranges = R"({"rs":[[0,1]]})";
+        EXPECT_EQ(yyjson::read<FcReadRanges<Final>>(ranges).rs.at(0).size(), 0U);
+        EXPECT_EQ(yyjson::read(ranges).template cast<FcReadRanges<Final>>().rs.at(0).size(), 0U);
+        // the values of the extra keys that the caster does not write are not checked
+        EXPECT_EQ(std::string(yyjson::write(FcExtraDom<Final>{}, yyjson::with_validation)), "1");
+    };
+    check(std::true_type());
+    check(std::false_type());
+}
+
+// the two conversions that a `final` caster keeps from version 2.2, which docs/conversions.md describes: a key whose
+// `final` caster converts it to a string makes an object of a map, and the default of a field compares the JSON of a
+// `final` caster rather than `operator==`
+template <bool Final>
+struct FcKey
+{
+    std::string s;
+    FcKey() = default;
+    FcKey(std::string_view t) : s(t) {}
+    operator std::string_view() const { return s; }
+    bool operator<(const FcKey& k) const { return s < k.s; }
+};
+template <typename K>
+struct FcKeyCodec
+{
+    static std::string to_json(const K& k) { return k.s; }
+    static K from_json(const std::string& s) { return K{s}; }
+};
+template <>
+struct yyjson::caster<FcKey<true>> final : FcKeyCodec<FcKey<true>>
+{
+};
+template <>
+struct yyjson::caster<FcKey<false>> : FcKeyCodec<FcKey<false>>
+{
+};
+template <bool Final>
+struct FcParity
+{
+    int x = 0;
+    bool operator==(const FcParity& v) const { return x % 2 == v.x % 2; }
+};
+template <typename T>
+struct FcParityCodec
+{
+    static T from_json(int x) { return {x}; }
+    static int to_json(const T& v) { return v.x; }
+};
+template <>
+struct yyjson::caster<FcParity<true>> final : FcParityCodec<FcParity<true>>
+{
+};
+template <>
+struct yyjson::caster<FcParity<false>> : FcParityCodec<FcParity<false>>
+{
+};
+template <bool Final>
+struct FcDefaulted
+{
+    FcParity<Final> v;
+};
+template <bool Final>
+inline constexpr auto yyjson::annotations<FcDefaulted<Final>> = yyjson::annotate(yyjson::field("v", yyjson::default_));
+
+TEST(Constraints, FinalCastersKeepTheirFormats)
+{
+    using final_keys = std::map<FcKey<true>, int>;
+    using keys = std::map<FcKey<false>, int>;
+    EXPECT_EQ(std::string(yyjson::write(final_keys{{FcKey<true>("s"), 1}})), R"({"s":1})");
+    EXPECT_EQ(std::string(yyjson::write(keys{{FcKey<false>("s"), 1}})), R"([["s",1]])");
+    EXPECT_EQ(yyjson::read<final_keys>(R"({"s":1})").at(FcKey<true>("s")), 1);
+    EXPECT_EQ(yyjson::read<keys>(R"([["s",1]])").at(FcKey<false>("s")), 1);
+
+    EXPECT_EQ(std::string(yyjson::write(FcDefaulted<true>{{2}})), R"({"v":2})");
+    EXPECT_EQ(std::string(yyjson::write(FcDefaulted<false>{{2}})), "{}");
+}
+
 // NOLINTEND

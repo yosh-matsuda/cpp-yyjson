@@ -98,6 +98,64 @@ TEST(Schema, CasterExamples)
                                R"({"v":true,"o":1})"});
 }
 
+// casters with and without `final`, whose schemas are the same: a closed object of a property that is no member,
+// and a map that a caster writes
+namespace schema_test::final_casters
+{
+    template <bool Final>
+    struct Property
+    {
+        int x = 0;
+    };
+    template <typename T>
+    struct PropertyCodec
+    {
+        static T from_json(const std::map<std::string, int>& m) { return T{m.empty() ? 0 : m.begin()->second}; }
+        static std::map<std::string, int> to_json(const T& t) { return {{"z", t.x}}; }
+    };
+    template <bool Final>
+    struct Words : std::map<std::string, int>
+    {
+    };
+    template <typename T>
+    struct WordsCodec
+    {
+        static std::map<std::string, int> to_json(const T& m) { return m; }
+    };
+}  // namespace schema_test::final_casters
+template <bool Final>
+inline constexpr auto yyjson::annotations<schema_test::final_casters::Property<Final>> =
+    yyjson::annotate(yyjson::additional_properties(false), yyjson::property("z", yyjson::minimum(0)));
+template <>
+struct yyjson::caster<schema_test::final_casters::Property<true>> final
+    : schema_test::final_casters::PropertyCodec<schema_test::final_casters::Property<true>>
+{
+};
+template <>
+struct yyjson::caster<schema_test::final_casters::Property<false>>
+    : schema_test::final_casters::PropertyCodec<schema_test::final_casters::Property<false>>
+{
+};
+template <>
+struct yyjson::caster<schema_test::final_casters::Words<true>> final
+    : schema_test::final_casters::WordsCodec<schema_test::final_casters::Words<true>>
+{
+};
+template <>
+struct yyjson::caster<schema_test::final_casters::Words<false>>
+    : schema_test::final_casters::WordsCodec<schema_test::final_casters::Words<false>>
+{
+};
+
+TEST(Schema, FinalCasters)
+{
+    using namespace schema_test::final_casters;
+    check<Property<true>>({R"({"z":1})", R"({"z":-1})", R"({"x":1})", "{}"});
+    EXPECT_EQ(schema<Property<true>>(), schema<Property<false>>());
+    EXPECT_EQ(schema<Property<true>>(yyjson::write_direction), schema<Property<false>>(yyjson::write_direction));
+    EXPECT_EQ(schema<Words<true>>(yyjson::write_direction), schema<Words<false>>(yyjson::write_direction));
+}
+
 TEST(Schema, Unconverted)
 {
     namespace casters = schema_test::casters;
