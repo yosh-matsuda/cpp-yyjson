@@ -37918,13 +37918,13 @@ namespace yyjson
             template <typename T = void, bool Keeps = keeps_views<T>, typename F>
             decltype(auto) with_document(F&& f)
             {
+                // the document casts the object of a tag without its key while the alternative is read, which a
+                // value that the caster reads from a document of its own would not
+                if (tagged_at(cur_)) unsupported();
                 [[maybe_unused]] caster_check* check = nullptr;
                 if constexpr (caster_checked<T>) check = take_caster_check();
                 // the views see the document until the outermost caster that takes a view returns, which a caster
                 // of the user may also call with a view that it kept in a value
-                if constexpr (Keeps)
-                    for (auto* tags = tags_; tags != nullptr; tags = tags->outer)
-                        if (tags->object == cur_) unsupported();
                 if (Keeps || view_depth_ != 0)
                 {
                     const char* end;
@@ -38021,7 +38021,9 @@ namespace yyjson
                     std::conditional_t<caster_scalar_source<S>, no_view_scope, view_scope>(*this);
                 if constexpr (std::same_as<S, yyjson::json_view>)
                 {
-                    if (views_left_) unsupported();
+                    // a view of the object of a tag would see its key, also after the caster catches what a cast of
+                    // the view throws to leave the object to the document
+                    if (views_left_ || tagged_at(cur_)) unsupported();
                     [[maybe_unused]] caster_check* check = nullptr;
                     if constexpr (caster_checked<T>) check = take_caster_check();
                     const char* const start = cur_;
@@ -38539,6 +38541,13 @@ namespace yyjson
             };
 
         private:
+            // Whether `p` is the object of a tag that is being read as an alternative of its variant.
+            bool tagged_at(const char* p) const noexcept
+            {
+                for (auto* tags = tags_; tags != nullptr; tags = tags->outer)
+                    if (tags->object == p) return true;
+                return false;
+            }
             // Adds the key of the tag of the object at `object` to `tags_` until it ends.
             class tag_guard
             {

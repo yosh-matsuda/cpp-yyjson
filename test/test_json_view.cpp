@@ -454,6 +454,103 @@ inline constexpr auto yyjson::annotations<ViewedTagOf<std::optional<yyjson::json
 template <>
 inline constexpr auto yyjson::annotations<ViewedTagOf<std::variant<std::string_view, yyjson::json_view>>> =
     yyjson::annotate(yyjson::internal_tag("t", {"i", "o"}));
+// casters of the alternative of an internal tag that read the object from a document of their own: through a source
+// that borrows a string, through a value of the DOM API, and with keywords on the type that they read
+struct ClosedText
+{
+    std::string_view x;
+};
+template <>
+inline constexpr auto yyjson::annotations<ClosedText> = yyjson::annotate(yyjson::additional_properties(false));
+template <int N>
+struct ClosedOfTag
+{
+    int x = 0;
+    bool operator==(const ClosedOfTag&) const = default;
+};
+template <>
+struct yyjson::caster<ClosedOfTag<0>>
+{
+    static ClosedOfTag<0> from_json(const ClosedText& s) { return {static_cast<int>(s.x.size())}; }
+};
+template <>
+struct yyjson::caster<ClosedOfTag<1>>
+{
+    static ClosedOfTag<1> from_json(const yyjson::reader::const_value_ref& v) { return {v.cast<ViewedClosed>().x}; }
+};
+template <>
+inline constexpr auto yyjson::annotations<ClosedOfTag<2>> = yyjson::annotate(yyjson::min_properties(1));
+template <>
+struct yyjson::caster<ClosedOfTag<2>>
+{
+    static ClosedOfTag<2> from_json(const ViewedClosed& s) { return {s.x}; }
+};
+template <int N>
+using ClosedTagOf = std::variant<int, ClosedOfTag<N>>;
+template <int N>
+inline constexpr auto yyjson::annotations<ClosedTagOf<N>> = yyjson::annotate(yyjson::internal_tag("t", {"i", "o"}));
+// a variant tagged in the object of the alternative of another, whose caster takes neither key
+using InnerTagOf = std::variant<std::string, ClosedOfTag<1>>;
+template <>
+inline constexpr auto yyjson::annotations<InnerTagOf> = yyjson::annotate(yyjson::internal_tag("u", {"s", "o"}));
+using TwoTagsOf = std::variant<int, InnerTagOf>;
+template <>
+inline constexpr auto yyjson::annotations<TwoTagsOf> = yyjson::annotate(yyjson::internal_tag("t", {"i", "o"}));
+
+// a view of the object of an internal tag that a function keeps, which the caster of that object calls after the
+// cast that took the view returns
+struct ViewedClosedLater
+{
+    std::function<int()> x;
+};
+template <>
+inline constexpr auto yyjson::annotations<ViewedClosedLater> = yyjson::annotate(yyjson::min_properties(1));
+template <>
+struct yyjson::caster<ViewedClosedLater>
+{
+    static ViewedClosedLater from_json(std::optional<yyjson::json_view> s)
+    {
+        return {[v = *s] { return v.cast<ViewedClosed>().x; }};
+    }
+};
+struct OuterOfTag
+{
+    int x = 0;
+    bool operator==(const OuterOfTag&) const = default;
+};
+template <>
+struct yyjson::caster<OuterOfTag>
+{
+    static OuterOfTag from_json(yyjson::json_view v) { return {v.cast<ViewedClosedLater>().x()}; }
+};
+using TagOfOuter = std::variant<int, OuterOfTag>;
+template <>
+inline constexpr auto yyjson::annotations<TagOfOuter> = yyjson::annotate(yyjson::internal_tag("t", {"i", "o"}));
+
+// a caster of the object of an internal tag that takes a view of it, and catches every exception of a cast of it
+struct CatchingOfTag
+{
+    int x = 0;
+    bool operator==(const CatchingOfTag&) const = default;
+};
+template <>
+struct yyjson::caster<CatchingOfTag>
+{
+    static CatchingOfTag from_json(yyjson::json_view v)
+    {
+        try
+        {
+            return {v.cast<std::optional<yyjson::json_view>>()->cast<ViewedClosed>().x};
+        }
+        catch (...)
+        {
+            return {-1};
+        }
+    }
+};
+using TagOfCatching = std::variant<int, CatchingOfTag>;
+template <>
+inline constexpr auto yyjson::annotations<TagOfCatching> = yyjson::annotate(yyjson::internal_tag("t", {"i", "o"}));
 
 // types that hide a view of a value that is read from a document of its own, and a caster that casts two of them
 // out of order
@@ -793,6 +890,34 @@ TEST(JsonView, TextAndDocument)
     {
         tagged(std::type_identity<ViewedTagOf<std::optional<json_view>>>{}, json);
         tagged(std::type_identity<ViewedTagOf<std::variant<std::string_view, json_view>>>{}, json);
+        // the view is left to the document before the caster runs, which a view that it keeps or an exception that
+        // it catches would otherwise see
+        tagged(std::type_identity<TagOfOuter>{}, json);
+        tagged(std::type_identity<TagOfCatching>{}, json);
+        EXPECT_EQ(read<TagOfOuter>(json), (TagOfOuter(OuterOfTag{7}))) << json;
+        EXPECT_EQ(read<TagOfCatching>(json), (TagOfCatching(CatchingOfTag{7}))) << json;
+        // so is a value that a caster reads from a document of its own
+        tagged(std::type_identity<ClosedTagOf<1>>{}, json);
+        tagged(std::type_identity<ClosedTagOf<2>>{}, json);
+        EXPECT_EQ(read<ClosedTagOf<1>>(json), (ClosedTagOf<1>(ClosedOfTag<1>{7}))) << json;
+        EXPECT_EQ(read<ClosedTagOf<2>>(json), (ClosedTagOf<2>(ClosedOfTag<2>{7}))) << json;
+        // a merge reads the alternative as a read does, whether it keeps the alternative or changes it
+        auto same = ClosedTagOf<1>(ClosedOfTag<1>{1});
+        auto other = ClosedTagOf<1>(5);
+        EXPECT_NO_THROW(merge_into(json, same)) << json;
+        EXPECT_NO_THROW(merge_into(json, other)) << json;
+        EXPECT_EQ(same, (ClosedTagOf<1>(ClosedOfTag<1>{7}))) << json;
+        EXPECT_EQ(other, (ClosedTagOf<1>(ClosedOfTag<1>{7}))) << json;
+    }
+    for (const auto* json : {R"({"t":"o","u":"o","x":7})", R"({"x":7,"u":"o","t":"o"})"})
+    {
+        tagged(std::type_identity<TwoTagsOf>{}, json);
+        EXPECT_EQ(read<TwoTagsOf>(json), (TwoTagsOf(InnerTagOf(ClosedOfTag<1>{7})))) << json;
+    }
+    for (const auto* json : {R"({"t":"o","x":"abc"})", R"({"x":"abc","t":"o"})"})
+    {
+        tagged(std::type_identity<ClosedTagOf<0>>{}, json);
+        EXPECT_EQ(read<ClosedTagOf<0>>(json), (ClosedTagOf<0>(ClosedOfTag<0>{3}))) << json;
     }
 
     // a view is cast from a document as from any value of it
