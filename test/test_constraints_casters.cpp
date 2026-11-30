@@ -270,6 +270,23 @@ struct yyjson::caster<CasterNoKeys>
 };
 template <>
 inline constexpr auto yyjson::annotations<CasterNoKeys> = yyjson::annotate(yyjson::additional_properties(false));
+// with no `to_json`, the write reflects the fields, so their keys pass as they do in a validated write
+struct CasterReadOnlyKeys
+{
+    int n = 0;
+    bool operator==(const CasterReadOnlyKeys&) const = default;
+};
+template <>
+struct yyjson::caster<CasterReadOnlyKeys>
+{
+    static CasterReadOnlyKeys from_json(yyjson::json_view json)
+    {
+        return {static_cast<int>(json.as_object()->size())};
+    }
+};
+template <>
+inline constexpr auto yyjson::annotations<CasterReadOnlyKeys> =
+    yyjson::annotate(yyjson::additional_properties(false));
 
 struct CasterViews
 {
@@ -696,6 +713,11 @@ TEST(Constraints, CasterJsonViews)
                                   "the object has a key that is not allowed at /a; reading CasterNoKeys, which "
                                   "yyjson::additional_properties(false) closes",
                                   "/a");
+    EXPECT_EQ(yyjson::read<CasterReadOnlyKeys>(R"({"n":7})"), CasterReadOnlyKeys{1});
+    expect_rejected<CasterReadOnlyKeys>(R"({"n":7,"a":1})",
+                                        "the object has a key that is not allowed at /a; reading CasterReadOnlyKeys, "
+                                        "which yyjson::additional_properties(false) closes",
+                                        "/a");
 
     expect_accepted<CasterWrapped>(R"(["a"])", {T({"a"})});
     expect_rejected<CasterWrapped>(R"(["a","b"])", "the array has more items than the maximum 1; reading CasterWrapped",
