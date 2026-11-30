@@ -417,6 +417,57 @@ struct yyjson::caster<ViewedLaterPair<S>>
     }
 };
 
+// a caster that casts its view to a container of the views of the members or of the elements
+struct ViewedContainers
+{
+    std::string text;
+    bool operator==(const ViewedContainers&) const = default;
+};
+template <>
+struct yyjson::caster<ViewedContainers>
+{
+    static ViewedContainers from_json(yyjson::json_view v)
+    {
+        auto text = std::string();
+        if (v.as_object())
+        {
+            for (const auto& [key, member] : v.cast<std::map<std::string, yyjson::json_view>>())
+                text += key + "=" + std::to_string(member.cast<int>()) + ";";
+        }
+        else
+        {
+            for (const auto& element : v.cast<std::vector<yyjson::json_view>>())
+                text += std::to_string(element.cast<int>()) + ",";
+        }
+        return {text};
+    }
+};
+
+// a translator whose source holds views in the map of its extra keys, which a mutable document copies first
+struct ViewedExtraSource
+{
+    std::map<std::string, std::vector<yyjson::json_view>> extra;
+};
+template <>
+inline constexpr auto yyjson::annotations<ViewedExtraSource> =
+    yyjson::annotate(yyjson::field("extra", yyjson::extra_keys));
+struct ViewedExtra
+{
+    std::string text;
+    bool operator==(const ViewedExtra&) const = default;
+};
+template <>
+struct yyjson::caster<ViewedExtra>
+{
+    static ViewedExtra from_json(const ViewedExtraSource& s)
+    {
+        auto text = std::string();
+        for (const auto& [key, views] : s.extra)
+            for (const auto& v : views) text += key + "=" + std::to_string(v.cast<int>()) + ";";
+        return {text};
+    }
+};
+
 // a caster whose source holds a view of the object of an internal tag, and casts it to a closed struct
 struct ViewedClosed
 {
@@ -722,6 +773,16 @@ TEST(JsonView, TextAndDocument)
 
     // a caster that writes into the value, and events of either type with the payload before or after the type
     check(std::type_identity<std::vector<ViewedInPlace>>{}, "[[1,2],[],[3]]");
+    // a document casts a view to a container of views as the text does
+    check(std::type_identity<ViewedContainers>{}, R"({"a":1,"b":2})");
+    check(std::type_identity<ViewedContainers>{}, "[1,2]");
+    EXPECT_EQ(read<ViewedContainers>(R"({"a":1,"b":2})").text, "a=1;b=2;");
+    EXPECT_EQ(read<ViewedContainers>("[1,2]").text, "1,2,");
+    check(std::type_identity<ViewedExtra>{}, R"({"a":[1,2]})");
+    EXPECT_EQ(read<ViewedExtra>(R"({"a":[1,2]})").text, "a=1;a=2;");
+    const auto elements = read("[3,4]");
+    EXPECT_EQ(elements.cast<std::vector<json_view>>().at(1).cast<int>(), 4);
+
     // a variant whose alternative a caster of the program reads is left to the document
     using in_place_or_int = std::vector<std::variant<int, ViewedInPlace>>;
     EXPECT_THROW((void)direct(std::type_identity<in_place_or_int>{}, "[[1,2],3,[]]"),

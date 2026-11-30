@@ -20549,9 +20549,6 @@ namespace yyjson
         concept borrows_strings = std::is_class_v<S> && (!std::same_as<S, std::string_view>) &&
                                   (!std::same_as<S, json_view>) &&
                                   (type_reaches<std::string_view, S> || type_reaches<const char*, S>);
-        // A type that holds a view of a JSON value, which sees the members of the object that it views.
-        template <typename S>
-        concept holds_json_view = std::same_as<std::remove_cv_t<S>, json_view> || type_reaches<json_view, S>;
 
         // A `caster` of the user declared `final`, whose members `caster_names_from_json` cannot look up.  Its
         // `from_json` reads a whole T, or with `_into` may read only a field of type T in place.
@@ -20626,6 +20623,16 @@ namespace yyjson
         // `yyjson::read<T>` frees before it returns.
         template <typename T>
         concept reads_borrowed_strings = reads_type<std::string_view, T> || reads_type<const char*, T>;
+        // A value of T read from JSON can hold a `yyjson::json_view`, also through the parts that `read_type_node`
+        // does not lead to, which `view_read_type_node` gives after the casters of this library.
+        template <typename T>
+        struct reads_json_view_of;
+        template <typename T>
+        constexpr bool reads_json_view = reads_json_view_of<T>::value;
+        // A type that holds a view of a JSON value, which sees the members of the object that it views.
+        template <typename S>
+        concept holds_json_view = std::same_as<std::remove_cv_t<S>, json_view> || type_reaches<json_view, S> ||
+                                  reads_json_view<std::remove_cv_t<S>>;
         template <typename T>
         constexpr void assert_reads_owned_strings() noexcept
         {
@@ -20633,7 +20640,7 @@ namespace yyjson
                           "T cannot hold a std::string_view or a const char*, which would point into JSON text or "
                           "a document that does not outlive the call: use std::string, or cast a document that the "
                           "program keeps");
-            static_assert(!reads_type<json_view, std::remove_cv_t<T>>,
+            static_assert(!reads_json_view<std::remove_cv_t<T>>,
                           "T cannot hold a yyjson::json_view, which is valid only while the caster that takes it runs");
         }
 
@@ -20687,7 +20694,7 @@ namespace yyjson
         template <typename T>
         concept reads_owned_values =
             (!reads_borrowed_strings<T>) &&
-            (!reads_type<json_view, T>) && reads_with_usable_from_json<T>;
+            (!reads_json_view<T>) && reads_with_usable_from_json<T>;
     }  // namespace detail
 
     // The types that a compile error names when `yyjson::read<T>`, `yyjson::read_into`, `yyjson::merge_into` or
@@ -24324,6 +24331,92 @@ namespace yyjson
         template <typename T>
         concept default_readable = (!caster_names_from_json<T> || !std::derived_from<caster<T>, builtin_caster>) &&
                                    !library_cannot_read_with_caster<T>::value && reads_some_json<T>;
+
+        // T is read as a value by this library rather than by a `from_json` of the user, which a `final` caster that
+        // only reads into a field leaves to the library.
+        template <typename T>
+        concept reads_value_by_default = (!caster_names_from_json<T> || std::derived_from<caster<T>, builtin_caster>) &&
+                                         !final_caster_reads_value<T>;
+        // A class that the default caster reads as a range of its elements, which `type_node` does not lead to if
+        // the range is not a template or hides its container.
+        template <typename T>
+        concept reads_class_range =
+            complete_class_range<T> && !dom_value<T> && reads_value_by_default<T> && !visitable<T> &&
+            !reflected_range_aggregate<T> && !as_array_struct<T> && !is_basic_string<T>::value &&
+            (back_insertable<T> || insertable_set<T> || pair_array_map<T> || fixed_size_range<T> ||
+             key_value_like<std::ranges::range_value_t<T&>>);
+        consteval auto concat_types() { return type_list<>{}; }
+        template <typename... As, typename... Ls>
+        consteval auto concat_types(type_list<As...>, Ls... rest)
+        {
+            return decltype(joined_types(type_list<As...>{}, concat_types(rest...))){};
+        }
+        // The keys and the values of a map of `yyjson::extra_keys` or `yyjson::pattern_properties`.
+        template <typename M>
+        struct key_map_parts
+        {
+            using type = type_list<>;
+        };
+        template <typename M>
+        requires requires {
+            typename M::key_type;
+            typename M::mapped_type;
+        }
+        struct key_map_parts<M>
+        {
+            using type =
+                type_list<std::remove_cvref_t<typename M::key_type>, std::remove_cvref_t<typename M::mapped_type>>;
+        };
+        template <typename T, std::size_t R>
+        using key_map_parts_t = typename key_map_parts<
+            std::remove_cvref_t<decltype(field_reflection::get_field<R>(std::declval<T&>()))>>::type;
+        // The parts of T that a read reads but that are not among the fields and the template arguments that
+        // `type_node` leads to: the elements of a class range, and the keys and the values of the maps of the keys
+        // of no field.
+        template <typename T>
+        consteval auto hidden_read_parts()
+        {
+            if constexpr (!std::is_class_v<T> || !requires { sizeof(T); })
+                return type_list<>{};
+            else if constexpr (!reads_value_by_default<T>)
+                return type_list<>{};
+            else if constexpr (reads_class_range<T>)
+                return type_list<std::remove_cvref_t<std::ranges::range_value_t<T&>>>{};
+            else if constexpr (!reflectable<T>)
+                return type_list<>{};
+            else if constexpr (!has_key_maps<T>)
+                return type_list<>{};
+            else
+            {
+                const auto patterns = []<std::size_t... Ps>(std::index_sequence<Ps...>) {
+                    return concat_types(key_map_parts_t<T, pattern_field_indices<T>[Ps]> {}...);
+                }(std::make_index_sequence<pattern_count<T>>{});
+                if constexpr (has_extra_keys<T>)
+                    return concat_types(patterns, key_map_parts_t<T, extra_keys_index<T>>{});
+                else
+                    return patterns;
+            }
+        }
+        // A node of the graph of `read_type_node` that also leads to `hidden_read_parts`, for a view among them.
+        template <typename T>
+        struct view_read_type_node;
+        template <typename... Us>
+        auto view_read_type_nodes(type_list<read_type_node<Us>...>) -> type_list<view_read_type_node<Us>...>;
+        template <typename... Us>
+        auto view_part_nodes(type_list<Us...>) -> type_list<view_read_type_node<Us>...>;
+        template <typename T>
+        struct view_read_type_node
+        {
+            using edges = decltype(joined_types(view_read_type_nodes(typename read_type_node<T>::edges{}),
+                                                view_part_nodes(hidden_read_parts<T>())));
+        };
+        template <typename T>
+        struct reads_json_view_of
+        {
+            static constexpr bool value =
+                std::is_same_v<T, json_view> ||
+                graph_search(&graph_node<view_read_type_node<T>>, &graph_node<view_read_type_node<json_view>>);
+        };
     }  // namespace detail
 
     template <typename T>
@@ -24812,7 +24905,7 @@ namespace yyjson
                     using value_type = std::remove_cvref_t<decltype(value)>;
                     if constexpr (std::same_as<value_type, reader::const_object_ref>)
                     {
-                        if constexpr (writer::detail::from_json_def_obj_defined<T>)
+                        if constexpr (reader::detail::from_json_def_obj_defined<T>)
                         {
                             return from_json(value);
                         }
@@ -24821,7 +24914,7 @@ namespace yyjson
                     }
                     else if constexpr (std::same_as<value_type, reader::const_array_ref>)
                     {
-                        if constexpr (writer::detail::from_json_def_arr_defined<T>)
+                        if constexpr (reader::detail::from_json_def_arr_defined<T>)
                         {
                             return from_json(value);
                         }
@@ -29863,18 +29956,10 @@ namespace yyjson
         template <typename T>
         struct program_read_type_node
         {
-            // the elements of a range that is not a template, or that hides its container, which `type_node` does
-            // not lead to
-            static consteval auto element_nodes()
-            {
-                if constexpr (complete_class_range<T> && reads_by_default<T>)
-                    return type_list<program_read_type_node<std::remove_cvref_t<std::ranges::range_value_t<T&>>>>{};
-                else
-                    return type_list<>{};
-            }
-            using edges = decltype(joined_nodes(
-                joined_nodes(program_read_type_nodes(typename read_type_node<T>::edges{}), element_nodes()),
-                key_map_value_nodes<program_read_type_node, T, read_conversion>()));
+            template <typename... Us>
+            static auto part_nodes(type_list<Us...>) -> type_list<program_read_type_node<Us>...>;
+            using edges = decltype(joined_nodes(program_read_type_nodes(typename read_type_node<T>::edges{}),
+                                                part_nodes(hidden_read_parts<T>())));
             static constexpr bool marked = reads_program_code<T>();
         };
         template <typename T>

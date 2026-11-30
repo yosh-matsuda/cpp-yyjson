@@ -1442,6 +1442,7 @@ A `json_view` is a read-only view of a JSON value:
 
 *   It has the reading functions of `yyjson::reader::const_value_ref`: `is_*`, `as_*` and `cast<U>()`.
 *   `as_array()` and `as_object()` give views of the elements and the members. These views iterate, and have `size()`, `empty()`, `operator[]` and `cast<U>()`.
+*   `cast<U>()` can also give a container of views, such as `std::vector<yyjson::json_view>` or `std::map<std::string, yyjson::json_view>`. These views are valid as long as the view that the caster takes.
 *   The view of an object also has `find(key)` and `contains(key)`, which find the first member of the key.
 *   `operator[]` throws `std::out_of_range` for an index or a key that is not there.
 *   The view, and the strings that it gives, are valid until the caster returns. This also holds for a view that the caster of an inner type keeps in the value that it returns: the outer caster must not use that view. When the inner caster returns, the cast of a mutable document frees the copy of the inner value.

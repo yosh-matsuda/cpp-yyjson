@@ -512,7 +512,53 @@ static_assert(!yyjson::detail::borrows_strings<std::string_view>);
 static_assert(!yyjson::detail::borrows_strings<const char*>);
 static_assert(!yyjson::detail::borrows_strings<std::vector<std::string>>);
 
-// what `yyjson::read<T>` cannot give
+// what `yyjson::read<T>` cannot give: a view in the map of the extra keys, in a range that hides its container, and
+// in a struct whose `final` caster only reads into a field
+template <typename V>
+struct ExtraBorrowed
+{
+    std::map<std::string, V> extra;
+};
+template <typename V>
+inline constexpr auto yyjson::annotations<ExtraBorrowed<V>> = yyjson::annotate(yyjson::field("extra", yyjson::extra_keys));
+class HiddenViews
+{
+    std::vector<yyjson::json_view> v_;
+
+public:
+    using value_type = yyjson::json_view;
+    HiddenViews() = default;
+    explicit HiddenViews(std::string) {}
+    auto begin() const { return v_.begin(); }
+    auto end() const { return v_.end(); }
+    void push_back(yyjson::json_view v) { v_.push_back(v); }
+};
+class HiddenViewMap
+{
+    std::map<std::string, yyjson::json_view> m_;
+
+public:
+    using value_type = std::pair<const std::string, yyjson::json_view>;
+    auto begin() const { return m_.begin(); }
+    auto end() const { return m_.end(); }
+    auto size() const { return m_.size(); }
+    template <typename... Args>
+    auto emplace(Args&&... args)
+    {
+        return m_.emplace(std::forward<Args>(args)...);
+    }
+};
+struct FinalIntoViews
+{
+    std::map<std::string, std::vector<yyjson::json_view>> extra;
+};
+template <>
+inline constexpr auto yyjson::annotations<FinalIntoViews> = yyjson::annotate(yyjson::field("extra", yyjson::extra_keys));
+template <>
+struct yyjson::caster<FinalIntoViews> final
+{
+    static void from_json(FinalIntoViews&, yyjson::reader::const_value_ref) {}
+};
 struct HoldsView
 {
     std::string_view s;
@@ -585,6 +631,12 @@ static_assert(!yyjson::readable<std::map<std::string_view, int>>);
 static_assert(!yyjson::readable<std::vector<yyjson::json_view>>);
 #endif
 static_assert(!yyjson::readable<std::vector<SameFormTwice>>);
+#if YYJSON_VERSION_HEX >= 0x000C00
+static_assert(!yyjson::readable<ExtraBorrowed<std::vector<yyjson::json_view>>>);
+static_assert(!yyjson::readable<HiddenViews>);
+static_assert(!yyjson::readable<HiddenViewMap>);
+static_assert(!yyjson::readable<FinalIntoViews>);
+#endif
 static_assert(!yyjson::readable<std::optional<TakesTwoParameters>>);
 static_assert(!yyjson::readable<WrittenView>);
 static_assert(yyjson::castable<yyjson::value, HoldsView>);
