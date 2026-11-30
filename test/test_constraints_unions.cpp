@@ -21,12 +21,13 @@ TEST(Constraints, UnionTypes)
 
 TEST(Constraints, UnionReading)
 {
-    // the first alternative whose type reads the value and whose settings it satisfies
-    expect_accepted<UnionValues>("4", UnionValues(std::in_place_index<0>, 4));
-    expect_accepted<UnionValues>("200", UnionValues(std::in_place_index<1>, 200));
-    expect_accepted<UnionValues>(R"("abc")", UnionValues(std::string("abc")));
-    expect_accepted<UnionValues>("[3,1]", UnionValues(std::vector{3, 1}));
-    expect_accepted<UnionValues>(R"([5,"a"])", UnionValues(std::tuple(5, std::string("a"))));
+    // the first alternative whose type reads the value and whose settings it satisfies, which the document reads
+    // for the predicate and the pattern of the program
+    expect_accepted<UnionValues>("4", UnionValues(std::in_place_index<0>, 4), false);
+    expect_accepted<UnionValues>("200", UnionValues(std::in_place_index<1>, 200), false);
+    expect_accepted<UnionValues>(R"("abc")", UnionValues(std::string("abc")), false);
+    expect_accepted<UnionValues>("[3,1]", UnionValues(std::vector{3, 1}), false);
+    expect_accepted<UnionValues>(R"([5,"a"])", UnionValues(std::tuple(5, std::string("a"))), false);
     // the reasons of the alternatives for a value of each kind but an array
     const auto kind_reasons = [](std::string_view kind, std::string_view text) {
         const auto got = [&](std::string_view expected) { return std::format("expected {}, got {}", expected, kind); };

@@ -29752,6 +29752,7 @@ namespace yyjson
         };
         template <typename T>
         constexpr bool policy_sensitive = graph_search(&graph_node<policy_read_type_node<std::remove_cv_t<T>>>);
+
         // Whether a value of T may read otherwise under `missing_keys_policy` and `null_as_missing_policy`: it may
         // hold a struct, or a value that `reads_by_policies`.
         template <typename T>
@@ -29790,6 +29791,94 @@ namespace yyjson
                         return patterns{};
                 }(std::make_index_sequence<pattern_count<T>>{});
         }
+        // Whether a node of the schema tree `tree` calls a function of the program: `yyjson::satisfies`,
+        // `yyjson::pattern` through `yyjson::pattern_matcher<>`, a `yyjson::format_assertion` of another format
+        // than those that the library checks, or `yyjson::matches`, whose type may have a caster of the user.
+        template <typename Tree>
+        consteval bool tree_calls_program(const Tree& tree)
+        {
+            if (!tree.patterns.empty()) return true;
+            for (const auto& n : tree.nodes)
+            {
+                const auto& c = n.constraints;
+                if (c.template has<satisfies_t>() || c.template has<pattern<>>() || c.template has<matches_t<void>>())
+                    return true;
+                if (c.template has<format_assertion<>>() &&
+                    builtin_format_index(c.assertion_name.view()) == std::size(builtin_formats))
+                    return true;
+            }
+            return false;
+        }
+        template <typename A>
+        consteval bool alternative_calls_program()
+        {
+            if constexpr (alternative_traits<A>::constrained)
+                return tree_calls_program(alternative_schema<A>::type::tree);
+            else
+                return false;
+        }
+        // Whether a read of T itself, apart from the types that it holds, may call code of the program: a
+        // `from_json` of the user, the converter of a `yyjson::with_caster`, or a keyword or a default of a struct or
+        // of the alternatives of a union that calls a function.
+        template <typename T>
+        consteval bool reads_program_code()
+        {
+            // a view and a value of the DOM API are read by this library, whose casters name `from_json`
+            if constexpr (std::same_as<T, json_view> || dom_value<T>)
+                return false;
+            else if constexpr (!reads_by_default<T> || is_with_caster<T>::value)
+                return true;
+            else if constexpr (!std::is_class_v<T> || !requires { sizeof(T); })
+                return false;
+            else if constexpr (union_variant<T>)
+                return []<std::size_t... Is>(std::index_sequence<Is...>) {
+                    return (alternative_calls_program<typename union_traits<T>::template alternative<Is>>() || ...);
+                }(std::make_index_sequence<std::variant_size_v<typename union_traits<T>::base>>{});
+            else if constexpr (!visitable<T> && !reflected_range_aggregate<T> &&
+                               (std::ranges::range<T> || tuple_like<T> || !reflectable<T>))
+                return false;
+            else
+            {
+                bool calls = has_default_from_fields<T> || has_pattern_fields<T>;
+                if constexpr (has_constraints<T>)
+                    calls = calls || !all_indices<struct_field_count<T>>([](auto k) {
+                                return !tree_calls_program(field_tree<T, struct_declared_index<T, k()>>::tree);
+                            });
+                if constexpr (has_constraints<T> && has_extra_keys<T>)
+                    calls = calls || tree_calls_program(field_tree<T, extra_keys_index<T>>::tree);
+                if constexpr (has_struct_conditions<T>)
+                    calls = calls || tree_calls_program(checked_tree<&build_struct_tree<T>>::tree);
+                if constexpr (struct_property_names<T>) calls = calls || tree_calls_program(struct_names_tree<T>::tree);
+                if constexpr (as_array_struct<T> && has_array_struct_keywords<T>)
+                    calls = calls || tree_calls_program(array_struct_tree<T>::tree);
+                return calls;
+            }
+        }
+        // Whether a read of T may call code of the program, which a variant that tries its alternatives may call
+        // for an alternative that the document does not try.
+        template <typename T>
+        struct program_read_type_node;
+        template <typename... Us>
+        auto program_read_type_nodes(type_list<read_type_node<Us>...>) -> type_list<program_read_type_node<Us>...>;
+        template <typename T>
+        struct program_read_type_node
+        {
+            // the elements of a range that is not a template, or that hides its container, which `type_node` does
+            // not lead to
+            static consteval auto element_nodes()
+            {
+                if constexpr (complete_class_range<T> && reads_by_default<T>)
+                    return type_list<program_read_type_node<std::remove_cvref_t<std::ranges::range_value_t<T&>>>>{};
+                else
+                    return type_list<>{};
+            }
+            using edges = decltype(joined_nodes(
+                joined_nodes(program_read_type_nodes(typename read_type_node<T>::edges{}), element_nodes()),
+                key_map_value_nodes<program_read_type_node, T, read_conversion>()));
+            static constexpr bool marked = reads_program_code<T>();
+        };
+        template <typename T>
+        constexpr bool reads_program_code_of = graph_search(&graph_node<program_read_type_node<std::remove_cv_t<T>>>);
         // Whether a merge into T may check the JSON of the merged object, which takes the values that the merge read
         // anew from the patch alone: T may hold a struct with keywords or a type whose caster of the user has some.
         template <typename T>
@@ -39620,6 +39709,9 @@ namespace yyjson
             template <typename T, typename Make>
             void read_untagged_variant(Make&& make)
             {
+                // the document may try the alternatives in another order, and not call code of the program that one
+                // of them calls
+                if constexpr (yyjson::detail::reads_program_code_of<std::remove_cv_t<T>>) unsupported();
                 if constexpr (yyjson::detail::is_one_of_variant<std::remove_cv_t<T>>)
                 {
                     read_one_of_variant<T>(make);

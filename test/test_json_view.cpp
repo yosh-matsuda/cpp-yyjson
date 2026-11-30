@@ -722,7 +722,11 @@ TEST(JsonView, TextAndDocument)
 
     // a caster that writes into the value, and events of either type with the payload before or after the type
     check(std::type_identity<std::vector<ViewedInPlace>>{}, "[[1,2],[],[3]]");
-    check(std::type_identity<std::vector<std::variant<int, ViewedInPlace>>>{}, "[[1,2],3,[]]");
+    // a variant whose alternative a caster of the program reads is left to the document
+    using in_place_or_int = std::vector<std::variant<int, ViewedInPlace>>;
+    EXPECT_THROW((void)direct(std::type_identity<in_place_or_int>{}, "[[1,2],3,[]]"),
+                 reader::detail::direct_read_unsupported);
+    EXPECT_EQ(read<in_place_or_int>("[[1,2],3,[]]"), read("[[1,2],3,[]]").cast<in_place_or_int>());
     for (auto i = 0; i < 2; ++i)
     {
         auto json = std::string("[");

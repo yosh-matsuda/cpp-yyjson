@@ -52,6 +52,8 @@ The results are the same, but the data binding API loses most of its advantage. 
 *   a `to_json` with an [emitter](conversions.md#writing-members-with-an-emitter), and [`should_omit`](conversions.md#omitting-a-field-with-no-value);
 *   a `from_json` that takes a [`yyjson::json_view`](conversions.md#reading-a-json-value-in-a-caster), which `read<T>` gives without a document.
 
+In a variant without a tag, every form of a user-defined caster makes `read<T>` read the variant through a document. [Direct reads and the fallback to a document](reference.md#direct-reads-and-the-fallback-to-a-document) gives the reason.
+
 Some cases need no caster at all:
 
 *   A caster that keeps the JSON value can be replaced by a field of type [`yyjson::value`](conversions.md#json-values-as-fields).

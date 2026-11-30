@@ -47,6 +47,24 @@ struct ThousandFields
 };
 }  // namespace
 VISITABLE_STRUCT(ThousandFields, MANY_1000(MANY_PAIR) last);
+// a struct of more fields than a fold expression of clang before 22 takes, with a keyword of a field, which a
+// variant looks for in every field to tell whether it calls code of the program
+namespace
+{
+struct ConstrainedFields
+{
+    MANY_100(MANY_MEMBER, w0)
+    MANY_100(MANY_MEMBER, w1)
+    MANY_100(MANY_MEMBER, w2)
+    int end = 0;
+};
+}  // namespace
+template <>
+inline constexpr auto yyjson::annotations<ConstrainedFields> =
+    yyjson::annotate(yyjson::field("w000", yyjson::minimum(0)));
+#define MANY_NAME(x) x,
+VISITABLE_STRUCT(ConstrainedFields, MANY_100(MANY_NAME, w0) MANY_100(MANY_NAME, w1) MANY_100(MANY_NAME, w2) end);
+#undef MANY_NAME
 #undef MANY_PAIR
 #undef MANY_MEMBER
 #undef MANY_1000
@@ -90,6 +108,17 @@ TEST(ThousandFields, ReadAndWrite)
     EXPECT_EQ(many.v998, 6);
     EXPECT_EQ(many.v999, 3);
     EXPECT_EQ(many.last, "end");
+}
+
+TEST(ThousandFields, VariantOfConstrainedFields)
+{
+    using fields_or_int = std::variant<ConstrainedFields, int>;
+    EXPECT_EQ(yyjson::read<fields_or_int>("1").index(), 1U);
+    const auto fields = yyjson::read<fields_or_int>(R"({"w000":2,"w299":3})");
+    ASSERT_EQ(fields.index(), 0U);
+    EXPECT_EQ(std::get<0>(fields).w000, 2);
+    EXPECT_EQ(std::get<0>(fields).w299, 3);
+    EXPECT_THROW((void)yyjson::read<ConstrainedFields>(R"({"w000":-1})"), yyjson::bad_cast);
 }
 
 // NOLINTEND

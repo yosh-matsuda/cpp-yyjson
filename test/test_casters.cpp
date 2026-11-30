@@ -410,9 +410,11 @@ TEST(Reader, TranslatorFromJson)
     {
         EXPECT_TRUE(expect_direct_read<std::vector<Rgb>>(json)) << json;
         EXPECT_TRUE(expect_direct_read<std::vector<Theme>>(json)) << json;
-        EXPECT_TRUE(expect_direct_read<std::vector<rgb_or_int>>(json)) << json;
     }
-    EXPECT_TRUE(expect_direct_read<std::vector<rgb_or_int>>("[1]"));
+    // the caster of an alternative leaves the variant to the document, which an empty array does not read
+    EXPECT_EQ(expect_direct_read<std::vector<rgb_or_int>>(R"(["#10a0ff", "#\u0030\u00301122"])"), !reads_directly);
+    EXPECT_EQ(expect_direct_read<std::vector<rgb_or_int>>("[1]"), !reads_directly);
+    EXPECT_TRUE(expect_direct_read<std::vector<rgb_or_int>>("[]"));
     for (const auto* json : {R"([{"r":1}])", "[1]"})
     {
         expect_direct_read<std::vector<Rgb>>(json);

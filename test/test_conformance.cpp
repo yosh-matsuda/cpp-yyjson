@@ -27,7 +27,8 @@
 
 namespace
 {
-    // any JSON value, read by a translator so that the reader without a document reads it
+    // any JSON value, read as its one field so that the reader without a document reads it: a caster of the
+    // program would leave the variant to the document
     struct ConfJson
     {
         using variant = std::variant<std::nullptr_t, bool, std::int64_t, std::uint64_t, double, std::string,
@@ -37,11 +38,7 @@ namespace
 }  // namespace
 
 template <>
-struct yyjson::caster<ConfJson>
-{
-    static ConfJson from_json(ConfJson::variant v) { return {std::move(v)}; }
-    static const ConfJson::variant& to_json(const ConfJson& j) { return j.v; }
-};
+inline constexpr auto yyjson::annotations<ConfJson> = yyjson::annotate(yyjson::transparent);
 
 // outside an anonymous namespace, which the reflection of the fields does not work in with Clang
 namespace conformance

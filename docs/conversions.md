@@ -1444,7 +1444,7 @@ A `json_view` is a read-only view of a JSON value:
 *   `as_array()` and `as_object()` give views of the elements and the members. These views iterate, and have `size()`, `empty()`, `operator[]` and `cast<U>()`.
 *   The view of an object also has `find(key)` and `contains(key)`, which find the first member of the key.
 *   `operator[]` throws `std::out_of_range` for an index or a key that is not there.
-*   The view, and the strings that it gives, are valid until the caster returns.
+*   The view, and the strings that it gives, are valid until the caster returns. This also holds for a view that the caster of an inner type keeps in the value that it returns: the outer caster must not use that view. When the inner caster returns, the cast of a mutable document frees the copy of the inner value.
 
 Both APIs give the caster a view, and the results are the same, including the `yyjson::bad_cast` that `cast<U>()` of the view throws:
 

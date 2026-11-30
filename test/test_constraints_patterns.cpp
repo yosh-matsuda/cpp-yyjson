@@ -204,7 +204,9 @@ TEST(Constraints, PatternPropertiesUntagged)
     EXPECT_EQ(yyjson::read<x_or_pair>(json, yyjson::reject_unknown_keys).index(), 1);
     EXPECT_EQ(yyjson::read(json).cast<x_or_pair>(yyjson::reject_unknown_keys).index(), 1);
     EXPECT_EQ(yyjson::read<x_or_pair>(R"({"x":1,"y":2,"q":3})").index(), 0);
-    EXPECT_TRUE(expect_direct_read<std::vector<x_or_pair>>(R"([{"x":1,"y":2,"p1":3},{"x":1,"y":2,"q":3}])"));
+    // the matcher of the patterns of an alternative leaves the variant to the document
+    EXPECT_EQ(expect_direct_read<std::vector<x_or_pair>>(R"([{"x":1,"y":2,"p1":3},{"x":1,"y":2,"q":3}])"),
+              !reads_directly);
 }
 
 // a struct whose pattern matches the key of its own field, which only a document checks, and one that reads the
@@ -301,10 +303,10 @@ TEST(Constraints, PatternPropertiesOnFieldsOfAlternatives)
     const auto json = R"({"x":1,"y":2})";
     using map_first = std::variant<PatternFirstMap, PatternRequiredX>;
     EXPECT_EQ(yyjson::read<map_first>(json), map_first(PatternFirstMap{1, {{"y", 2}}}));
-    EXPECT_TRUE(expect_direct_read<map_first>(json));
+    EXPECT_EQ(expect_direct_read<map_first>(json), !reads_directly);
     using any_map_first = yyjson::any_of_variant<PatternFirstMap, PatternRequiredX>;
     EXPECT_EQ(std::get<0>(yyjson::read<any_map_first>(json)), (PatternFirstMap{1, {{"y", 2}}}));
-    EXPECT_TRUE(expect_direct_read<any_map_first>(json));
+    EXPECT_EQ(expect_direct_read<any_map_first>(json), !reads_directly);
     using extra_first = std::variant<PatternFirstExtra, PatternRequiredX>;
     EXPECT_EQ(yyjson::read<extra_first>(json), extra_first(PatternFirstExtra{1, {{"y", 2}}}));
     EXPECT_TRUE(expect_direct_read<extra_first>(json));

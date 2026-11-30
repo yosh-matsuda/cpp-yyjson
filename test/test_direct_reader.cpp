@@ -1449,9 +1449,10 @@ TEST(DirectReader, AlternativesLeftToDocuments)
     using adjacent = std::variant<DeferredAdjacent, DeferredOpen>;
     EXPECT_TRUE(expect_direct_read<adjacent>(R"({"t":"i","v":{"i":1}})"));
     EXPECT_EQ(yyjson::read<adjacent>(R"({"t":"o","v":{"o":2}})"), adjacent(DeferredAdjacent{DeferredO{2}}));
+    // a variant whose alternative a caster of the program reads is left to the document
     using code = std::variant<DeferredCodeField, DeferredOpen>;
-    EXPECT_TRUE(expect_direct_read<code>(R"({"x":3})"));
-    EXPECT_TRUE(expect_direct_read<code>(R"({"x":-3})"));
+    EXPECT_FALSE(expect_direct_read<code>(R"({"x":3})"));
+    EXPECT_FALSE(expect_direct_read<code>(R"({"x":-3})"));
     EXPECT_EQ(yyjson::read<code>(R"({"x":-3})").index(), 1);
 }
 
@@ -1635,15 +1636,152 @@ TEST(DirectReader, RecordsLeftToDocuments)
     EXPECT_TRUE(expect_direct_read<RecordedPointer>(R"({"s":null})"));
     EXPECT_TRUE(expect_direct_read<RecordedPointer>(R"({"s":[1,2]})"));
     EXPECT_TRUE((expect_direct_read<std::variant<RecordedPointer, DeferredOpen>>(R"({"s":[1]})")));
-    EXPECT_TRUE(expect_direct_read<RecordedNullVariant>(R"({"s":[1,2]})"));
+    EXPECT_FALSE(expect_direct_read<RecordedNullVariant>(R"({"s":[1,2]})"));
     EXPECT_TRUE(expect_direct_read<RecordedIndirect>(R"({"s":[3,4]})"));
     EXPECT_TRUE(expect_direct_read<RecordedDuplicate>(R"({"s":null,"k":1})"));
     EXPECT_TRUE((expect_direct_read<std::variant<RecordedDuplicate, DeferredOpen>>(R"({"s":[1,2]})")));
     EXPECT_TRUE(expect_direct_read<RecordedDuplicate>(R"({"s":[1,2],"k":1})"));
-    EXPECT_TRUE(expect_direct_read<RecordedElements>(R"({"s":[[1,2],3]})"));
-    EXPECT_TRUE(expect_direct_read<RecordedPosition>("[[1,2]]"));
+    // the caster of `null_set_pointer` leaves its variants to the document
+    EXPECT_FALSE(expect_direct_read<RecordedElements>(R"({"s":[[1,2],3]})"));
+    EXPECT_FALSE(expect_direct_read<RecordedPosition>("[[1,2]]"));
     EXPECT_TRUE(expect_direct_read<RecordedEmptyVariant>(R"({"s":null,"p":null})"));
     EXPECT_TRUE(expect_direct_read<RecordedEmptyPosition>("[null]"));
+}
+
+// an exception of the program, which a variant would throw from an alternative that the document does not try
+struct ProgramThrows
+{
+    int v = 0;
+    bool operator==(const ProgramThrows&) const = default;
+};
+template <>
+struct yyjson::caster<ProgramThrows>
+{
+    static ProgramThrows from_json(int) { throw std::runtime_error("thrown by the caster"); }
+    static int to_json(const ProgramThrows& t) { return t.v; }
+};
+inline bool program_check(int) { throw std::runtime_error("thrown by the check"); }
+struct ProgramInt
+{
+    int x = 0;
+};
+struct ProgramText
+{
+    std::string x;
+};
+// a caster reads a value of the map of extra keys, and a predicate the first field
+struct ProgramExtra
+{
+    int x = 0;
+    std::map<std::string, ProgramThrows> extra;
+};
+template <>
+inline constexpr auto yyjson::annotations<ProgramExtra> = yyjson::annotate(yyjson::field("extra", yyjson::extra_keys));
+struct ProgramChecked
+{
+    int y = 0;
+    int x = 0;
+};
+template <>
+inline constexpr auto yyjson::annotations<ProgramChecked> =
+    yyjson::annotate(yyjson::field("y", yyjson::satisfies<program_check>));
+struct ProgramFirst
+{
+    ProgramThrows y;
+    int x = 0;
+};
+// a predicate of the values of the extra keys, a type that a field must match, and a range that hides its elements
+struct ProgramExtraChecked
+{
+    int x = 0;
+    std::map<std::string, int> extra;
+};
+template <>
+inline constexpr auto yyjson::annotations<ProgramExtraChecked> = yyjson::annotate(
+    yyjson::field("extra", yyjson::extra_keys, yyjson::additional_properties(yyjson::satisfies<program_check>)));
+struct ProgramMatched
+{
+    yyjson::value y;
+    int x = 0;
+};
+template <>
+inline constexpr auto yyjson::annotations<ProgramMatched> =
+    yyjson::annotate(yyjson::field("y", yyjson::matches<ProgramThrows>));
+class ProgramBag
+{
+    std::vector<ProgramThrows> v_;
+
+public:
+    using value_type = ProgramThrows;
+    auto begin() const { return v_.begin(); }
+    auto end() const { return v_.end(); }
+    void push_back(ProgramThrows t) { v_.push_back(t); }
+};
+struct ProgramBagged
+{
+    ProgramBag y;
+    int x = 0;
+};
+struct ProgramWider
+{
+    int y = 0;
+    int x = 0;
+    int z = 0;
+};
+
+namespace
+{
+    // the index that a read gives, or what it throws
+    template <typename F>
+    std::string program_outcome(F&& read)
+    {
+        try
+        {
+            const auto v = read();
+            if constexpr (requires { v.index(); })
+                return std::to_string(v.index());
+            else
+                return std::to_string(v.size()) + ":" + std::to_string(v[0].index());
+        }
+        catch (const std::exception& e)
+        {
+            return e.what();
+        }
+    }
+    template <typename T>
+    void expect_program_outcome(std::string_view json, std::string_view expected)
+    {
+        EXPECT_EQ(program_outcome([&] { return yyjson::read(json).template cast<T>(); }), expected) << json;
+        EXPECT_EQ(program_outcome([&] { return yyjson::read<T>(json); }), expected) << json;
+    }
+}  // namespace
+
+TEST(DirectReader, VariantsThatCallTheProgram)
+{
+    // the document sees that "x" is not a number before it calls the caster or the predicate
+    const auto text = R"({"y":0,"x":"ok"})";
+    expect_program_outcome<std::variant<ProgramInt, ProgramExtra, ProgramText>>(text, "2");
+    expect_program_outcome<std::variant<ProgramExtra, ProgramText>>(text, "1");
+    expect_program_outcome<std::variant<ProgramChecked, ProgramText>>(text, "1");
+    expect_program_outcome<yyjson::one_of_variant<ProgramExtra, ProgramText>>(text, "1");
+    expect_program_outcome<yyjson::any_of_variant<ProgramExtra, ProgramText>>(text, "1");
+    expect_program_outcome<std::vector<std::variant<ProgramExtra, ProgramText>>>(R"([{"y":0,"x":"ok"}])", "1:1");
+    expect_program_outcome<std::variant<std::vector<ProgramExtra>, std::vector<ProgramText>>>(R"([{"y":0,"x":"ok"}])",
+                                                                                              "1");
+    expect_program_outcome<std::variant<ProgramExtraChecked, ProgramText>>(text, "1");
+    expect_program_outcome<std::variant<ProgramMatched, ProgramText>>(text, "1");
+    expect_program_outcome<std::variant<ProgramBagged, ProgramText>>(R"({"y":[0],"x":"ok"})", "1");
+    EXPECT_FALSE((expect_direct_read<std::variant<ProgramExtra, ProgramText>>(text)));
+    // the document ranks the alternative with more keys first
+    const auto wider = R"({"y":0,"x":1,"z":2})";
+    expect_program_outcome<std::variant<ProgramFirst, ProgramWider>>(wider, "1");
+    expect_program_outcome<yyjson::any_of_variant<ProgramFirst, ProgramWider>>(wider, "1");
+    // an alternative that the document tries throws on both paths
+    expect_program_outcome<std::variant<ProgramExtra, ProgramText>>(R"({"y":0,"x":1})", "thrown by the caster");
+    expect_program_outcome<std::variant<ProgramFirst, ProgramWider>>(R"({"y":0,"x":1})", "thrown by the caster");
+    // a variant that calls no code of the program is still read without a document
+    EXPECT_TRUE((expect_direct_read<std::variant<ProgramInt, ProgramText>>(text)));
+    EXPECT_TRUE((expect_direct_read<std::variant<ProgramInt, ProgramWider>>(wider)));
 }
 
 #endif

@@ -133,11 +133,12 @@ TEST(DirectReader, Variants)
                            std::variant<std::array<int, 2>, double>, std::variant<std::optional<int>, std::string>,
                            std::variant<std::optional<std::array<int, 2>>, std::array<double, 3>>,
                            std::variant<std::shared_ptr<int>, std::vector<std::string>>,
-                           std::variant<ReadPoint, int, std::vector<double>>,
                            std::variant<std::variant<int, std::string>, std::vector<std::variant<double, std::string>>>,
                            std::variant<std::nullptr_t, float, std::string>,
                            std::variant<std::array<int, 2>, std::map<std::string, int>, std::string>,
                            std::variant<std::vector<int>, std::vector<std::string>>>(values);
+    // a caster of the program in an alternative leaves the variant to the document
+    expect_direct_variants<std::variant<ReadPoint, int, std::vector<double>>>(values, false);
     // a struct is constructed from a number by aggregate initialization, which does not check 1e300 against its
     // first field
     auto fitting = values;
@@ -239,7 +240,8 @@ TEST(DirectReader, VariantChecksNestedValues)
                                   std::variant<std::shared_ptr<std::vector<int>>, std::vector<std::string>>>(
         doc_values);
     expect_direct_variants<vector_or_strings, strings_or_vector, nested, maps, maps_of_vectors, optional_or_strings,
-                           pairs_or_strings, optionals_or_strings, bytes_or_ints, translated_or_strings>(values);
+                           pairs_or_strings, optionals_or_strings, bytes_or_ints>(values);
+    expect_direct_variants<translated_or_strings>(values, false);
     EXPECT_EQ(yyjson::read<vector_or_strings>(R"(["a","b"])"), vector_or_strings(std::vector<std::string>{"a", "b"}));
     EXPECT_EQ(yyjson::read<maps>(R"({"a":"x"})"), maps(std::map<std::string, std::string>{{"a", "x"}}));
 }

@@ -170,18 +170,27 @@ A `T` that would refer into the JSON string, such as `std::string_view`, `const 
 
 *   numbers, strings, `bool`, `nullptr`, ranges, maps and the other [standard library types](conversions.md#standard-library-types);
 *   structs that the compile-time reflection or the `VISITABLE_STRUCT` macro converts;
-*   a `std::variant`, which tries its alternatives in the same order as the cast does, and a [tagged variant](conversions.md#tagged-variants), which reads the alternative that its tag names;
+*   a `std::variant` that calls no code of the program (see below), and a [tagged variant](conversions.md#tagged-variants), which reads the alternative that its tag names;
 *   a tuple-like type from an array, or from an object when each element is a key-value pair;
 *   a [translator `from_json`](conversions.md#translator), read as its parameter type and then converted;
-*   a `from_json` that takes a [`yyjson::json_view`](conversions.md#reading-a-json-value-in-a-caster), which is given a view of the string.
+*   a `from_json` that takes a [`yyjson::json_view`](conversions.md#reading-a-json-value-in-a-caster), which is given a view of the string. The view is valid until that `from_json` returns.
 
 A user-defined `from_json` that takes a DOM value needs a document. So does a tuple of key-value pairs whose keys are not `std::string`. The reader uses a temporary document for that value alone. For such elements of a range or map, or alternatives of a `std::variant`, it parses the whole input into one document. A range of `yyjson::as_array` structs also reads through a document. The struct alone can read directly.
+
+If an alternative of a variant without a tag can call code of the program, the variant reads through a document. This holds for `std::variant`, `yyjson::any_of_variant` and `yyjson::one_of_variant`, and for the types that the alternative holds. The code of the program is one of these:
+
+*   a user-defined `from_json`, or a `yyjson::with_caster`;
+*   a predicate of `yyjson::satisfies`, the function of a `yyjson::default_from`, or a `yyjson::matches`, whose type can have a caster of the program;
+*   the `yyjson::pattern_matcher<>` of a `yyjson::pattern`, a `yyjson::pattern_properties` or the format "regex";
+*   the `yyjson::format_checker<>` of another `yyjson::format_assertion` that the library does not check.
+
+The cast can skip an alternative because of its keys or the kinds of its fields, and does not call that code for it. A direct read could call it, and an exception that it throws would then leave `read<T>` where `cast<T>` gives a value.
 
 Some [constraints](validation.md#the-cost-of-constraints) need a document to compare JSON values. A direct read can also count the elements of a set or the members of a map before checking a size bound. That extra pass needs no document.
 
 Whether `read<T>` reads directly also depends on `flag`; see [Flags of `yyjson::read<T>`](#flags-of-yyjsonreadt).
 
-If the string is valid JSON and a value does not convert to its type, `read<T>` throws a `yyjson::bad_cast` without a document. An exception that a user-defined `from_json` throws also leaves `read<T>` after one call of the `from_json`. `cast<T>` rejects the same values. When a value has more than one error, `read<T>` and `cast<T>` can report different errors. `read<T>` and `read_into` report the first error in the order of the text. `cast<T>` and `merge_into` check the keywords of a whole object first, such as `yyjson::max_properties`, a missing key or an unknown key, and then the fields. If the string is not valid JSON, `read<T>` reads it into a document and throws the `yyjson::read_error` of the document. `read<T>` also reads the string into a document and casts it, more slowly, for the values that the direct read leaves to yyjson. Examples are a number whose exponent has 6 digits or more, and a field tagged by `adjacent_tag` that occurs twice in an object. A user-defined `from_json` may be called more than once for the same JSON value, so do not rely on the number of calls.
+If the string is valid JSON and a value does not convert to its type, `read<T>` throws a `yyjson::bad_cast` without a document. `cast<T>` rejects the same values. When a value has more than one error, `read<T>` and `cast<T>` can report different errors. `read<T>` and `read_into` report the first error in the order of the text. `cast<T>` and `merge_into` check the keywords of a whole object first, such as `yyjson::max_properties`, a missing key or an unknown key, and then the fields. If the string is not valid JSON, `read<T>` reads it into a document and throws the `yyjson::read_error` of the document. `read<T>` also reads the string into a document and casts it, more slowly, for the values that the direct read leaves to yyjson. Examples are a number whose exponent has 6 digits or more, and a field tagged by `adjacent_tag` that occurs twice in an object. A user-defined `from_json` may be called more than once for the same JSON value, so do not rely on the number of calls. Code of the program, such as a user-defined `from_json`, can throw an exception. That exception leaves `read<T>` after one call of the function that throws it. Other code that a read runs can throw on one path and not on the other. Examples are a constructor, a conversion, an operation of a container and an allocation. In a variant without a tag, the direct read can construct an alternative that the cast skips.
 
 ### `yyjson::read_into`, `yyjson::merge_into`
 

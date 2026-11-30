@@ -350,10 +350,10 @@ namespace
 {
     // reads `json` as T in each way and writes the result back in each way; returns what it writes
     template <typename T>
-    std::string expect_with_caster(std::string_view json)
+    std::string expect_with_caster(std::string_view json, bool direct = true)
     {
-        EXPECT_TRUE(expect_direct_read<T>(json)) << json;
-        EXPECT_TRUE(expect_read_into(T(), json)) << json;
+        EXPECT_EQ(expect_direct_read<T>(json), direct || !reads_directly) << json;
+        EXPECT_EQ(expect_read_into(T(), json), direct || !reads_directly) << json;
         const auto t = yyjson::read<T>(json);
         EXPECT_EQ(yyjson::read(json).cast<T>(), t) << json;
         expect_direct_write(t);
@@ -438,11 +438,12 @@ TEST(WithCaster, Variants)
     using V = std::variant<HexInt, int>;
     EXPECT_EQ(yyjson::read<V>(R"("ff")").index(), 0u);
     EXPECT_EQ(yyjson::read<V>("5").index(), 1u);
-    EXPECT_EQ(expect_with_caster<std::vector<V>>(R"(["ff",5])"), R"(["ff",5])");
+    // the converter of an alternative leaves the variant to the document
+    EXPECT_EQ(expect_with_caster<std::vector<V>>(R"(["ff",5])", false), R"(["ff",5])");
     using A = yyjson::any_of_variant<HexInt, int>;
     EXPECT_EQ(yyjson::read<A>(R"("ff")").index(), 0u);
     EXPECT_EQ(yyjson::read<A>("5").index(), 1u);
-    EXPECT_EQ(expect_with_caster<std::vector<A>>(R"(["10",7])"), R"(["10",7])");
+    EXPECT_EQ(expect_with_caster<std::vector<A>>(R"(["10",7])", false), R"(["10",7])");
     using O = yyjson::one_of_variant<HexInt, int>;
     EXPECT_EQ(yyjson::read<O>(R"("ff")").index(), 0u);
     EXPECT_EQ(yyjson::read<O>("5").index(), 1u);
