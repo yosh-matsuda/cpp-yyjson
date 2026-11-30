@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -64,6 +65,44 @@ inline constexpr auto yyjson::annotations<ConstrainedFields> =
     yyjson::annotate(yyjson::field("w000", yyjson::minimum(0)));
 #define MANY_NAME(x) x,
 VISITABLE_STRUCT(ConstrainedFields, MANY_100(MANY_NAME, w0) MANY_100(MANY_NAME, w1) MANY_100(MANY_NAME, w2) end);
+namespace
+{
+struct ArrayFields
+{
+    MANY_100(MANY_MEMBER, a0)
+    MANY_100(MANY_MEMBER, a1)
+    MANY_100(MANY_MEMBER, a2)
+    int end = 0;
+};
+}  // namespace
+template <>
+inline constexpr auto yyjson::annotations<ArrayFields> = yyjson::annotate(yyjson::as_array);
+VISITABLE_STRUCT(ArrayFields, MANY_100(MANY_NAME, a0) MANY_100(MANY_NAME, a1) MANY_100(MANY_NAME, a2) end);
+namespace
+{
+struct DefaultedFields
+{
+    MANY_100(MANY_MEMBER, d0)
+    MANY_100(MANY_MEMBER, d1)
+    MANY_100(MANY_MEMBER, d2)
+    int end = 0;
+};
+struct RequiredArrayFields
+{
+    MANY_100(MANY_MEMBER, r0)
+    MANY_100(MANY_MEMBER, r1)
+    MANY_100(MANY_MEMBER, r2)
+    std::optional<int> end;
+};
+}  // namespace
+template <>
+inline constexpr auto yyjson::annotations<DefaultedFields> =
+    yyjson::annotate(yyjson::field("d000", yyjson::default_, yyjson::minimum(0)));
+VISITABLE_STRUCT(DefaultedFields, MANY_100(MANY_NAME, d0) MANY_100(MANY_NAME, d1) MANY_100(MANY_NAME, d2) end);
+template <>
+inline constexpr auto yyjson::annotations<RequiredArrayFields> =
+    yyjson::annotate(yyjson::as_array, yyjson::min_items(301), yyjson::reject_missing_keys);
+VISITABLE_STRUCT(RequiredArrayFields, MANY_100(MANY_NAME, r0) MANY_100(MANY_NAME, r1) MANY_100(MANY_NAME, r2) end);
 #undef MANY_NAME
 #undef MANY_PAIR
 #undef MANY_MEMBER
@@ -119,6 +158,51 @@ TEST(ThousandFields, VariantOfConstrainedFields)
     EXPECT_EQ(std::get<0>(fields).w000, 2);
     EXPECT_EQ(std::get<0>(fields).w299, 3);
     EXPECT_THROW((void)yyjson::read<ConstrainedFields>(R"({"w000":-1})"), yyjson::bad_cast);
+}
+
+TEST(ThousandFields, ChecksOfConstrainedFields)
+{
+    auto fields = ConstrainedFields{};
+    fields.w299 = 5;
+    EXPECT_NO_THROW(yyjson::validate(fields));
+    const auto json = std::string(yyjson::write(fields, yyjson::with_validation));
+    yyjson::merge_into(R"({"w001":3})", fields);
+    EXPECT_EQ(fields.w001, 3);
+    EXPECT_EQ(fields.w299, 5);
+    EXPECT_THROW(yyjson::merge_into(R"({"w000":-1})", fields), yyjson::bad_cast);
+    fields.w000 = -1;
+    EXPECT_THROW(yyjson::validate(fields), yyjson::bad_cast);
+    EXPECT_EQ(yyjson::read<ConstrainedFields>(json).w299, 5);
+}
+
+TEST(ThousandFields, ArrayOfFields)
+{
+    auto fields = ArrayFields{};
+    fields.end = 7;
+    const auto json = std::string(yyjson::write(fields));
+    EXPECT_EQ(yyjson::read<ArrayFields>(json).end, 7);
+    EXPECT_EQ(yyjson::read(json).cast<ArrayFields>().end, 7);
+}
+
+TEST(ThousandFields, KeywordsOfManyFields)
+{
+    auto defaulted = DefaultedFields{};
+    defaulted.end = 1;
+    const auto json = std::string(yyjson::write(defaulted, yyjson::with_validation));
+    EXPECT_EQ(json.find(R"("d000")"), std::string::npos);
+    yyjson::merge_into(R"({"d001":2})", defaulted);
+    EXPECT_EQ(defaulted.d001, 2);
+    defaulted.d000 = -1;
+    EXPECT_THROW(yyjson::validate(defaulted), yyjson::bad_cast);
+
+    auto required = RequiredArrayFields{};
+    required.end = 5;
+    const auto array = std::string(yyjson::write(required, yyjson::with_validation));
+    EXPECT_EQ(yyjson::read<RequiredArrayFields>(array).end, 5);
+    EXPECT_EQ(yyjson::read(array).cast<RequiredArrayFields>().end, 5);
+    EXPECT_THROW((void)yyjson::read<RequiredArrayFields>("[0]"), yyjson::bad_cast);
+    required.end.reset();
+    EXPECT_THROW(yyjson::validate(required), yyjson::bad_cast);
 }
 
 // NOLINTEND

@@ -95,6 +95,11 @@ target_link_libraries("${PROJECT_NAME}_test"
 # a test file can exceed the sections of an object file that MSVC writes by default
 target_compile_options("${PROJECT_NAME}_test"
                        PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
+# the limit of the operands of a fold expression of clang before 22, which the many fields reach
+set_source_files_properties(
+  test_many_fields.cpp
+  PROPERTIES COMPILE_OPTIONS
+             "$<$<CXX_COMPILER_ID:Clang,AppleClang>:-fbracket-depth=256>")
 
 # a caster of the user for a type that the library reads by itself applies to the whole program
 add_executable("${PROJECT_NAME}_test_user_casters" test_user_casters.cpp)

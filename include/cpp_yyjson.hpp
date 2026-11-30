@@ -26429,9 +26429,9 @@ namespace yyjson
                     else
                         return false;
                 }();
-                return extra || []<std::size_t... Ks>(std::index_sequence<Ks...>) {
-                    return (counts_input<contained, struct_field_type<S, Ks>, Written>() || ...);
-                }(std::make_index_sequence<array_position_count<S>>{});
+                return extra || !all_indices<array_position_count<S>>([](auto k) {
+                    return !counts_input<contained, struct_field_type<S, k()>, Written>();
+                });
             }
             else
                 return false;
@@ -26449,9 +26449,8 @@ namespace yyjson
         // `yyjson::as_array`: if a keyword of S or of a field counts the JSON value of a position.
         template <typename S>
         inline constexpr bool array_struct_records = [] {
-            const bool fields = []<std::size_t... Ks>(std::index_sequence<Ks...>) {
-                return (array_field_counts_input<S, Ks>() || ...);
-            }(std::make_index_sequence<struct_field_count<S>>{});
+            const bool fields =
+                !all_indices<struct_field_count<S>>([](auto k) { return !array_field_counts_input<S, k()>(); });
             if constexpr (has_array_struct_keywords<S>)
                 return fields || []<std::size_t... Is>(std::index_sequence<Is...>) {
                     return (array_struct_elements_count_input<node_schema<array_struct_tree<S>, Is>, S>() || ...);
@@ -26479,9 +26478,10 @@ namespace yyjson
             {
                 // fields of several types compare as the JSON values that write gives
                 auto elements = std::vector<writer::value>();
-                [&]<std::size_t... Ks>(std::index_sequence<Ks...>) {
-                    ((Ks < count ? elements.push_back(writer::value(struct_field<Ks>(t))) : void()), ...);
-                }(std::make_index_sequence<n>{});
+                all_indices<n>([&](auto k) {
+                    if (k() < count) elements.push_back(writer::value(struct_field<k()>(t)));
+                    return true;
+                });
                 if constexpr (has_extra_items<S>)
                     for (const auto& e : struct_field<n>(t)) elements.push_back(writer::value(e));
                 for (std::size_t j = 1; j < elements.size(); ++j)
@@ -26522,9 +26522,11 @@ namespace yyjson
         // its `yyjson::extra_items`.
         template <typename S>
         inline constexpr unsigned array_struct_element_kinds = [] {
-            auto kinds = []<std::size_t... Ks>(std::index_sequence<Ks...>) {
-                return (0U | ... | json_kinds_of<constrained_value_t<std::remove_cv_t<struct_field_type<S, Ks>>>>());
-            }(std::make_index_sequence<array_position_count<S>>{});
+            auto kinds = 0U;
+            all_indices<array_position_count<S>>([&](auto k) {
+                kinds |= json_kinds_of<constrained_value_t<std::remove_cv_t<struct_field_type<S, k()>>>>();
+                return true;
+            });
             if constexpr (has_extra_items<S>)
                 kinds |= json_kinds_of<constrained_value_t<constrained_element_t<extra_items_type<S>>>>();
             return kinds;
@@ -26564,21 +26566,18 @@ namespace yyjson
                                                 array_struct_element_kinds<S>>());
                 if constexpr (record_input<Elements> && array_struct_elements_count_input<Schema, S>())
                 {
-                    [&]<std::size_t... Ks>(std::index_sequence<Ks...>) {
-                        ((found += Ks < count &&
-                                           [&] {
-                                               using F = struct_field_type<S, Ks>;
-                                               if constexpr (element_kinds_fit<contained, F>)
-                                                   return constraint_violation<contained, true>(
-                                                       struct_field<Ks>(t),
-                                                       input_for<contained, F>(&std::get<Ks>(elements->positions)));
-                                               else
-                                                   return tuple_element_violation<contained>(struct_field<Ks>(t));
-                                           }() == constraint_kind::none
-                                       ? 1
-                                       : 0),
-                         ...);
-                    }(std::make_index_sequence<n>{});
+                    all_indices<n>([&]<std::size_t K>(std::integral_constant<std::size_t, K>) {
+                        using F = struct_field_type<S, K>;
+                        if (K < count && [&] {
+                                if constexpr (element_kinds_fit<contained, F>)
+                                    return constraint_violation<contained, true>(
+                                        struct_field<K>(t), input_for<contained, F>(&std::get<K>(elements->positions)));
+                                else
+                                    return tuple_element_violation<contained>(struct_field<K>(t));
+                            }() == constraint_kind::none)
+                            ++found;
+                        return true;
+                    });
                     if constexpr (has_extra_items<S>)
                     {
                         using E = constrained_element_t<extra_items_type<S>>;
@@ -41028,9 +41027,10 @@ namespace yyjson
                     return false;
                 };
                 constexpr auto n = d::array_position_count<T>;
-                [&]<std::size_t... Ks>(std::index_sequence<Ks...>) {
-                    (read_array_position<T, Ks, recording>(result, rec, more, size, policies, next), ...);
-                }(std::make_index_sequence<n>{});
+                d::all_indices<n>([&](auto k) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
+                    read_array_position<T, k(), recording>(result, rec, more, size, policies, next);
+                    return true;
+                });
                 if constexpr (d::has_extra_items<T>)
                 {
                     using X = d::extra_items_type<T>;
@@ -44472,9 +44472,9 @@ namespace yyjson
                           !(has_required_fields<S> || (struct_policies<S> & missing_keys_policy) != 0))
                 return false;
             else if constexpr (as_array_struct<S>)
-                return []<std::size_t... Ks>(std::index_sequence<Ks...>) {
-                    return ((omittable<struct_field_type<S, Ks>> && required_by_struct<S>(Ks)) || ...);
-                }(std::make_index_sequence<array_position_count<S>>{});
+                return !all_indices<array_position_count<S>>([](auto k) {
+                    return !(omittable<struct_field_type<S, k()>> && required_by_struct<S>(k()));
+                });
             else
                 return true;
         }();
@@ -44815,14 +44815,12 @@ namespace yyjson
             else if constexpr (checks_written_object<S> || written_array_counts_input<S>())
                 return true;
             else
-                return []<std::size_t... Ks>(std::index_sequence<Ks...>) {
-                    return ([] {
-                        if constexpr (constrained_field<S, Ks>)
-                            return field_checks_written_json<S, Ks, struct_field_type<S, Ks>>;
-                        else
-                            return false;
-                    }() || ...);
-                }(std::make_index_sequence<struct_field_count<S>>{});
+                return !all_indices<struct_field_count<S>>([](auto k) {
+                    if constexpr (constrained_field<S, k()>)
+                        return !field_checks_written_json<S, k(), struct_field_type<S, k()>>;
+                    else
+                        return true;
+                });
         }
         // A node of the same graph, marked for a struct whose check needs the JSON that write gives for it.
         template <typename T>
@@ -46008,9 +46006,8 @@ namespace yyjson
         template <typename S, std::size_t K, bool AsNull>
         inline constexpr bool field_uses_json = uses_written_json<S, K, AsNull>();
         template <typename S, bool AsNull>
-        inline constexpr bool fields_use_json = []<std::size_t... Ks>(std::index_sequence<Ks...>) {
-            return (field_uses_json<S, Ks, AsNull> || ...);
-        }(std::make_index_sequence<struct_field_count<S>>{});
+        inline constexpr bool fields_use_json =
+            !all_indices<struct_field_count<S>>([](auto k) { return !field_uses_json<S, k(), AsNull>; });
 
         template <bool AsNull, typename S, std::size_t K, typename... Members>
         CPPYYJSON_ALWAYS_INLINE inline void validate_object_field(const S& s, WriteFlag flag, Members... members)
@@ -46125,13 +46122,15 @@ namespace yyjson
             [[maybe_unused]] auto reads_json = false;
             if constexpr (AsNull && writes_floating_point<S>)
             {
-                const auto non_finite = [&]<std::size_t... Ks>(std::index_sequence<Ks...>) {
-                    const bool positions = ((Ks < count && holds_non_finite(struct_field<Ks>(s), flag)) || ...);
+                const auto non_finite = [&] {
+                    const bool positions = !all_indices<n>([&](auto k) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
+                        return !(k() < count && holds_non_finite(struct_field<k()>(s), flag));
+                    });
                     if constexpr (has_extra_items<S>)
                         return positions || holds_non_finite(struct_field<n>(s), flag);
                     else
                         return positions;
-                }(std::make_index_sequence<n>{});
+                }();
                 if (non_finite) [[unlikely]]
                 {
                     // the positions read back their nulls, and the keywords of the array read its JSON
@@ -46164,38 +46163,37 @@ namespace yyjson
             constexpr auto with_json = sizeof...(Written) != 0;
             [[maybe_unused]] auto elements = written_elements(json_of(written...));
             const auto [count, gap] = array_positions_to_write(s);
-            [&]<std::size_t... Ks>(std::index_sequence<Ks...>) {
-                (void)([&] {
-                    if (Ks >= gap) return false;
-                    if (Ks >= count)
-                    {
-                        if constexpr (checks_missing_keys<S> && required_by_struct<S>(Ks))
-                            throw_missing_element<S, Ks>(cast_target{});
-                        if constexpr (may_read_back_value<S, Ks>)
-                            if (empty_against_default<S, Ks>(struct_field<Ks>(s))) [[unlikely]]
-                                throw_read_back_default<S, Ks>();
-                        return true;
-                    }
-                    using F = struct_field_type<S, Ks>;
-                    constexpr auto walks = validation_walks<F, AsNull> || constrained_field<S, Ks>;
-                    if constexpr (with_json)
-                    {
-                        const auto position = elements.next();
-                        if constexpr (walks)
-                            validate_at([] { return std::to_string(Ks); },
-                                        [&] {
-                                            validate_written_field<AsNull, S, Ks>(struct_field<Ks>(s), flag,
-                                                                                  nullptr, position);
-                                        });
-                        else
-                            (void)position;
-                    }
-                    else if constexpr (walks)
-                        validate_at([] { return std::to_string(Ks); },
-                                    [&] { validate_written_field<AsNull, S, Ks>(struct_field<Ks>(s), flag); });
+            all_indices<n>([&]<std::size_t Ks>(std::integral_constant<std::size_t, Ks>)
+                               CPPYYJSON_LAMBDA_ALWAYS_INLINE {
+                if (Ks >= gap) return false;
+                if (Ks >= count)
+                {
+                    if constexpr (checks_missing_keys<S> && required_by_struct<S>(Ks))
+                        throw_missing_element<S, Ks>(cast_target{});
+                    if constexpr (may_read_back_value<S, Ks>)
+                        if (empty_against_default<S, Ks>(struct_field<Ks>(s))) [[unlikely]]
+                            throw_read_back_default<S, Ks>();
                     return true;
-                }() && ...);
-            }(std::make_index_sequence<n>{});
+                }
+                using F = struct_field_type<S, Ks>;
+                constexpr auto walks = validation_walks<F, AsNull> || constrained_field<S, Ks>;
+                if constexpr (with_json)
+                {
+                    const auto position = elements.next();
+                    if constexpr (walks)
+                        validate_at([] { return std::to_string(Ks); },
+                                    [&] {
+                                        validate_written_field<AsNull, S, Ks>(struct_field<Ks>(s), flag,
+                                                                              nullptr, position);
+                                    });
+                    else
+                        (void)position;
+                }
+                else if constexpr (walks)
+                    validate_at([] { return std::to_string(Ks); },
+                                [&] { validate_written_field<AsNull, S, Ks>(struct_field<Ks>(s), flag); });
+                return true;
+            });
             if (gap != n) return;
             if constexpr (has_extra_items<S>)
                 [&] {
@@ -46257,11 +46255,21 @@ namespace yyjson
         template <bool AsNull, bool KeysChecked, typename S, typename... Members>
         void validate_object_members(const S& s, WriteFlag flag, Members... members)
         {
-            [&]<std::size_t... Ks>(std::index_sequence<Ks...>) {
-                if constexpr (AsNull) (validate_null_as_missing<S, Ks>(s, flag), ...);
-                if constexpr (!KeysChecked && checks_missing_keys<S>) (validate_written_key<S, Ks>(s), ...);
-                (validate_object_field<AsNull, S, Ks>(s, flag, members...), ...);
-            }(std::make_index_sequence<struct_field_count<S>>{});
+            constexpr auto n = struct_field_count<S>;
+            if constexpr (AsNull)
+                all_indices<n>([&](auto k) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
+                    validate_null_as_missing<S, k()>(s, flag);
+                    return true;
+                });
+            if constexpr (!KeysChecked && checks_missing_keys<S>)
+                all_indices<n>([&](auto k) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
+                    validate_written_key<S, k()>(s);
+                    return true;
+                });
+            all_indices<n>([&](auto k) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
+                validate_object_field<AsNull, S, k()>(s, flag, members...);
+                return true;
+            });
         }
         template <bool AsNull, bool KeysChecked, typename S>
         CPPYYJSON_NOINLINE void validate_object_members_in(const S& s, WriteFlag flag, written_json json)
@@ -47358,9 +47366,10 @@ namespace yyjson
                                   [&](const auto&) { with_written_tags(access::get(*obj), tag, [&] { f(*obj); }); });
             };
             in_object([](const auto& o) { check_struct_object<S>(o, false); });
-            [&]<std::size_t... Ks>(std::index_sequence<Ks...>) {
-                (check_merged_field<S, Ks>(s, json, *obj, origin, policies), ...);
-            }(std::make_index_sequence<struct_field_count<S>>{});
+            all_indices<struct_field_count<S>>([&](auto k) {
+                check_merged_field<S, k()>(s, json, *obj, origin, policies);
+                return true;
+            });
             if constexpr (has_key_maps<S>)
             {
                 check_merged_key_maps(s, json, origin, tag, policies);
@@ -47888,11 +47897,15 @@ namespace yyjson
 
         // The index among the fields that are read of the field R of S, by its index among all the fields.
         template <typename S, std::size_t R>
-        inline constexpr std::size_t struct_read_index = []<std::size_t... Ks>(std::index_sequence<Ks...>) {
+        inline constexpr std::size_t struct_read_index = [] {
             auto k = std::size_t{0};
-            (void)((struct_declared_index<S, Ks> == R ? (k = Ks, true) : false) || ...);
+            (void)all_indices<struct_field_count<S>>([&](auto i) {
+                if (struct_declared_index<S, i()> != R) return true;
+                k = i();
+                return false;
+            });
             return k;
-        }(std::make_index_sequence<struct_field_count<S>>{});
+        }();
 
         // An empty `std::optional` is the absence of a default, and no sentinel.
         template <typename S, std::size_t R>
