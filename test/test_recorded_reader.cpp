@@ -152,3 +152,68 @@ TEST(RecordedReader, NullCasterPosition)
     }
 #endif
 }
+
+namespace recorded_test
+{
+#if YYJSON_VERSION_HEX >= 0x000C00
+    template <typename T>
+    T direct_value(std::string_view j)
+    {
+        using Reader = yyjson::reader::detail::direct_reader;
+        const char* first;
+        const char* last;
+        const auto root = Reader::find_root(j, yyjson::ReadFlag::NoFlag, first, last);
+        auto reader = Reader(root, first, last, yyjson::ReadFlag::NoFlag);
+        return reader.read_root<T>();
+    }
+#endif
+    template <typename R>
+    struct Pairs
+    {
+        R m;
+    };
+    struct Other
+    {
+        std::optional<int> z;
+    };
+    struct StringRange : std::vector<double>
+    {
+        StringRange() = default;
+        explicit StringRange(std::string_view) : std::vector<double>{7} {}
+    };
+}  // namespace recorded_test
+template <typename R>
+inline constexpr auto yyjson::annotations<Pairs<R>> =
+    yyjson::annotate(yyjson::field("m", yyjson::additional_properties(yyjson::multiple_of(0.5))));
+
+TEST(RecordedReader, RangeKinds)
+{
+    using M = Pairs<std::vector<std::pair<std::string, double>>>;
+    using V = std::variant<M, Other>;
+    constexpr std::string_view array = R"({"m":[["k",1.0]]})";
+    ASSERT_EQ(yyjson::read(array).cast<V>().index(), 0U);
+    auto v = yyjson::read<V>(array);
+    ASSERT_EQ(v.index(), 0U);
+    EXPECT_EQ(std::get<0>(v).m, yyjson::read(array).cast<M>().m);
+#if YYJSON_VERSION_HEX >= 0x000C00
+    EXPECT_THROW(direct_value<V>(array), yyjson::reader::detail::direct_read_unsupported);
+#endif
+    EXPECT_TRUE(expect_direct_read<V>(R"({"m":{"k":1.0}})"));
+    using Map = std::variant<Pairs<std::map<std::string, double>>, Other>;
+    EXPECT_EQ(yyjson::read<Map>(array).index(), 1U);
+    EXPECT_TRUE(expect_direct_read<Map>(array));
+}
+
+TEST(RecordedReader, ElementsFromString)
+{
+    using V = std::variant<RecordedRow<StringRange>, std::tuple<std::string, int>>;
+    constexpr std::string_view j = R"(["s",1])";
+    const auto expected = yyjson::read(j).cast<V>();
+    ASSERT_EQ(expected.index(), 0U);
+    const auto value = yyjson::read<V>(j);
+    ASSERT_EQ(value.index(), expected.index());
+    EXPECT_EQ(std::get<0>(value).value, std::get<0>(expected).value);
+#if YYJSON_VERSION_HEX >= 0x000C00
+    EXPECT_THROW(direct_value<V>(j), yyjson::reader::detail::direct_read_unsupported);
+#endif
+}

@@ -41038,6 +41038,13 @@ namespace yyjson
                     return dc::from_json_sint(yyjson_get_sint(&number));
             }
 
+            template <typename V>
+            [[noreturn]] CPPYYJSON_COLD void recorded_kind_mismatch()
+            {
+                if ((yyjson::detail::accepted_json_kinds<V, const_value_ref>() & kind_at()) != 0) unsupported();
+                fail();
+            }
+
             // Reads the value at `cur_` into a new F as `read_value` does, and keeps in `rec` what the keywords count
             // of the JSON value that F does not keep: the number of the elements or members, and each of them.
             template <typename F>
@@ -41088,7 +41095,7 @@ namespace yyjson
                 {
                     using E = std::remove_cvref_t<std::tuple_element_t<1, std::ranges::range_value_t<V>>>;
                     if (*cur_ != '{') [[unlikely]]
-                        fail();
+                        recorded_kind_mismatch<V>();
                     auto result = V();
                     auto key_buf = std::string();
                     auto position = d::emplace_position<V>::first(result);
@@ -41127,7 +41134,7 @@ namespace yyjson
                 {
                     using E = d::array_element_t<V>;
                     if (*cur_ != '[') [[unlikely]]
-                        fail();
+                        recorded_kind_mismatch<V>();
                     const char* const open = cur_;
                     ++cur_;
                     skip_ws();
