@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "JustInternal": {
+      "type": "object",
+      "properties": {
+        "shape": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Circle",
+              "properties": {
+                "kind": {
+                  "const": "circle"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "$ref": "#/$defs/Square",
+              "properties": {
+                "kind": {
+                  "const": "square"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            }
+          ],
+          "default": {
+            "kind": "circle",
+            "r": 0
+          }
+        }
+      },
+      "required": [
+        "shape"
+      ]
+    },
+    "Circle": {
+      "type": "object",
+      "properties": {
+        "r": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647,
+          "default": 0
+        }
+      },
+      "required": [
+        "r"
+      ]
+    },
+    "Square": {
+      "type": "object",
+      "properties": {
+        "side": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647,
+          "default": 0
+        }
+      },
+      "required": [
+        "side"
+      ]
+    }
+  },
+  "$ref": "#/$defs/JustInternal"
+}

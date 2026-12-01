@@ -1,5 +1,6 @@
 import json
 from dataclasses import dataclass, field
+from pathlib import Path
 
 
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
@@ -203,6 +204,7 @@ def generator_cases():
     yield from any_cases()
     yield from unique_cases()
     yield from kind_union_cases()
+    yield from tagged_union_cases()
     yield from examples_cases()
     yield from count_cases()
     enum = {"enum": ["on", "off"]}
@@ -1770,6 +1772,57 @@ def examples_cases():
     yield Case("draft7-examples", schema, schema,
                [({}, True), (full, True), ({"i": -1}, False), ({"ns": {"k": "x"}}, False)],
                probe="EXAMPLES", preserve=True, writes=[("", {}), (json.dumps(full), full)])
+
+
+def tagged_union_cases():
+    emitted = (Path(__file__).parent / "fixtures" / "explicit-tag.schema.json").read_bytes()
+    document = json.loads(emitted)
+    circle_value = {"shape": {"kind": "circle", "r": 1}}
+    square_value = {"shape": {"kind": "square", "side": 2}}
+    yield Case("tagged-library", document, document,
+               [(circle_value, True), (square_value, True), ({"shape": {"kind": "circle", "side": 1}}, False),
+                ({"shape": {"kind": "square", "side": 2**31}}, False)], source_bytes=emitted,
+               probe="LIBRARY_TAG", writes=[("circle", circle_value), ("square", square_value),
+                                             ("bad-tag", REJECT), ("bad-body", REJECT)])
+    circle = obj({"kind": {"type": "string", "const": "circle"},
+                  "r": {"type": "integer", "minimum": 1},
+                  "children": {"type": "array", "items": {"$ref": "#/$defs/Circle"}}}, "kind", "r")
+    square = obj({"kind": {"enum": ["square"]}, "side": {"type": "integer"}}, "kind", "side")
+    c, s = {"kind": "circle", "r": 1}, {"kind": "square", "side": 2}
+    for keyword in ("oneOf", "anyOf"):
+        union = {keyword: [{"$ref": "#/$defs/Circle"}, square]}
+        schema = {"$defs": {"Circle": circle}, **obj({"shape": union}, "shape")}
+        yield schema_case("tagged-" + keyword, schema,
+                          [({"shape": x}, True) for x in (c, s, {**c, "children": [c]})] +
+                          [({"shape": x}, False) for x in ({"r": 1}, {**c, "kind": 1}, {**c, "kind": "other"},
+                                                            {**s, "kind": "circle"}, {**c, "r": 0}, {**s, "r": 1})],
+                          probe="TAGGED_UNION", writes=[("circle", {"shape": c}), ("square", {"shape": s}),
+                                                       ("bad-body", REJECT), ("bad-tag", REJECT)])
+
+    def tagged(tag):
+        return obj({"event-type": {"type": "string", "enum": [tag]}}, "event-type")
+
+    union = {"oneOf": [tagged("a"), tagged("b")]}
+    sample = {"event-type": "a"}
+    for dialect in (DIALECT, DRAFT7):
+        nullable = {"anyOf": [union, {"type": "null"}], "examples": [None, sample], "$comment": "field"}
+        root = {"$schema": dialect, **obj({"maybe": nullable, "list": {"type": "array", "items": union},
+                                          "map": {"type": "object", "additionalProperties": union},
+                                          "nested": {"anyOf": [{"type": "boolean"}, union]}})}
+        yield Case("tagged-nullable-" + ("draft7" if dialect == DRAFT7 else "2020"), root, root,
+                   [({}, True), ({"maybe": None}, True), ({"maybe": sample, "nested": True}, True),
+                    ({"list": [sample], "map": {"x": sample}, "nested": sample}, True),
+                    ({"maybe": {"event-type": "other"}}, False), ({"list": [None]}, False)], preserve=True,
+                   probe="TAGGED_CONTAINERS", writes=[("", {}), ('{"maybe":null}', {"maybe": None}),
+                                                       (json.dumps({"maybe": sample}), {"maybe": sample})])
+    for version in ("3.0.3", "3.1.1"):
+        hint = {"propertyName": "event-type", "mapping": {"a": "not-a-branch"}}
+        root = obj({"s": {**union, "discriminator": hint}}, "s")
+        yield Case("tagged-openapi-" + version, openapi(version, {"Root": root}), obj({"s": union}, "s"),
+                   [({"s": sample}, True), ({"s": {"event-type": "b"}}, True), ({"s": {}}, False)],
+                   probe="TAGGED_CONTAINERS", writes=[("", REJECT), (json.dumps({"s": sample}), {"s": sample})],
+                   warnings=tuple(("/components/schemas/Root/properties/s/discriminator", "metadata-loss", op)
+                                  for op in ("schema-read", "schema-write")))
 
 
 def kind_union_cases():

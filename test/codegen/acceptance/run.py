@@ -237,8 +237,8 @@ def exercise(case, model, exe, report):
 
     for data, valid, *why in case.samples:
         arg = sample_text(data)
-        accepted = outcome(case, data, valid, why)
         data = sample_value(data)
+        accepted = outcome(case, data, common.is_valid(data), why)
         expected = "accept" if accepted else "reject"
         for op in ("read", "strict", "cast"):
             result = check(op, arg, None if model == "write" else expected)
@@ -248,6 +248,9 @@ def exercise(case, model, exe, report):
             preserve = model != "write" and (case.name in ("presence", "nested") or case.role or case.preserve)
             result = check("roundtrip", arg, None if model == "write" else "accept", data if preserve else REJECT)
             check_output("roundtrip " + arg, result)
+    if case.probe == "TAGGED_UNION" and model == "read":
+        for op in ("read", "strict", "cast"):
+            check(op, '{"shape":{"kind":"unknown","kind":"circle","r":1}}', "reject")
     # Python's re would judge these keys unlike ECMA-262, so the expectation is the hand-written one alone.
     for data, valid in case.ecma_samples:
         arg = sample_text(data)

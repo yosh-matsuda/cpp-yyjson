@@ -856,6 +856,19 @@ int main(int argc, char** argv)
 #elif defined(OPENAPI_CONST_UNION)
             if (!arg.empty()) value.level = acceptance::Level{"hi"};
             if (arg == "level-bad") value.level = acceptance::Level{"x"};
+#elif defined(TAGGED_UNION) || defined(LIBRARY_TAG)
+            if (arg == "square")
+            {
+                auto& s = value.shape.template emplace<1>();
+                s.kind = "square";
+                s.side = 2;
+            }
+            else
+            {
+                auto& c = value.shape.template emplace<0>();
+                c.kind = arg == "bad-tag" ? "square" : "circle";
+                c.r = arg == "bad-body" ? -2147483649LL : 1;
+            }
 #elif defined(KIND_UNION)
             using A = yyjson::any_of_variant<yyjson::alt<std::string, yyjson::min_length(1)>,
                                              yyjson::alt<std::int64_t, yyjson::minimum(0), yyjson::maximum(9)>>;
@@ -1667,11 +1680,11 @@ int main(int argc, char** argv)
                 return 10;
             }
             return 0;
-#elif defined(COMMENTS) || defined(EXAMPLES) || defined(ANY) || defined(ANY_DRAFT7) || defined(ANY_OPENAPI30) || \
-    defined(ANY_OPENAPI31) || defined(REF_SIBLINGS) || defined(ROOT_ID) || defined(UNKNOWN_KEYWORD) || \
-    defined(STRING_PROPERTY_NAMES) || defined(DEPRECATED) || defined(ALT_DEFAULT) ||                         \
-    defined(ALT_DEFAULT_PRESENCE) || defined(DRAFT7_ALT_DEFAULT) || defined(OPENAPI31_ALT_DEFAULT) ||         \
-    defined(OPENAPI30_ALT_DEFAULT) || defined(ALT_DEFAULT_NO_PATTERN) || defined(PATTERN_OBJECT_PRESENCE)
+#elif defined(COMMENTS) || defined(EXAMPLES) || defined(ANY) || defined(ANY_DRAFT7) || defined(ANY_OPENAPI30) ||      \
+    defined(ANY_OPENAPI31) || defined(REF_SIBLINGS) || defined(ROOT_ID) || defined(UNKNOWN_KEYWORD) ||                \
+    defined(STRING_PROPERTY_NAMES) || defined(DEPRECATED) || defined(ALT_DEFAULT) || defined(ALT_DEFAULT_PRESENCE) || \
+    defined(DRAFT7_ALT_DEFAULT) || defined(OPENAPI31_ALT_DEFAULT) || defined(OPENAPI30_ALT_DEFAULT) ||                \
+    defined(ALT_DEFAULT_NO_PATTERN) || defined(PATTERN_OBJECT_PRESENCE) || defined(TAGGED_CONTAINERS)
             if (arg.starts_with('{'))
             {
                 try

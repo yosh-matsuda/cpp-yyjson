@@ -664,18 +664,14 @@ def compare_schema(case, generated, model, operation, validator):
         elif not valid:
             errors.append(default_path + ": regenerated an invalid sentinel")
 
-    def visit_draft7_union(outer, target, right, path, target_path, required, context, element, field,
-                           site_presence):
-        """Compare a draft-07 $ref to a union beside null with the schema of nullable<variant>, which no name holds.
-
-        The field takes the annotations of the definition, and an outer annotation replaces the one of its key."""
+    def visit_nullable_variant(outer, target, right, path, target_path, required, context, element, field,
+                               site_presence):
+        """Compare the annotations and alternatives of a nullable variant without a named wrapper."""
         b = dict(right)
         alts = b.pop("anyOf", [])
         if len(alts) != 2 or {"type": "null"} not in alts:
             errors.append(path + ": expected anyOf of a union and null")
             return
-        if "examples" in outer:
-            raise ValueError(path + "/examples: unsupported beside a nullable reference")
         notes = ("title", "description", "examples", "$comment")
         inner = {key: value for key, value in target.items() if key not in notes}
         visit(inner, alts[1 - alts.index({"type": "null"})], target_path, True, context, element)
@@ -727,11 +723,12 @@ def compare_schema(case, generated, model, operation, validator):
         # The oracle of an OpenAPI case holds a component inline, and the document gives its $ref.
         component = bool(root_path) and resolve_openapi_path(case.document, x_path) != x_path
         alts = target.get("anyOf", target.get("oneOf"))
-        if (draft7 and "$ref" in x and "type" not in target and alts and len(alts) > 1 and not null_union(target)
+        if ((draft7 or ("$ref" not in x and not component)) and "type" not in target and alts
+                and len(alts) > 1 and not null_union(target)
                 and not all(isinstance(alt.get("const"), str) and alt.get("type", "string") == "string"
                             for alt in alts)):
-            visit_draft7_union(outer, target, right, path, target_path, required, target_context, element, field,
-                               site_presence)
+            visit_nullable_variant(outer, target, right, path, target_path, required, target_context, element, field,
+                                   site_presence)
             return
         if ("$ref" in x and not draft7) or component or ("object" in kinds and not dictionary):
             # T names X, so the outer schema carries only the annotations of the field.

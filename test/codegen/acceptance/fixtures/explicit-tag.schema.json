@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "JustExplicit": {
+      "type": "object",
+      "properties": {
+        "shape": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/A"
+            },
+            {
+              "$ref": "#/$defs/B"
+            }
+          ]
+        }
+      },
+      "required": [
+        "shape"
+      ]
+    },
+    "A": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "circle"
+        },
+        "r": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647,
+          "default": 0
+        }
+      },
+      "required": [
+        "kind",
+        "r"
+      ]
+    },
+    "B": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "square"
+        },
+        "side": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647,
+          "default": 0
+        }
+      },
+      "required": [
+        "kind",
+        "side"
+      ]
+    }
+  },
+  "$ref": "#/$defs/JustExplicit"
+}

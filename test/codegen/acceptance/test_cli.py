@@ -48,6 +48,67 @@ class GeneratorCLI(unittest.TestCase):
             self.assertEqual(header.read_bytes(), b"existing header\n")
             self.assertEqual(result.stdout, "")
 
+    def test_tagged_union(self):
+        def branch(tag, required=True):
+            return obj({"kind": tag, "same": {"type": "string", "enum": ["fixed"]}},
+                       *(("same", "kind") if required else ("same",)))
+
+        a = branch({"type": "string", "const": "a"})
+        b = branch({"enum": ["b"]})
+        for dialect in (DIALECT, DRAFT7):
+            for keyword in ("anyOf", "oneOf"):
+                union = {keyword: [a, b]}
+                for field in (union, {"oneOf": [union, {"type": "null"}]}):
+                    result = self.invoke({"$schema": dialect, **obj({"item": field})})
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(keyword[:3] + "_of_variant", result.stdout)
+                    if field is not union:
+                        self.assertIn("nullable<", result.stdout)
+        for other in (a, branch({"type": "string"}), branch({"const": 1}), branch({"const": True}),
+                      branch({"const": None}), branch({"type": "string", "default": "b"}),
+                      branch({"enum": ["b"]}, False), branch({"enum": ["b", "c"]}), obj({})):
+            result = self.invoke(obj({"item": {"oneOf": [a, other]}}))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("/properties/item/oneOf/1: expected alternatives of distinct JSON types", result.stderr)
+        result = self.invoke(obj({"item": {"oneOf": [a, b], "default": {"kind": "a", "same": "fixed"}}}))
+        self.assertIn("/properties/item/default: object defaults are not supported", result.stderr)
+
+    def test_inline_tagged_discriminator(self):
+        def branch(label):
+            return obj({"kind": {"type": "string", "enum": [label]}}, "kind")
+
+        arms = [branch("x"), branch("y")]
+        for version in ("3.0.3", "3.1.1"):
+            for hint in ({"propertyName": "kind"}, {"propertyName": "kind", "mapping": {"x": "wrong"}}):
+                root = obj({"item": {"oneOf": arms, "discriminator": hint}})
+                result = self.invoke(openapi(version, {"Root": root}), "--input=openapi")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("metadata-loss", result.stderr)
+            for hint, suffix in (({"propertyName": False}, "/propertyName"), ({"propertyName": "kind",
+                                  "mapping": {"x": False}}, "/mapping/x")):
+                root = obj({"item": {"oneOf": arms, "discriminator": hint}})
+                result = self.invoke(openapi(version, {"Root": root}), "--input=openapi")
+                self.assertIn("/discriminator" + suffix + ": expected a string", result.stderr)
+        for mode in ("readOnly", "writeOnly"):
+            arms[0]["properties"]["kind"][mode] = True
+            result = self.invoke(openapi("3.0.3", {"Root": obj({"item": {"anyOf": arms}})}), "--input=openapi")
+            self.assertIn("/anyOf/1: expected alternatives of distinct JSON types", result.stderr)
+            del arms[0]["properties"]["kind"][mode]
+        arms[0]["properties"]["kind"] = {"type": "string", "const": "x"}
+        result = self.invoke(openapi("3.0.3", {"Root": obj({"item": {"oneOf": arms}})}), "--input=openapi")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_library_tag_schemas(self):
+        fixtures = Path(__file__).parent / "fixtures"
+        for model in ("read", "write"):
+            explicit = self.invoke(json.loads((fixtures / "explicit-tag.schema.json").read_bytes()), "--model=" + model)
+            self.assertEqual(explicit.returncode, 0, explicit.stderr)
+            self.assertIn("one_of_variant<", explicit.stdout)
+            internal = self.invoke(json.loads((fixtures / "internal-tag.schema.json").read_bytes()), "--model=" + model)
+            self.assertEqual(internal.returncode, 1)
+            self.assertIn("#/$defs/JustInternal/properties/shape/oneOf/1: expected alternatives of distinct JSON types",
+                          internal.stderr)
+
     def test_unsupported_schema_stops_generation(self):
         for schema, pointer in [
             (obj({"node": {"$ref": "other.json"}}), "/properties/node/$ref"),
