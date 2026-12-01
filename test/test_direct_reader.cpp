@@ -1389,6 +1389,12 @@ TEST(DirectReader, AlternativesLeftToDocuments)
 
     // a variant that no alternative reads without a document goes to the document that reads it
     using in_place = std::variant<DeferredInPlaceRow, int>;
+    const auto row = yyjson::read("[7,1]").cast<DeferredInPlaceRow>();
+    EXPECT_EQ(yyjson::read<DeferredInPlaceRow>("[7,1]"), row);
+    using overlap = std::variant<DeferredInPlaceRow, std::vector<int>>;
+    using any = yyjson::any_of_variant<DeferredInPlaceRow, std::vector<int>>;
+    EXPECT_EQ(std::get<0>(yyjson::read<overlap>("[7,1]")), row);
+    EXPECT_EQ(std::get<0>(yyjson::read<any>("[7,1]")), row);
     EXPECT_EQ(expect_direct_read<in_place>("[7,1]"), !reads_directly);
     EXPECT_EQ(expect_direct_read<DeferredInPlaceField>(R"({"r":[7,1]})"), !reads_directly);
     EXPECT_EQ(yyjson::read<in_place>("[7,1]"), in_place(DeferredInPlaceRow{{5}, 1}));

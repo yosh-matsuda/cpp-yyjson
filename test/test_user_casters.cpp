@@ -10,6 +10,43 @@
 #include "cpp_yyjson.hpp"
 
 template <>
+struct yyjson::caster<double>
+{
+    static int to_json(double d) { return d > 0 ? 101 : 100; }
+};
+
+enum class NumberOrName
+{
+    a = 1,
+    b
+};
+template <>
+inline constexpr auto yyjson::annotations<NumberOrName> = yyjson::annotate(yyjson::enum_format::name_or_integer);
+template <>
+struct yyjson::caster<NumberOrName>
+{
+    static int to_json(NumberOrName e) { return static_cast<int>(e) + 100; }
+};
+
+template <typename T>
+struct WrittenNumber
+{
+    T x{};
+};
+template <typename T>
+inline constexpr auto yyjson::annotations<WrittenNumber<T>> = yyjson::annotate(yyjson::field("x", yyjson::minimum(50)));
+struct WrittenName
+{
+    NumberOrName x{};
+};
+struct NameFallback
+{
+    std::optional<int> z;
+};
+template <>
+inline constexpr auto yyjson::annotations<WrittenName> = yyjson::annotate(yyjson::field("x", yyjson::const_("a")));
+
+template <>
 struct yyjson::caster<std::string>
 {
     static std::string from_json(std::string_view s)
@@ -71,4 +108,58 @@ TEST(UserCaster, Float)
     const auto expected = CountedFloats{{{"a", 0.5F}}};
     EXPECT_EQ(yyjson::read(json).cast<CountedFloats>(), expected);
     EXPECT_EQ(yyjson::read<CountedFloats>(json), expected);
+}
+
+template <>
+struct yyjson::caster<long double>
+{
+    static long double from_json(const yyjson::reader::const_value_ref&) { return 1; }
+};
+
+template <typename T>
+struct NumberCondition
+{
+    T s;
+    std::optional<int> k;
+};
+template <typename T>
+inline constexpr auto yyjson::annotations<NumberCondition<T>> = yyjson::annotate(
+    yyjson::if_then_else(yyjson::if_(yyjson::property("s", yyjson::minimum(2))), yyjson::then(yyjson::required("k"))));
+
+TEST(UserCaster, RecordedNumberCondition)
+{
+    using R = NumberCondition<long double>;
+    using O = NumberCondition<std::optional<long double>>;
+    for (const auto* json : {R"({"s":"a"})", R"({"s":3})"})
+    {
+        EXPECT_THROW(yyjson::read(json).cast<R>(), yyjson::bad_cast);
+        EXPECT_THROW(static_cast<void>(yyjson::read<R>(json)), yyjson::bad_cast);
+        EXPECT_THROW(yyjson::read(json).cast<O>(), yyjson::bad_cast);
+        EXPECT_THROW(static_cast<void>(yyjson::read<O>(json)), yyjson::bad_cast);
+        auto out = R{};
+        EXPECT_THROW(yyjson::read_into(json, out), yyjson::bad_cast);
+    }
+    EXPECT_EQ(yyjson::read<R>(R"({"s":3,"k":1})").s, 1);
+#if YYJSON_VERSION_HEX >= 0x000C00
+    constexpr std::string_view j = R"({"m":{"a":0.25}})";
+    using Reader = yyjson::reader::detail::direct_reader;
+    const char* first;
+    const char* last;
+    const auto root = Reader::find_root(j, yyjson::ReadFlag::NoFlag, first, last);
+    auto reader = Reader(root, first, last, yyjson::ReadFlag::NoFlag);
+    EXPECT_EQ(reader.read_root<CountedFloats>(), yyjson::read(j).cast<CountedFloats>());
+#endif
+}
+
+TEST(UserCaster, WriteOnlyInput)
+{
+    constexpr auto number = R"({"x":1})";
+    EXPECT_THROW(yyjson::read(number).cast<WrittenNumber<double>>(), yyjson::bad_cast);
+    EXPECT_THROW(static_cast<void>(yyjson::read<WrittenNumber<double>>(number)), yyjson::bad_cast);
+    EXPECT_THROW(yyjson::read(number).cast<WrittenNumber<NumberOrName>>(), yyjson::bad_cast);
+    EXPECT_THROW(static_cast<void>(yyjson::read<WrittenNumber<NumberOrName>>(number)), yyjson::bad_cast);
+    using V = std::variant<WrittenName, NameFallback>;
+    constexpr auto named = R"({"x":"a"})";
+    ASSERT_EQ(yyjson::read(named).cast<V>().index(), 0U);
+    EXPECT_EQ(yyjson::read<V>(named).index(), yyjson::read(named).cast<V>().index());
 }

@@ -25940,10 +25940,9 @@ namespace yyjson
             E value;
             record_t<E> record;
         };
-        // A real keeps the JSON number that it was read from, and an enumeration read by name or integer the
-        // integer.
+        // A built-in read of a real or an enumeration keeps the original number.
         template <typename V>
-        requires std::floating_point<V> || enum_name_or_integer<V>
+        requires ((std::floating_point<V> || enum_name_or_integer<V>) && !caster_json_type<V>)
         struct input_record<V>
         {
             yyjson_val number{};
@@ -26005,7 +26004,6 @@ namespace yyjson
         requires (input_sensitive<V>() &&
                   (variant_value<V> || array_written_tuple<V> ||
                    (caster_json_type<V> && !object_struct_value<V>() && !as_array_struct<V> &&
-                    !std::floating_point<V> && !enum_name_or_integer<V> &&
                     (caster_reads_json<V> || (!array_written_range<V> && !object_written_range<V>)))))
         struct input_record<V>
         {
@@ -40958,12 +40956,13 @@ namespace yyjson
                     records.push_back(C{R(e), {std::move(rec.doc), std::move(rec.root)}});
             }
 
-            // `field = read_recorded<F>(rec)`.  A C array is read as a `std::array`, whose record holds the same; the
-            // document reads a C array of C arrays.
+            // A caster that assigns in place needs the field's initial value. A value-returning read cannot supply it.
             template <typename F>
             void read_recorded_into(F& field, yyjson::detail::record_t<F>& rec)
             {
-                if constexpr (!std::is_array_v<F>)
+                if constexpr (recorded_user_assignment<F>())
+                    unsupported();
+                else if constexpr (!std::is_array_v<F>)
                     field = read_recorded<F>(rec);
                 else if constexpr (std::rank_v<F> != 1)
                     unsupported();
@@ -40979,6 +40978,22 @@ namespace yyjson
                     else
                         rec.elements = std::move(r.elements);
                 }
+            }
+
+            template <typename F>
+            static consteval bool recorded_user_assignment()
+            {
+                namespace d = yyjson::detail;
+                if constexpr (!d::reads_field_in_place<F, const_value_ref>())
+                    return false;
+                else if constexpr (!std::derived_from<caster<F>, d::builtin_caster>)
+                    return true;
+                else if constexpr (d::transparent_struct<F>)
+                    return recorded_user_assignment<std::remove_cvref_t<d::struct_field_type<F, 0>>>();
+                else if constexpr (d::nullable_value<F> || d::indirect_value<F>)
+                    return recorded_user_assignment<typename F::value_type>();
+                else
+                    return false;
             }
 
             // Reads the value at `cur_` into the real V as `read_value` does, and keeps in `number` the JSON number.
@@ -41054,7 +41069,12 @@ namespace yyjson
                     }
                 }
                 else if constexpr (d::as_array_struct<V>)
-                    return read_array_fields<V>(&rec);
+                {
+                    if constexpr (d::caster_reads_json<V>)
+                        unsupported();
+                    else
+                        return read_array_fields<V>(&rec);
+                }
                 else if constexpr (requires { rec.number; })
                     return read_recorded_number<V>(rec.number);
                 else if constexpr (requires { rec.root; })
@@ -41185,6 +41205,9 @@ namespace yyjson
                 }
                 ++size;
                 [[maybe_unused]] const bool null = *cur_ == 'n';
+                if constexpr (Recording && d::constrained_field<T, K> && d::null_reads_as_missing<F> &&
+                              !d::reads_by_default<F>)
+                    if (null) unsupported();
                 read_caster_field<T, K, !(Recording && !std::is_empty_v<d::record_t<F>>)>(
                     field, [&](F& f) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
                         if constexpr (Recording && !std::is_empty_v<d::record_t<F>>)

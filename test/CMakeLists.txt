@@ -46,6 +46,7 @@ add_executable(
   test_dom_structs.cpp
   test_direct_writer.cpp
   test_direct_reader.cpp
+  test_recorded_reader.cpp
   test_json_view.cpp
   test_conversions.cpp
   test_conversion_variants.cpp
