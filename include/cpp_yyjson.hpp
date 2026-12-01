@@ -6778,7 +6778,8 @@ namespace yyjson
                 else
                     return false;
             }();
-            using edges = graph_edges<typename N::edges>;
+            // A walk stops at a marked node, so that its children, whose check can depend on it, are not made.
+            using edges = std::conditional_t<marked, graph_edges<type_list<>>, graph_edges<typename N::edges>>;
             if constexpr (graph_node_addresses_compare<>)
                 return {edges::nodes, edges::size, marked, {}};
             else
@@ -21207,6 +21208,15 @@ namespace yyjson
                                                graph_search(
                                                    &graph_node<result_element_node<std::ranges::range_value_t<T>>>);
                                   requires user_caster_writes<std::ranges::range_value_t<T>>;
+                              } || requires {
+                                  // A map of string keys that leads back to itself is an array of its elements when
+                                  // it cannot be an object.  The order asks the caster only of such a map.
+                                  requires key_value_like<std::ranges::range_value_t<T>>;
+                                  requires recursive_type<T>;
+                                  requires type_reaches<T, std::ranges::range_value_t<T>, false>;
+                                  requires !writer::detail::create_object_callable<const T&>;
+                                  requires requires { &caster<std::ranges::range_value_t<T>>::to_json; };
+                                  requires user_caster_writes<std::ranges::range_value_t<T>>;
                               }))
                     return type_list<cause_child<element_label<T>, std::ranges::range_value_t<T>>>{};
                 else
@@ -25833,10 +25843,11 @@ namespace yyjson
 
         template <typename... Ts>
         requires detail::copy_string_args<Ts...> &&
-                 (detail::recursive_type<T> || requires(writer::value_ref& v, const field_type& f) {
-                     v = f;
-                     v = std::pair<const field_type&, copy_string_t>(f, copy_string);
-                 })
+                 (detail::recursive_by_fields<T> || detail::recursive_child<field_type> ||
+                  requires(writer::value_ref& v, const field_type& f) {
+                      v = f;
+                      v = std::pair<const field_type&, copy_string_t>(f, copy_string);
+                  })
         static void to_json(writer::value_ref& v, const T& t, Ts...)
         {
             if constexpr (sizeof...(Ts) != 0)
@@ -25846,10 +25857,11 @@ namespace yyjson
         }
         template <typename... Ts>
         requires detail::copy_string_args<Ts...> &&
-                 (detail::recursive_type<T> || requires(writer::value_ref& v, field_type&& f) {
-                     v = std::move(f);
-                     v = std::pair<field_type&&, copy_string_t>(std::move(f), copy_string);
-                 })
+                 (detail::recursive_by_fields<T> || detail::recursive_child<field_type> ||
+                  requires(writer::value_ref& v, field_type&& f) {
+                      v = std::move(f);
+                      v = std::pair<field_type&&, copy_string_t>(std::move(f), copy_string);
+                  })
         static void to_json(writer::value_ref& v, T&& t, Ts...)
         {
             if constexpr (sizeof...(Ts) != 0)
@@ -27029,27 +27041,38 @@ namespace yyjson
                 }(std::make_index_sequence<n>{});
             }
         }
+        // A position of a recursive type of another kind is not checked, as `to_json_with_reflection` does not.
+        template <typename F>
+        consteval bool array_position_writable()
+        {
+            if constexpr (recursive_child<F>)
+                return true;
+            else
+                return requires(writer::array_ref& arr, const F& f) { arr.emplace_back(writable_field(f)); };
+        }
         template <typename T>
         consteval bool array_fields_writable()
         {
-            if constexpr (recursive_type<T>)
+            if constexpr (recursive_by_fields<T>)
                 return true;
             else
             {
                 constexpr auto n = array_position_count<T>;
                 const auto extra_writable = [] {
-                    if constexpr (has_extra_items<T>)
+                    if constexpr (!has_extra_items<T>)
+                        return true;
+                    else if constexpr (recursive_child<std::ranges::range_value_t<extra_items_type<T>>> ||
+                                       (recursive_type<T> &&
+                                        type_reaches<T, std::ranges::range_value_t<extra_items_type<T>>, false>))
+                        return true;
+                    else
                         return requires(writer::array_ref& arr,
                                         const std::ranges::range_value_t<extra_items_type<T>>& e) {
                             arr.emplace_back(e);
                         };
-                    else
-                        return true;
                 }();
                 return extra_writable && []<std::size_t... Ks>(std::index_sequence<Ks...>) {
-                    const bool writable[] = {true, requires(writer::array_ref& arr, const struct_field_type<T, Ks>& f) {
-                                                 arr.emplace_back(writable_field(f));
-                                             }...};
+                    const bool writable[] = {true, array_position_writable<struct_field_type<T, Ks>>()...};
                     return std::ranges::all_of(writable, std::identity());
                 }(std::make_index_sequence<n>{});
             }

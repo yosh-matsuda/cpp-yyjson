@@ -1174,6 +1174,98 @@ TEST(DerivedRanges, VariantOfRecursiveMap)
     EXPECT_EQ(std::string_view(yyjson::value(fruits).write()), "[7]");
 }
 
+// A map that leads back to itself through its values, which cannot be written, is an array of its pairs when a caster
+// writes the pairs.  A wrapper of a variant that leads back to the map through it does not hide the variant.
+namespace derived
+{
+    struct Frond;
+    struct Fronds : std::map<std::string, Frond>
+    {
+    };
+    struct Frond
+    {
+        int* raw = nullptr;
+        Fronds kids;
+    };
+    struct Limb;
+    struct Limbs : std::map<std::string, Limb>
+    {
+    };
+    struct Limb
+    {
+        std::variant<int*, Limbs> v;
+    };
+    struct Stalk;
+    struct Stalks : std::map<std::string, Stalk>
+    {
+    };
+    struct Stalk
+    {
+        std::variant<int*, Stalks> v;
+    };
+}  // namespace derived
+
+template <>
+struct yyjson::caster<derived::Fronds::value_type>
+{
+    static int to_json(const derived::Fronds::value_type&) { return 8; }
+};
+template <>
+inline constexpr auto yyjson::annotations<derived::Limb> = yyjson::annotate(yyjson::transparent);
+template <>
+struct yyjson::caster<derived::Limbs>
+{
+    static std::vector<int> to_json(const derived::Limbs&) { return {42}; }
+};
+template <>
+inline constexpr auto yyjson::annotations<derived::Stalk> = yyjson::annotate(yyjson::as_array);
+namespace derived
+{
+    struct Spur;
+    struct Spurs : std::vector<Spur>
+    {
+    };
+    struct Spur
+    {
+        int head = 1;
+        Spurs rest;
+    };
+}  // namespace derived
+template <>
+inline constexpr auto yyjson::annotations<derived::Spur> =
+    yyjson::annotate(yyjson::as_array, yyjson::field("rest", yyjson::extra_items));
+template <>
+struct yyjson::caster<derived::Stalks>
+{
+    static std::vector<int> to_json(const derived::Stalks&) { return {42}; }
+};
+
+TEST(DerivedRanges, RecursiveMapsOfUnwritableValues)
+{
+    using namespace derived;
+    static_assert(yyjson::writable<Fronds> && !yyjson::writable<Frond>);
+    auto fronds = Fronds();
+    fronds["a"];
+    EXPECT_EQ(std::string_view(yyjson::write(fronds)), "[8]");
+    EXPECT_EQ(std::string_view(yyjson::value(fronds).write()), "[8]");
+    static_assert(yyjson::writable<Limbs> && !yyjson::writable<Limb>);
+    auto limbs = Limbs();
+    limbs["a"];
+    EXPECT_EQ(std::string_view(yyjson::write(limbs)), "[42]");
+    EXPECT_EQ(std::string_view(yyjson::value(limbs).write()), "[42]");
+    static_assert(yyjson::writable<Stalks> && !yyjson::writable<Stalk>);
+    auto stalks = Stalks();
+    stalks["a"];
+    EXPECT_EQ(std::string_view(yyjson::write(stalks)), "[42]");
+    EXPECT_EQ(std::string_view(yyjson::value(stalks).write()), "[42]");
+    // the extra items that lead back to the struct through a derived container are not checked again
+    static_assert(yyjson::writable<Spur>);
+    auto spur = Spur();
+    spur.rest.push_back(Spur{2, {}});
+    EXPECT_EQ(std::string_view(yyjson::write(spur)), "[1,[2]]");
+    EXPECT_EQ(std::string_view(yyjson::value(spur).write()), "[1,[2]]");
+}
+
 // Not yet: version 2.2 writes these.  A `final` caster with overloads or a template does not hide the fields of its
 // type, and a variant in a container is checked with the alternatives that lead back to it.
 namespace derived
