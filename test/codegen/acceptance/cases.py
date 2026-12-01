@@ -191,6 +191,7 @@ def generator_cases():
                writes=[("", {}), ("service", {"entrypoint": "service"}), ("bad", REJECT)],
                probe="ENTRYPOINT", preserve=True)
     yield from draft7_object_cases()
+    yield from draft7_recursive_cases()
     yield from draft7_nullable_cases()
     yield from container_default_cases()
     yield from scalar_array_default_cases()
@@ -717,6 +718,55 @@ def map_cases():
                                                          ("title", "description", "examples", "default")),
                                                         ("/properties/rows/items/", ("title", "description")))
                                      for key in keys for op in ("schema-read", "schema-write")))
+
+
+def draft7_recursive_cases():
+    ref = {"$ref": "#/definitions/Node"}
+    for label, child, empty, branch in [
+            ("property", {**ref, "default": None}, {}, lambda x: {"next": x}),
+            ("array", {"type": "array", "items": ref}, {"next": []}, lambda x: {"next": [x]}),
+            ("map", {"type": "object", "additionalProperties": ref}, {"next": {}}, lambda x: {"next": {"k": x}})]:
+        node = obj({"next": child, "ok": {"type": "boolean"}}, *empty)
+        schema = {"$schema": DRAFT7, "definitions": {"Node": node}, **ref}
+        tree = branch(branch({**empty, "ok": True}))
+        yield Case("draft7-recursive-" + label, schema, schema,
+                   [(empty, True), (tree, True), (branch(None), False), (branch(branch({**empty, "ok": 1})), False)],
+                   writes=[("", empty), ("tree", tree)], preserve=True, probe="D7_REC_" + label.upper())
+
+    node = {**obj({"ok": {"type": "boolean"}}), "patternProperties": {"^x": ref}, "additionalProperties": ref}
+    schema = {"$schema": DRAFT7, "definitions": {"Node": node}, **ref}
+    yield Case("draft7-recursive-extra-keys", schema, schema,
+               [({}, True), ({"x": {"k": {"ok": True}}}, True), ({"k": {"x": None}}, False)],
+               writes=[("", {}), ("tree", {"x": {"k": {"ok": True}}})], preserve=True, probe="D7_REC_EXTRA")
+
+    uri = "https://example.test/trees"
+    local = obj({"next": {"$ref": uri + "#/definitions/Node"}, "local": {"type": "boolean"}}, "local")
+    other = obj({"next": ref, "n": {"type": "integer", "minimum": 1}}, "n")
+    schema = {"$schema": DRAFT7, "definitions": {"Node": local}, "$defs": {"Node": obj({"s": {"type": "string"}})},
+              **obj({"entry": ref, "alias": {"$ref": "urn:trees#/definitions/Node"}, "third": {"$ref": "#/$defs/Node"}})}
+    resources = {uri: ("trees.json", {"$schema": DRAFT7, "$id": "urn:trees", "definitions": {"Node": other}})}
+    yield Case("draft7-recursive-resources", schema, schema,
+               [({}, True), ({"entry": {"local": True, "next": {"n": 1, "next": {"n": 2}}}}, True),
+                ({"entry": {"local": True, "next": {"local": True}}}, False),
+                ({"alias": {"n": 1, "next": {"n": 0}}}, False), ({"third": {"s": ""}}, True)],
+               resources=resources, preserve=True, writes=[("", {})])
+
+    node = obj({"next": ref, "flag": {"type": "boolean", "default": False}})
+    schema = {"$schema": DRAFT7, "definitions": {"Node": node},
+              **obj({"entry": ref, "nodes": {"type": "array", "items": ref, "uniqueItems": True}})}
+    yield Case("draft7-recursive-unique", schema, schema,
+               [({"nodes": [{"next": {}}, {"next": {"flag": False}}]}, True),
+                ({"nodes": [{"next": {}}, {"next": {}}]}, False)],
+               preserve=True, presence_defaults=("/definitions/Node/properties/flag/default",), writes=[("", {})])
+
+    fields = obj({"items": {"type": ["array", "null"], "items": ref, "default": []},
+                  "values": {"type": ["object", "null"], "additionalProperties": ref, "default": {}},
+                  "choice": {"anyOf": [{"type": "array", "items": ref}, {"type": "string"}], "default": []}})
+    schema = {"$schema": DRAFT7, "definitions": {"Node": obj({"branch": fields})}, **ref}
+    yield Case("draft7-recursive-container-defaults", schema, schema,
+               [({}, True), ({"branch": {}}, True), ({"branch": {"items": None, "values": {}}}, True),
+                ({"branch": {"items": [{}], "values": {"a": {}}}}, True), ({"branch": {"items": [None]}}, False)],
+               writes=[("", {})])
 
 
 def draft7_object_cases():

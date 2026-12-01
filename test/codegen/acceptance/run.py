@@ -394,6 +394,8 @@ def run_case(args, case, model, directory):
     defines = ["-DLEGACY"] if legacy else []
     if case.probe:
         defines.append("-D" + case.probe)
+    if case.name.startswith("draft7-recursive-"):
+        defines.append("-Werror=delete-incomplete")
     p = build_probe(args.cxx, args.include, args.library, directory, [*defines, *map_defines], args.cpp26, args.map)
     if p.returncode:
         report["compile_error"] = p.stderr

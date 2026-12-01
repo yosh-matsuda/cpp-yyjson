@@ -19,6 +19,27 @@ from schema_oracle import UnionOverlap, compare_schema, resolve
 
 
 class Fixtures(unittest.TestCase):
+    def test_draft7_recursive_resource_oracle(self):
+        uri = "https://example.test/trees"
+        ref = {"$ref": "#/definitions/Node"}
+        local = obj({"left": {"type": "boolean"}, "next": {"$ref": uri + ref["$ref"]}})
+        remote = obj({"n": {"type": "integer", "minimum": 1}, "next": ref})
+        source = {"$schema": DRAFT7, **ref, "definitions": {"Node": local}}
+        case = Case("recursive", source, source, [], resources={uri: ("tree.json", {"definitions": {"Node": remote}})})
+        link = lambda name: {"$ref": "#/$defs/" + name}
+        root = obj({**local["properties"], "next": link("Other")})
+        other = obj({**remote["properties"], "next": link("Other")})
+        defs = {"Root": root, "Other": other}
+        for name, changes in [
+                ("original", {}),
+                ("wrong resource", {"Root": obj({**root["properties"], "next": link("Root")})}),
+                ("missing grandchild bound", {"Other": obj({**other["properties"], "next": link("Grand")}),
+                                              "Grand": obj({**other["properties"], "n": {"type": "integer"}})})]:
+            with self.subTest(name=name):
+                generated = {"$schema": DIALECT, **link("Root"), "$defs": {**defs, **changes}}
+                errors = compare_schema(case, generated, "read", "schema-read", validator)[1]
+                self.assertEqual(bool(errors), name != "original", errors)
+
     def test_implicit_items_oracle(self):
         source = obj({"x": {"type": "array", "maxItems": 2}}, "x")
         for doc in (source, openapi("3.1.1", {"Root": source})):

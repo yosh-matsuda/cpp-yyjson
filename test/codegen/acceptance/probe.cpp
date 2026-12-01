@@ -485,6 +485,20 @@ int main(int argc, char** argv)
             if (arg == "false") std::get<0>(value).child.a = false;
 #elif defined(RECURSIVE)
             if (arg == "child") value.next.emplace()->class_2 = true;
+#elif defined(D7_REC_PROPERTY)
+            static_assert(std::is_same_v<decltype(T::next), std::optional<yyjson::indirect<T>>>);
+            if (arg == "tree") value.next.emplace()->next.emplace()->ok = true;
+#elif defined(D7_REC_ARRAY)
+            static_assert(std::is_same_v<decltype(T::next), std::vector<yyjson::indirect<T>>>);
+            if (arg == "tree") value.next.emplace_back()->next.emplace_back()->ok = true;
+#elif defined(D7_REC_MAP)
+            static_assert(std::is_same_v<decltype(T::next), ACCEPTANCE_MAP<std::string, yyjson::indirect<T>>>);
+            if (arg == "tree") value.next["k"]->next["k"]->ok = true;
+#elif defined(D7_REC_EXTRA)
+            using Children = ACCEPTANCE_MAP<std::string, yyjson::indirect<T>>;
+            static_assert(std::is_same_v<decltype(T::pattern1), Children>);
+            static_assert(std::is_same_v<decltype(T::extra), Children>);
+            if (arg == "tree") value.pattern1["x"]->extra["k"]->ok = true;
 #elif defined(BOUND)
             value.n = arg == "bound" ? 9007199254740993LL : 9007199254740992LL;
 #elif defined(OPEN_OBJECT)

@@ -324,6 +324,7 @@ namespace cpp_yyjson_codegen
             std::map<std::pair<const draft7_registry::resource*, std::string>,
                      std::pair<std::string, std::optional<unsigned>>>
                 draft7_objects;
+            std::set<std::string> draft7_forwarded;
             std::set<std::pair<const draft7_registry::resource*, std::string>> draft7_containers;
             std::string forwards;
             bool uses_vector = false, uses_map = false, uses_bool_flat_map = false;
@@ -2427,7 +2428,8 @@ namespace cpp_yyjson_codegen
 
             // Returns the struct of a draft-07 object at depth, and the number of property levels below it.
             std::string draft7_struct(const draft7_registry& draft7, const draft7_registry::resolved& prop,
-                                      const location& site, const std::string& hint, unsigned depth, unsigned& height)
+                                      const location& site, const std::string& hint, bool allow_indirect,
+                                      unsigned depth, unsigned& height)
             {
                 if (const auto* d = prop.schema.get("default");
                     d && !(draft7_registry::kind(prop.schema).second && d->is_null()))
@@ -2443,7 +2445,15 @@ namespace cpp_yyjson_codegen
                 const auto key = std::pair{prop.owner, prop.definition};
                 if (const auto it = draft7_objects.find(key); it != draft7_objects.end())
                 {
-                    if (!it->second.second) throw schema_error(site, "unsupported recursive reference");
+                    if (!it->second.second)
+                    {
+                        if (!allow_indirect || !plain_object(prop.schema))
+                            throw schema_error(site, "unsupported recursive reference");
+                        const auto& name = it->second.first;
+                        if (draft7_forwarded.insert(name).second) forwards += "struct " + name + ";\n";
+                        height = 0;
+                        return "::yyjson::indirect<" + qualified(name) + ">";
+                    }
                     height = *it->second.second;
                     if (depth + height > 100) throw schema_error(site, "schema nesting exceeds 100 levels");
                     return qualified(it->second.first);
@@ -2458,9 +2468,9 @@ namespace cpp_yyjson_codegen
             // Converts a resolved draft-07 array, map, struct, or scalar at depth without presence. Height receives
             // the number of levels below it. A property receives the checked default in init and valid.
             field draft7_nested(const draft7_registry& draft7, const draft7_registry::resolved& target,
-                                const location& site, const std::string& hint, bool element, unsigned depth,
-                                unsigned& height, std::optional<std::string>* init = nullptr, bool* valid = nullptr,
-                                bool* flawed = nullptr)
+                                const location& site, const std::string& hint, bool element, bool allow_indirect,
+                                unsigned depth, unsigned& height, std::optional<std::string>* init = nullptr,
+                                bool* valid = nullptr, bool* flawed = nullptr)
             {
                 const auto [kind, listed] = draft7_registry::kind(target.schema);
                 const bool nullable = listed || target.schema.nullable;
@@ -2471,7 +2481,7 @@ namespace cpp_yyjson_codegen
                 if (map)
                     f = draft7_map(draft7, target, site, hint, element, depth, height, min_size);
                 else if (kind == "object")
-                    f.type = draft7_struct(draft7, target, site, hint, depth, height);
+                    f.type = draft7_struct(draft7, target, site, hint, allow_indirect, depth, height);
                 else if (kind == "array")
                     f = draft7_array(draft7, target, site, hint, element, depth, height, min_size);
                 else
@@ -2524,7 +2534,7 @@ namespace cpp_yyjson_codegen
                 if (const auto keyword = union_shape(outer.schema))
                     return draft7_union(draft7, outer, *keyword, hint, true, depth, height);
                 const auto target = draft7.property(child, opts.assert_formats, owner);
-                return draft7_nested(draft7, target, at, hint, true, depth, height);
+                return draft7_nested(draft7, target, at, hint, true, child.get("$ref") != nullptr, depth, height);
             }
 
             // Converts a draft-07 union with null at depth without presence, as null_union_type() does. An element
@@ -2585,7 +2595,8 @@ namespace cpp_yyjson_codegen
                 {
                     if (d && !d->is_null())
                         throw schema_error(u.outer.at("default"), "object defaults are not supported");
-                    f.type = "::yyjson::nullable<" + draft7_struct(draft7, x, site, hint, depth + 1, height) + ">";
+                    f.type =
+                        "::yyjson::nullable<" + draft7_struct(draft7, x, site, hint, false, depth + 1, height) + ">";
                     metadata(u.outer, f.annotations, element);
                     if (d && element) lost(u.outer, "default");
                     if (d) init = "";
@@ -2596,8 +2607,8 @@ namespace cpp_yyjson_codegen
                     const auto original = std::move(x.schema);
                     x.schema = nullable_copy(u, original, false);
                     if (draft7_registry::kind(x.schema).first == "object" || type->as_string() == "array")
-                        f = draft7_nested(draft7, x, site, hint, element, depth + 1, height, element ? nullptr : &init,
-                                          element ? nullptr : &valid, &flawed);
+                        f = draft7_nested(draft7, x, site, hint, element, false, depth + 1, height,
+                                          element ? nullptr : &init, element ? nullptr : &valid, &flawed);
                     else if (element)
                         f = this->element(x.schema, hint, depth + 1);
                     else
@@ -2729,7 +2740,8 @@ namespace cpp_yyjson_codegen
                                          &flawed);
                     else if (const auto kind = draft7_registry::kind(x.schema).first;
                              kind == "object" || kind == "array")
-                        a = draft7_nested(draft7, x, site, name, false, depth + 1, below, &init, &valid, &flawed);
+                        a = draft7_nested(draft7, x, site, name, false, false, depth + 1, below, &init, &valid,
+                                          &flawed);
                     else
                         value_type(draft7.property(x.schema, opts.assert_formats, x.owner).schema, name, false,
                                    depth + 1, a, init, valid, flawed);
@@ -2931,6 +2943,7 @@ namespace cpp_yyjson_codegen
                                 add(std::move(f));
                                 continue;
                             }
+                            const bool allow_indirect = !needed && prop.get("$ref");
                             auto target = draft7->property(std::move(prop), opts.assert_formats, owner);
                             const auto kind = draft7_registry::kind(target.schema).first;
                             unsigned below = 0;
@@ -2939,8 +2952,8 @@ namespace cpp_yyjson_codegen
                             {
                                 std::optional<std::string> init;
                                 bool valid = true, flawed = false;
-                                f = draft7_nested(*draft7, target, site, name + "_" + member, false, depth + 1, below,
-                                                  &init, &valid, &flawed);
+                                f = draft7_nested(*draft7, target, site, name + "_" + member, false, allow_indirect,
+                                                  depth + 1, below, &init, &valid, &flawed);
                                 apply_default(f, target.schema, needed, keep, init, valid, flawed);
                             }
                             else
@@ -3224,7 +3237,7 @@ namespace cpp_yyjson_codegen
                                        "expected a draft-07 object schema");
                 if (dictionary(target.schema)) return draft7_root_map(draft7, target, site, name);
                 unsigned height = 0;
-                const auto type = draft7_struct(draft7, target, site, name, 0, height);
+                const auto type = draft7_struct(draft7, target, site, name, false, 0, height);
                 declarations += "using " + name + " = " + type + ";\n\n";
             }
 
@@ -3445,8 +3458,9 @@ namespace cpp_yyjson_codegen
                     }
                     const auto& s = r->schema;
                     if (!(next.keep ? draft7_presence : ordinary).insert({r->owner, s.path}).second) continue;
+                    const unsigned depth = r->definition.empty() ? next.depth : 0;
                     const auto push = [&](const value& v, const location& path, bool keep) {
-                        if (v.is_object()) stack.push_back({object(v, path, shape::schema), r->owner, keep, next.depth + 1});
+                        if (v.is_object()) stack.push_back({object(v, path, shape::schema), r->owner, keep, depth + 1});
                     };
                     for (const auto key : {"anyOf", "oneOf"})
                         if (const auto* v = s.get(key); v && v->as_array())
@@ -3540,8 +3554,23 @@ namespace cpp_yyjson_codegen
                     header +=
                         "#if !FIELD_RFL_ANNOTATIONS\n#error \"this header requires C++26 annotations\"\n#endif\n\n";
                 if (!opts.ns.empty()) header += "namespace " + opts.ns + "\n{\n";
-                header += forwards + "\n" + declarations;
+                header += forwards;
+                std::string deleters;
+                if (!draft7_forwarded.empty())
+                {
+                    if (!opts.ns.empty()) header += "}\n";
+                    for (const auto& name : draft7_forwarded)
+                    {
+                        const auto signature =
+                            "template <>\nconstexpr void yyjson::detail::delete_indirect(" + qualified(name) + "* p)";
+                        header += signature + ";\n";
+                        deleters += signature + " { delete p; }\n";
+                    }
+                    if (!opts.ns.empty()) header += "\nnamespace " + opts.ns + "\n{\n";
+                }
+                header += "\n" + declarations;
                 if (!opts.ns.empty()) header += "}\n\n";
+                header += deleters;
                 for (const auto& [path, t] : targets)
                     if (t.state == target::fresh) check_unused_schema(t.schema, 0);
                 check_unions();

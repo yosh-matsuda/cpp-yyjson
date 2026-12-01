@@ -885,8 +885,6 @@ class GeneratorCLI(unittest.TestCase):
             ({"x": {**box, "required": ["m"]}}, {}, "/properties/x/required"),
             ({"x": {"properties": {}}}, {}, "/properties/x"),
             ({"x": {"$ref": "#/definitions/D/properties/n"}}, {"D": box}, "/properties/x/$ref"),
-            ({"x": {"$ref": "#/definitions/D"}}, {"D": {"type": "object", "properties": {
-                "next": {"$ref": "#/definitions/D"}}}}, "/definitions/D/properties/next/$ref"),
             ({"x": {"$ref": "#/definitions/A"}}, {
                 "A": {"type": "object", "properties": {"b": {"$ref": "#/definitions/B"}}},
                 "B": {"type": "object", "properties": {"a": {"$ref": "#/definitions/A"}}, "required": ["a"]}},
@@ -1548,13 +1546,13 @@ class GeneratorCLI(unittest.TestCase):
             ({"A": array}, "/definitions/A/items/$ref"),
             ({"A": {"type": "array", "items": {"$ref": "#/definitions/B"}},
               "B": {"type": "array", "items": {"$ref": "#/definitions/A"}}}, "/definitions/B/items/$ref"),
-            ({"A": {"type": "object", "properties": {"list": array}}}, "/definitions/A/properties/list/items/$ref"),
         ]:
             with self.subTest(definitions=definitions):
                 result = self.invoke({"$schema": DRAFT7, "definitions": definitions,
                                       **obj({"x": {"$ref": "#/definitions/A"}})})
                 self.assertEqual(result.returncode, 1, result.stdout)
-                self.assertIn("<stdin>#" + pointer + ": unsupported recursive reference", result.stderr)
+                self.assertIn("<stdin>#" + pointer + ": unsupported recursive reference", result.stderr.splitlines())
+                self.assertEqual(result.stdout, "")
         with self.temporary_directory() as directory:
             resource = Path(directory) / "shapes.json"
             uri = "https://example.test/shapes.json"
@@ -2282,15 +2280,14 @@ class GeneratorCLI(unittest.TestCase):
              "/definitions/A/items/$ref"),
             ({"D": dictionary({"$ref": "#/definitions/S"}), "S": {"type": "object", "properties": {
                 "d": {"$ref": "#/definitions/D"}}}}, "/definitions/S/properties/d/$ref"),
-            ({"S": {"type": "object", "properties": {"k": {"type": "string"}},
-                    "additionalProperties": {"$ref": "#/definitions/S"}}}, "/definitions/S/additionalProperties/$ref"),
         ]:
             with self.subTest(definitions=definitions):
                 first = next(iter(definitions))
                 result = self.invoke({"$schema": DRAFT7, "definitions": definitions,
                                       **obj({"x": {"$ref": "#/definitions/" + first}})})
                 self.assertEqual(result.returncode, 1, result.stdout)
-                self.assertIn("<stdin>#" + pointer + ": unsupported recursive reference", result.stderr)
+                self.assertIn("<stdin>#" + pointer + ": unsupported recursive reference", result.stderr.splitlines())
+                self.assertEqual(result.stdout, "")
         # Two values that use one dictionary definition are no cycle.
         result = self.invoke({"$schema": DRAFT7, "definitions": {"D": dictionary({"type": "string"})},
                               **obj({"x": dictionary({"$ref": "#/definitions/D"}),
@@ -3636,7 +3633,7 @@ class GeneratorCLI(unittest.TestCase):
                 ("#", {}, "/$ref", "expected a JSON Pointer to a property definition"),
                 ("#/definitions/A/properties/b", {"A": a}, "/$ref", "expected a pointer to a definition"),
                 ("#/definitions/missing", {}, "/$ref", "expected a pointer to a definition"),
-                ("#/definitions/A", {"A": a, "B": obj({"a": {"$ref": "#/definitions/A"}})},
+                ("#/definitions/A", {"A": a, "B": obj({"a": {"$ref": "#/definitions/A"}}, "a")},
                  "/definitions/B/properties/a/$ref", "unsupported recursive reference")]:
             with self.subTest(ref=ref, defs=defs):
                 result = self.invoke({"$schema": DRAFT7, **obj({}), "$ref": ref, "definitions": defs})
@@ -3646,6 +3643,65 @@ class GeneratorCLI(unittest.TestCase):
         api = {"$schema": DRAFT7, "$ref": "#/definitions/T", "definitions": {"T": obj({})},
                "openapi": "3.0.3", "info": {}, "paths": {}}
         self.assertIn("OpenAPI documents require --input=openapi", self.invoke(api).stderr)
+
+    def test_draft7_recursive_struct_sites(self):
+        ref = {"$ref": "#/definitions/N"}
+        for node in [obj({"next": ref}), obj({"list": {"type": "array", "items": ref}}),
+                     {**obj({"k": {"type": "string"}}), "additionalProperties": ref},
+                     {**obj({"k": {"type": "string"}}), "patternProperties": {"^x": ref}}]:
+            with self.subTest(node=node):
+                result = self.invoke({"$schema": DRAFT7, "definitions": {"N": node}, **ref})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("::yyjson::indirect<::N>", result.stdout)
+                self.assertEqual(result.stdout.count("struct N;"), 1)
+
+        for node, pointer in [
+                (obj({"next": ref}, "next"), "/properties/next/$ref"),
+                ({**obj({"next": ref}), "type": ["object", "null"]}, "/properties/next/$ref"),
+                (obj({"next": {"anyOf": [ref, {"type": "null"}]}}), "/properties/next/anyOf/0/$ref"),
+                (obj({"next": {"anyOf": [ref, {"type": "string"}]}}), "/properties/next/anyOf/0/$ref")]:
+            with self.subTest(pointer=pointer, node=node):
+                result = self.invoke({"$schema": DRAFT7, "definitions": {"N": node}, **obj({"entry": ref})})
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("<stdin>#/definitions/N" + pointer + ": unsupported recursive reference",
+                              result.stderr.splitlines())
+                self.assertEqual(result.stdout, "")
+
+    def test_draft7_asymmetric_cycle(self):
+        a = {"$ref": "#/definitions/A"}
+        b = {"$ref": "#/definitions/B"}
+        resource = {"$schema": DRAFT7, "definitions": {"A": obj({"b": b}), "B": obj({"a": a}, "a")}}
+        result = self.invoke({**resource, **a})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("<stdin>#/definitions/B/properties/a/$ref: unsupported recursive reference",
+                      result.stderr.splitlines())
+        self.assertEqual(result.stdout, "")
+        result = self.invoke({**resource, **b})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("::std::optional<::yyjson::indirect<::B>> b", result.stdout)
+
+    def test_draft7_recursive_depth(self):
+        ref = {"$ref": "#/definitions/N"}
+        path = "/properties/x"
+        for depth, code in ((100, 0), (101, 1)):
+            self.expect_nesting({"$schema": DRAFT7, **ref, "definitions": {"N": wrap(depth, ref)}},
+                                code, "<stdin>#/definitions/N" + path * depth)
+        for depth, code in ((98, 0), (99, 1)):
+            document = {"$schema": DRAFT7, "definitions": {"N": obj({"next": ref})},
+                        **obj({"a": ref, "b": wrap(depth, ref)})}
+            self.expect_nesting(document, code, "<stdin>#/properties/b" + path * depth + "/$ref")
+
+    def test_draft7_deep_recursive_unique_items(self):
+        ref = lambda name: {"$ref": "#/definitions/" + name}
+        defs = {"M": obj({"k": ref("K")}), "K": obj({"flag": {"type": "boolean", "default": False}, "n": ref("N")}),
+                "N": obj({"back": ref("M")})}
+        document = {"$schema": DRAFT7, "definitions": defs,
+                    **obj({"a": ref("M"), "b": wrap(97, {"type": "array", "uniqueItems": True, "items": ref("N")})})}
+        result = self.invoke(document)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("::std::optional<bool> flag", result.stdout)
+        self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/definitions/K/properties/flag/default",
+                                       "metadata-loss", "read"))
 
     def test_draft7_root_reference_resources(self):
         with self.temporary_directory() as directory:

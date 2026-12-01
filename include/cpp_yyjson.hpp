@@ -1549,6 +1549,13 @@ namespace yyjson
         concept indirect_constructible =
             (std::is_class_v<T> || std::is_union_v<T> ? std::is_base_of_v<T, std::remove_cvref_t<U>> : true) &&
             std::is_constructible_v<T, U>;
+
+        // Generated models can declare a specialization before T and define it after T is complete.
+        template <typename T>
+        constexpr void delete_indirect(T* p)
+        {
+            delete p;
+        }
     }  // namespace detail
 
     // A value of T on the heap, so that a struct can hold a value of its own type; read and written as the value of
@@ -1587,14 +1594,14 @@ namespace yyjson
             : p_(new T(il, std::forward<Us>(us)...))
         {
         }
-        constexpr ~indirect() { delete p_; }
+        constexpr ~indirect() { detail::delete_indirect(p_); }
 
         constexpr indirect& operator=(const indirect& other)
         {
             if (this == std::addressof(other)) return *this;
             if (other.p_ == nullptr)
             {
-                delete std::exchange(p_, nullptr);
+                detail::delete_indirect(std::exchange(p_, nullptr));
             }
             else if (p_ != nullptr)
             {
@@ -1611,7 +1618,7 @@ namespace yyjson
             if (this == std::addressof(other)) return *this;
             // `other` may be a part of the value that this holds
             auto* p = std::exchange(other.p_, nullptr);
-            delete std::exchange(p_, p);
+            detail::delete_indirect(std::exchange(p_, p));
             return *this;
         }
         template <typename U = T>
