@@ -214,7 +214,7 @@ namespace cpp_yyjson_codegen::detail
                 definition = pointer;
                 name = it->second.first;
             }
-            infer_scalar_type(field);
+            infer_scalar_type(field, dialect::json_schema);
             return {std::move(field), current, std::move(definition), std::move(name)};
         }
 

@@ -208,6 +208,31 @@ class GeneratorCLI(unittest.TestCase):
             for category, operation in (("accepts-invalid", "read"), ("output-unchecked", "write")):
                 self.assertEqual(has_diagnostic(actual.stderr, "<stdin>", "/oneOf", category, operation), tag == "a")
 
+    def test_inferred_const(self):
+        for val, kind in (("", "string"), (True, "boolean"), (False, "boolean"),
+                          (-2**63, "integer"), (2**63-1, "integer")):
+            for extra in ({}, {"default": "wrong"}, {"minimum": 1}, {"maxLength": 0}):
+                def schema(leaf):
+                    return obj({"x": leaf, "list": {"type": "array", "items": leaf},
+                                "m": dictionary(leaf), "p": pattern_map(leaf)}, "x")
+                leaf = {"const": val, **extra}
+                for version in (DRAFT7, DIALECT, "3.1.1"):
+                    def generate(node):
+                        if version == "3.1.1":
+                            return self.invoke(openapi(version, {"C": node, "Root": schema(
+                                {"$ref": "#/components/schemas/C"})}), "--input=openapi")
+                        return self.invoke({"$schema": version, **schema(node)})
+                    with self.subTest(value=val, version=version, extra=extra):
+                        typed, inferred = generate({"type": kind, **leaf}), generate(leaf)
+                        self.assertEqual((inferred.returncode, inferred.stdout, inferred.stderr),
+                                         (typed.returncode, typed.stdout, typed.stderr))
+                        if not extra:
+                            self.assertEqual(inferred.returncode, 0, inferred.stderr)
+        for bad in (None, {}, [], 1.5, 2**63, 2**64-1, -2**63-1):
+            self.assertNotEqual(self.invoke(obj({"x": {"const": bad}})).returncode, 0)
+        self.assertNotEqual(self.invoke(openapi("3.0.3", {"Root": obj({"x": {"const": True}})}),
+                                        "--input=openapi").returncode, 0)
+
     def test_const_union(self):
         c = lambda value, **more: {"const": value, **more}
         rejected = [
@@ -217,8 +242,8 @@ class GeneratorCLI(unittest.TestCase):
             ("format", {"format": "date", "anyOf": [c("a")]},
              "/properties/x/format: a union of constants with format is not supported"),
             ("nul", {"oneOf": [c("a\u0000b")]}, "/properties/x/oneOf/0/const: expected a string without a NUL"),
-            ("integer", {"oneOf": [c("a"), {"type": "integer", "const": 1}]}, "/properties/x"),
-            ("number", {"oneOf": [c("a"), c(1)]}, "/properties/x"),
+            ("overlap", {"oneOf": [c(1), {"type": "number"}]},
+             "/properties/x/oneOf/1: expected alternatives of distinct JSON types"),
             ("annotation", {"oneOf": [c("a", title=1)]}, "/properties/x"),
             ("keyword", {"oneOf": [c("a", minLength=1)]}, "/properties/x"),
             ("both", {"oneOf": [c("a")], "anyOf": [c("a")]}, "/properties/x"),
@@ -236,6 +261,13 @@ class GeneratorCLI(unittest.TestCase):
                                              **obj({"x": node})},
                      "2020-12": lambda node: {"$schema": DIALECT, "$defs": {"T": {"type": "string"}},
                                               **obj({"x": json.loads(json.dumps(node).replace("/definitions/", "/$defs/"))})}}
+        for document in documents.values():
+            typed = self.invoke(document({"oneOf": [c("a", type="string"), c(1, type="integer")]}))
+            self.assertEqual(typed.returncode, 0, typed.stderr)
+            for second in (c(1), c(1, type="integer")):
+                inferred = self.invoke(document({"oneOf": [c("a"), second]}))
+                self.assertEqual(inferred.returncode, 0, inferred.stderr)
+                self.assertEqual(inferred.stdout, typed.stdout)
         for name, node, message in rejected:
             for language, document in documents.items():
                 # Draft-07 ignores the siblings of $ref.

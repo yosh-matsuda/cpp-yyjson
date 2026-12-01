@@ -72,61 +72,6 @@ namespace cpp_yyjson_codegen
             return std::to_string(v);
         }
 
-        struct parsed_integer
-        {
-            enum range
-            {
-                noninteger,
-                below,
-                fits,
-                above
-            } kind = noninteger;
-            std::int64_t number = 0;
-        };
-
-        // Keep decimal bounds exact even when the mantissa exceeds the precision of double.
-        inline parsed_integer integer(value v)
-        {
-            const auto raw = v.as_raw();
-            if (!raw) return {};
-            auto text = *raw;
-            const auto negative = text.starts_with('-');
-            const parsed_integer overflow{negative ? parsed_integer::below : parsed_integer::above};
-            if (negative) text.remove_prefix(1);
-            const auto e = text.find_first_of("eE");
-            auto digits = std::string(text.substr(0, e));
-            const auto dot = digits.find('.');
-            std::int64_t scale = 0;
-            if (dot != digits.npos)
-            {
-                scale = static_cast<std::int64_t>(digits.size() - dot - 1);
-                digits.erase(dot, 1);
-            }
-            const auto first = digits.find_first_not_of('0');
-            if (first == digits.npos) return {parsed_integer::fits, 0};
-            digits.erase(0, first);
-            while (digits.back() == '0')
-            {
-                digits.pop_back();
-                --scale;
-            }
-            std::int64_t exponent = 0;
-            if (e != text.npos)
-            {
-                auto power = text.substr(e + 1);
-                if (power.starts_with('+')) power.remove_prefix(1);
-                if (std::from_chars(power.data(), power.data() + power.size(), exponent).ec != std::errc())
-                    return power.starts_with('-') ? parsed_integer{} : overflow;
-            }
-            if (exponent < scale) return {};
-            if (exponent > scale + 18 || digits.size() > 19) return overflow;
-            digits.append(static_cast<std::size_t>(exponent - scale), '0');
-            if (negative) digits.insert(0, "-");
-            std::int64_t n;
-            if (std::from_chars(digits.data(), digits.data() + digits.size(), n).ec != std::errc()) return overflow;
-            return {parsed_integer::fits, n};
-        }
-
         // A JSON number as digits * 10^exponent, exact at any length. digits holds no zero at either end.
         struct decimal
         {

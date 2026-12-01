@@ -1,6 +1,8 @@
 #pragma once
 
+#include <charconv>
 #include <cpp_yyjson.hpp>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
@@ -512,17 +514,86 @@ namespace cpp_yyjson_codegen
             });
         }
 
-        inline void infer_scalar_type(object& s)
+        struct parsed_integer
         {
-            for (const auto key : {"type", "$ref", "properties", "items", "oneOf", "anyOf", "allOf"})
+            enum range
+            {
+                noninteger,
+                below,
+                fits,
+                above
+            } kind = noninteger;
+            std::int64_t number = 0;
+        };
+
+        // Keep decimal bounds exact even when the mantissa exceeds the precision of double.
+        inline parsed_integer integer(value v)
+        {
+            const auto raw = v.as_raw();
+            if (!raw) return {};
+            auto text = *raw;
+            const auto negative = text.starts_with('-');
+            const parsed_integer overflow{negative ? parsed_integer::below : parsed_integer::above};
+            if (negative) text.remove_prefix(1);
+            const auto e = text.find_first_of("eE");
+            auto digits = std::string(text.substr(0, e));
+            const auto dot = digits.find('.');
+            std::int64_t scale = 0;
+            if (dot != digits.npos)
+            {
+                scale = static_cast<std::int64_t>(digits.size() - dot - 1);
+                digits.erase(dot, 1);
+            }
+            const auto first = digits.find_first_not_of('0');
+            if (first == digits.npos) return {parsed_integer::fits, 0};
+            digits.erase(0, first);
+            while (digits.back() == '0')
+            {
+                digits.pop_back();
+                --scale;
+            }
+            std::int64_t exponent = 0;
+            if (e != text.npos)
+            {
+                auto power = text.substr(e + 1);
+                if (power.starts_with('+')) power.remove_prefix(1);
+                if (std::from_chars(power.data(), power.data() + power.size(), exponent).ec != std::errc())
+                    return power.starts_with('-') ? parsed_integer{} : overflow;
+            }
+            if (exponent < scale) return {};
+            if (exponent > scale + 18 || digits.size() > 19) return overflow;
+            digits.append(static_cast<std::size_t>(exponent - scale), '0');
+            if (negative) digits.insert(0, "-");
+            std::int64_t n;
+            if (std::from_chars(digits.data(), digits.data() + digits.size(), n).ec != std::errc()) return overflow;
+            return {parsed_integer::fits, n};
+        }
+
+        inline void infer_scalar_type(object& s, dialect language)
+        {
+            for (const auto key : {"type", "$ref", "properties", "propertyNames", "items", "oneOf", "anyOf", "allOf"})
                 if (s.get(key)) return;
-            const auto* e = s.get("enum");
-            if (!e) return;
-            const auto list = e->as_array();
-            if (!list || list->empty() || !std::ranges::all_of(*list, [](value v) { return v.is_string(); })) return;
-            static const auto type = yyjson::read(R"("string")");
-            s.members.emplace("type", type);
-            s.origins.emplace("type", s.at("enum"));
+            static const auto types = yyjson::read(R"(["string","boolean","integer"])");
+            std::size_t index = 0;
+            if (const auto* e = s.get("enum"))
+            {
+                const auto list = e->as_array();
+                if (!list || list->empty() || !std::ranges::all_of(*list, [](value v) { return v.is_string(); }))
+                    return;
+            }
+            else if (const auto* c = s.get("const"); c && language != dialect::openapi30)
+            {
+                if (c->is_bool())
+                    index = 1;
+                else if (integer(*c).kind == parsed_integer::fits)
+                    index = 2;
+                else if (!c->is_string())
+                    return;
+            }
+            else
+                return;
+            s.members.emplace("type", (*types.as_array())[index]);
+            s.origins.emplace("type", s.at(s.get("enum") ? "enum" : "const"));
             s.untyped_nullable = false;
         }
 
@@ -562,7 +633,7 @@ namespace cpp_yyjson_codegen
                 check_dialect(s, "$schema");
                 s.members.erase("$schema");
             }
-            infer_scalar_type(s);
+            infer_scalar_type(s, language);
             return s;
         }
     }  // namespace detail

@@ -213,6 +213,19 @@ def generator_cases():
                       probe="INFERRED_ENUM", writes=[("good", {"mode": "on"}), ("bad", REJECT),
                                                      ("bad-tag", REJECT), ("bad-label", REJECT)])
     yield from const_cases()
+    large = 9007199254740993
+    fields = {"version": {"const": "v1", "examples": [{"const": True}]}, "flag": {"const": False},
+              "n": {"const": large}, "x": {"anyOf": [{"$ref": "#/definitions/U"}, {"type": "null"}]}}
+    schema = {"$schema": DRAFT7, "definitions": {"U": {"oneOf": [{"const": False}, {"const": 1}]}},
+              **obj(fields, "version", "flag", "n")}
+    valid = {"version": "v1", "flag": False, "n": large}
+    yield Case("inferred-const", schema, schema,
+               [(valid, True), ({**valid, "n": large-1}, False), ({**valid, "flag": 0}, False),
+                ({**valid, "version": "v2"}, False)] + [({**valid, "x": x}, ok) for x, ok in
+                [(None, True), (False, True), (1, True), (True, False), (2, False)]],
+               source_bytes=json.dumps(schema).replace(str(large), str(large) + ".0").encode(),
+               probe="INFERRED_CONST", writes=[("good", valid), ("near", REJECT), ("flag", REJECT),
+                                               ("version", REJECT), ("null", {**valid, "x": None})])
     yield from number_const_cases()
     yield from pattern_map_cases()
     yield from pattern_object_cases()

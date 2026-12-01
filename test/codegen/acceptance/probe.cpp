@@ -714,6 +714,13 @@ int main(int argc, char** argv)
             value.mode = arg == "bad" ? "other" : "on";
             if (arg == "bad-tag") value.tags = std::vector<std::string>{"other"};
             if (arg == "bad-label") value.labels = ACCEPTANCE_MAP<std::string, std::string>{{"x", "other"}};
+#elif defined(INFERRED_CONST)
+            static_assert(std::is_same_v<decltype(T::n), std::int64_t>);
+            static_assert(std::is_same_v<decltype(T::flag), bool>);
+            value.n = arg == "near" ? 9007199254740992 : 9007199254740993;
+            value.flag = arg == "flag";
+            value.version = arg == "version" ? "v2" : "v1";
+            if (arg == "null") value.x.emplace();
 #elif defined(CONST_JSON_SCHEMA)
             static_assert(std::is_same_v<decltype(T::kind), std::string>);
             static_assert(std::is_same_v<member_t<decltype(T::maybe)>, yyjson::nullable<std::string> >);

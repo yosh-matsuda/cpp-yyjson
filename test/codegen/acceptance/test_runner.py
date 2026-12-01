@@ -49,6 +49,16 @@ class Fixtures(unittest.TestCase):
                         {"type": "string", "enum": ["a", "b", None]}):
                 self.assertTrue(errors(bad))
 
+    def test_inferred_const_schema(self):
+        source = obj({"x": {"const": False}}, "x")
+        case = Case("inferred", source, source, [])
+        for op in ("schema-read", "schema-write"):
+            def errors(leaf):
+                return compare_schema(case, obj({"x": leaf}, "x"), "write", op, validator)[1]
+            self.assertFalse(errors({"type": "boolean", "const": False}))
+            for bad in ({"type": "boolean"}, {"const": False}, {"type": "boolean", "const": 0}):
+                self.assertTrue(errors(bad))
+
     def test_source_oracles(self):
         for case in (*cases(), *generator_cases()):
             with self.subTest(case=case.name):

@@ -339,11 +339,20 @@ def pattern_values(s):
 
 
 def inferred_scalar(schema):
-    if not isinstance(schema, dict) or schema.keys() & {"type", "$ref", "items", "properties", "anyOf", "oneOf", "allOf"}:
+    if not isinstance(schema, dict) or schema.keys() & {
+            "type", "$ref", "items", "properties", "propertyNames", "anyOf", "oneOf", "allOf"}:
         return schema
     values = schema.get("enum")
     if isinstance(values, list) and values and all(isinstance(v, str) for v in values):
         return {**schema, "type": "string"}
+    if "enum" not in schema and "const" in schema:
+        value = schema["const"]
+        if isinstance(value, str):
+            return {**schema, "type": "string"}
+        if isinstance(value, bool):
+            return {**schema, "type": "boolean"}
+        if type(value) is int and -2**63 <= value < 2**63:
+            return {**schema, "type": "integer"}
     return schema
 
 
@@ -712,7 +721,8 @@ def compare_schema(case, generated, model, operation, validator):
         component = bool(root_path) and resolve_openapi_path(case.document, x_path) != x_path
         alts = target.get("anyOf", target.get("oneOf"))
         if (draft7 and "$ref" in x and "type" not in target and alts and len(alts) > 1 and not null_union(target)
-                and not all("const" in alt for alt in alts)):
+                and not all(isinstance(alt.get("const"), str) and alt.get("type", "string") == "string"
+                            for alt in alts)):
             visit_draft7_union(outer, target, right, path, target_path, required, target_context, element, field,
                                site_presence)
             return
