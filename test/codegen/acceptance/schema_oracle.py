@@ -338,6 +338,15 @@ def pattern_values(s):
     return [{} if v is True else v for v in s.get("patternProperties", {}).values()] if pattern_object(s) else []
 
 
+def inferred_scalar(schema):
+    if not isinstance(schema, dict) or schema.keys() & {"type", "$ref", "items", "properties", "anyOf", "oneOf", "allOf"}:
+        return schema
+    values = schema.get("enum")
+    if isinstance(values, list) and values and all(isinstance(v, str) for v in values):
+        return {**schema, "type": "string"}
+    return schema
+
+
 def kinds_of(s):
     kinds = s.get("type")
     return set(kinds) if isinstance(kinds, list) else {kinds} - {None}
@@ -359,7 +368,7 @@ class UnionOverlap:
         if isinstance(node, dict) and "$ref" in node:
             node = {k: v for k, v in node.items() if k not in (*SITE, "deprecated")}
         node, _, annotations, _ = resolve(node, self.root, "", self.resources)
-        merged = {**node, **annotations}
+        merged = inferred_scalar({**node, **annotations})
         found = key_pattern_map(merged) or universal_map(merged)
         return node, found[0] if found else merged
 
@@ -580,6 +589,7 @@ def compare_schema(case, generated, model, operation, validator):
     def union_kinds(node, context):
         """The JSON kinds that a schema of known kinds accepts, where integer counts as number."""
         node, _, _, context = resolve(node, source, "", resources, context)
+        node = inferred_scalar(node)
         if "type" in node or not ("anyOf" in node or "oneOf" in node):
             kinds = node.get("type") if isinstance(node.get("type"), list) else [node.get("type")]
             return {"number" if kind == "integer" else kind for kind in kinds}
@@ -588,6 +598,7 @@ def compare_schema(case, generated, model, operation, validator):
     def union_leaf(node, value, context):
         """The alternative of the JSON kind of a default in a union of distinct kinds, down to one that is no union."""
         node, _, _, context = resolve(node, source, "", resources, context)
+        node = inferred_scalar(node)
         if "type" in node or not ("anyOf" in node or "oneOf" in node):
             return node
         kind = ("null" if value is None else "boolean" if isinstance(value, bool) else "string" if isinstance(value, str)
@@ -690,6 +701,7 @@ def compare_schema(case, generated, model, operation, validator):
         outer = {key: value for key, value in left.items() if key != keyword}
         x = left[keyword][index]
         target, target_path, _, target_context = resolve(x, source, x_path, resources, context)
+        target = inferred_scalar(target)
         kinds = target.get("type") if isinstance(target.get("type"), list) else [target.get("type")]
         dictionary = ("object" in kinds
                       and not any(target.get(key) for key in ("properties", "required", "dependentRequired"))
@@ -828,7 +840,7 @@ def compare_schema(case, generated, model, operation, validator):
         visited[pair] = (left, right)
         if not isinstance(left, dict) or not isinstance(right, dict):
             raise ValueError(f"{path}: expected a schema object")
-        a = {**left, **left_annotations}
+        a = inferred_scalar({**left, **left_annotations})
         b = {**right, **right_annotations}
         value_path = path + "/additionalProperties"
         patterns = None

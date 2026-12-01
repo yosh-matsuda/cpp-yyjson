@@ -204,6 +204,14 @@ def generator_cases():
     yield from kind_union_cases()
     yield from examples_cases()
     yield from count_cases()
+    enum = {"enum": ["on", "off"]}
+    yield schema_case("inferred-enum", obj({"mode": enum, "tags": {"type": "array", "items": enum},
+                                           "labels": pattern_map(enum), "maybe": {"oneOf": [enum, {"type": "null"}]}}, "mode"),
+                      [({"mode": x}, x in ("on", "off")) for x in ("on", "off", "other", None, 1)] +
+                      [({"mode": "on", "tags": ["other"]}, False), ({"mode": "off", "labels": {"x": "on"}}, True),
+                       ({"mode": "on", "maybe": None}, True), ({"mode": "on", "maybe": "other"}, False)],
+                      probe="INFERRED_ENUM", writes=[("good", {"mode": "on"}), ("bad", REJECT),
+                                                     ("bad-tag", REJECT), ("bad-label", REJECT)])
     yield from const_cases()
     yield from number_const_cases()
     yield from pattern_map_cases()

@@ -163,6 +163,51 @@ class GeneratorCLI(unittest.TestCase):
             result = self.invoke({"$id": "urn:t", **schema})
             self.assertIn("<stdin>#/$defs/B/properties/a/$ref: references to other documents", result.stderr)
 
+    def test_inferred_enum(self):
+        enum = {"enum": ["on", "off"]}
+        for dialect in (DIALECT, DRAFT7, "3.0.3", "3.1.1"):
+            api = dialect.startswith("3.")
+            def doc(e):
+                ref = {"$ref": "#/definitions/E" if dialect == DRAFT7 else "#/components/schemas/E"}
+                if dialect in (DRAFT7, "3.0.3"):
+                    ref.update(enum=["ignored"], const=False)
+                schema = obj({"x": e, "items": {"type": "array", "items": e},
+                              "map": dictionary(e), "bag": {**obj({"key": e}), "additionalProperties": e}}, "x")
+                if dialect != "3.0.3":
+                    schema["properties"]["pattern"] = {**obj({"known": e}), "patternProperties": {"^p": e}}
+                if api or dialect == DRAFT7:
+                    schema["properties"]["ref"] = ref
+                if api:
+                    return openapi(dialect, {"Root": schema, "E": e})
+                return {"$schema": dialect, **({"definitions": {"E": e}} if dialect == DRAFT7 else {}), **schema}
+            for model in ("read", "write"):
+                flags = ["--model=" + model] + (["--input=openapi"] if api else [])
+                for extra in ({}, {"default": "bad"}, {"maxLength": 2}, {"maxLength": 1}, {"format": "date"},
+                              {"pattern": "^o"}, {"const": "on"}, {"enum": ["a", "a"]}):
+                    e = {**enum, **extra}
+                    with self.subTest(dialect=dialect, model=model, extra=extra):
+                        inferred = self.invoke(doc({**e, **({"nullable": True} if dialect == "3.0.3" else {})}), *flags)
+                        typed = self.invoke(doc({"type": "string", **e}), *flags)
+                        self.assertEqual((inferred.returncode, inferred.stdout, inferred.stderr),
+                                         (typed.returncode, typed.stdout, typed.stderr))
+                        if not extra:
+                            self.assertEqual(inferred.returncode, 0, inferred.stderr)
+                            self.assertIn("::std::string x", inferred.stdout)
+        for bad in ([], [None], ["a", None], ["a", 1], [True], ["a", {}], "a"):
+            self.assertNotEqual(self.invoke(obj({"x": {"enum": bad}})).returncode, 0)
+
+    def test_inferred_enum_separates_object_alternatives(self):
+        for tag in ("a", "b"):
+            def schema(type_key):
+                left = obj({"tag": {**type_key, "enum": ["a"]}, "n": {"type": "integer"}}, "tag")
+                right = {**obj({"tag": {**type_key, "enum": [tag]}}, "tag"), "additionalProperties": True}
+                return {"oneOf": [left, right]}
+            actual, typed = self.invoke(schema({})), self.invoke(schema({"type": "string"}))
+            self.assertEqual(actual.returncode, 0, actual.stderr)
+            self.assertEqual(actual.stderr, typed.stderr)
+            for category, operation in (("accepts-invalid", "read"), ("output-unchecked", "write")):
+                self.assertEqual(has_diagnostic(actual.stderr, "<stdin>", "/oneOf", category, operation), tag == "a")
+
     def test_const_union(self):
         c = lambda value, **more: {"const": value, **more}
         rejected = [

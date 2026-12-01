@@ -38,6 +38,17 @@ class Fixtures(unittest.TestCase):
             union = {"oneOf": [narrow, obj({"x": {"type": ["array", "null"], **items}}, "x")]}
             self.assertEqual(UnionOverlap(union)(union["oneOf"]), wide)
 
+    def test_inferred_enum_schema(self):
+        source = obj({"mode": {"enum": ["a", "b"]}}, "mode")
+        case = Case("enum", source, source, [])
+        for model in ("read", "write"):
+            def errors(leaf):
+                return compare_schema(case, obj({"mode": leaf}, "mode"), model, "schema-" + model, validator)[1]
+            self.assertFalse(errors({"type": "string", "enum": ["a", "b"]}))
+            for bad in ({"enum": ["a", "b"]}, {"type": "string"}, {"type": "string", "enum": ["a"]},
+                        {"type": "string", "enum": ["a", "b", None]}):
+                self.assertTrue(errors(bad))
+
     def test_source_oracles(self):
         for case in (*cases(), *generator_cases()):
             with self.subTest(case=case.name):

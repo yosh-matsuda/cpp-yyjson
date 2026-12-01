@@ -2332,12 +2332,12 @@ namespace cpp_yyjson_codegen
                                const draft7_registry::resource* owner, const std::string& hint, unsigned depth,
                                unsigned& height)
             {
-                if (!child.get("$ref") && !child.get("type") && !any_value(child) && !null_union_shape(child) &&
-                    !union_shape(child))
-                    throw schema_error(child.path, "expected a property with a type");
                 const auto at = child.get("$ref") ? child.at("$ref") : child.path;
                 note(depth, at);
                 const auto outer = draft7.follow(child, owner);
+                if (!child.get("$ref") && !outer.schema.get("type") && !any_value(outer.schema) &&
+                    !null_union_shape(outer.schema) && !union_shape(outer.schema))
+                    throw schema_error(child.path, "expected a property with a type");
                 if (const auto u = null_union_of(outer.schema))
                 {
                     std::optional<std::string> init;

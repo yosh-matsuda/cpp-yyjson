@@ -709,6 +709,11 @@ int main(int argc, char** argv)
             if (arg == "labels-null") value.labels.emplace();
             if (arg == "labels-empty") value.labels = yyjson::nullable<Strings>(Strings{});
             if (arg == "box-empty") value.box.emplace();
+#elif defined(INFERRED_ENUM)
+            static_assert(std::is_same_v<decltype(T::mode), std::string>);
+            value.mode = arg == "bad" ? "other" : "on";
+            if (arg == "bad-tag") value.tags = std::vector<std::string>{"other"};
+            if (arg == "bad-label") value.labels = ACCEPTANCE_MAP<std::string, std::string>{{"x", "other"}};
 #elif defined(CONST_JSON_SCHEMA)
             static_assert(std::is_same_v<decltype(T::kind), std::string>);
             static_assert(std::is_same_v<member_t<decltype(T::maybe)>, yyjson::nullable<std::string> >);

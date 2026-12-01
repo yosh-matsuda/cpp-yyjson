@@ -512,6 +512,20 @@ namespace cpp_yyjson_codegen
             });
         }
 
+        inline void infer_scalar_type(object& s)
+        {
+            for (const auto key : {"type", "$ref", "properties", "items", "oneOf", "anyOf", "allOf"})
+                if (s.get(key)) return;
+            const auto* e = s.get("enum");
+            if (!e) return;
+            const auto list = e->as_array();
+            if (!list || list->empty() || !std::ranges::all_of(*list, [](value v) { return v.is_string(); })) return;
+            static const auto type = yyjson::read(R"("string")");
+            s.members.emplace("type", type);
+            s.origins.emplace("type", s.at("enum"));
+            s.untyped_nullable = false;
+        }
+
         inline object schema_at(value v, const location& path, dialect language)
         {
             if (language != dialect::openapi30 && v.is_true()) return object(path);
@@ -548,6 +562,7 @@ namespace cpp_yyjson_codegen
                 check_dialect(s, "$schema");
                 s.members.erase("$schema");
             }
+            infer_scalar_type(s);
             return s;
         }
     }  // namespace detail
