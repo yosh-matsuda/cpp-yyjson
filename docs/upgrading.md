@@ -106,6 +106,7 @@ Version 2.3 adds a [C++ code generator](../tools/codegen) for JSON Schema and Op
 
 *   An optional field with `default_from<f>` now calls `f()` for each `null` it accepts as missing. With a default of `77`, `{"t":null,"t":5,"t":null}` now gives `77`. Version 2.2 kept `5`.
 *   On the first occurrence of an `indirect` field containing an optional set, `null` can preserve its initializer from `T()`. Version 2.2 could keep the previous destination value in `read_into` instead.
+*   If a map treats `"z"` and `"a"` as equivalent, `read_into` now replaces the old key `"z"` with `"a"` for `{"a":1}`. Version 2.2 could keep `"z"`. A `merge_into` patch still updates the value under the existing key.
 *   For a field of an `as_array` struct, the text reader can now call the in-place `from_json` where 2.2 called the value-returning overload. A caster for an array element can now supply its converted value where 2.2 filled its fields directly.
 *   A read into a vector field can now avoid copying a converted element. If the element's copy constructor throws, the read can now succeed where 2.2 propagated the exception.
 *   A numeric constraint can now check the original JSON number instead of the caster's representation. A write-only caster that writes `1` as `101` no longer makes input `1` pass `minimum(50)`. A `minimum(2)` condition can now require another field for input `3` even when `from_json` returns `1`.

@@ -220,6 +220,73 @@ TEST(ReadInto, Roots)
     EXPECT_EQ(counts, (std::unordered_map<std::string, int>{{"b", 4}, {"d", 5}}));
 }
 
+TEST(ReadInto, ReplacesEquivalentMapKeys)
+{
+    struct ByLength
+    {
+        bool operator()(const std::string& a, const std::string& b) const { return a.size() < b.size(); }
+    };
+    struct LengthHash
+    {
+        std::size_t operator()(const std::string& key) const { return key.size(); }
+    };
+    struct EqualLength
+    {
+        bool operator()(const std::string& a, const std::string& b) const { return a.size() == b.size(); }
+    };
+    auto check = []<typename Map>(Map old) {
+        auto result = old;
+        yyjson::read_into(R"({"a":1,"b":2})", result);
+        ASSERT_EQ(result.size(), 1u);
+        EXPECT_EQ(result.begin()->first, "a");
+        EXPECT_EQ(result.begin()->second, 1);
+        yyjson::merge_into(R"({"a":1})", old);
+        ASSERT_EQ(old.size(), 1u);
+        EXPECT_EQ(old.begin()->first, "z");
+        EXPECT_EQ(old.begin()->second, 1);
+    };
+    check(std::map<std::string, int, ByLength>{{"z", 0}});
+    check(std::unordered_map<std::string, int, LengthHash, EqualLength>{{"z", 0}});
+}
+
+namespace
+{
+    enum class PatchKey
+    {
+        first,
+        second,
+        third
+    };
+
+    constexpr bool operator==(PatchKey, PatchKey) { return true; }
+    constexpr bool operator<(PatchKey a, PatchKey b) { return static_cast<int>(a) % 2 < static_cast<int>(b) % 2; }
+}  // namespace
+
+TEST(ReadInto, ReplacesEquivalentEnumKey)
+{
+    struct ConstantHash
+    {
+        std::size_t operator()(PatchKey) const { return 0; }
+    };
+    auto check = [](auto map) {
+        yyjson::read_into(R"({"third":3})", map);
+        ASSERT_EQ(map.size(), 1u);
+        EXPECT_EQ(static_cast<int>(map.begin()->first), static_cast<int>(PatchKey::third));
+        EXPECT_EQ(map.begin()->second, 3);
+    };
+    check(std::map<PatchKey, int>{{PatchKey::first, 1}});
+    check(std::unordered_map<PatchKey, int, ConstantHash>{{PatchKey::first, 1}});
+}  // namespace
+
+TEST(MergeInto, UsesMapComparisonForEnumKeys)
+{
+    auto map = std::map<PatchKey, int>{{PatchKey::first, 1}};
+    yyjson::merge_into(R"({"second":2})", map);
+    ASSERT_EQ(map.size(), 2u);
+    EXPECT_EQ(map.at(PatchKey::first), 1);
+    EXPECT_EQ(map.at(PatchKey::second), 2);
+}
+
 // `yyjson::read_into` assigns what `yyjson::read<T>` gives before yyjson 0.12
 #if YYJSON_VERSION_HEX >= 0x000C00
 TEST(ReadInto, ReusesMemory)

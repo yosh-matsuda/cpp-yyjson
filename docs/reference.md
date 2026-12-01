@@ -208,7 +208,7 @@ template <typename T, typename... Policies>
 void merge_into(std::string_view json_string, T& t, ReadFlag flag, Policies... policies);
 ```
 
-Both functions read directly as [`read<T>`](#yyjsonreadt) does, with the same fallback to a document. They take the same [read policies](#read-policies). `merge_into` applies them to the patch as [Read policies](validation.md#read-policies) describes. They reuse the memory of `t`: a string is assigned over the old one, the elements of a range are read over the old elements, and the values of a map keep their nodes. A program that reads documents of the same shape over and over allocates almost nothing after the first one.
+Both functions read directly as [`read<T>`](#yyjsonreadt) does, with the same fallback to a document. They take the same [read policies](#read-policies). `merge_into` applies them to the patch as [Read policies](validation.md#read-policies) describes. Both can reuse string storage and range elements. For `std::string` keys, `read_into` can reuse map nodes with standard `std::less`, `std::greater` or `std::equal_to` comparisons. A program that reads documents of the same shape over and over allocates almost nothing after the first one.
 
 In this section, the *default* of a field or a value is its value in a value-initialized `T()`.
 

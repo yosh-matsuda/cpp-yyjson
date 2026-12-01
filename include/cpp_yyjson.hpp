@@ -21649,19 +21649,10 @@ namespace yyjson
             { t.insert(std::move(v)) } -> std::same_as<std::pair<typename T::iterator, bool>>;
         };
 
-        // A set whose elements are equal exactly when their JSON values are: scalars that a standard comparison
-        // orders, so that a JSON array of the set has unique items.
         template <typename T>
-        concept json_unique_set = insertable_set<T> && unique_set<T> && [] {
+        concept standard_key_comparison = requires { typename T::key_type; } && [] {
             using K = typename T::key_type;
-            if constexpr (!std::is_arithmetic_v<K> && !std::is_enum_v<K> && !std::same_as<K, std::string> &&
-                          !std::same_as<K, std::string_view>)
-                return false;
-            // the writer rounds a wider float to a double, which can give two elements one text
-            else if constexpr (std::floating_point<K> &&
-                               std::numeric_limits<K>::digits > std::numeric_limits<double>::digits)
-                return false;
-            else if constexpr (requires { typename T::key_compare; })
+            if constexpr (requires { typename T::key_compare; })
                 return std::same_as<typename T::key_compare, std::less<K>> ||
                        std::same_as<typename T::key_compare, std::less<>> ||
                        std::same_as<typename T::key_compare, std::greater<K>> ||
@@ -21671,6 +21662,18 @@ namespace yyjson
                        std::same_as<typename T::key_equal, std::equal_to<>>;
             else
                 return false;
+        }();
+
+        // A set whose elements are equal exactly when their JSON values are: scalars that a standard comparison
+        // orders, so that a JSON array of the set has unique items.
+        template <typename T>
+        concept json_unique_set = insertable_set<T> && unique_set<T> && standard_key_comparison<T> && [] {
+            using K = typename T::key_type;
+            // the writer rounds a wider float to a double, which can give two elements one text
+            if constexpr (std::floating_point<K>)
+                return std::numeric_limits<K>::digits <= std::numeric_limits<double>::digits;
+            return std::is_arithmetic_v<K> || std::is_enum_v<K> || std::same_as<K, std::string> ||
+                   std::same_as<K, std::string_view>;
         }();
         // The policies under which the set T rejects a repeated element.
         template <typename T>
@@ -41776,6 +41779,16 @@ namespace yyjson
                 return lookup = key;
             }
 
+            static bool same_map_key(const std::string& stored, std::string_view input) noexcept
+            {
+                return stored == input;
+            }
+            template <yyjson::detail::enum_key E>
+            static bool same_map_key(E stored, E input) noexcept
+            {
+                return yyjson::detail::to_underlying(stored) == yyjson::detail::to_underlying(input);
+            }
+
             template <typename T>
             T read_object()
             {
@@ -42194,8 +42207,7 @@ namespace yyjson
                 !builtin_variant<T> && !builtin_tuple<T> && !yyjson::detail::from_json_translator<T>::castable &&
                 !from_json_val_usr_defined<T> && from_json_def_arr_defined<T> && yyjson::detail::fixed_size_range<T>;
 
-            // A map with unique keys whose nodes `read_into` moves from the old map to the new one, keeping the
-            // values to be read over.
+            // Reusing a node keeps its key. For enum keys, read_map_over also checks the underlying value.
             template <typename T>
             static constexpr bool map_reusable =
                 !yyjson::detail::from_json_translator<T>::castable && !from_json_val_usr_defined<T> &&
@@ -42203,6 +42215,7 @@ namespace yyjson
                 requires(T& t, typename T::node_type node) {
                     requires std::same_as<typename T::key_type, std::string> ||
                                  yyjson::detail::enum_key<typename T::key_type>;
+                    requires yyjson::detail::standard_key_comparison<T>;
                     requires std::is_move_assignable_v<typename T::mapped_type>;
                     typename T::insert_return_type;
                     t.extract(t.begin());
@@ -42672,7 +42685,8 @@ namespace yyjson
                     const auto key = read_key<T>(key_buf);
                     read_colon();
                     // the members are usually in the order of the map, as in a document written from it
-                    auto it = next != t.end() && next->first == key ? next : t.find(lookup_key(lookup, key));
+                    auto it =
+                        next != t.end() && same_map_key(next->first, key) ? next : t.find(lookup_key(lookup, key));
                     if (*cur_ == 'n')
                     {
                         read_literal("null");
@@ -42794,7 +42808,7 @@ namespace yyjson
                         read_colon();
                         if (!named) [[likely]]
                         {
-                            if (ahead != result.end() && ahead->first == key)
+                            if (ahead != result.end() && same_map_key(ahead->first, key))
                             {
                                 read_value_into(ahead->second);
                                 ++ahead;
@@ -42811,8 +42825,9 @@ namespace yyjson
                             named.emplace(result.size());
                             next = ahead;
                         }
-                        auto it =
-                            next != result.end() && next->first == key ? next : result.find(lookup_key(lookup, key));
+                        auto it = next != result.end() && same_map_key(next->first, key)
+                                      ? next
+                                      : result.find(lookup_key(lookup, key));
                         if (it == result.end())
                         {
                             named->insert(&*result.emplace(lookup, read_value<value_type>()).first);
@@ -42824,6 +42839,8 @@ namespace yyjson
                             std::ignore = read_value<value_type>();
                             return false;
                         }
+                        if constexpr (std::is_enum_v<typename T::key_type>)
+                            if (!same_map_key(it->first, key)) unsupported();
                         read_value_into(it->second);
                         return true;
                     });
@@ -42844,7 +42861,11 @@ namespace yyjson
                         if (it == result.end())
                             named.insert(&*result.emplace(lookup, read_value<value_type>()).first);
                         else if (named.insert(&*it))
+                        {
+                            if constexpr (std::is_enum_v<typename T::key_type>)
+                                if (!same_map_key(it->first, key)) unsupported();
                             read_value_into(it->second);
+                        }
                         else
                         {
                             std::ignore = read_value<value_type>();
