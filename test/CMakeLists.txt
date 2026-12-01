@@ -84,6 +84,7 @@ add_executable(
   test_one_of_budget.cpp
   test_one_of_discriminators.cpp
   test_one_of_trials.cpp
+  test_null_field_reads.cpp
   test_constraints_casters.cpp
   test_constraints_kinds.cpp
   test_constraints_merged_values.cpp

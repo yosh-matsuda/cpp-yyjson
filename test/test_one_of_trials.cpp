@@ -129,8 +129,14 @@ namespace trials
         using Outer = std::variant<one_of_variant<Retained, int>, Map>;
         using Ambiguous = one_of_variant<Retained, Map>;
         const auto j = R"({"s":null})"sv;
-        EXPECT_EQ(yyjson::read(j).cast<Outer>().index(), 0u);
-        EXPECT_EQ(yyjson::read<Outer>(j).index(), 0u);
+        const auto dom = yyjson::read(j).cast<Outer>();
+        const auto value = yyjson::read<Outer>(j);
+        ASSERT_EQ(dom.index(), 0u);
+        ASSERT_EQ(value.index(), 0u);
+        ASSERT_EQ(std::get<0>(dom).index(), 0u);
+        ASSERT_EQ(std::get<0>(value).index(), 0u);
+        EXPECT_EQ(*std::get<0>(std::get<0>(dom)).s, (std::set{1, 2}));
+        EXPECT_EQ(*std::get<0>(std::get<0>(value)).s, *std::get<0>(std::get<0>(dom)).s);
         EXPECT_THROW((void)yyjson::read(j).cast<Ambiguous>(), yyjson::bad_cast);
         EXPECT_THROW((void)yyjson::read<Ambiguous>(j), yyjson::bad_cast);
     }

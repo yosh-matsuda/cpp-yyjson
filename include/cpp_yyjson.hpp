@@ -13144,13 +13144,12 @@ namespace yyjson
             }(std::make_index_sequence<N>{});
         }
 
-        // The fields of `yyjson::default_from<f>` whose key an object read into T has, with a value other than a null
-        // that reads as a missing key.  Empty, and free, for a struct without such fields.
+        // Only absent fields need a default after the object ends.
         template <typename T, bool = has_default_from_fields<T>>
         struct present_fields
         {
             template <std::size_t K>
-            CPPYYJSON_ALWAYS_INLINE void mark(const char*) noexcept
+            CPPYYJSON_ALWAYS_INLINE void mark() noexcept
             {
             }
             CPPYYJSON_ALWAYS_INLINE void fill(T&) const noexcept {}
@@ -13170,14 +13169,9 @@ namespace yyjson
             }();
 
             template <std::size_t K>
-            CPPYYJSON_ALWAYS_INLINE void mark(const char* cur) noexcept
+            CPPYYJSON_ALWAYS_INLINE void mark() noexcept
             {
-                if constexpr (null_takes_default<T, struct_declared_index<T, K>>)
-                {
-                    if (*cur != 'n') seen.set(K);
-                }
-                else if constexpr (presence_of<T, struct_declared_index<T, K>>.from.has_value())
-                    seen.set(K);
+                if constexpr (presence_of<T, struct_declared_index<T, K>>.from.has_value()) seen.set(K);
             }
             CPPYYJSON_ALWAYS_INLINE void fill(T& t) const
             {
@@ -39787,11 +39781,27 @@ namespace yyjson
                         }
                     }
                     using field_type = std::remove_cvref_t<yyjson::detail::struct_field_type<T, I>>;
-                    if constexpr (!Merge && (yyjson::detail::struct_policies<T> &
-                                             yyjson::detail::null_as_missing_policy) != 0 &&
-                                  yyjson::detail::null_missing_field<field_type>)
+                    if constexpr (!Merge && yyjson::detail::null_missing_field<field_type>)
                     {
-                        if (*cur_ == 'n') fail();
+                        if (*cur_ == 'n' && (policies_of<T>() & yyjson::detail::null_as_missing_policy) != 0) fail();
+                    }
+                    if constexpr (!Merge && yyjson::detail::recorded_field<T, I> &&
+                                  yyjson::detail::struct_conditions_count_input<T>)
+                    {
+                        // The document checks conditions against the first member with this key.
+                        if (keys.recorded[I]) [[unlikely]]
+                            unsupported();
+                        keys.recorded.set(I);
+                    }
+                    constexpr auto r = yyjson::detail::struct_declared_index<T, I>;
+                    if constexpr (!Merge && yyjson::detail::null_takes_default<T, r>)
+                    {
+                        if (*cur_ == 'n')
+                        {
+                            read_literal("null");
+                            struct_field<I>(t) = yyjson::detail::default_field_value<T, r>();
+                            return;
+                        }
                     }
                     if constexpr (!Merge && yyjson::detail::recorded_field<T, I>)
                     {
@@ -39804,13 +39814,6 @@ namespace yyjson
                             else
                                 return local;
                         }();
-                        if constexpr (yyjson::detail::struct_conditions_count_input<T>)
-                        {
-                            // the document checks the conditions against the first member of the key
-                            if (keys.recorded[I]) [[unlikely]]
-                                unsupported();
-                            keys.recorded.set(I);
-                        }
                         rec = std::remove_cvref_t<decltype(rec)>();
                         if constexpr (std::same_as<std::remove_cvref_t<decltype(rec)>, local_range_input>)
                             rec.at = cur_;
@@ -39837,10 +39840,7 @@ namespace yyjson
                         // the document throws for a value that the keywords of the field reject
                         const bool null = *cur_ == 'n';
                         read_caster_field<T, I, ByField>(struct_field<I>(t), std::forward<Read>(read));
-                        if (null &&
-                            (yyjson::detail::null_takes_default<T, yyjson::detail::struct_declared_index<T, I>> ||
-                             yyjson::detail::null_reads_as_missing<field_type>))
-                            return;
+                        if (null && yyjson::detail::null_reads_as_missing<field_type>) return;
                         if (yyjson::detail::field_value_rejected<T, I>(struct_field<I>(t))) [[unlikely]]
                             fail();
                     }
@@ -42347,6 +42347,18 @@ namespace yyjson
                 }
             }
 
+            template <typename F>
+            static consteval bool indirect_keeps_null()
+            {
+                if constexpr (yyjson::detail::indirect_value<F> &&
+                              std::derived_from<caster<F>, yyjson::detail::builtin_caster>)
+                    return indirect_keeps_null<typename F::value_type>();
+                else if constexpr (transparent_readable<F>)
+                    return indirect_keeps_null<yyjson::detail::struct_field_type<F, 0>>();
+                else
+                    return yyjson::detail::null_missing_field<F>;
+            }
+
             // Reads a field as `read_field` does, but on its first key in the object puts back its value in `T()`
             // where `read_field` would keep the old value: before a caster that reads over it, and after an
             // optional reads a null as a missing key.
@@ -42362,15 +42374,6 @@ namespace yyjson
                         auto defaults = T();
                         field = std::move(struct_field<I>(defaults));
                     }
-                }
-                else if constexpr (yyjson::detail::null_takes_default<T, yyjson::detail::struct_declared_index<T, I>>)
-                {
-                    read_field(field, false, [&] {
-                        if (first)
-                            field =
-                                yyjson::detail::default_field_value<T, yyjson::detail::struct_declared_index<T, I>>();
-                    });
-                    return;
                 }
                 else if constexpr (yyjson::detail::null_reads_as_missing<field_type>)
                 {
@@ -42389,7 +42392,7 @@ namespace yyjson
                     });
                     return;
                 }
-                else if constexpr (transparent_readable<field_type>)
+                else if constexpr (transparent_readable<field_type> || indirect_keeps_null<field_type>())
                 {
                     // null leaves an optional in the struct as it is
                     if (first && *cur_ == 'n') [[unlikely]]
@@ -43031,8 +43034,6 @@ namespace yyjson
                         {
                             if (*cur_ == 'n')
                             {
-                                if ((policies_ & yyjson::detail::null_as_missing_policy) != 0) [[unlikely]]
-                                    fail();
                                 read_literal("null");
                                 on_null();
                                 return;
@@ -43166,14 +43167,24 @@ namespace yyjson
                                                      yyjson::detail::reflected_field_index<T, 0>>(t);
                 using field_type = std::remove_cvref_t<decltype(struct_field<0>(t))>;
                 if constexpr (yyjson::detail::array_field_counts_input<T, 0>())
+                {
+                    if constexpr (yyjson::detail::may_read_null<field_type>() &&
+                                  !(std::derived_from<caster<field_type>, yyjson::detail::builtin_caster> &&
+                                    (yyjson::detail::owning_pointer<field_type> ||
+                                     yyjson::detail::nullable_value<field_type>)))
+                        if (*cur_ == 'n') unsupported();
                     read_caster_field<T, 0>(struct_field<0>(t), [this](field_type& f) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
                         read_recorded_field<T, 0>(f, static_cast<std::nullptr_t*>(nullptr));
                     });
+                }
                 else
                 {
+                    const bool null = *cur_ == 'n';
                     read_caster_field<T, 0, true>(struct_field<0>(t),
                                                   [&](field_type& f)
                                                       CPPYYJSON_LAMBDA_ALWAYS_INLINE { read_field(f, replaceable); });
+                    if constexpr (yyjson::detail::null_reads_as_missing<field_type>)
+                        if (null) return;
                     check_field_keywords<T, 0>(struct_field<0>(t));
                 }
             }
@@ -43923,7 +43934,7 @@ namespace yyjson
                         const auto read = [&](auto& field) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
                             read_field(field, reflected_field_replaceable<reflected_field_index<T, K>>(t));
                         };
-                        adjacent.template mark<K>(cur_);
+                        adjacent.template mark<K>();
                         if constexpr (yyjson::detail::has_struct_conditions<T>) adjacent.template note<K>(cur_);
                         read_struct_field<T, K, false, true>(t, adjacent, adjacent, read);
                     };
@@ -43962,7 +43973,7 @@ namespace yyjson
                         const auto read = [&](auto& field) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
                             read_field(field, yyjson::detail::visitable_field_replaceable<I>(t));
                         };
-                        adjacent.template mark<I>(cur_);
+                        adjacent.template mark<I>();
                         if constexpr (yyjson::detail::has_struct_conditions<T>) adjacent.template note<I>(cur_);
                         read_struct_field<T, I, false, true>(t, adjacent, adjacent, read);
                     };
@@ -43999,7 +44010,7 @@ namespace yyjson
                                 read_field(field, yyjson::detail::visitable_field_replaceable<I>(t));
                             };
                             if (skips_refused<T, I>(mismatch)) return;
-                            adjacent.template mark<I>(cur_);
+                            adjacent.template mark<I>();
                             if constexpr (yyjson::detail::has_struct_conditions<T>) adjacent.template note<I>(cur_);
                             read_struct_field<T, I, false, true>(t, adjacent, adjacent, read);
                         };
@@ -44020,7 +44031,7 @@ namespace yyjson
                                 read_field(field, reflected_field_replaceable<reflected_field_index<T, K>>(t));
                             };
                             if (skips_refused<T, K>(mismatch)) return;
-                            adjacent.template mark<K>(cur_);
+                            adjacent.template mark<K>();
                             if constexpr (yyjson::detail::has_struct_conditions<T>) adjacent.template note<K>(cur_);
                             read_struct_field<T, K, false, true>(t, adjacent, adjacent, read);
                         };
