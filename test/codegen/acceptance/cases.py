@@ -192,6 +192,7 @@ def generator_cases():
     yield from draft7_object_cases()
     yield from draft7_nullable_cases()
     yield from container_default_cases()
+    yield from scalar_array_default_cases()
     yield from array_cases()
     yield from map_cases()
     yield from string_cases()
@@ -991,6 +992,44 @@ def container_properties(nullable, ref):
     }
 
 
+def scalar_array_default_cases():
+    strings = {"type": "array", "items": {"type": "string", "minLength": 1, "pattern": "^[^.]+$"}}
+    repeated = 9007199254740993
+    fields = {"tags": {**strings, "default": ["a", "b"]}, "control": {"type": "string", "default": "s"},
+              "bad": {"type": "array", "items": {"type": "integer"}, "uniqueItems": True,
+                      "default": [repeated, repeated]}}
+    schema = {"$schema": DIALECT, **obj(fields)}
+    original = json.dumps(schema).replace(f"[{repeated}, {repeated}]", f"[{repeated}, {repeated}.0]")
+    snapshot = [["a", "b"], "s"]
+    old = [["old"], "old"]
+    shown = {"tags": ["a", "b"], "control": "s"}
+    yield schema_case("scalar-array-default", schema, [({}, True), ({"tags": [".js"]}, False),
+                      ({"bad": [repeated, repeated]}, False), ({"tags": []}, True)],
+                      probe="SCALAR_ARRAY_DEFAULT", source_bytes=original.encode(),
+                      fields=[(data, [[tags, "s"], [repeated, repeated], plain, {**shown, "tags": tags}, plain,
+                                      old, snapshot, snapshot, [["new"], "old"], [repeated, repeated - 1]])
+                              for data, tags, plain in [({}, ["a", "b"], {}), ({"tags": ["a", "b"]}, ["a", "b"], {}),
+                                                        ({"tags": ["b", "a"]}, ["b", "a"], {"tags": ["b", "a"]}),
+                                                        ({"tags": []}, [], {"tags": []})]],
+                      writes=[("", {}), ("same", {"tags": ["a", "b"]}), ("reversed", {"tags": ["b", "a"]}),
+                              ("bad-pattern", REJECT), ("duplicate", REJECT)])
+
+    text = 'é\x00"\\?\nend'
+    long = "x" * 17000 + "\0end"
+    many = [str(i % 11) for i in range(1024)]
+    def array(item, default):
+        return {"type": "array", "items": item, "default": default}
+    schema = obj({"many": array({"type": ["null", "string"]}, [None, *many]), "wide": array({"type": "string"}, [long]),
+                  "escaped": array({"type": "string"}, [text, ""]), "flags": array({"type": "boolean"}, [True, False]),
+                  "maybe": {**array({"type": "integer"}, [2]), "type": ["null", "array"]},
+                  "numeric": array({"type": "number"}, [0.5]), "kind": array({"enum": ["on", "off"]}, ["off"])})
+    expected = [[None, *many], [long], [text, ""], [True, False], [2], [0.5], ["off"]]
+    yield schema_case("scalar-array-literals", schema, [({}, True), ({"maybe": None}, True), ({"kind": ["?"]}, False)],
+                      probe="SCALAR_ARRAY_LITERALS",
+                      fields=[({}, expected), ({"maybe": None}, [*expected[:4], None, *expected[5:]])],
+                      writes=[("", {})])
+
+
 def container_default_cases():
     labels = {"type": "object", "additionalProperties": {"type": "string"}, "default": {}}
     with_null = lambda s: {**s, "type": [s["type"], "null"]}
@@ -1061,7 +1100,7 @@ def container_default_cases():
     # A property that refers to a named nullable container starts with the default of the definition.
     # The writer omits a field that holds its default, so no sample gives a field its default.
     strings = {"type": "array", "items": {"type": "string"}}
-    names = {"maybe": ("MaybeTags", strings, []), "none": ("NoTags", strings, None),
+    names = {"maybe": ("MaybeTags", strings, ["seed"]), "none": ("NoTags", strings, None),
              "maybe_map": ("MaybeMap", dictionary({"type": "string"}), {}),
              "no_map": ("NoMap", dictionary({"type": "string"}), None)}
     named = lambda null, keys: {names[k][0]: {**null(names[k][1]), "default": names[k][2]} for k in keys}
@@ -1083,13 +1122,13 @@ def container_default_cases():
     schema = {"$schema": DRAFT7, "definitions": named(with_null, names), **obj(refs("#/definitions/", names))}
     yield Case("draft7-named-container-defaults", schema, schema, samples + lists,
                probe="DRAFT7_NAMED_CONTAINER_DEFAULTS", preserve=True, writes=[("", {})],
-               fields=[({}, [[], None, {}, None]), ({"maybe": None, "none": ["x"], "maybe_map": None, "no_map": {}},
+               fields=[({}, [["seed"], None, {}, None]), ({"maybe": None, "none": ["x"], "maybe_map": None, "no_map": {}},
                                                      [None, ["x"], None, {}])])
     yield Case("openapi30-named-container-defaults",
                openapi("3.0.3", {"Root": obj(refs("#/components/schemas/", names)), **named(nullable, names)}),
                obj({k: {**with_null(names[k][1]), "default": names[k][2]} for k in names}), samples + lists,
                probe="OPENAPI30_NAMED_CONTAINER_DEFAULTS", preserve=True, writes=[("", {})],
-               fields=[({}, [[], None, {}, None])],
+               fields=[({}, [["seed"], None, {}, None])],
                warnings=sum((lost(f"/components/schemas/{names[k][0]}/default") for k in names), ()))
 
 

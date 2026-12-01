@@ -118,6 +118,27 @@ class Fixtures(unittest.TestCase):
         errors = compare_schema(case, shared({}), "read", "schema-read", validator)[1]
         self.assertIn("/$defs/Labels/default: missing representable default", errors)
 
+    def test_array_default_rounding(self):
+        arr = {"type": "array", "items": {"type": "number"}}
+        src = obj({"x": {**arr, "default": [9007199254740993]}})
+        case = Case("array-rounding", src, src, [])
+        for op in ("schema-read", "schema-write"):
+            for model in ("read", "write"):
+                lost, errors = compare_schema(case, obj({"x": arr}), model, op, validator)
+                self.assertEqual(errors, [])
+                self.assertIn(("/properties/x/default", "metadata-loss", op), lost)
+                self.assertNotIn(("/properties/x/default", "schema-quality", "schema"), lost)
+                rounded = obj({"x": {**arr, "default": [9007199254740992]}})
+                self.assertTrue(compare_schema(case, rounded, model, op, validator)[1])
+        arr = {"type": "array", "items": {"type": "boolean"}, "uniqueItems": True}
+        src = obj({"x": {**arr, "default": [False, True]}})
+        case = Case("array-order", src, src, [])
+        for op in ("schema-read", "schema-write"):
+            self.assertFalse(compare_schema(case, src, "read", op, validator)[1])
+            for other in (arr, {**arr, "default": [True, False]}, {**arr, "default": [0, 1]},
+                          {"type": "array", "items": arr["items"], "default": [False, True]}):
+                self.assertTrue(compare_schema(case, obj({"x": other}), "read", op, validator)[1])
+
     def test_presence_at_one_use_of_a_shared_default(self):
         # x and y keep their presence, and a and b, which share the definitions, keep the defaults.
         source = {"$schema": DRAFT7, "definitions": {

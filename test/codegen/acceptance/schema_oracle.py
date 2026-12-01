@@ -625,18 +625,25 @@ def compare_schema(case, generated, model, operation, validator):
         source_valid = validator(left, case.assert_formats).is_valid(a["default"])
         kept = without_patterns(left) if case.no_pattern else left
         valid = validator(kept, case.assert_formats).is_valid(a["default"])
-        kinds = a.get("type")
-        kinds = kinds if isinstance(kinds, list) else [kinds]
-        value = a["default"]
-        fits = any_fits(value) if "type" not in a else validator({"type": kinds}).is_valid(value)
-        if fits and "integer" in kinds and value is not None:
-            fits = -(2**63) <= value < 2**63
-        # The shortest text of the double must give the default, and the reader must judge it the same.
-        if fits and "number" in kinds and value is not None:
-            double = float(value) if abs(value) <= sys.float_info.max else None
-            fits = (double is not None and exact(double) == exact(value) and
-                    validator(read_bounds(left), case.assert_formats).is_valid(binary(double)) == source_valid)
-        return source_valid, valid, fits
+        def fits(schema, value):
+            schema = inferred_scalar(schema)
+            if "type" not in schema:
+                return any_fits(value)
+            kinds = kinds_of(schema)
+            if not validator({"type": list(kinds)}).is_valid(value):
+                return False
+            if value is not None and "integer" in kinds:
+                return -(2**63) <= value < 2**63
+            if value is not None and "number" in kinds:
+                double = float(value) if abs(value) <= sys.float_info.max else None
+                return (double is not None and exact(double) == exact(value) and
+                        validator(read_bounds(schema), case.assert_formats).is_valid(binary(double)) ==
+                        validator(schema, case.assert_formats).is_valid(value))
+            if isinstance(value, list) and value and "array" in kinds:
+                return all(fits(schema["items"], item) for item in value)
+            return True
+
+        return source_valid, valid, fits(a, a["default"])
 
     def compare_default(a, b, default_path, quality, field, required, site_presence=frozenset()):
         source_valid, valid, fits = quality
@@ -762,6 +769,9 @@ def compare_schema(case, generated, model, operation, validator):
             copy["enum"] = [copy.pop("const")]
         origins = {}
         if "default" in copy:
+            if "array" in kinds and isinstance(copy["default"], list) and copy["default"]:
+                if not default_quality(copy, copy, target_context)[0]:
+                    warnings.add((target_path + "/default", "schema-quality", "schema"))
             warnings.add((target_path + "/default", "metadata-loss", operation))
             del copy["default"]
         for key, value in outer.items():

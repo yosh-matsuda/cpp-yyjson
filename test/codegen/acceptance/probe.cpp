@@ -200,6 +200,40 @@ int main(int argc, char** argv)
         else if (op == "field")
             std::cout << yyjson::write(yyjson::read<T>(arg).plain.value().at(0).c);
 #endif
+#ifdef SCALAR_ARRAY_DEFAULT
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            yyjson::validate(v);
+            const auto fields = [](const T& t) { return yyjson::write(std::tuple{t.tags, t.control}); };
+            const auto old = [] {
+                T t{};
+                t.tags = std::vector<std::string>{"old"};
+                t.control = "old";
+                return t;
+            };
+            auto merged = old(), reset = old(), nulled = old(), replaced = old();
+            yyjson::merge_into("{}", merged);
+            yyjson::read_into("{}", reset);
+            yyjson::merge_into(R"({"tags":null,"control":null})", nulled);
+            yyjson::merge_into(R"({"tags":["new"]})", replaced);
+            const std::string mixed = R"({"bad":[9007199254740993,9007199254740993.0]})";
+            const auto rounded = yyjson::read<T>(mixed).bad;
+            if (rounded != yyjson::read<T>(mixed, yyjson::strict).bad || rounded != yyjson::read(mixed).cast<T>().bad)
+                return 1;
+            std::cout << '[' << fields(v) << ',' << yyjson::write(v.bad) << ',' << yyjson::write(v) << ','
+                      << yyjson::write(v, yyjson::emit_defaults) << ',' << yyjson::write(v, yyjson::with_validation)
+                      << ',' << fields(merged) << ',' << fields(reset) << ',' << fields(nulled) << ','
+                      << fields(replaced) << ',' << yyjson::write(rounded) << ']';
+        }
+#endif
+#ifdef SCALAR_ARRAY_LITERALS
+        else if (op == "field")
+        {
+            const auto v = yyjson::read<T>(arg);
+            std::cout << yyjson::write(std::tie(v.many, v.wide, v.escaped, v.flags, v.maybe, v.numeric, v.kind));
+        }
+#endif
 #ifdef STRING_DEFAULTS
         else if (op == "field")
         {
@@ -388,7 +422,12 @@ int main(int argc, char** argv)
         else if (op == "write")
         {
             auto value = T();
-#if defined(LIMIT) || defined(REQUIRED_LIMIT)
+#if defined(SCALAR_ARRAY_DEFAULT)
+            if (arg == "same") value.tags = std::vector<std::string>{"a", "b"};
+            if (arg == "reversed") value.tags = std::vector<std::string>{"b", "a"};
+            if (arg == "bad-pattern") value.tags = std::vector<std::string>{".js"};
+            if (arg == "duplicate") value.bad = std::vector<std::int64_t>{1, 1};
+#elif defined(LIMIT) || defined(REQUIRED_LIMIT)
             if (arg == "negative")
                 value.limit = -1;
             else if (arg == "three")

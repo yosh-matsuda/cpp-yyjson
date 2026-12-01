@@ -895,7 +895,7 @@ class GeneratorCLI(unittest.TestCase):
                  "/definitions/E/properties/z/$ref"),
                 ({"D": {"type": "object", "properties": {"y": {"$ref": "#/definitions/missing"}}}},
                  "/definitions/D/properties/y/$ref"),
-                ({"D": {"type": "array", "items": {"type": "string"}, "default": ["a"]}}, "/definitions/D/default"),
+                ({"D": {"type": "array", "items": {}, "default": ["a"]}}, "/definitions/D/default"),
             ]:
                 with self.subTest(definitions=definitions):
                     resource.write_text(json.dumps({"$schema": DRAFT7, "definitions": definitions}))
@@ -927,7 +927,7 @@ class GeneratorCLI(unittest.TestCase):
             ({"type": "array", "items": {"type": "number", "format": "double"}}, "/items/format"),
             ({"type": "array", "items": {"minimum": 1}}, "/items"),
             ({"type": "array", "items": {"anyOf": [string]}}, "/items"),
-            ({"type": "array", "items": string, "default": ["a"]}, "/default"),
+            ({"type": "array", "items": {}, "default": ["a"]}, "/default"),
             ({"type": "array", "items": string, "enum": [["a"]]}, "/enum"),
             ({"type": "array", "items": string, "contains": string}, "/contains"),
             ({"type": "array", "items": string, "prefixItems": [string]}, "/prefixItems"),
@@ -936,7 +936,7 @@ class GeneratorCLI(unittest.TestCase):
             ({"type": "array", "items": string, "minItems": 0.1}, "/minItems"),
             ({"type": "array", "items": string, "maxItems": 2**32}, "/maxItems"),
             ({"type": "array", "items": string, "minItems": 2, "maxItems": 1}, "/maxItems"),
-            ({"type": "array", "items": {"type": "array", "items": string, "default": ["a"]}}, "/items/default"),
+            ({"type": "array", "items": {"type": "array", "items": {}, "default": ["a"]}}, "/items/default"),
             ({"type": "array", "items": string, "uniqueItems": "yes"}, "/uniqueItems"),
             ({"type": "array", "items": {"type": "array", "items": string, "uniqueItems": 1}}, "/items/uniqueItems"),
         ]:
@@ -2372,7 +2372,7 @@ class GeneratorCLI(unittest.TestCase):
                 ({**box, "type": ["object", "null"]}, "/type", "expected a draft-07 object schema"),
                 (obj({"x": {**box, "type": ["object", "null"], "default": {}}}), "/properties/x/default",
                  "object defaults are not supported"),
-                (obj({"x": {"type": ["array", "null"], "items": string, "default": ["a"]}}),
+                (obj({"x": {"type": ["array", "null"], "items": {}, "default": ["a"]}}),
                  "/properties/x/default", "nonempty array defaults are not supported")]:
             with self.subTest(schema=schema):
                 result = self.invoke({"$schema": DRAFT7, **schema})
@@ -2519,7 +2519,7 @@ class GeneratorCLI(unittest.TestCase):
                 (doc(union({**string, "description": 1})), x0 + "/description", "expected a string"),
                 (doc(union({**string, "$comment": 1}), **{"$comment": "c"}), x0 + "/$comment", "expected a string"),
                 (doc(union({**string, "examples": "a"}), examples=["b"]), x0 + "/examples", "expected an array"),
-                (doc(union({"type": "array", "items": string, "default": ["a"]})), x0 + "/default",
+                (doc(union({"type": "array", "items": {}, "default": ["a"]})), x0 + "/default",
                  "nonempty array defaults are not supported"),
                 (doc(union({**dictionary(string), "default": {"a": "b"}}), default=None), x0 + "/default",
                  "nonempty map defaults are not supported"),
@@ -3377,6 +3377,141 @@ class GeneratorCLI(unittest.TestCase):
                     self.assertNotIn("default_", result.stdout)
                     result = self.invoke(document, *options, "--warnings-as-errors=schema-quality")
                     self.assertEqual(result.returncode, 1, result.stderr)
+
+    def test_nonempty_array_defaults(self):
+        x = {"type": "array", "items": {"enum": ["a", "b"]}, "default": ["a", "b"]}
+        for language, doc, args, base in self.languages(lambda _: {"x": x}, lambda _: {}):
+            for model in ("read", "write"):
+                with self.subTest(language=language, model=model):
+                    r = self.invoke(doc, *args, "--model=" + model)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertIn('::yyjson::items(::yyjson::enum_("a", "b"))', r.stdout)
+                    expected = ('::std::vector<::std::string> x{"a", "b"};' if model == "read"
+                                else '::std::optional<::std::vector<::std::string>> x{};')
+                    self.assertIn(expected, r.stdout)
+                    self.assertEqual("::yyjson::default_" in r.stdout, model == "read")
+                    for op in ("schema-read", "schema-write"):
+                        self.assertEqual(has_diagnostic(r.stderr, "<stdin>", base + "/properties/x/default",
+                                                        "metadata-loss", op), model == "write")
+        for item in ({}, True, {"type": "null"}, {"type": "object"}, {"type": "array", "items": {"type": "string"}},
+                     {"anyOf": [{"const": "a"}, {"const": "b"}]}, {"$ref": "#/definitions/S"}):
+            doc = {"$schema": DRAFT7, "definitions": {"S": {"type": "string"}}, **obj({"x": {**x, "items": item}})}
+            r = self.invoke(doc)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("/properties/x/default: nonempty array defaults are not supported", r.stderr)
+
+    def test_array_default_quality(self):
+        for item, settings, raw, quality, holds in [
+                ({"type": "integer"}, {}, "[2e0]", False, True),
+                ({"type": "integer"}, {}, "[9223372036854775808]", False, False),
+                ({"type": "number"}, {}, "[9007199254740993]", False, False),
+                ({"type": "number"}, {}, '[9007199254740993,"x"]', True, False),
+                ({"type": "number"}, {"uniqueItems": True}, "[9007199254740992,9007199254740993]", False, False),
+                ({"type": "integer"}, {"uniqueItems": True}, "[9007199254740993,9007199254740993.0]", True, True),
+                ({"type": "number"}, {"uniqueItems": True}, "[-0,0e10]", True, True),
+                ({"type": "number"}, {"uniqueItems": True}, "[1e99999999999999999999,10e99999999999999999998]", True, False),
+                ({"type": "number"}, {"uniqueItems": True}, "[1e99999999999999999999,1e99999999999999999998]", False, False),
+                ({"type": "boolean"}, {"minItems": 2}, "[false]", True, True),
+                ({"const": True}, {}, "[false]", True, True),
+                ({"type": "string", "enum": ["ok"]}, {}, '["bad"]', True, True),
+                ({"type": "string", "minLength": 1, "pattern": "^[^.]+$"}, {}, '[".js"]', True, True),
+                ({"type": "string", "minLength": 1, "pattern": "^[^.]+$"}, {}, '["js"]', False, True),
+                ({"type": "string"}, {"maxItems": 1}, '["a","b"]', True, True)]:
+            doc = obj({"x": {"type": "array", "items": item, "default": "RAW", **settings}})
+            with self.subTest(item=item, raw=raw):
+                r = self.invoke_text(json.dumps(doc).replace('"RAW"', raw))
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual("::yyjson::default_" in r.stdout, holds)
+                self.assertEqual(has_diagnostic(r.stderr, "<stdin>", "/properties/x/default",
+                                               "schema-quality", "schema"), quality)
+                self.assertEqual("the field cannot hold this default" in r.stderr, not holds)
+
+    def test_array_pattern_decisions(self):
+        for dialect in ({}, {"$schema": DRAFT7}):
+            for pattern, values, drop, code, quality in [
+                    (r"^\w+$", ["é"], False, 0, True), (r"^\w+$", ["é"], True, 0, True),
+                    ("(?=z)z", ["a"], True, 0, False), ("(?=z)z", ["a"], False, 1, False),
+                    ("(?=z)z", ["a", ""], False, 0, True), ("(?=z)z", ["", "a"], False, 0, True)]:
+                item = {"type": "string", "minLength": 1, "pattern": pattern}
+                r = self.invoke({**dialect, **obj({"x": {"type": "array", "items": item, "default": values}})},
+                                *(["--no-pattern"] if drop else []))
+                self.assertEqual(r.returncode, code, r.stderr)
+                self.assertEqual("cannot check the default against this pattern" in r.stderr, bool(code))
+                self.assertEqual(has_diagnostic(r.stderr, "<stdin>", "/properties/x/default",
+                                               "schema-quality", "schema"), quality)
+
+    def test_array_default_storage(self):
+        strings = {"type": "array", "items": {"type": "string"}}
+        many = self.invoke(obj({"x": {**strings, "default": ["a"] * 1024}}))
+        self.assertEqual(many.returncode, 0, many.stderr)
+        self.assertIn("static constexpr ::std::string_view", many.stdout)
+        self.assertNotIn('x{"a",', many.stdout)
+        wide = self.invoke(obj({"x": {**strings, "default": ["a" * 17000 + "\0"]}}))
+        self.assertEqual(wide.returncode, 0, wide.stderr)
+        self.assertIn(', 17001)', wide.stdout)
+        self.assertNotIn("a" * 1025, wide.stdout)
+
+    def test_array_default_element_format(self):
+        doc = obj({"x": {"type": "array", "items": {"type": "string", "format": "ipv4", "default": "127.0.0.1"},
+                         "default": ["bad"]}})
+        for args in ([], ["--formats=assertion"]):
+            r = self.invoke(doc, *args)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(has_diagnostic(r.stderr, "<stdin>", "/properties/x/default", "schema-quality", "schema"),
+                             bool(args))
+            self.assertIn("/properties/x/items/default: warning [metadata-loss]", r.stderr)
+
+    def test_nullable_array_schema_errors_precede_branch_default(self):
+        for keywords, error in [
+            ({"items": {"type": ["string", "integer"]}}, "items/type: unsupported property type"),
+            ({"items": [{"type": "string"}]}, "items: expected an items schema"),
+            ({"minItems": -1, "items": {"type": "string", "pattern": "(?=z)z"}},
+             "minItems: expected an integer from 0 to 4294967295"),
+        ]:
+            for default in ([], ["a"]):
+                branch = {"type": "array", "default": default, **keywords}
+                prop = {"anyOf": [branch, {"type": "null"}]}
+                for name, doc, args, prefix in self.languages(lambda _: {"x": prop}, lambda _: {}):
+                    if name not in ("2020-12", "3.1.1"):
+                        continue
+                    with self.subTest(dialect=name, keywords=keywords, default=default):
+                        r = self.invoke(doc, *args)
+                        self.assertEqual(r.returncode, 1, r.stderr)
+                        self.assertIn(prefix + "/properties/x/anyOf/0/" + error, r.stderr)
+
+    def test_array_default_sites(self):
+        a = {"type": "array", "items": {"type": "integer"}, "default": [2]}
+        for kw in ("oneOf", "anyOf"):
+            r = self.invoke({kw: [obj({"x": a}), obj({"y": {"type": "boolean"}})]})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual("::yyjson::default_" in r.stdout, kw == "anyOf")
+            self.assertEqual("::std::optional<::std::vector<::std::int64_t>> x{};" in r.stdout, kw == "oneOf")
+            for dialect in ({}, {"$schema": DRAFT7}):
+                child = {kw: [a, {"type": "null"}]}
+                r = self.invoke({**dialect, **obj({"x": child})})
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertNotIn("::yyjson::default_", r.stdout)
+                self.assertIn("/" + kw + "/0/default: warning [metadata-loss]", r.stderr)
+                r = self.invoke({**dialect, **obj({"x": {**child, "default": [2]}})})
+                self.assertIn("/properties/x/default: nonempty array defaults are not supported", r.stderr)
+        for version in ("3.0.3", "3.1.1"):
+            r = self.invoke(openapi(version, {"Root": obj({"x": {**a, "readOnly": True}}, "x")}), "--input=openapi")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual("[read:response]" in r.stderr, version == "3.0.3")
+            self.assertEqual("[write:response]" in r.stderr, version == "3.0.3")
+            self.assertEqual("::std::optional<::std::vector<::std::int64_t>> x{};" in r.stdout, version == "3.0.3")
+            self.assertEqual("::yyjson::required" in r.stdout, version == "3.1.1")
+            self.assertNotIn("::yyjson::default_", r.stdout)
+        for name, doc, args, base in self.languages(lambda ref: {"x": {**a, "items": a},
+                                                                   "m": dictionary(a),
+                                                                   **({"r": {"$ref": ref + "A"}} if ref != "#/$defs/" else {})},
+                                                    lambda ref: {"A": a} if ref != "#/$defs/" else {}):
+            props = doc["components"]["schemas"]["Root"] if "openapi" in doc else doc
+            del props["properties"]["x"]["default"]
+            r = self.invoke(doc, *args)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(base + "/properties/x/items/default: warning [metadata-loss]", r.stderr)
+            self.assertIn(base + "/properties/m/additionalProperties/default: warning [metadata-loss]", r.stderr)
 
     def test_draft7_root_defaults(self):
         string = {"type": "string"}

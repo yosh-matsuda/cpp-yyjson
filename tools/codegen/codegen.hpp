@@ -124,6 +124,49 @@ namespace cpp_yyjson_codegen
             return sign(a) * magnitude;
         }
 
+        // Unlike a comparison with a finite bound, JSON equality must distinguish arbitrarily large exponents.
+        inline std::string number_key(std::string_view raw)
+        {
+            const auto e = raw.find_first_of("eE");
+            auto d = decimal_of(raw.substr(0, e));
+            if (d.digits.empty()) return "0";
+            std::string_view power = e == raw.npos ? std::string_view{} : raw.substr(e + 1);
+            bool negative = power.starts_with('-');
+            if (negative || power.starts_with('+')) power.remove_prefix(1);
+            power.remove_prefix(std::min(power.size(), power.find_first_not_of('0')));
+            std::string shift = std::to_string(d.exponent);
+            std::string_view a = power, b = shift;
+            const bool subtract = negative != (d.exponent < 0);
+            if (b.starts_with('-')) b.remove_prefix(1);
+            if (b.size() > a.size() || (a.size() == b.size() && b > a))
+            {
+                std::swap(a, b);
+                negative = d.exponent < 0;
+            }
+            std::string result;
+            int carry = 0;
+            while (!a.empty() || carry)
+            {
+                int digit = carry;
+                if (!a.empty())
+                {
+                    digit += a.back() - '0';
+                    a.remove_suffix(1);
+                }
+                if (!b.empty())
+                {
+                    digit += (subtract ? -1 : 1) * (b.back() - '0');
+                    b.remove_suffix(1);
+                }
+                carry = digit < 0 ? -1 : digit / 10;
+                result += static_cast<char>('0' + (digit + 10) % 10);
+            }
+            while (!result.empty() && result.back() == '0') result.pop_back();
+            if (negative && !result.empty()) result += '-';
+            std::ranges::reverse(result);
+            return (d.negative ? "-" : "") + d.digits + "e" + result;
+        }
+
         // The shortest text that reads back as v, as a C++ literal of a double.
         inline std::string real_literal(double v)
         {
@@ -819,6 +862,17 @@ namespace cpp_yyjson_codegen
                 return r;
             }
 
+            default_check scalar_default(object& schema, const value& d, const location& at, bool* unknown = nullptr)
+            {
+                schema.members.erase("default");
+                schema.members.emplace("default", d);
+                schema.origins.insert_or_assign("default", at);
+                field f;
+                default_check r;
+                value_type(schema, "default", false, 0, f, r.args, r.valid, r.flawed, unknown);
+                return r;
+            }
+
             // The alternative beside null of a union with null, without the checks of null_union_of().
             std::optional<object> null_child(const object& s) const
             {
@@ -863,12 +917,7 @@ namespace cpp_yyjson_codegen
                 }
                 generator scratch(opts, sources);
                 scratch.language = language;
-                s.members.erase("default");
-                s.members.emplace("default", d);
-                s.origins.insert_or_assign("default", at);
-                field f;
-                default_check r;
-                scratch.value_type(s, "default", false, 0, f, r.args, r.valid, r.flawed);
+                auto r = scratch.scalar_default(s, d, at);
                 if (r.args && nullable && !d.is_null()) r.args = "::std::in_place, " + *r.args;
                 return r;
             }
@@ -998,13 +1047,6 @@ namespace cpp_yyjson_codegen
                 if (x.get("default"))
                 {
                     if (composite) throw schema_error(x.at("default"), "object defaults are not supported");
-                    if (const auto* type = x.get("type"); type && (type->as_string() == "array" || dictionary(x)))
-                    {
-                        std::optional<std::string> init;
-                        bool valid = true;
-                        container_default(x, {}, type->as_string() == "array", false, 0, init, valid);
-                    }
-                    lost(x, "default", "the regenerated schema omits the default of an alternative");
                     x.members.erase("default");
                 }
                 for (const auto& [key, v] : u.outer.members)
@@ -1020,6 +1062,21 @@ namespace cpp_yyjson_codegen
                 }
                 x.nullable = x.null_branch = true;
                 return x;
+            }
+
+            void nullable_alternative_default(const object& x)
+            {
+                const auto* d = x.get("default");
+                if (!d) return;
+                bool valid = true, flawed = false;
+                if (const auto* type = x.get("type");
+                    type && ((type->as_string() == "array" && d->is_array() && !d->as_array()->empty()) ||
+                             (dictionary(x) && d->is_object() && !d->as_object()->empty())))
+                {
+                    std::optional<std::string> init;
+                    container_default(x, {}, type->as_string() == "array", false, 0, init, valid, &flawed);
+                }
+                alternative_default(x, valid, flawed);
             }
 
             // Sets the type nullable<T> of a union with null, where T is the type of the other alternative.
@@ -1056,6 +1113,7 @@ namespace cpp_yyjson_codegen
                 note(depth + 1, u.x.path);
                 const bool composite = u.x.get("type") && u.x.get("type")->as_string() == "object" && !dictionary(u.x);
                 value_type(nullable_copy(u, u.x, composite), hint, element, depth + 1, f, init, valid, flawed);
+                nullable_alternative_default(u.x);
                 if (composite) metadata(u.outer, f.annotations, element);
             }
 
@@ -1229,7 +1287,8 @@ namespace cpp_yyjson_codegen
             // Sets the type and the value settings of f. An element loses its metadata instead. valid tells whether
             // the default satisfies the settings of f, and flawed tells whether it breaks a pattern that f drops.
             void value_type(const object& s, const std::string& hint, bool element, unsigned depth, field& f,
-                            std::optional<std::string>& init, bool& valid, bool& flawed)
+                            std::optional<std::string>& init, bool& valid, bool& flawed,
+                            bool* unknown_pattern = nullptr)
             {
                 check_constants(s);
                 if (s.constants)
@@ -1310,7 +1369,7 @@ namespace cpp_yyjson_codegen
                     std::int64_t min_items = 0;
                     const auto items = array_header(s, element, f.annotations, min_items);
                     array_of(f, this->element(items, hint + "_item", depth + 1));
-                    container_default(s, f.type, true, nullable, min_items, init, valid);
+                    container_default(s, f.type, true, nullable, min_items, init, valid, &flawed);
                 }
                 else
                 {
@@ -1435,7 +1494,7 @@ namespace cpp_yyjson_codegen
                                                                                         : "::yyjson::format(") +
                                                         literal(*text) + ")");
                             }
-                            if (s.get("pattern")) pattern_of(s, f, d, valid, flawed);
+                            if (s.get("pattern")) pattern_of(s, f, d, valid, flawed, unknown_pattern);
                         }
                         else if (kind == "boolean")
                         {
@@ -1590,7 +1649,7 @@ namespace cpp_yyjson_codegen
             }
 
             // The generator checks a default with its own matcher, and the program gives the matcher of a read.
-            void pattern_of(const object& s, field& f, const value* d, bool& valid, bool& flawed)
+            void pattern_of(const object& s, field& f, const value* d, bool& valid, bool& flawed, bool* unknown)
             {
                 const auto text = s.get("pattern")->as_string();
                 if (!text) throw schema_error(s.at("pattern"), "expected a regular expression");
@@ -1616,7 +1675,10 @@ namespace cpp_yyjson_codegen
                 }
                 // An unknown match decides nothing when the field drops the pattern or the default already fails.
                 if (found == ecma::result::unknown && !opts.no_pattern && valid)
-                    throw schema_error(s.at("pattern"), "cannot check the default against this pattern");
+                {
+                    if (!unknown) throw schema_error(s.at("pattern"), "cannot check the default against this pattern");
+                    *unknown = true;
+                }
             }
 
             object array_element(const object& s, const value* items) const
@@ -1677,10 +1739,83 @@ namespace cpp_yyjson_codegen
                 return minimum;
             }
 
-            // Checks the default of an array or a map of the type. [] or {} gives init, inside nullable<type> too.
+            default_check array_default(const object& s, bool nullable) const
+            {
+                const auto at = s.at("default");
+                auto item = array_element(s, s.get("items"));
+                if (at != s.path + "/default" || item.get("$ref") || item.constants || item.get("anyOf") ||
+                    item.get("oneOf"))
+                    throw schema_error(at, "nonempty array defaults are not supported");
+                const auto [kind, listed] = draft7_registry::kind(item);
+                if (kind != "string" && kind != "number" && kind != "integer" && kind != "boolean")
+                    throw schema_error(at, "nonempty array defaults are not supported");
+                const auto values = *s.get("default")->as_array();
+                default_check result;
+                if (const auto* min = s.get("minItems"))
+                    result.valid &= std::cmp_greater_equal(values.size(), integer(*min).number);
+                if (const auto* max = s.get("maxItems"))
+                    result.valid &= std::cmp_less_equal(values.size(), integer(*max).number);
+                const bool unique = s.get("uniqueItems") && s.get("uniqueItems")->is_true();
+                const bool optional = listed || item.nullable;
+                // Large initializer lists put a temporary array on the stack, including one string per element.
+                const bool table = values.size() > 16;
+                const std::string scalar = kind == "string"    ? "::std::string"
+                                           : kind == "integer" ? "::std::int64_t"
+                                           : kind == "number"  ? "double"
+                                                               : "bool";
+                const auto element = optional ? "::yyjson::nullable<" + scalar + ">" : scalar;
+                const auto type = "::std::vector<" + element + ">";
+                generator scratch(opts, sources);
+                scratch.language = language;
+                std::set<std::string> seen;
+                settings args;
+                bool unknown = false, holds = true;
+                for (const auto v : values)
+                {
+                    if (unique && result.valid)
+                    {
+                        const auto key = v.as_raw()      ? "n" + number_key(*v.as_raw())
+                                         : v.is_string() ? "s" + std::string(*v.as_string())
+                                                         : json_kind(v) + (v.is_true() ? "1" : "0");
+                        result.valid &= seen.insert(key).second;
+                    }
+                    auto r = scratch.scalar_default(item, v, at, &unknown);
+                    result.valid &= r.valid;
+                    result.flawed |= r.flawed;
+                    holds &= r.args.has_value();
+                    if (!holds) continue;
+                    if (table && v.is_string()) *r.args = literal(*v.as_string());
+                    if (optional && table)
+                        args.push_back(v.is_null() ? "::std::nullopt" : *r.args);
+                    else if (optional)
+                        args.push_back(element + "{" + (v.is_null() ? "" : "::std::in_place, " + *r.args) + "}");
+                    else
+                        args.push_back(std::move(*r.args));
+                }
+                if (unknown && result.valid)
+                    throw schema_error(item.at("pattern"), "cannot check the default against this pattern");
+                if (!holds) return result;
+                if (!table)
+                    result.args = nullable ? type + "{" + join(args) + "}" : join(args);
+                else
+                {
+                    auto descriptor = kind == "string" ? "::std::string_view" : scalar;
+                    if (optional) descriptor = "::std::optional<" + descriptor + ">";
+                    result.args =
+                        "[] { static constexpr " + descriptor + " values[]{\n        " + join(args, ",\n        ") +
+                        "};\n        " + type +
+                        " out; out.reserve(::std::size(values));\n        for (const auto& v : values) " +
+                        (optional ? "{ if (v) out.emplace_back(::std::in_place, *v); else out.emplace_back(); }"
+                                  : "out.emplace_back(v);") +
+                        "\n        return out; }()";
+                }
+                return result;
+            }
+
             // The caller wraps a nullable type later and accepts null there, so null is invalid here.
             void container_default(const object& s, const std::string& type, bool array, bool nullable,
-                                   std::int64_t min_size, std::optional<std::string>& init, bool& valid) const
+                                   std::int64_t min_size, std::optional<std::string>& init, bool& valid,
+                                   bool* flawed = nullptr) const
             {
                 const auto* d = s.get("default");
                 if (!d) return;
@@ -1695,8 +1830,14 @@ namespace cpp_yyjson_codegen
                     return;
                 }
                 if (size != 0)
-                    throw schema_error(s.at("default"), array ? "nonempty array defaults are not supported"
-                                                              : "nonempty map defaults are not supported");
+                {
+                    if (!array) throw schema_error(s.at("default"), "nonempty map defaults are not supported");
+                    auto r = array_default(s, nullable);
+                    init = std::move(r.args);
+                    valid = r.valid;
+                    if (flawed) *flawed = r.flawed;
+                    return;
+                }
                 init = nullable ? type + "{}" : "";
                 valid = min_size == 0;
             }
@@ -2230,7 +2371,8 @@ namespace cpp_yyjson_codegen
             // the number of levels below it. A property receives the checked default in init and valid.
             field draft7_nested(const draft7_registry& draft7, const draft7_registry::resolved& target,
                                 const location& site, const std::string& hint, bool element, unsigned depth,
-                                unsigned& height, std::optional<std::string>* init = nullptr, bool* valid = nullptr)
+                                unsigned& height, std::optional<std::string>* init = nullptr, bool* valid = nullptr,
+                                bool* flawed = nullptr)
             {
                 const auto [kind, listed] = draft7_registry::kind(target.schema);
                 const bool nullable = listed || target.schema.nullable;
@@ -2247,9 +2389,10 @@ namespace cpp_yyjson_codegen
                 else
                     return this->element(target.schema, hint, depth);
                 std::optional<std::string> checked;
-                bool fits = true;
+                bool fits = true, dropped = false;
                 if (map || kind == "array")
-                    container_default(target.schema, f.type, kind == "array", nullable, min_size, checked, fits);
+                    container_default(target.schema, f.type, kind == "array", nullable, min_size, checked, fits,
+                                      &dropped);
                 const auto* d = target.schema.get("default");
                 if (nullable)
                 {
@@ -2262,13 +2405,14 @@ namespace cpp_yyjson_codegen
                 }
                 if (element && d)
                 {
-                    if (!fits)
+                    if (!fits || dropped)
                         warn(target.schema.at("default"), "schema-quality", "schema",
                              "the default does not satisfy its constraints");
                     lost(target.schema, "default");
                 }
                 if (init) *init = checked;
                 if (valid) *valid = fits;
+                if (flawed) *flawed = dropped;
                 return f;
             }
 
@@ -2359,14 +2503,16 @@ namespace cpp_yyjson_codegen
                 else
                 {
                     draft7.property(x.schema, opts.assert_formats, x.owner);
-                    x.schema = nullable_copy(u, std::move(x.schema), false);
+                    const auto original = std::move(x.schema);
+                    x.schema = nullable_copy(u, original, false);
                     if (draft7_registry::kind(x.schema).first == "object" || type->as_string() == "array")
-                        f = draft7_nested(draft7, x, site, hint, element, depth + 1, height,
-                                          element ? nullptr : &init, element ? nullptr : &valid);
+                        f = draft7_nested(draft7, x, site, hint, element, depth + 1, height, element ? nullptr : &init,
+                                          element ? nullptr : &valid, &flawed);
                     else if (element)
                         f = this->element(x.schema, hint, depth + 1);
                     else
                         value_type(x.schema, hint, false, depth + 1, f, init, valid, flawed);
+                    nullable_alternative_default(original);
                 }
                 ++height;
                 return f;
@@ -2482,7 +2628,7 @@ namespace cpp_yyjson_codegen
                                          &flawed);
                     else if (const auto kind = draft7_registry::kind(x.schema).first;
                              kind == "object" || kind == "array")
-                        a = draft7_nested(draft7, x, site, name, false, depth + 1, below, &init, &valid);
+                        a = draft7_nested(draft7, x, site, name, false, depth + 1, below, &init, &valid, &flawed);
                     else
                         value_type(draft7.property(x.schema, opts.assert_formats, x.owner).schema, name, false,
                                    depth + 1, a, init, valid, flawed);
@@ -2691,10 +2837,10 @@ namespace cpp_yyjson_codegen
                             if (kind == "object" || kind == "array")
                             {
                                 std::optional<std::string> init;
-                                bool valid = true;
+                                bool valid = true, flawed = false;
                                 f = draft7_nested(*draft7, target, site, name + "_" + member, false, depth + 1, below,
-                                                  &init, &valid);
-                                apply_default(f, target.schema, needed, keep, init, valid, false);
+                                                  &init, &valid, &flawed);
+                                apply_default(f, target.schema, needed, keep, init, valid, flawed);
                             }
                             else
                                 f = property(target.schema, name + "_" + member, needed, keep, depth + 1);
