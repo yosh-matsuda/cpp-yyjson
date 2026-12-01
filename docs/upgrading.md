@@ -80,6 +80,11 @@ Version 2.3 adds a [C++ code generator](../tools/codegen) for JSON Schema and Op
 
 **What changed.** A text read can now select an earlier alternative after encountering a repeated adjacent-tagged field or a `null` optional. An in-place caster can now read an alternative that 2.2 rejected. Version 2.2 could also crash while checking a variant field that read `null` through a pointer caster or used an adjacent tag. For `one_of_variant`, the read can now throw `bad_cast` because two alternatives match or because none matches. A pattern that also matches a named field can reveal a second match. Even with `reject_duplicates`, a missing field can disqualify an alternative during counting.
 
+*   For `{"s":null}`, a struct can retain the default in an `indirect` field containing an optional set. If a map also accepts the object, `one_of_variant` now rejects the ambiguity. Version 2.2 could select the map.
+*   A constrained field containing a sequence of pairs can accept an array of pairs. A range with a string constructor can accept a JSON string. In both cases, a text read can now select that alternative where 2.2 selected a later one.
+*   If an array exceeds a range's `static_capacity`, the reader can try the next alternative. Version 2.2 could call `push_back` and propagate its `std::length_error` instead.
+*   With `reject_duplicates`, a map field can now accept distinct member names that its C++ comparator considers equivalent. For example, `"a"` and `"b"` are distinct JSON names even when the comparator checks only their lengths. Version 2.2 could skip the alternative that held the map.
+
 **Who is affected.** A program that reads overlapping alternatives, including constrained arrays, sequences of pairs, and objects with default-initialized fields.
 
 **What to do.** Supply fields that distinguish exactly one alternative. Test the selected index as well as acceptance. See [Untagged variants](conversions.md#untagged-variants) and [Exactly one alternative](conversions.md#exactly-one-alternative).
@@ -88,9 +93,27 @@ Version 2.3 adds a [C++ code generator](../tools/codegen) for JSON Schema and Op
 
 **What changed.** When an untagged alternative can call program code, the text reader uses a document to select the alternative. It can skip a caster or predicate that threw in 2.2. It can also propagate an exception that a 2.2 text read did not raise.
 
-**Who is affected.** A program that relies on side effects or exceptions from a caster, predicate, pattern matcher, or format checker during a variant trial.
+*   In a `one_of_variant` trial, an earlier alternative's field initializer can now throw where 2.2 selected a later match. Conversely, after a match, the reader can skip a later alternative whose initializer threw in 2.2.
+*   Two wide structs can require different string constants for the same member. If each struct lists that member once, a read can now skip constructing the other struct after a match. This also applies to a document cast and to `validate`.
+
+**Who is affected.** A program that relies on side effects or exceptions from a caster, predicate, pattern matcher, format checker or field initializer during a variant trial.
 
 **What to do.** Keep side effects out of trial conversions. Act on the selected alternative after the read. See [Direct reads and the fallback to a document](reference.md#direct-reads-and-the-fallback-to-a-document).
+
+## Field values and errors when reading text
+
+**What changed.** A typed text read can now produce the same field value or exception as a document cast where 2.2 gave a different result:
+
+*   An optional field with `default_from<f>` now calls `f()` for each `null` it accepts as missing. With a default of `77`, `{"t":null,"t":5,"t":null}` now gives `77`. Version 2.2 kept `5`.
+*   On the first occurrence of an `indirect` field containing an optional set, `null` can preserve its initializer from `T()`. Version 2.2 could keep the previous destination value in `read_into` instead.
+*   For a field of an `as_array` struct, the text reader can now call the in-place `from_json` where 2.2 called the value-returning overload. A caster for an array element can now supply its converted value where 2.2 filled its fields directly.
+*   A read into a vector field can now avoid copying a converted element. If the element's copy constructor throws, the read can now succeed where 2.2 propagated the exception.
+*   A numeric constraint can now check the original JSON number instead of the caster's representation. A write-only caster that writes `1` as `101` no longer makes input `1` pass `minimum(50)`. A `minimum(2)` condition can now require another field for input `3` even when `from_json` returns `1`.
+*   For a constrained fixed-size or bounded range, the reader can now reject the size with `bad_cast` before calling an element caster. Version 2.2 could call the caster first and propagate its exception.
+
+**Who is affected.** A program that reads these fields from text or reuses a destination with `read_into`.
+
+**What to do.** Check the resulting field values, including defaults and reused fields. Test size errors separately from element conversion errors. See [`null` in a `std::optional`](validation.md#null-in-a-stdoptional) and [Values that a caster reads](validation.md#values-that-a-caster-reads).
 
 ## Internal tags in closed structs that a caster reads
 
