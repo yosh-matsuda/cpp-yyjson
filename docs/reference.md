@@ -2472,7 +2472,7 @@ public:
 
 ### `yyjson::readable<T>`, `yyjson::writable<T>`
 
-Whether `yyjson::read<T>` can read a `T`, and whether `yyjson::write` can write one.
+These concepts check the conversions for `yyjson::read<T>` and `yyjson::write`.
 
 ```cpp
 template <typename T>
@@ -2482,8 +2482,9 @@ concept writable = /* see below */;
 ```
 
 *   `readable<T>` holds when all of these are true: `T` is not a reference, `T` is move-constructible, `castable<yyjson::reader::const_value_ref, T>` holds for `T` and the types that it holds, and `T` owns its strings, unlike `std::string_view` and `yyjson::json_view`. `yyjson::read_into` and `yyjson::merge_into` also need `T` to be move-assignable and not `const`.
-*   `writable<T>` holds when a `yyjson::value` can be constructed from a `T`, and so `yyjson::write(t)` compiles.
-*   For a type that holds itself through a class derived from a standard container, `writable<T>` can be true when `yyjson::write(t)` does not compile. [A type that holds itself through a derived container](conversions.md#a-type-that-holds-itself-through-a-derived-container) lists the cases.
+*   `writable<T>` checks whether the writer can construct a `yyjson::value` from `const T&`. DOM value types also pass this check. The concept also checks the fields and elements of the recursive types that `T` holds. If `to_json` accepts only `T&&`, `yyjson::value(T{})` can compile even though `writable<T>` is false.
+*   `yyjson::write(t)` requires `writable<T>`, but the concept does not compile the body of the write. If a caster result contains an unwritable recursive type, `writable<T>` can return true even though the write fails to compile. The type in the result can recur through an ordinary or derived container.
+*   `writable<T>` can also return false when `yyjson::value(t)` compiles for a `const T&`. For example, a `final` caster with a template `to_json` can construct the DOM value despite an unwritable recursive field. See [A type that holds itself through a derived container](conversions.md#a-type-that-holds-itself-through-a-derived-container).
 *   In two cases, `readable<T>` or `writable<T>` can fail to compile instead of being false. In the first case, a constraint of a caster requires `readable` or `writable` of the type that the caster converts. A constraint that requires it of a type that holds that type has the same effect. `writable` does not reach such a caster when an earlier field of a reflected struct cannot be written. In the second case, a type holds itself only through the value that `to_json` of a caster returns.
 
 See [Conversion rules](conversions.md#conversion-rules) and [Compile errors](validation.md#compile-errors).

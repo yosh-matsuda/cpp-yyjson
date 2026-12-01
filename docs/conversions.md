@@ -1138,7 +1138,7 @@ A [translator](#translator) can take one of these types as its parameter and ret
 
 ## User-defined casters
 
-A user-defined caster converts a type that the conversions above do not handle, or converts it in another way. Specialize `yyjson::caster<X>` and give it the static member functions below. The caster of a type takes precedence over every other conversion of that type. To convert one field in another way and keep the conversion of its type elsewhere, see [A caster for one field](#a-caster-for-one-field).
+A user-defined caster converts a type that the conversions above do not handle, or converts it in another way. Specialize `yyjson::caster<X>` and give it the static member functions below. The caster usually takes precedence over the other conversions of the type. For example, a recursive map can fail the write check even when its caster returns an array. See [A type that holds itself through a derived container](#a-type-that-holds-itself-through-a-derived-container). To convert one field in another way and keep the conversion of its type elsewhere, see [A caster for one field](#a-caster-for-one-field).
 
 Some needs are met without a caster:
 
@@ -1626,7 +1626,7 @@ auto json = write(expr);
 
 ### A type that holds itself through a derived container
 
-A type can hold itself through a class derived from a standard container, such as `Twigs` below. `yyjson::write` writes such a type through the elements of the container, and `yyjson::writable` does not check its fields again. Version 2.2 checked the fields, and wrote another conversion when a field could not be written. Version 2.3 does not choose that other conversion:
+A type can hold itself through a class derived from a standard container, such as `Twigs` below. The writer follows the container elements. To stop the recursion, `writable` does not check the same fields again. This affects the choice of conversion when a recursive element has an unwritable field:
 
 ```cpp
 struct Twig;
@@ -1638,11 +1638,11 @@ struct Twig
 };
 ```
 
-*   A struct that holds a `Twigs` and converts to `std::string_view` is not writable. Version 2.2 wrote it as the string.
-*   Suppose that a struct holds a `Twigs` and has a `final` caster. If `to_json` of the caster has an overload or is a template, the struct is not writable. Version 2.2 wrote the struct with the caster. Declare one `to_json`, or remove `final`.
-*   Suppose that the caster of `T` returns a value that holds such a struct. `writable<T>` is still true, but `yyjson::write(t)` does not compile, if `to_json` has an overload or is a template. The same is true if the value holds a type that has a caster of the user. Version 2.2 found that `T` could not be written, and wrote a map of `T` with the caster of that map.
-*   If a part of that value converts to a string, version 2.2 wrote that part as the string. Version 2.3 does not, and the write of `T` or of a type that holds `T` does not compile.
+*   A struct that holds `Twigs` and converts to `std::string_view` can fail the `writable` check. On GCC, version 2.2 wrote the string. Clang rejected the write because a constraint depended on itself. To keep the string, give the struct a caster that calls its string conversion.
+*   Suppose that a struct holds a `Twig` and has a `final` caster. If `to_json` has overloads or is a template, `writable` can return false. Version 2.2 wrote the struct with the caster. Declare one `to_json`, or remove `final`.
+*   Suppose that `to_json` of `T` returns a container of structs that hold `Twigs`. If `to_json` has overloads or is a template, `writable<T>` can return true even though `yyjson::write(t)` does not compile. The same can happen when the result contains another field with a user-defined caster. On GCC, version 2.2 returned false and could write a map of `T` through the map caster. Clang rejected the query because a constraint depended on itself.
+*   If part of the caster result converts to a string, version 2.2 on GCC could write that part as the string. In 2.3, `writable<T>` can return true even though writing `T` or its enclosing type fails to compile.
 *   If that value holds `T` again, `writable<T>` itself does not compile.
-*   Suppose that the caster of a range `T` returns a value that holds such a struct, and that `to_json` is one function. `writable<T>` is false, and `yyjson::write(t)` does not compile. Version 2.2 did not call the caster, and wrote `T` as a range.
-*   Suppose that the values of a map lead back to the map through another class derived from a container. Suppose also that the caster of the map returns an array. If a field behind that other class cannot be written, the map is not writable. Version 2.2 wrote the map with the caster.
-*   A caster of the user can have a template `to_json` that requires `yyjson::writable` of its argument. If such a type is in a type that holds itself through a derived container, `writable` of an outer type does not compile. Version 2.2 did not check it when the caster of an outer type wrote the value. Declare `to_json` as a function that takes `const T&`.
+*   Suppose that a range has a single `to_json` that returns a container of structs that hold `Twigs`. `writable` can return false even when the elements of the original range are writable. On GCC, version 2.2 could skip the caster and write those elements.
+*   A recursive map can fail the write check even when its caster returns a vector of writable elements. The path back to the map can pass through another derived container or through an ordinary container. For example, the mapped struct of `Berries` can hold `std::vector<std::variant<int*, Berries>>`. Version 2.2 on GCC wrote this map through its caster. Clang rejected the write because a constraint depended on itself. To keep the array, assign the vector to `yyjson::writer::value_ref` in an in-place caster.
+*   A user-defined caster can have a template `to_json` that requires `yyjson::writable` of its argument. If a recursive derived container contains that type, `writable` of an outer type can fail to compile. Version 2.2 on GCC could skip the constraint when the caster of an outer type wrote the value. Declare `to_json` as a function that takes `const T&`.

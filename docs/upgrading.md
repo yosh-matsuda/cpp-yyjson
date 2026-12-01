@@ -1,5 +1,225 @@
 [Documentation](README.md) › Upgrading
 
+# Upgrading from 2.2 to 2.3
+
+Version 2.3 adds a [C++ code generator](../tools/codegen) for JSON Schema and OpenAPI. It also checks more conversions in `yyjson::readable` and `yyjson::writable`. This section lists changes that can affect a program that compiled with 2.2.
+
+## Maps with a `final` caster for the key
+
+**What changed.** A map can change from `{"a":1}` to `[["a",1]]` even when the key caster writes a string. For a numeric key, 2.2 could write invalid JSON such as `{42:7}`. Version 2.3 writes `[[42,7]]`. The reader now expects the array and calls `from_json` for each key. Version 2.2 constructed the key from the member name. Both schema directions now describe an array of pairs.
+
+**Who is affected.** A program whose map uses a string-convertible key class with a `final` user-defined caster. Maps with `std::string` or `std::string_view` keys keep their object form.
+
+**What to do.** Convert saved objects to arrays of pairs before reading them with 2.3. If 2.2 wrote invalid JSON, regenerate it from the original data. If an external format requires an object, translate the map to a map with `std::string` keys. See [Conversions that may surprise](conversions.md#conversions-that-may-surprise).
+
+## Trailing sentinels in positional arrays
+
+**What changed.** In an `as_array` struct, the writer now omits trailing fields equal to a declared sentinel, even with `emit_defaults`. For example, a sentinel of `-1` can change `[1,-1]` to `[1]`. Before a later element, the writer keeps the sentinel at its index. The write schema can give a smaller `minItems`.
+
+**Who is affected.** A program that uses an invalid default to represent a missing position. A write-only struct without a default constructor can also stop compiling with `as_array` and `default_`.
+
+**What to do.** Let readers accept the shorter array. If the format requires a position, use a value that satisfies its constraints. For a write-only struct without a default constructor, use `default_from<f>`. See [A struct as a JSON array](conversions.md#a-struct-as-a-json-array).
+
+## Order of `should_omit` calls in positional arrays
+
+**What changed.** The writer now checks the omittable suffix from the last position toward the first. For two omittable fields `a` and `b`, 2.2 called `should_omit` on `a` first. Version 2.3 calls it on `b` first.
+
+**Who is affected.** A positional array whose field casters share state or record the order of `should_omit` calls.
+
+**What to do.** Make each omission decision depend only on the field value. See [A struct as a JSON array](conversions.md#a-struct-as-a-json-array).
+
+## Validation of omitted positions
+
+**What changed.** Validation skips the constraint on a trailing sentinel that the writer omits. It rejects a missing required position. It also rejects an empty optional whose omitted position would read back with a nonempty default. These checks affect `validate` and `write` with `with_validation`.
+
+**Who is affected.** A program that validates positional arrays with sentinels, a caster that omits a required field, or a default for an optional field.
+
+**What to do.** Supply each required element. If omission gives a nonempty default on read, store that default or change the default. See [Checking a value before writing](validation.md#checking-a-value-before-writing).
+
+## Numbers that compare equal after writing
+
+**What changed.** The `unique_items` check can now reject distinct C++ numbers that write the same JSON numeric value. For example, the integer `1000000000000000100` and the `double` `1000000000000000128.0` write as `1000000000000000100` and `1000000000000000100.0`. A declared default containing this duplicate can disappear from both schemas. An object writer can omit that field even with `emit_defaults`.
+
+**Who is affected.** A program that validates mixed integer and floating-point elements, including DOM values and fields of an `as_array` struct.
+
+**What to do.** For large exact integers, keep the elements as integers. Test defaults and constructed arrays with `yyjson::validate`. See [Constraints of elements](validation.md#constraints-of-elements).
+
+## Borrowed strings in derived ranges and annotated maps
+
+**What changed.** `read<Views>` no longer compiles for `struct Views : std::vector<std::string_view> {};`. Version 2.2 could return views into storage that the read released. The check also covers borrowed keys and values in `extra_keys` and `pattern_properties` maps that reflection fills. It affects `readable`, `read<T>`, `read_into` and `merge_into`.
+
+**Who is affected.** A program that keeps `std::string_view` or `const char*` in one of these results. The library cannot inspect all storage inside a custom range.
+
+**What to do.** Store `std::string`, or cast from a `yyjson::reader::value` that outlives every view. If a custom range owns its elements, copy each string on insertion. See [`yyjson::read<T>`](reference.md#yyjsonreadt).
+
+## Views inside a caster
+
+**What changed.** A translator that copies escaped strings from an annotated map can now receive `A,B` where 2.2 gave it `B,B`. A caster that reads `[1,2]` through a vector of `json_view` can now see both elements. A DOM cast to a vector or map of views can now succeed where 2.2 threw `bad_cast`.
+
+**Who is affected.** A caster that examines more than one view or borrows strings from `extra_keys` or `pattern_properties` while it builds an owning result.
+
+**What to do.** Use the views during the caster call. Copy data that the result must keep. See [Reading a JSON value in a caster](conversions.md#reading-a-json-value-in-a-caster).
+
+## Constraints inside derived ranges
+
+**What changed.** Overlapping `pattern_properties` can now reject an element that lacks a required member. An object-valued `const_` can reject extra members that the C++ element discards. `merge_into` can reject a patch because the merged element satisfies two branches of `one_of`. It can also reject a retained element when the patch changes only a sibling field. Each failure throws `yyjson::bad_cast`.
+
+**Who is affected.** A program that reads constrained elements through a derived range or merges a patch into a derived map.
+
+**What to do.** Check the input against every matching pattern. Compare a constant with the full JSON value. For a merge, check retained fields together with the patch. See [Keys that a pattern matches](validation.md#keys-that-a-pattern-matches) and [Conditions between fields](validation.md#conditions-between-fields).
+
+## Alternative selection in ranges and annotated maps
+
+**What changed.** `one_of_variant` counts matches with its own policies. It now applies the caller's policies to the selected alternative inside more containers. For a derived vector of `variant<set<int>, vector<int>>`, `[[1,1]]` can now select the inner set at index 0. Version 2.2 selected the vector at index 1.
+
+**Who is affected.** A program whose `one_of_variant` alternative contains another variant inside a class range, an `extra_keys` map or a `pattern_properties` map.
+
+**What to do.** Check which inner alternative your code consumes. If the choice must not depend on read policies, give the alternatives distinct JSON forms. See [Exactly one alternative](conversions.md#exactly-one-alternative).
+
+## Alternative selection when reading text
+
+**What changed.** A text read can now select an earlier alternative after encountering a repeated adjacent-tagged field or a `null` optional. An in-place caster can now read an alternative that 2.2 rejected. Version 2.2 could also crash while checking a variant field that read `null` through a pointer caster or used an adjacent tag. For `one_of_variant`, the read can now throw `bad_cast` because two alternatives match or because none matches. A pattern that also matches a named field can reveal a second match. Even with `reject_duplicates`, a missing field can disqualify an alternative during counting.
+
+**Who is affected.** A program that reads overlapping alternatives, including constrained arrays, sequences of pairs, and objects with default-initialized fields.
+
+**What to do.** Supply fields that distinguish exactly one alternative. Test the selected index as well as acceptance. See [Untagged variants](conversions.md#untagged-variants) and [Exactly one alternative](conversions.md#exactly-one-alternative).
+
+## Caster calls and exceptions during variant selection
+
+**What changed.** When an untagged alternative can call program code, the text reader uses a document to select the alternative. It can skip a caster or predicate that threw in 2.2. It can also propagate an exception that a 2.2 text read did not raise.
+
+**Who is affected.** A program that relies on side effects or exceptions from a caster, predicate, pattern matcher, or format checker during a variant trial.
+
+**What to do.** Keep side effects out of trial conversions. Act on the selected alternative after the read. See [Direct reads and the fallback to a document](reference.md#direct-reads-and-the-fallback-to-a-document).
+
+## Internal tags in closed structs that a caster reads
+
+**What changed.** A caster that casts an internally tagged object to a closed struct can now accept the tag during `read<T>` and `merge_into`. Version 2.2 could throw `bad_cast` at the tag even though a document cast succeeded.
+
+**Who is affected.** A program whose tagged alternative uses a caster to read the object as a struct with `additional_properties(false)`.
+
+**What to do.** Check the payload fields in the caster. A map that reads the whole object still receives the tag as a member. See [Internal tag](conversions.md#internal-tag).
+
+## Closed objects and `final` casters
+
+**What changed.** With both `from_json` and `to_json`, a `final` caster no longer gets allowed property names from reflected fields. Without a `property` declaration, `additional_properties(false)` accepts only an empty object in this case. A read or validated write can now throw `bad_cast` for a name that 2.2 accepted.
+
+**Who is affected.** A program that closes an object and supplies a `final` caster for both directions. With a read-only caster, `additional_properties(false)` still accepts reflected field names without `property` declarations.
+
+**What to do.** Use `additional_properties(false)` with `property` declarations for the names in the JSON object. See [Values that a caster reads](validation.md#values-that-a-caster-reads).
+
+## Read policies on a type that a `final` caster reads
+
+**What changed.** If a `final` caster reads `T`, a read policy in `yyjson::annotations<T>` now causes a compile error. Version 2.2 accepted these annotations. This applies to `reject_unknown_keys`, `reject_missing_keys`, `reject_duplicates`, `reject_null_as_missing` and `strict`.
+
+**Who is affected.** A program that annotates any type a `final` caster reads. The rule also applies to a read-only caster and to a caster that reads an integer.
+
+**What to do.** Remove the policy from `yyjson::annotations<T>`. Pass it to the read call. To apply the policy only to a struct that `from_json` takes, annotate that parameter type instead. See [Read policies](validation.md#read-policies).
+
+## Constraints and schemas for `final` casters
+
+**What changed.** Bounds such as `min_items` now check the caster's JSON input. Version 2.2 could count elements in the converted C++ range instead. A validated write checks the JSON that `to_json` produces and skips fields that it does not write. The read and write schemas now describe the conversion in each direction. A keyword for a JSON kind that the caster neither reads nor writes now causes a compile error.
+
+**Who is affected.** A program whose `final` caster changes the JSON kind, member names or element count. For example, a struct that translates to and from `int` can change from an object schema to an integer schema. Version 2.2 accepted `min_properties(1)` on that struct or on a field of that type. Version 2.3 rejects both.
+
+**What to do.** Remove the keyword or replace it with a constraint for the JSON kind that the caster reads or writes. In `yyjson::annotations<T>`, put a constraint of a number or a string in a combinator, such as `yyjson::all_of(yyjson::minimum(0))`. Regenerate schemas in both directions. See [Values that a caster reads](validation.md#values-that-a-caster-reads) and [Casters in JSON Schema](json-schema.md#casters).
+
+## An unusable `from_json` in a `final` caster
+
+**What changed.** If a `final` caster declares a single `from_json` with an unusable signature, `readable<T>` can now be false. A read that used reflected fields in 2.2 can stop compiling.
+
+**Who is affected.** A program whose caster declares a function such as `static T from_json(int, int)`.
+
+**What to do.** Declare a supported `from_json` overload. If reflection should read the type, remove the unusable function. See [User-defined casters](conversions.md#user-defined-casters).
+
+## Read-only casters for range elements
+
+**What changed.** A text read can now call a range element's `from_json` where 2.2 filled its container directly. For example, a caster can turn `[0,1]` into an empty range where 2.2 kept two elements.
+
+**Who is affected.** A program that reads a constrained container of ranges with read-only casters. The caster need not be `final`.
+
+**What to do.** Check the value that `from_json` returns for each element. See [Values that a caster reads](validation.md#values-that-a-caster-reads).
+
+## `readable` for a mapped value with an unusable caster
+
+**What changed.** `readable<T>` can now return false for a struct whose annotated map has a value type with an unusable `from_json`. Version 2.2 could return true even though the read did not compile.
+
+**Who is affected.** A program that uses `readable` to select an overload for a struct with an `extra_keys` or `pattern_properties` map.
+
+**What to do.** Check the caster of the mapped value. Give it a `from_json` that can construct or fill the value. See [`readable` and `writable`](reference.md#yyjsonreadablet-yyjsonwritablet).
+
+## Writes and queries for recursive containers
+
+**What changed.** A recursive map with unwritable keys can change from `writable<T> == true` to `false`. A caster for the entry of a map with integer keys can change the answer from false to true. A `final` caster with one usable `to_json` can now make a struct with an unwritable recursive field writable.
+
+**Who is affected.** A program that uses `writable` to select an overload for a recursive container or a struct that holds one.
+
+**What to do.** Compile the write as well as the query. Check the output of the selected overload. See [`readable` and `writable`](reference.md#yyjsonreadablet-yyjsonwritablet).
+
+## A `writable` check that selects a write that cannot compile
+
+**What changed.** On GCC, `writable<T>` can change from false to true even though `yyjson::write(t)` does not compile. Version 2.2 on Clang rejected the query because a constraint depended on itself.
+
+**Who is affected.** A program that dispatches with `if constexpr (yyjson::writable<T>)`. The caster result can contain an unwritable field behind a recursive derived range. Examples include an overloaded or templated `to_json`, or a result with another field that has a caster.
+
+**What to do.** Return a type whose elements the writer can write. Compile the selected branch for each supported type. Even in 2.2, a caster returning an unwritable recursive struct could pass the query and fail the write. See [`readable` and `writable`](reference.md#yyjsonreadablet-yyjsonwritablet).
+
+## Overloaded or templated writers in a `final` caster
+
+**What changed.** Version 2.2 could write a struct through an overloaded or templated `to_json` despite an unwritable recursive field. With a `final` caster, `writable<T>` can now return false and `yyjson::write(t)` can stop compiling. The DOM constructor can still call the caster.
+
+**Who is affected.** A struct with a field of an unwritable recursive type. For example, the field type can contain a raw pointer and a derived vector of its own children.
+
+**What to do.** Declare one `to_json(const T&)`, or remove `final` from the caster. See [User-defined casters](conversions.md#user-defined-casters).
+
+## A string conversion beside an unwritable recursive field
+
+**What changed.** On GCC, version 2.2 could write a struct through its conversion to `std::string_view` despite an unwritable recursive field. For example, it wrote `Sack` as `"ok"` and its enclosing struct as `{"sack":"ok"}`. Version 2.2 on Clang rejected both writes because a constraint depended on itself. In 2.3, both structs fail the `writable` check.
+
+**Who is affected.** A struct such as `Sack` that holds a derived vector of recursive elements with an unwritable field.
+
+**What to do.** Give the struct a caster that calls its string conversion. The same caster preserves the string inside the enclosing object. See [User-defined casters](conversions.md#user-defined-casters).
+
+```cpp
+template <>
+struct yyjson::caster<Sack>
+{
+    static std::string_view to_json(const Sack& sack) { return static_cast<std::string_view>(sack); }
+};
+```
+
+## A recursive map whose caster returns an array
+
+**What changed.** Consider a map `Berries` whose mapped struct holds `std::vector<std::variant<int*, Berries>>`. On GCC, version 2.2 called the map caster and wrote `[7]`. Version 2.2 on Clang rejected the write because a constraint depended on itself. In 2.3, `writable<Berries>` is false when the caster returns `std::vector<int>`.
+
+**Who is affected.** A map whose values lead back to the map through a container with an unwritable element or variant alternative.
+
+**What to do.** Use an in-place caster to write the same array. See [A type that holds itself through a derived container](conversions.md#a-type-that-holds-itself-through-a-derived-container).
+
+```cpp
+template <>
+struct yyjson::caster<Berries>
+{
+    static void to_json(yyjson::writer::value_ref v, const Berries&) { v = std::vector<int>{7}; }
+};
+```
+
+## Writes through a caster result that contains a recursive range
+
+**What changed.** On GCC, version 2.2 could write a range element by element despite an unwritable caster result. The write can now fail to compile. A map of elements with such a caster can also lose its fallback to the map caster. A caster result can lose a nested conversion to a string.
+
+**Who is affected.** A caster that returns a type containing a recursive derived range with an unwritable field, such as a raw pointer.
+
+**What to do.** Return a representation whose elements the writer can convert. Test the actual `write` call on the outer container. See [A type that holds itself through a derived container](conversions.md#a-type-that-holds-itself-through-a-derived-container).
+
+## Caster constraints that depend on the same conversion
+
+**What changed.** On GCC, an outer `writable<T>` query that returned true in 2.2 can stop compiling. The compiler can now reach a `to_json` constraint that requires `writable` of its own argument.
+
+**Who is affected.** A program that supplies a constrained caster inside a recursive derived container. Version 2.2 could answer the outer query without checking the inner caster.
+
+**What to do.** Give the caster a concrete parameter such as `const T&`. Avoid requiring the conversion that the caster itself defines. See [`readable` and `writable`](reference.md#yyjsonreadablet-yyjsonwritablet).
+
 # Upgrading from 2.1 to 2.2
 
 Version 2.2 adds constraints, read policies and JSON Schema. This page lists the changes in behavior that can affect a program that compiled with 2.1. Each item tells what changed, which programs it affects, and what to do.
