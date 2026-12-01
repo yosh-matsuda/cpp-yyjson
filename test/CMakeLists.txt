@@ -80,6 +80,9 @@ add_executable(
   test_constraints_patterns.cpp
   test_constraints_unions.cpp
   test_constraints_one_of.cpp
+  test_one_of_budget.cpp
+  test_one_of_discriminators.cpp
+  test_one_of_trials.cpp
   test_constraints_casters.cpp
   test_constraints_kinds.cpp
   test_constraints_merged_values.cpp

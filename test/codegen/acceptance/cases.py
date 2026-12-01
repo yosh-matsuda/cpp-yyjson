@@ -123,6 +123,21 @@ def cases(*, legacy=False):
 
 
 def generator_cases():
+    for version, constraint in (("3.0.3", lambda tag: {"enum": [tag]}), ("3.1.0", lambda tag: {"const": tag})):
+        members = {f"f{i}": {"type": "integer"} for i in range(16)}
+        schemas = {tag: obj({**members, "tag": {"type": "string", **constraint(tag)}}, *members, "tag")
+                   for tag in ("A", "B")}
+        oracle = {"oneOf": list(schemas.values())}
+        refs = {tag: "#/components/schemas/" + tag for tag in schemas}
+        schemas["Root"] = {"oneOf": [{"$ref": ref} for ref in refs.values()],
+                           "discriminator": {"propertyName": "tag", "mapping": refs}}
+        fields = dict.fromkeys(members, 0)
+        samples = [({**fields, "tag": tag}, tag != "Z") for tag in ("A", "B", "Z")] + [(fields, False)]
+        yield Case("wide-discriminator-" + version, openapi(version, schemas), oracle, samples,
+                   probe="WIDE_DISCRIMINATOR", preserve=True,
+                   writes=[("A", {**fields, "tag": "A"}), ("B", {**fields, "tag": "B"}), ("Z", REJECT)],
+                   warnings=tuple(("/components/schemas/Root/discriminator", "metadata-loss", op)
+                                  for op in ("schema-read", "schema-write")))
     bounded = {"$schema": DRAFT7, "definitions": {"Names": {
         "type": "array", "items": {"type": "string"}, "minItems": 1.0, "maxItems": 2}},
         **obj({"textures": {"$ref": "#/definitions/Names", "maxItems": 0}}, "textures")}

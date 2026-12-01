@@ -7999,14 +7999,51 @@ namespace yyjson
             }(std::make_index_sequence<pattern_count<std::remove_const_t<S>>>{});
         }
 
+        template <typename S>
+        struct struct_key_index
+        {
+            struct entry
+            {
+                std::string_view key;
+                std::size_t field;
+            };
+            template <std::size_t... Is>
+            static consteval auto build(std::index_sequence<Is...>)
+            {
+                auto result = std::array<entry, sizeof...(Is)>{{{struct_field_key<S, Is>, Is}...}};
+                const auto before = [](entry a, entry b) {
+                    const auto order = a.key.compare(b.key);
+                    return order != 0 ? order < 0 : a.field < b.field;
+                };
+                if (!std::ranges::is_sorted(result, before)) std::ranges::sort(result, before);
+                return result;
+            }
+            static constexpr auto sorted = build(std::make_index_sequence<struct_field_count<S>>{});
+            static constexpr auto repeated = [] {
+                std::array<bool, sorted.size()> result{};
+                for (std::size_t k = 1; k < sorted.size(); ++k)
+                    if (sorted[k - 1].key == sorted[k].key)
+                        result[sorted[k - 1].field] = result[sorted[k].field] = true;
+                return result;
+            }();
+        };
+
         // The index of the field of S whose key is `key`, or `struct_field_count<S>`.
         template <typename S>
         constexpr std::size_t struct_field_of_key(std::string_view key)
         {
-            return [&]<std::size_t... Is>(std::index_sequence<Is...>) {
-                const auto keys = std::array<std::string_view, sizeof...(Is)>{struct_field_key<S, Is>...};
-                return static_cast<std::size_t>(std::ranges::find(keys, key) - keys.begin());
-            }(std::make_index_sequence<struct_field_count<S>>{});
+            if constexpr (struct_field_count<S> > 16)
+            {
+                using index = struct_key_index<S>;
+                const auto& sorted = index::sorted;
+                const auto it = std::ranges::lower_bound(sorted, key, {}, &index::entry::key);
+                return it != sorted.end() && it->key == key ? it->field : sorted.size();
+            }
+            else
+                return [&]<std::size_t... Is>(std::index_sequence<Is...>) {
+                    const auto keys = std::array<std::string_view, sizeof...(Is)>{struct_field_key<S, Is>...};
+                    return static_cast<std::size_t>(std::ranges::find(keys, key) - keys.begin());
+                }(std::make_index_sequence<struct_field_count<S>>{});
         }
 
         template <typename S>
@@ -9917,7 +9954,7 @@ namespace yyjson
                 auto visit = [&]<typename S>(const S& setting) {
                     if constexpr (!metadata_setting<S>) f(setting);
                 };
-                (visit(alternative_setting_value<Settings>()), ...);
+                [[maybe_unused]] bool done[] = {true, (visit(alternative_setting_value<Settings>()), true)...};
             }
         };
 
@@ -12171,7 +12208,7 @@ namespace yyjson
             if constexpr (std::ranges::all_of(arguments, std::identity{}))
             {
                 static_assert(check_subschema_forms<alternative_setting_t<Settings>...>());
-                static_assert(!(std::same_as<alternative_setting_t<Settings>, schema_name> || ...),
+                static_assert(count_true<std::same_as<alternative_setting_t<Settings>, schema_name>...> == 0,
                               "yyjson::schema_name names a type in yyjson::annotate, not an alternative");
                 static_assert(count_true<std::same_as<alternative_setting_t<Settings>, schema>...> == 0 ||
                                   count_true<setting_of<alternative_setting_t<Settings>, schema_extend<>>...> == 0,
@@ -28844,6 +28881,7 @@ namespace yyjson
                 return true;
             }
         }
+
         // The node of `yyjson::field` of the alternative I of the union V, the keyed struct S, for each field of S,
         // or 0.
         template <typename V, std::size_t I, typename S>
@@ -28854,11 +28892,13 @@ namespace yyjson
                           keyed_struct<std::remove_cv_t<std::variant_alternative_t<I, V>>>)
             {
                 using Schema = union_alternative_schema<V, I>;
-                for (auto m = Schema::node.members; m != 0; m = Schema::tree.nodes[m].next)
-                {
-                    const auto k = struct_field_of_key<S>(Schema::tree.nodes[m].key.view());
-                    if (k < result.size() && result[k] == 0) result[k] = m;
-                }
+                if constexpr (Schema::node.members != 0)
+                    for (auto m = Schema::node.members; m != 0; m = Schema::tree.nodes[m].next)
+                    {
+                        const auto key = Schema::tree.nodes[m].key.view();
+                        const auto k = struct_field_of_key<S>(key);
+                        if (k != result.size() && result[k] == 0) result[k] = m;
+                    }
             }
             return result;
         }
@@ -28919,7 +28959,17 @@ namespace yyjson
             std::string_view key;
             bool required = false;
             bool taken = true;
-            json_bound value;
+            const json_bound& value;
+            bool unique_field_settings;
+        };
+        template <typename V, std::size_t I, typename S, std::size_t K>
+        inline constexpr auto one_of_field_bound =
+            alternative_field_bound<V, I, S, K, alternative_field_nodes_v<V, I, S>[K]>();
+
+        struct one_of_discriminator
+        {
+            std::string_view key;
+            std::string_view value;
         };
         // A struct alternative of a `yyjson::one_of_variant`, or not `keyed` for any other type.  `exact` if its
         // members and tags tell each object that it reads, `closed` if it takes no other key, and `closable` if
@@ -28932,17 +28982,42 @@ namespace yyjson
             bool closable = false;
             std::span<const one_of_struct_member> members;
             std::span<const std::string_view> tags;
+            std::span<const one_of_discriminator> discriminators;
         };
-        template <typename V, std::size_t I, typename T>
-        inline constexpr auto one_of_struct_members = [] {
+        template <typename V, std::size_t I, typename T, std::size_t... Ks>
+        consteval auto make_one_of_members(std::index_sequence<Ks...>)
+        {
             using S = typename ranked_struct_of<T>::type;
             using keys = struct_key_list<T>;
-            return []<std::size_t... Ks>(std::index_sequence<Ks...>) {
-                return std::array<one_of_struct_member, sizeof...(Ks)>{one_of_struct_member{
-                    keys::keys[Ks], keys::required[Ks], union_alternative_named_v<V, I, T>[Ks],
-                    alternative_field_bound<V, I, S, Ks, alternative_field_nodes_v<V, I, S>[Ks]>()}...};
-            }(std::make_index_sequence<keys::keys.size()>{});
-        }();
+            return std::array<one_of_struct_member, sizeof...(Ks)>{one_of_struct_member{
+                keys::keys[Ks], keys::required[Ks], union_alternative_named_v<V, I, T>[Ks],
+                one_of_field_bound<V, I, S, Ks>,
+                alternative_field_nodes_v<V, I, S>[Ks] == 0 && !struct_key_index<S>::repeated[Ks]}...};
+        }
+        template <typename V, std::size_t I, typename T>
+        inline constexpr auto one_of_struct_members =
+            make_one_of_members<V, I, T>(std::make_index_sequence<struct_key_list<T>::keys.size()>{});
+        template <typename V, std::size_t I, typename T>
+        consteval auto one_of_discriminators()
+        {
+            constexpr auto& members = one_of_struct_members<V, I, T>;
+            constexpr auto singleton = [](const one_of_struct_member& m) {
+                const auto& b = m.value;
+                return m.required && m.taken && m.unique_field_settings && b.string.listed && b.string.count == 1 &&
+                       b.string.extent != bound_extent::none && b.null == bound_extent::none &&
+                       b.boolean == bound_extent::none && b.number.extent == bound_extent::none &&
+                       b.array.extent == bound_extent::none && b.object.extent == bound_extent::none;
+            };
+            std::array<one_of_discriminator, static_cast<std::size_t>(std::ranges::count_if(members, singleton))>
+                tags{};
+            std::size_t next = 0;
+            for (const auto& member : members)
+                if (singleton(member)) tags[next++] = {member.key, member.value.string.strings[0]};
+            std::ranges::sort(tags, {}, &one_of_discriminator::key);
+            return tags;
+        }
+        template <typename V, std::size_t I, typename T>
+        inline constexpr auto one_of_discriminators_v = one_of_discriminators<V, I, T>();
         template <typename V, std::size_t I>
         consteval one_of_struct_shape one_of_alternative_shape()
         {
@@ -28960,7 +29035,8 @@ namespace yyjson
                         keys::closed || (keys::closable && union_alternative_closed<V, I, T>()),
                         keys::closable,
                         one_of_struct_members<V, I, T>,
-                        keys::tags};
+                        keys::tags,
+                        one_of_discriminators_v<V, I, T>};
             }
         }
 
@@ -28968,12 +29044,14 @@ namespace yyjson
         struct one_of_struct_relations
         {
             static constexpr std::size_t size = std::variant_size_v<V>;
-            // the most key comparisons for a pair of alternatives, beyond which they are neither contained nor apart
+            // The limit on comparisons of arbitrary member bounds, apart from the singleton discriminator keys.
             static constexpr std::size_t budget = 256;
-            static constexpr std::array<one_of_struct_shape, size> shapes =
-                []<std::size_t... Is>(std::index_sequence<Is...>) {
-                    return std::array<one_of_struct_shape, size>{one_of_alternative_shape<V, Is>()...};
-                }(std::make_index_sequence<size>{});
+            template <std::size_t... Is>
+            static consteval auto make_shapes(std::index_sequence<Is...>)
+            {
+                return std::array<one_of_struct_shape, size>{one_of_alternative_shape<V, Is>()...};
+            }
+            static constexpr auto shapes = make_shapes(std::make_index_sequence<size>{});
             // whether an alternative is a closed struct, which `by_key` may tell apart
             static constexpr bool closes = [] {
                 for (const auto& s : shapes)
@@ -29050,6 +29128,15 @@ namespace yyjson
             {
                 const auto& x = shapes[a];
                 const auto& y = shapes[b];
+                auto xs = x.discriminators;
+                auto ys = y.discriminators;
+                while (!xs.empty() && !ys.empty())
+                {
+                    const auto order = xs.front().key.compare(ys.front().key);
+                    if (order == 0 && xs.front().value != ys.front().value) return true;
+                    if (order <= 0) xs = xs.subspan(1);
+                    if (order >= 0) ys = ys.subspan(1);
+                }
                 return within_budget(x, y) && (rejected(x, y, by_key) || rejected(y, x, by_key));
             }
         };
@@ -40009,7 +40096,7 @@ namespace yyjson
                     {
                         if ((alternative_kinds<T>[i] & kind) == 0) failing.set(i);
                     }
-                    const auto rereads = yyjson::detail::variant_reread_guard<V, const_value_ref>(kind);
+                    const auto rereads = yyjson::detail::variant_reread_guard<V, const_value_ref>(kind, proven ? 0 : 1);
                     const auto exact = static_cast<std::uint8_t>(policies_ | counting);
                     const auto scope = exact_policy_guard(*this, exact);
                     // for the documents that the casters of views cast, as the cast sets them when `proven`
@@ -40033,34 +40120,85 @@ namespace yyjson
                             if (p->object == start) pairs = &cast::tagged_overlap;
                         }
                     }
-                    // whether an alternative after I that the value may not fail may read it too
-                    const auto overlapped = [&](std::size_t i) {
-                        for (auto j = i + 1; j < size; ++j)
-                        {
-                            if ((*pairs)[i][j] && !failing.test(j)) return true;
-                        }
+                    bool tried = false;
+                    const bool exhausted = yyjson::detail::all_indices<size>([&]<typename K>(K) {
+                        constexpr auto i = K::value;
+                        if (failing.test(i)) return true;
+                        tried = true;
+                        if (!read_matching<T, i>(make, start, proven, rereads)) return true;
+                        // Earlier candidates not excluded by the prefilter have all been tried.
+                        for (std::size_t j = 0; j < size; ++j)
+                            if ((*pairs)[i][j] && !failing.test(j)) unsupported();
+                        if (!proven && rereads.template stops_after<i>())
+                            yyjson::detail::throw_variant_reread_limit<V, std::variant_alternative_t<i, V>>();
                         return false;
-                    };
-                    const auto found = [&]<std::size_t... Is>(std::index_sequence<Is...>) {
-                        return (
-                            (!failing.test(Is) && read_matching<T, Is>(make, start, proven, overlapped(Is), rereads)) ||
-                            ...);
-                    }(std::make_index_sequence<size>{});
-                    if (!found) fail();
+                    });
+                    if (!exhausted) return;
+                    if (tried) unsupported();
+                    fail();
                 }
             }
 
-            // Reads the value at `start` into the alternative I of the `yyjson::one_of_variant` T, or gives false
-            // if it does not read it.  A failure under policies other than those of counting proves nothing, and a
-            // read proves nothing if an `overlapped` alternative after I may read the value too.
-            template <typename T, std::size_t I, typename Make, typename Guard>
-            bool read_matching(Make& make, const char* start, bool proven, bool overlapped, const Guard& rereads)
+            template <typename A>
+            static constexpr bool simple_trial_value =
+                std::is_arithmetic_v<A> || std::same_as<A, std::string> || std::same_as<A, std::string_view>;
+
+            // A mismatch in more complex values can hide an exception from a later field in document order.
+            template <typename A>
+            static consteval bool simple_trial()
             {
-                if (read_alternative<T, I>(make, start, false, rereads))
-                {
-                    if (overlapped) unsupported();
+                namespace d = yyjson::detail;
+                if constexpr (simple_trial_value<A>)
                     return true;
+                else if constexpr (d::is_std_optional<A>::value)
+                    return simple_trial_value<typename A::value_type>;
+                else if constexpr (requires { typename A::value_type; } && !d::keyed_struct<A>)
+                {
+                    using E = typename A::value_type;
+                    return std::same_as<A, std::vector<E>> && simple_trial_value<E>;
                 }
+                else if constexpr (d::keyed_struct<A> && std::is_nothrow_default_constructible_v<A>)
+                {
+                    if constexpr (d::has_pattern_fields<A>) return false;
+                    if constexpr (d::has_extra_keys<A>)
+                        if constexpr (!std::same_as<d::extra_keys_type<A>, std::map<std::string, yyjson::value>>)
+                            return false;
+                    return d::all_indices<d::struct_field_count<A>>([]<typename K>(K) {
+                        using F = std::remove_cv_t<d::struct_field_type<A, K::value>>;
+                        if constexpr (d::is_std_optional<F>::value)
+                            return simple_trial_value<typename F::value_type>;
+                        else
+                            return simple_trial_value<F>;
+                    });
+                }
+                else
+                    return false;
+            }
+
+            template <typename T, std::size_t I, typename Make, typename Guard>
+            bool read_matching(Make& make, const char* start, bool proven, const Guard& rereads)
+            {
+                try
+                {
+                    if (read_alternative<T, I>(make, start, false, rereads)) return true;
+                }
+                catch (const direct_read_unsupported&)
+                {
+                    throw;
+                }
+                catch (const yyjson::detail::recursion_limit_error&)
+                {
+                    throw;
+                }
+                catch (const std::bad_alloc&)
+                {
+                    throw;
+                }
+                catch (...)
+                {
+                    unsupported();
+                }
+                if constexpr (!simple_trial<std::remove_cv_t<std::variant_alternative_t<I, T>>>()) unsupported();
                 if (!proven) unsupported();
                 return false;
             }
@@ -40509,12 +40647,14 @@ namespace yyjson
                        d::constraint_kind::none;
             }
 
-            // Whether the reader default-constructs the variant T and emplaces the alternative into it instead of
-            // constructing T with `std::in_place_index<I>`.  The standard library implements that constructor by
-            // a chain of constructors as long as I for every I and every list of arguments, and their names hold
-            // the alternatives, so a variant of hundreds of alternatives takes tens of gigabytes to compile.
+            // For a large variant, emplace avoids long chains of in-place constructors. The temporary first
+            // alternative must have no observable construction or destruction.
             template <typename T>
-            static constexpr bool emplaced_variant = std::variant_size_v<T> > 16 && std::is_default_constructible_v<T>;
+            static constexpr bool emplaced_variant =
+                std::variant_size_v<T> > 16 &&
+                std::is_default_constructible_v<T>&&
+                    std::is_trivially_default_constructible_v<std::variant_alternative_t<0, T>>&&
+                        std::is_trivially_destructible_v<std::variant_alternative_t<0, T>>;
 
             // Emplaces the alternative I into `v`.
             template <typename T, std::size_t I, typename... Args>

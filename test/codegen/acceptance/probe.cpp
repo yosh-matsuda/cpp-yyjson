@@ -124,7 +124,25 @@ int main(int argc, char** argv)
         try
         {
             value.emplace(yyjson::read<T>(arg));
+#ifdef WIDE_DISCRIMINATOR
+            using yyjson::reader::detail::direct_reader;
+            const char* first;
+            const char* last;
+            const auto flag = yyjson::ReadFlag::NoFlag;
+            const auto root = direct_reader::find_root(arg, flag, first, last);
+            const auto obj = yyjson::read(arg);
+            const auto expected = (*obj.as_object())["tag"].as_string() == "A" ? 0u : 1u;
+            if (value->index() != expected || direct_reader(root, first, last, flag).read_root<T>().index() != expected)
+                return 1;
+            yyjson::validate(*value);
+#endif
         }
+#ifdef WIDE_DISCRIMINATOR
+        catch (const yyjson::reader::detail::direct_read_unsupported&)
+        {
+            return 1;
+        }
+#endif
         catch (const yyjson::bad_cast&)
         {
             return 11;
@@ -407,6 +425,11 @@ int main(int argc, char** argv)
             auto& base = value.emplace<0>();
             base.tag = arg == "overlap" ? "base" : "sub";
             base.n = arg == "overlap" ? 1 : -1;
+#elif defined(WIDE_DISCRIMINATOR)
+            if (arg == "B")
+                value.emplace<1>().tag = "B";
+            else
+                std::get<0>(value).tag = arg;
 #elif defined(ROLE)
             if (arg == "id") value.id = 8;
 #elif defined(DIALECT_BOUNDS)

@@ -404,7 +404,7 @@ TEST(Constraints, OneOfReading)
                                            yyjson::alt<OneOfX, yyjson::property("x", yyjson::maximum(-1))>>;
     expect_alternative<SignedX>(R"({"x":1})", 0);
     expect_alternative<SignedX>(R"({"x":-1})", 1);
-    expect_accepted<OneOfInts>("-1", OneOfInts(std::in_place_index<1>, -1));
+    expect_accepted<OneOfInts>("-1", OneOfInts(std::in_place_index<1>, -1), false);
     // the reader without a document leaves a value to it when a later alternative may read it too
     expect_accepted<OneOfInts>("11", OneOfInts(std::in_place_index<0>, 11), false);
     expect_rejected<OneOfInts>("5",
@@ -678,7 +678,7 @@ TEST(Constraints, OneOfBounds)
     using Wide = yyjson::one_of_variant<std::int64_t, std::uint64_t>;
     static_assert(one_of_overlapping<Wide, 0, 1> && !one_of_contained<Wide>);
     expect_accepted<Wide>("-1", Wide(std::int64_t{-1}), false);
-    expect_accepted<Wide>("18446744073709551615", Wide(std::uint64_t{18446744073709551615u}));
+    expect_accepted<Wide>("18446744073709551615", Wide(std::uint64_t{18446744073709551615u}), false);
     expect_rejected<Wide>(
         "1",
         std::format("the value matches more than one alternative; reading {}: the alternatives 0 and 1 match",
