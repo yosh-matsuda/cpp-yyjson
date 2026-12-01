@@ -349,6 +349,24 @@ def generator_cases():
 
 
 def array_cases():
+    array = {"type": "array", "minItems": 1, "maxItems": 7, "uniqueItems": True}
+    mixed = [None, False, "s", 2, [], {"x": 1}]
+    yield schema_case("implicit-items", obj({"x": array}, "x"),
+                      [({}, False), ({"x": None}, False), ({"x": []}, False), ({"x": mixed}, True),
+                       ({"x": list(range(8))}, False), ({"x": [1, 1.0]}, False), ({"x": [1, True]}, True),
+                       ({"x": [{"a": 1}, {"a": 1}]}, False)], probe="IMPLICIT_ITEMS", preserve=True,
+                      writes=[("", REJECT), ("mixed", {"x": mixed}), ("long", REJECT), ("numbers", REJECT),
+                              ("boolean", {"x": [1, True]}), ("objects", REJECT)])
+
+    union = {"oneOf": [obj({"x": {"type": "array", "items": {"type": "integer"}}}, "x"),
+                       obj({"x": {"type": "array"}}, "x")]}
+    yield schema_case("implicit-items-oneof", union,
+                      [({"x": [1]}, False), ({"x": ["s"]}, True),
+                       ({"x": [2**63]}, False, ("/oneOf", "accepts-invalid", "read"))],
+                      probe="IMPLICIT_ITEMS_ONEOF",
+                      writes=[("integer", REJECT), ("string", {"x": ["s"]}),
+                              ("big", {"x": [2**63]}, ("/oneOf", "output-unchecked", "write"))])
+
     digit = {"type": "integer", "minimum": 0, "maximum": 9}
     schema = obj({"counts": {"type": "array", "minItems": 1, "items": digit},
                   "tags": {"type": ["array", "null"], "items": {"type": "string", "enum": ["a", "b"]}}}, "counts")

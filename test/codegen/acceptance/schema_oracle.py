@@ -373,6 +373,8 @@ class UnionOverlap:
         # No key reaches the fallback of a covered pattern object.
         children += [s[key] for key in ("items", "additionalProperties") if (isinstance(s.get(key), dict)
                      or s.get(key) is True) and not (key == "additionalProperties" and covered(s))]
+        if "array" in kinds_of(s) and "items" not in s:
+            children.append(True)
         return test(s) or any(self.reaches(child, test, seen) for child in children)
 
     @staticmethod
@@ -966,7 +968,12 @@ def compare_schema(case, generated, model, operation, validator):
             at = path + "/properties/" + token(key)
             visit(*field_deprecated(props[key], actual[key], at), at, key in a.get("required", []), context,
                   field=True)
-        if "items" in a or "items" in b:
+        if ("array" in kinds_of(a) and "items" not in a and "items" in b
+                and not case.document.get("openapi", "").startswith("3.0.")):
+            other = b.pop("items")
+            if other is not True and other != {}:
+                errors.append(path + "/items: expected an unconstrained element")
+        elif "items" in a or "items" in b:
             items, other = ({} if s is True else s for s in (a.pop("items", None), b.pop("items", None)))
             if not isinstance(items, dict) or not isinstance(other, dict):
                 errors.append(path + "/items: expected an item schema on both sides")

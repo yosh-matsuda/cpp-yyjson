@@ -584,6 +584,19 @@ int main(int argc, char** argv)
             SAME_BASE(prefer_english_operator) SAME_BASE(space_operators) SAME_BASE(spacing_after_comma)
             SAME_BASE(transform_messes_up_line_numbers)
             if (!arg.empty()) value.no_tabs.emplace().level = arg == "bad" ? "bad" : "warn";
+#elif defined(IMPLICIT_ITEMS)
+            static_assert(std::is_same_v<decltype(T::x), std::vector<yyjson::value>>);
+            if (arg == "mixed") value.x = {nullptr, false, "s", 2, yyjson::array{}, yyjson::object{{"x", 1}}};
+            if (arg == "long")
+                for (int i = 0; i < 8; ++i) value.x.emplace_back(i);
+            if (arg == "numbers") value.x = {1, 1.0};
+            if (arg == "boolean") value.x = {1, true};
+            if (arg == "objects") value.x = {yyjson::object{{"a", 1}}, yyjson::object{{"a", 1}}};
+#elif defined(IMPLICIT_ITEMS_ONEOF)
+            auto& x = value.emplace<1>().x;
+            if (arg == "integer") x.emplace_back(1);
+            if (arg == "string") x.emplace_back("s");
+            if (arg == "big") x.emplace_back(std::uint64_t{1} << 63);
 #elif defined(ARRAY_SCALARS)
             static_assert(std::is_same_v<decltype(T::counts), std::vector<std::int64_t>>);
             if (arg == "three") value.counts = {3};

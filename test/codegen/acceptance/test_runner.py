@@ -19,6 +19,25 @@ from schema_oracle import UnionOverlap, compare_schema, resolve
 
 
 class Fixtures(unittest.TestCase):
+    def test_implicit_items_oracle(self):
+        source = obj({"x": {"type": "array", "maxItems": 2}}, "x")
+        for doc in (source, openapi("3.1.1", {"Root": source})):
+            case = Case("array", doc, source, [])
+            for operation in ("schema-read", "schema-write"):
+                for items, bound, ok in [(True, True, True), ({}, True, True), ({"type": "string"}, True, False),
+                                         ({}, False, False)]:
+                    generated = obj({"x": {"type": "array", "items": items, **({"maxItems": 2} if bound else {})}}, "x")
+                    warnings, errors = compare_schema(case, generated, "read", operation, validator)
+                    self.assertEqual(not errors, ok, errors)
+                    self.assertEqual(warnings, set())
+
+    def test_implicit_items_overlap(self):
+        narrow = obj({"x": {"type": "array", "items": {"type": "integer"}}}, "x")
+        for items, wide in [({}, True), ({"items": True}, True),
+                            ({"items": {"type": "integer", "minimum": 0, "maximum": 1}}, False)]:
+            union = {"oneOf": [narrow, obj({"x": {"type": ["array", "null"], **items}}, "x")]}
+            self.assertEqual(UnionOverlap(union)(union["oneOf"]), wide)
+
     def test_source_oracles(self):
         for case in (*cases(), *generator_cases()):
             with self.subTest(case=case.name):

@@ -727,7 +727,7 @@ class GeneratorCLI(unittest.TestCase):
 
     def test_draft7_type_diagnostic_points_into_source(self):
         for schema, pointer in [({}, ""), (obj({"a\nb": {"minimum": 1}}), "/properties/a\nb"),
-                                ({"type": "array"}, "/type"), (obj({"x": {"type": "array"}}), "/properties/x/items")]:
+                                ({"type": "array"}, "/type")]:
             with self.subTest(schema=schema):
                 result = self.invoke({"$schema": DRAFT7, **schema})
                 self.assertEqual(result.returncode, 1)
@@ -847,8 +847,7 @@ class GeneratorCLI(unittest.TestCase):
         string = {"type": "string"}
         for array, pointer in [
             ({"type": "array", "items": [string]}, "/items"), ({"type": "array", "items": False}, "/items"),
-            ({"type": "array"}, "/items"), ({"type": "array", "items": {"type": "number", "format": "double"}},
-                                             "/items/format"),
+            ({"type": "array", "items": {"type": "number", "format": "double"}}, "/items/format"),
             ({"type": "array", "items": {"minimum": 1}}, "/items"),
             ({"type": "array", "items": {"anyOf": [string]}}, "/items"),
             ({"type": "array", "items": string, "default": ["a"]}, "/default"),
@@ -887,6 +886,89 @@ class GeneratorCLI(unittest.TestCase):
                 self.assertIn("#include <vector>", result.stdout)
                 self.assertIn("::std::vector<::std::int64_t>", result.stdout)
                 self.assertIn("::std::vector<::std::string>", result.stdout)
+
+    def test_implicit_items(self):
+        def documents(items):
+            arr = {"type": "array", **items}
+            return self.languages(lambda ref: {
+                "a": arr, "inner": {"type": "array", "items": arr}, "m": dictionary(arr),
+                "pat": {"type": "object", "patternProperties": {"^a": arr}, "additionalProperties": False},
+                "maybe": {**arr, "type": ["array", "null"]}, "v": {"oneOf": [arr, {"type": "string"}]},
+                "n": {"anyOf": [arr, {"type": "null"}]},
+                **({"named": {"$ref": ref + "A"}} if ref != "#/$defs/" else {})},
+                lambda ref: {"A": arr} if ref != "#/$defs/" else {})
+
+        for (language, omitted, options, _), (_, explicit, _, _) in zip(documents({}), documents({"items": True})):
+            if language == "3.0.3":
+                continue
+            for model in ("read", "write"):
+                with self.subTest(language=language, model=model):
+                    args = [*options, "--model=" + model]
+                    a, b = [self.invoke(doc, *args) for doc in (omitted, explicit)]
+                    self.assertEqual((a.returncode, b.returncode), (0, 0), (a.stderr, b.stderr))
+                    self.assertEqual((a.stdout, a.stderr), (b.stdout, b.stderr))
+                    self.assertIn("::std::vector<::yyjson::value>", a.stdout)
+
+        for array, key in [({"contains": {}}, "contains"), ({"prefixItems": [{}]}, "prefixItems"),
+                           ({"unevaluatedItems": False}, "unevaluatedItems"), ({"items": None}, "items"),
+                           ({"minItems": 2, "maxItems": 1}, "maxItems"), ({"uniqueItems": 0}, "uniqueItems"),
+                           ({"default": [1]}, "default"), ({"type": ["array", "object"]}, "type")]:
+            result = self.invoke(obj({"x": {"type": "array", **array}}))
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("<stdin>#/properties/x/" + key + ":", result.stderr)
+            self.assertEqual(result.stdout, "")
+        for doc, options, pointer in [
+                (openapi("3.0.3", {"A": {"type": "array"}}), ["--input=openapi"], "/components/schemas/A/items"),
+                ({"$schema": DRAFT7, **obj({"x": {"type": "array", "additionalItems": False}})}, [],
+                 "/properties/x/additionalItems"),
+                (obj({"x": {"allOf": [{"type": "array"}], "unevaluatedItems": False}}), [], "/properties/x"),
+                *[({"$schema": uri, **obj({"x": {"type": "array"}})}, [], "/$schema") for uri in
+                  ("http://json-schema.org/draft-06/schema#", "https://json-schema.org/draft/2019-09/schema")]]:
+            result = self.invoke(doc, *options)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("<stdin>#" + pointer, result.stderr)
+            self.assertEqual(result.stdout, "")
+
+    def test_implicit_items_external_reference(self):
+        with self.temporary_directory() as directory:
+            entry, target = (Path(directory) / name for name in ("entry.json", "other.json"))
+            entry.write_text(json.dumps(obj({"x": {"$ref": "other.json#/$defs/A"}})))
+            for model in ("read", "write"):
+                results = []
+                for items in ({}, {"items": True}):
+                    target.write_text(json.dumps({"$defs": {"A": {"type": "array", **items}}}))
+                    r = subprocess.run([self.exe, entry, "--model=" + model], capture_output=True, text=True, timeout=30)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    results.append((r.stdout, r.stderr))
+                self.assertEqual(*results)
+                self.assertIn("::std::vector<::yyjson::value>", results[0][0])
+
+    def test_implicit_items_oneof(self):
+        for api in (False, True):
+            for kind in ("array", ["null", "array"]):
+                narrow = obj({"x": {"type": "array", "items": {"type": "integer"}}}, "x")
+                pointer = ("/components/schemas/Root" if api else "") + "/oneOf"
+                for model in ("read", "write"):
+                    outputs = []
+                    for items, wide in [({"items": True}, True), ({}, True),
+                                        ({"items": {"type": "integer", "minimum": 0, "maximum": 9}}, False)]:
+                        union = {"oneOf": [narrow, obj({"x": {"type": kind, **items}}, "x")]}
+                        doc = openapi("3.1.1", {"Root": union}) if api else union
+                        opts = (["--input=openapi"] if api else []) + ["--model=" + model]
+                        r = self.invoke(doc, *opts)
+                        self.assertEqual(r.returncode, 0, r.stderr)
+                        self.assertTrue(has_diagnostic(r.stderr, "<stdin>", pointer + "/0/properties/x/items/type",
+                                                       "rejects-valid", "read"))
+                        self.assertEqual(len(r.stderr.splitlines()), 3 if wide else 1, r.stderr)
+                        for category, op in (("accepts-invalid", "read"), ("output-unchecked", "write")):
+                            self.assertEqual(has_diagnostic(r.stderr, "<stdin>", pointer, category, op), wide)
+                            if wide:
+                                err = self.invoke(doc, *opts, "--warnings-as-errors=" + category)
+                                self.assertEqual(err.returncode, 1)
+                                self.assertTrue(has_diagnostic(err.stderr, "<stdin>", pointer, category, op, "error"))
+                        if wide:
+                            outputs.append((r.stdout, r.stderr))
+                    self.assertEqual(*outputs)
 
     def test_unique_items(self):
         string = {"type": "string"}

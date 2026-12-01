@@ -1364,7 +1364,7 @@ namespace cpp_yyjson_codegen
                 {
                     std::int64_t min_items = 0;
                     const auto items = array_header(s, element, f.annotations, min_items);
-                    array_of(f, this->element(schema_at(items, s.at("items"), language), hint + "_item", depth + 1));
+                    array_of(f, this->element(items, hint + "_item", depth + 1));
                     container_default(s, f.type, true, nullable, min_items, init, valid);
                 }
                 else
@@ -1674,14 +1674,20 @@ namespace cpp_yyjson_codegen
                     throw schema_error(s.at("pattern"), "cannot check the default against this pattern");
             }
 
+            object array_element(const object& s, const value* items) const
+            {
+                return items ? schema_at(*items, s.at("items"), language) : object(s.at("items"));
+            }
+
             // Checks the keys of an array and adds its own settings; the caller converts the returned items.
-            value array_header(const object& s, bool element, settings& annotations, std::int64_t& min_items)
+            object array_header(const object& s, bool element, settings& annotations, std::int64_t& min_items)
             {
                 s.allow({"type", "items", "title", "description", "$comment", "examples", "minItems", "maxItems",
                          "uniqueItems", "default"});
                 const auto* items = s.get("items");
-                if (!items) throw schema_error(s.at("items"), "arrays require an items schema");
-                if (!items->is_object() && !(items->is_true() && language != dialect::openapi30))
+                if (!items && language == dialect::openapi30)
+                    throw schema_error(s.at("items"), "arrays require an items schema");
+                if (items && !items->is_object() && !(items->is_true() && language != dialect::openapi30))
                     throw schema_error(s.at("items"), "expected an items schema");
                 metadata(s, annotations, element);
                 std::int64_t minimum = 0;
@@ -1704,7 +1710,7 @@ namespace cpp_yyjson_codegen
                 }
                 uses_vector = true;
                 min_items = minimum;
-                return *items;
+                return array_element(s, items);
             }
 
             // Adds min_properties and max_properties of a struct or a map, and returns the lower bound.
@@ -1965,8 +1971,10 @@ namespace cpp_yyjson_codegen
                         for (const auto& v : *list->as_array())
                             children.push_back(schema_at(v, s.at(key) + "/" + std::to_string(i++), language));
                     }
-                if (const auto* items = s.get("items"); items && (items->is_object() || items->is_true()))
-                    children.push_back(schema_at(*items, s.at("items"), language));
+                if (const auto* items = s.get("items");
+                    items ? (items->is_object() || items->is_true())
+                          : language != dialect::openapi30 && kinds(s).contains("array"))
+                    children.push_back(array_element(s, items));
                 for (auto& v : pattern_values(s)) children.push_back(std::move(v));
                 if (auto extra = covered(s) ? std::nullopt : additional_schema(s)) children.push_back(std::move(*extra));
                 for (const auto& child : children)
@@ -2566,9 +2574,7 @@ namespace cpp_yyjson_codegen
                 if (!array.definition.empty() && !draft7_containers.insert(key).second)
                     throw schema_error(site, "unsupported recursive reference");
                 field f;
-                const auto items =
-                    schema_at(array_header(array.schema, element, f.annotations, min_items), array.schema.at("items"),
-                              language);
+                const auto items = array_header(array.schema, element, f.annotations, min_items);
                 unsigned below = 0;
                 const auto item = draft7_child(draft7, items, array.owner, hint + "_item", depth + 1, below);
                 height = below + 1;
