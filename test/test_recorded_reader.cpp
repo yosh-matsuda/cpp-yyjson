@@ -345,3 +345,221 @@ TEST(RecordedReader, VoidPairInsertion)
     EXPECT_EQ(yyjson::read<R>(j).value, expected);
     EXPECT_EQ(yyjson::read<VoidMulti>("[[1,2.0],[1,3.0]]"), expected);
 }
+
+namespace recorded_test
+{
+    struct Bounded : std::vector<double>
+    {
+        static constexpr std::size_t static_capacity = 1;
+        void push_back(double d)
+        {
+            if (size() == static_capacity) throw std::length_error("full");
+            std::vector<double>::push_back(d);
+        }
+    };
+    struct BoundedRow
+    {
+        Bounded values;
+        double d{};
+    };
+    struct RejectsOne
+    {
+        int n{};
+    };
+    struct ByLength
+    {
+        bool operator()(const std::string& a, const std::string& b) const { return a.size() < b.size(); }
+    };
+    struct NamedValues
+    {
+        std::map<std::string, double, ByLength> m;
+    };
+}  // namespace recorded_test
+template <>
+inline constexpr auto yyjson::annotations<BoundedRow> =
+    yyjson::annotate(yyjson::as_array, yyjson::field("values", yyjson::items(yyjson::multiple_of(0.5))));
+template <>
+struct yyjson::caster<RejectsOne>
+{
+    static RejectsOne from_json(int i)
+    {
+        if (i == 1) throw std::runtime_error("element called");
+        return {i};
+    }
+    static int to_json(const RejectsOne& v) { return v.n; }
+};
+template <>
+inline constexpr auto yyjson::annotations<NamedValues> =
+    yyjson::annotate(yyjson::field("m", yyjson::min_properties(2)));
+
+TEST(RecordedReader, BoundedPosition)
+{
+    using V = std::variant<BoundedRow, std::tuple<std::vector<double>, int>>;
+    constexpr std::string_view j = "[[1,2],1]";
+    EXPECT_EQ(yyjson::read<V>(j).index(), yyjson::read(j).cast<V>().index());
+    EXPECT_THROW(static_cast<void>(yyjson::read<BoundedRow>(j)), yyjson::bad_cast);
+    EXPECT_EQ(yyjson::read<V>("[[1],1]").index(), 0U);
+#if YYJSON_VERSION_HEX >= 0x000C00
+    EXPECT_THROW(direct_value<BoundedRow>(j), yyjson::reader::detail::direct_read_unsupported);
+    EXPECT_THROW(direct_value<BoundedRow>("[[1],1]"), yyjson::reader::detail::direct_read_unsupported);
+    EXPECT_EQ(direct_value<RecordedRow<Bounded>>("[[1],1]").value.at(0), 1);
+#endif
+}
+
+TEST(RecordedReader, FixedElementCount)
+{
+    using R = RecordedRow<std::array<RejectsOne, 1>>;
+    constexpr std::string_view j = "[[1,2],1]";
+    EXPECT_THROW(yyjson::read(j).cast<R>(), yyjson::bad_cast);
+    EXPECT_THROW(static_cast<void>(yyjson::read<R>(j)), yyjson::bad_cast);
+    EXPECT_TRUE(expect_direct_read<R>("[[2],1]"));
+}
+
+TEST(RecordedReader, FixedMemberCount)
+{
+    using R = RecordedRow<std::array<std::pair<std::string, RejectsOne>, 1>>;
+    constexpr std::string_view j = R"([{"a":1,"b":2},1])";
+    EXPECT_THROW(yyjson::read(j).cast<R>(), yyjson::bad_cast);
+    EXPECT_THROW(static_cast<void>(yyjson::read<R>(j)), yyjson::bad_cast);
+    EXPECT_TRUE(expect_direct_read<R>(R"([{"a":2},1])"));
+}
+
+TEST(RecordedReader, MemberNames)
+{
+    using V = std::variant<NamedValues, Other>;
+    constexpr std::string_view j = R"({"m":{"a":1,"b":2}})";
+    const auto expected = yyjson::read(j).cast<V>(yyjson::reject_duplicates);
+    const auto v = yyjson::read<V>(j, yyjson::reject_duplicates);
+    ASSERT_EQ(v.index(), expected.index());
+    EXPECT_EQ(std::get<0>(v).m, std::get<0>(expected).m);
+    constexpr std::string_view repeat = R"({"m":{"a":1,"\u0061":2}})";
+    EXPECT_EQ(yyjson::read<V>(repeat, yyjson::reject_duplicates).index(),
+              yyjson::read(repeat).cast<V>(yyjson::reject_duplicates).index());
+    EXPECT_EQ(yyjson::read<V>(repeat).index(), yyjson::read(repeat).cast<V>().index());
+}
+
+namespace recorded_test
+{
+    struct ObservedElement
+    {
+        std::string text;
+        static inline int calls = 0;
+    };
+    struct BoundedElements : std::vector<ObservedElement>
+    {
+        static constexpr std::size_t static_capacity = 1;
+    };
+    template <typename R>
+    struct LocalElements
+    {
+        R values;
+    };
+    template <typename R>
+    struct LocalMembers
+    {
+        R values;
+    };
+}  // namespace recorded_test
+template <>
+struct yyjson::caster<ObservedElement>
+{
+    static ObservedElement from_json(int n)
+    {
+        ++ObservedElement::calls;
+        if (n == 1) throw std::runtime_error("element called");
+        return {std::to_string(n)};
+    }
+    static int to_json(const ObservedElement& e) { return std::stoi(e.text); }
+};
+template <typename R>
+inline constexpr auto yyjson::annotations<LocalElements<R>> =
+    yyjson::annotate(yyjson::field("values", yyjson::items(yyjson::minimum(0))));
+template <typename R>
+inline constexpr auto yyjson::annotations<LocalMembers<R>> =
+    yyjson::annotate(yyjson::field("values", yyjson::additional_properties(yyjson::minimum(0))));
+
+template <typename T>
+static void expect_size_before_conversion(std::string_view j)
+{
+    ObservedElement::calls = 0;
+    EXPECT_THROW(yyjson::read(j).cast<T>(), yyjson::bad_cast);
+    ASSERT_EQ(ObservedElement::calls, 0);
+    EXPECT_THROW(static_cast<void>(yyjson::read<T>(j)), yyjson::bad_cast);
+    EXPECT_EQ(ObservedElement::calls, 0);
+}
+
+TEST(RecordedReader, LocalRangeCardinality)
+{
+    using E = std::pair<std::string, ObservedElement>;
+    constexpr auto members = R"({"values":{"a":1,"b":2}})";
+    expect_size_before_conversion<LocalMembers<std::array<E, 1>>>(members);
+    expect_size_before_conversion<LocalMembers<E[1]>>(members);
+    constexpr auto elements = R"({"values":[1,2]})";
+    expect_size_before_conversion<LocalElements<std::array<ObservedElement, 1>>>(elements);
+    expect_size_before_conversion<LocalElements<BoundedElements>>(elements);
+    expect_size_before_conversion<RecordedRow<BoundedElements>>("[[1,2],1]");
+}
+
+namespace recorded_test
+{
+    struct NestedMembers
+    {
+        std::map<std::string, std::array<std::pair<std::string, ObservedElement>, 1>> values;
+    };
+    struct NestedArrays
+    {
+        std::array<std::array<ObservedElement, 2>, 1> values;
+    };
+    struct NestedBounded
+    {
+        std::map<std::string, BoundedElements> values;
+    };
+    struct BoundedCount : std::vector<int>
+    {
+        static constexpr std::size_t static_capacity = 1;
+    };
+    struct CountRow
+    {
+        ObservedElement first;
+        BoundedCount count;
+        double d{};
+    };
+}  // namespace recorded_test
+template <>
+inline constexpr auto yyjson::annotations<NestedMembers> = yyjson::annotate(
+    yyjson::field("values", yyjson::additional_properties(yyjson::additional_properties(yyjson::minimum(0)))));
+template <>
+inline constexpr auto yyjson::annotations<NestedArrays> =
+    yyjson::annotate(yyjson::field("values", yyjson::items(yyjson::items(yyjson::minimum(0)))));
+template <>
+inline constexpr auto yyjson::annotations<NestedBounded> =
+    yyjson::annotate(yyjson::field("values", yyjson::additional_properties(yyjson::items(yyjson::minimum(0)))));
+template <>
+struct yyjson::caster<BoundedCount>
+{
+    static BoundedCount from_json(const std::vector<int>& v) { return {{static_cast<int>(v.size())}}; }
+};
+template <>
+inline constexpr auto yyjson::annotations<CountRow> =
+    yyjson::annotate(yyjson::as_array, yyjson::field("d", yyjson::multiple_of(0.5)));
+
+TEST(RecordedReader, NestedCardinality)
+{
+    expect_size_before_conversion<NestedMembers>(R"({"values":{"k":{"a":1,"b":2}}})");
+    expect_size_before_conversion<NestedArrays>(R"({"values":[[2,3,4]]})");
+    expect_size_before_conversion<NestedBounded>(R"({"values":{"k":[2,3]}})");
+}
+
+TEST(RecordedReader, CasterControlsCapacity)
+{
+    constexpr auto j = "[5,[10,20,30],1]";
+    ObservedElement::calls = 0;
+    const auto expected = yyjson::read(j).cast<CountRow>().count;
+    const auto calls = ObservedElement::calls;
+    ObservedElement::calls = 0;
+    EXPECT_EQ(yyjson::read<CountRow>(j).count, expected);
+    EXPECT_EQ(ObservedElement::calls, calls);
+#if YYJSON_VERSION_HEX >= 0x000C00
+    EXPECT_EQ(direct_value<CountRow>(j).count, expected);
+#endif
+}

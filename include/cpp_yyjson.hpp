@@ -39707,6 +39707,40 @@ namespace yyjson
                 const char* at = nullptr;
             };
 
+            template <typename T>
+            struct sized_read_node
+            {
+                static consteval auto children()
+                {
+                    namespace d = yyjson::detail;
+                    if constexpr (!d::reads_by_default<T>)
+                    {
+                        if constexpr (d::from_json_translator<T>::castable)
+                            return d::type_list<sized_read_node<d::from_json_source<T>>>{};
+                        else
+                            return d::type_list<>{};
+                    }
+                    else
+                        return typename d::read_part_edges<sized_read_node, T, d::read_parts::candidates>::edges{};
+                }
+                using edges = decltype(children());
+                static constexpr bool marked =
+                    yyjson::detail::reads_by_default<T> &&
+                    (std::is_array_v<T> || yyjson::detail::fixed_size_range<T> || yyjson::detail::bounded_range<T>);
+            };
+
+            template <typename F>
+            static consteval bool has_sized_child()
+            {
+                namespace d = yyjson::detail;
+                using E = std::ranges::range_value_t<F>;
+                if constexpr (requires(d::record_t<F>& r) { r.members; })
+                    return d::graph_search(
+                        &d::graph_node<sized_read_node<std::remove_cvref_t<std::tuple_element_t<1, E>>>>);
+                else
+                    return d::graph_search(&d::graph_node<sized_read_node<E>>);
+            }
+
             template <typename F>
             static consteval bool range_needs_local_input()
             {
@@ -41043,8 +41077,23 @@ namespace yyjson
             template <typename F>
             void read_recorded_into(F& field, local_range_input& rec)
             {
+                namespace d = yyjson::detail;
                 rec.at = cur_;
-                if ((policies_ & yyjson::detail::duplicates_policy) != 0) unsupported();
+                if ((policies_ & d::duplicates_policy) != 0) unsupported();
+                if constexpr (has_sized_child<F>()) unsupported();
+                if constexpr (d::bounded_range<F> && d::reads_by_default<F>)
+                    check_recorded_capacity<F>();
+                else if constexpr (d::fixed_size_range<F> || std::is_array_v<F>)
+                {
+                    if (*cur_ == '[' || (*cur_ == '{' && (d::object_assignable_range<F, const_object_ref> ||
+                                                          d::c_array_from_object<F, const_object_ref>())))
+                    {
+                        if constexpr (d::std_array<F> || std::is_array_v<F>)
+                            check_recorded_size(std::ranges::size(field));
+                        else
+                            unsupported();
+                    }
+                }
                 if constexpr (!std::is_array_v<F>)
                     field = read_value<F>();
                 else
@@ -41140,6 +41189,20 @@ namespace yyjson
                 fail();
             }
 
+            void check_recorded_size(std::size_t size)
+            {
+                const auto guard = cursor_guard{*this, cur_};
+                if (count_values(cur_) != size) fail();
+            }
+
+            template <typename F>
+            void check_recorded_capacity()
+            {
+                if (*cur_ != '[') return;
+                const auto guard = cursor_guard{*this, cur_};
+                if (count_values(cur_) > yyjson::detail::bounded_capacity<F>) fail();
+            }
+
             template <typename T>
             void insert_array_pair(T& map, yyjson::detail::array_element_t<T>&& kv)
             {
@@ -41208,6 +41271,8 @@ namespace yyjson
                     auto key_buf = std::string();
                     auto position = d::emplace_position<V>::first(result);
                     [[maybe_unused]] auto out = std::ranges::begin(result);
+                    if constexpr (d::object_assignable_range<V, const_object_ref>)
+                        check_recorded_size(std::ranges::size(result));
                     const auto member = [&] {
                         if constexpr (d::object_assignable_range<V, const_object_ref>)
                             if (rec.size == std::ranges::size(result)) [[unlikely]]
@@ -41216,21 +41281,14 @@ namespace yyjson
                         read_colon();
                         auto value = read_kept_element<E, E>(rec.members);
                         ++rec.size;
-                        const auto size = std::ranges::size(result);
                         if constexpr (d::object_assignable_range<V, const_object_ref>)
                             *out++ = d::make_key_value<V>(key, std::move(value));
                         else
                             d::emplace_key_value<!d::object_emplaceable_range<V, const_object_ref>>(
                                 result, position, key, std::move(value));
-                        return std::ranges::size(result) != size;
                     };
-                    if constexpr (d::unique_set<V> && !d::object_assignable_range<V, const_object_ref>)
-                        read_unique_members(member);
-                    else
-                    {
-                        check_map_keys();
-                        read_members(member);
-                    }
+                    check_map_keys();
+                    read_members(member);
                     if constexpr (d::object_assignable_range<V, const_object_ref>)
                         if (rec.size != std::ranges::size(result)) [[unlikely]]
                             fail();
@@ -41241,10 +41299,12 @@ namespace yyjson
                     using E = d::array_element_t<V>;
                     if (*cur_ != '[') [[unlikely]]
                         recorded_kind_mismatch<V>();
+                    if constexpr (d::bounded_range<V>) unsupported();
+                    auto result = V();
+                    if constexpr (d::fixed_size_range<V>) check_recorded_size(std::ranges::size(result));
                     const char* const open = cur_;
                     ++cur_;
                     skip_ws();
-                    auto result = V();
                     [[maybe_unused]] auto out = std::ranges::begin(result);
                     for (auto more = *cur_ != ']'; more;)
                     {
@@ -41390,7 +41450,15 @@ namespace yyjson
                 };
                 constexpr auto n = d::array_position_count<T>;
                 d::all_indices<n>([&](auto k) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
-                    read_array_position<T, k(), recording>(result, rec, more, size, policies, next);
+                    constexpr auto i = decltype(k)::value;
+                    using F = std::remove_cvref_t<d::struct_field_type<T, i>>;
+                    constexpr bool keep =
+                        recording &&
+                        (!std::same_as<Record, std::nullptr_t> || d::has_array_struct_keywords<T> ||
+                         !(d::bounded_range<F> && d::reads_by_default<F>) || d::array_field_counts_input<T, i>());
+                    if constexpr (recording && !keep)
+                        if (more) check_recorded_capacity<F>();
+                    read_array_position<T, i, keep>(result, rec, more, size, policies, next);
                     return true;
                 });
                 if constexpr (d::has_extra_items<T>)
