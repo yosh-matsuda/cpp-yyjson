@@ -22386,24 +22386,33 @@ namespace yyjson
                 return nullptr;
         }
 
+        template <typename E, typename Record, typename Range>
+        const E& recorded_element_value(const Record& e, const Range& range, std::size_t j)
+        {
+            if constexpr (requires { e.value; })
+                return e.value;
+            else
+                return range.at(j);
+        }
+
         // The keyword of the subschema at `Sub` of `Schema`, or for 0 of its `yyjson::prefix_items` at j, that the
         // element `e` at the index j of the JSON array that V was read from does not satisfy, read again.
         template <typename Schema, typename V, std::size_t Sub, typename Json>
-        constraint_kind input_element_violation(std::size_t j, const Json& e, element_cursor<V>* v = nullptr,
-                                                bool written = false)
+        constraint_kind input_element_violation(std::size_t j, const Json& e, element_cursor<V>& cursor, bool written)
         {
-            const auto check = [&e, j, v, written]<std::size_t J>(std::integral_constant<std::size_t, J>) {
+            const auto check = [&e, j, &cursor, written]<std::size_t J>(std::integral_constant<std::size_t, J>) {
                 using E = typename array_element_of<V, J>::type;
                 using S = schema_at<Schema, (Sub == 0 ? Schema::node.prefix_first + J : Sub)>;
                 if constexpr (Sub != 0 && array_written_tuple<V> && !element_kinds_fit<S, E>)
                 {
                     if constexpr (requires { e.record; })
-                        return constraint_violation<S, true>(writer::value(e.value));
+                        return constraint_violation<S, true>(writer::value(recorded_element_value<E>(e, *cursor.v, j)));
                     else
                         return constraint_violation<S, true>(e);
                 }
                 else if constexpr (requires { e.record; })
-                    return constraint_violation<S, true>(e.value, input_for<S, E>(&e.record));
+                    return constraint_violation<S, true>(recorded_element_value<E>(e, *cursor.v, j),
+                                                         input_for<S, E>(&e.record));
                 else if constexpr (checks_caster_json<S, E>() && !checks_typed_value<S>())
                     return constraint_violation<S, true>(e);
                 else
@@ -22411,14 +22420,14 @@ namespace yyjson
                     // the element of `v` at j, which `validate` writes as `e`, or else the value that `e` reads as
                     if constexpr (checks_caster_json<S, E>())
                     {
-                        if (const E* x = element_at<V, J>(v, j, written); x != nullptr)
+                        if (const E* x = element_at<V, J>(&cursor, j, written); x != nullptr)
                         {
                             if (written) return written_field_violation<S, true>(*x, e);
                             return constraint_violation<S, true>(*x, input_for<S, E>(&e));
                         }
                     }
                     // a predicate takes the element that was written, and a listed value its JSON value
-                    else if (const E* x = written ? element_at<V, J>(v, j, true) : nullptr; x != nullptr)
+                    else if (const E* x = written ? element_at<V, J>(&cursor, j, true) : nullptr; x != nullptr)
                         return written_field_violation<S, true>(*x, e);
                     // the value read from `e` is not the value that wrote it
                     const E value(cast_nested<typename array_element_of<V, J>::read>(e));
@@ -22549,9 +22558,8 @@ namespace yyjson
                     auto cursor = element_cursor<V>{&v};
                     const bool written = written_input(input);
                     if (any_input_element(input, [&cursor, written](std::size_t j, const auto& e) {
-                            return j < Schema::node.prefix_count &&
-                                   input_element_violation<Schema, V, 0>(j, e, &cursor, written) !=
-                                       constraint_kind::none;
+                            return j < Schema::node.prefix_count && input_element_violation<Schema, V, 0>(
+                                                                        j, e, cursor, written) != constraint_kind::none;
                         }))
                         return constraint_kind::prefix_items;
                 }
@@ -22590,7 +22598,7 @@ namespace yyjson
                     const bool written = written_input(input);
                     if (any_input_element(input, [&cursor, written](std::size_t j, const auto& e) {
                             return j >= Schema::node.prefix_count &&
-                                   input_element_violation<Schema, V, Schema::node.items>(j, e, &cursor, written) !=
+                                   input_element_violation<Schema, V, Schema::node.items>(j, e, cursor, written) !=
                                        constraint_kind::none;
                         }))
                         return constraint_kind::items;
@@ -22639,7 +22647,7 @@ namespace yyjson
                         const bool written = written_input(input);
                         any_input_element(input, [&counts, &cursor, written](std::size_t j, const auto& e) {
                             return counts(
-                                input_element_violation<Schema, V, Schema::node.contains>(j, e, &cursor, written));
+                                input_element_violation<Schema, V, Schema::node.contains>(j, e, cursor, written));
                         });
                     }
                     else if constexpr (tuple)
@@ -25940,6 +25948,20 @@ namespace yyjson
             E value;
             record_t<E> record;
         };
+        template <typename V>
+        struct element_record_for : std::type_identity<recorded_value<constrained_element_t<V>>>
+        {
+        };
+        template <typename E>
+        requires (!std::is_trivially_copy_constructible_v<E>)
+        struct element_record_for<std::vector<E>>
+        {
+            // The vector retains the values at their input indices, even after its storage moves.
+            struct type
+            {
+                record_t<E> record;
+            };
+        };
         // A built-in read of a real or an enumeration keeps the original number.
         template <typename V>
         requires ((std::floating_point<V> || enum_name_or_integer<V>) && !caster_json_type<V>)
@@ -25954,7 +25976,7 @@ namespace yyjson
         struct input_record<V>
         {
             std::size_t size = 0;
-            std::vector<recorded_value<constrained_element_t<V>>> elements;
+            std::vector<typename element_record_for<V>::type> elements;
         };
         // A map keeps the number of the members of the object, and each value as read, in their order, unless a
         // caster of the user reads it.
@@ -26724,15 +26746,19 @@ namespace yyjson
                         using E = constrained_element_t<extra_items_type<S>>;
                         if constexpr (requires { elements->extras.elements; })
                         {
+                            std::size_t j = 0;
                             for (const auto& e : elements->extras.elements)
+                            {
+                                const auto& value = recorded_element_value<E>(e, struct_field<n>(t), j++);
                                 if ([&] {
                                         if constexpr (element_kinds_fit<contained, E>)
                                             return constraint_violation<contained, true>(
-                                                e.value, input_for<contained, E>(&e.record));
+                                                value, input_for<contained, E>(&e.record));
                                         else
-                                            return tuple_element_violation<contained>(e.value);
+                                            return tuple_element_violation<contained>(value);
                                     }() == constraint_kind::none)
                                     ++found;
+                            }
                         }
                         else
                             for (const auto& e : struct_field<n>(t))
@@ -39676,6 +39702,34 @@ namespace yyjson
             {
             };
 
+            struct local_range_input
+            {
+                const char* at = nullptr;
+            };
+
+            template <typename F>
+            static consteval bool range_needs_local_input()
+            {
+                namespace d = yyjson::detail;
+                using Rec = d::record_t<F>;
+                if constexpr (!std::same_as<F, d::constrained_value_t<F>>)
+                    return false;
+                else if constexpr (requires(Rec& r) { r.members; })
+                {
+                    using E = std::remove_cvref_t<std::tuple_element_t<1, std::ranges::range_value_t<F>>>;
+                    return !can_keep_element(std::type_identity<E>{}, std::type_identity<E>{});
+                }
+                else if constexpr (requires(Rec& r) { r.elements.front().value; })
+                    return !can_keep_element(std::type_identity<d::constrained_element_t<F>>{},
+                                             std::type_identity<d::array_element_t<F>>{});
+                else
+                    return false;
+            }
+
+            template <typename F>
+            using local_field_input =
+                std::conditional_t<range_needs_local_input<F>(), local_range_input, yyjson::detail::record_t<F>>;
+
             // Reads the field I of `t` from the value at `cur_`, which is a field tagged by `adjacent_tag` or the
             // field of a tag, as `read(field)` reads any other field.  `ByField` tells that `read` is `read_field`.
             template <typename T, std::size_t I, bool Merge = false, bool ByField = false, typename Keys, typename Read>
@@ -39709,7 +39763,7 @@ namespace yyjson
                     {
                         // the conditions of T read the record in `keys`; the keywords alone need a local one
                         auto local = std::conditional_t<yyjson::detail::struct_conditions_count_input<T>,
-                                                        std::nullptr_t, yyjson::detail::record_t<field_type>>();
+                                                        std::nullptr_t, local_field_input<field_type>>();
                         auto& rec = [&]() -> auto& {
                             if constexpr (yyjson::detail::struct_conditions_count_input<T>)
                                 return std::get<I>(keys.inputs).read;
@@ -39724,6 +39778,8 @@ namespace yyjson
                             keys.recorded.set(I);
                         }
                         rec = std::remove_cvref_t<decltype(rec)>();
+                        if constexpr (std::same_as<std::remove_cvref_t<decltype(rec)>, local_range_input>)
+                            rec.at = cur_;
                         const bool null = *cur_ == 'n';
                         read_caster_field<T, I>(struct_field<I>(t),
                                                 [&](field_type& field) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
@@ -39740,12 +39796,7 @@ namespace yyjson
                         // a value made from null has no record, and the document checks it against null
                         if (null && yyjson::detail::holds_checked_value(struct_field<I>(t))) [[unlikely]]
                             unsupported();
-                        if constexpr (yyjson::detail::constrained_field<T, I>)
-                        {
-                            if (yyjson::detail::field_read_violation<T, I>(struct_field<I>(t), &rec) !=
-                                yyjson::detail::constraint_kind::none) [[unlikely]]
-                                fail();
-                        }
+                        check_recorded_field<T, I>(struct_field<I>(t), rec);
                     }
                     else if constexpr (!Merge && yyjson::detail::constrained_field<T, I>)
                     {
@@ -40946,7 +40997,9 @@ namespace yyjson
             static void keep_element(Records& records, const E& e, yyjson::detail::record_t<E>& rec)
             {
                 using C = typename Records::value_type;
-                if constexpr (std::same_as<decltype(C::record), yyjson::detail::record_t<E>>)
+                if constexpr (!requires(C& c) { c.value; })
+                    records.push_back(C{std::move(rec)});
+                else if constexpr (std::same_as<decltype(C::record), yyjson::detail::record_t<E>>)
                     records.push_back(C{R(e), std::move(rec)});
                 else if constexpr (std::is_empty_v<decltype(C::record)>)
                     records.push_back(C{R(e), {}});
@@ -40954,6 +41007,48 @@ namespace yyjson
                     records.push_back(C{R(e), {rec.number}});
                 else
                     records.push_back(C{R(e), {std::move(rec.doc), std::move(rec.root)}});
+            }
+
+            template <typename R, typename E>
+            static consteval bool can_keep_element(std::type_identity<R>, std::type_identity<E>)
+            {
+                return std::is_trivially_constructible_v<R, const E&> ||
+                       (std::same_as<std::remove_const_t<R>, std::string> && std::same_as<E, std::string>);
+            }
+            template <typename A, typename B, typename K, typename V>
+            static consteval bool can_keep_element(std::type_identity<std::pair<A, B>>,
+                                                   std::type_identity<std::pair<K, V>>)
+            {
+                return can_keep_element(std::type_identity<A>{}, std::type_identity<K>{}) &&
+                       can_keep_element(std::type_identity<B>{}, std::type_identity<V>{});
+            }
+
+            template <typename R, typename E, typename Records>
+            E read_kept_element(Records& records)
+            {
+                using C = typename Records::value_type;
+                if constexpr (requires(C& c) { c.value; } &&
+                              !can_keep_element(std::type_identity<R>{}, std::type_identity<E>{}))
+                    unsupported();
+                else
+                {
+                    auto rec = yyjson::detail::record_t<E>();
+                    auto value = read_recorded<E>(rec);
+                    keep_element<R>(records, value, rec);
+                    return value;
+                }
+            }
+
+            // A local keyword can inspect the original JSON without a second copy of the range elements.
+            template <typename F>
+            void read_recorded_into(F& field, local_range_input& rec)
+            {
+                rec.at = cur_;
+                if ((policies_ & yyjson::detail::duplicates_policy) != 0) unsupported();
+                if constexpr (!std::is_array_v<F>)
+                    field = read_value<F>();
+                else
+                    read_field(field, false);
             }
 
             // A caster that assigns in place needs the field's initial value. A value-returning read cannot supply it.
@@ -41045,6 +41140,19 @@ namespace yyjson
                 fail();
             }
 
+            template <typename T>
+            void insert_array_pair(T& map, yyjson::detail::array_element_t<T>&& kv)
+            {
+                if constexpr (yyjson::detail::unique_set<T>)
+                {
+                    if (!map.emplace(std::move(kv.first), std::move(kv.second)).second &&
+                        (policies_ & yyjson::detail::duplicates_policy) != 0) [[unlikely]]
+                        fail();
+                }
+                else
+                    map.emplace(std::move(kv.first), std::move(kv.second));
+            }
+
             // Reads the value at `cur_` into a new F as `read_value` does, and keeps in `rec` what the keywords count
             // of the JSON value that F does not keep: the number of the elements or members, and each of them.
             template <typename F>
@@ -41106,9 +41214,7 @@ namespace yyjson
                                 fail();
                         const auto key = read_key<V>(key_buf);
                         read_colon();
-                        auto r = d::record_t<E>();
-                        auto value = read_recorded<E>(r);
-                        keep_element<E>(rec.members, value, r);
+                        auto value = read_kept_element<E, E>(rec.members);
                         ++rec.size;
                         const auto size = std::ranges::size(result);
                         if constexpr (d::object_assignable_range<V, const_object_ref>)
@@ -41142,9 +41248,7 @@ namespace yyjson
                     [[maybe_unused]] auto out = std::ranges::begin(result);
                     for (auto more = *cur_ != ']'; more;)
                     {
-                        auto r = d::record_t<E>();
-                        auto e = read_recorded<E>(r);
-                        keep_element<d::constrained_element_t<V>>(rec.elements, e, r);
+                        auto e = read_kept_element<d::constrained_element_t<V>, E>(rec.elements);
                         ++rec.size;
                         if constexpr (d::back_insertable<V>)
                             result.push_back(std::move(e));
@@ -41157,11 +41261,7 @@ namespace yyjson
                                 fail();
                         }
                         else if constexpr (d::pair_array_map<V>)
-                        {
-                            const auto inserted = result.emplace(std::move(e.first), std::move(e.second));
-                            if (!inserted.second && (policies_ & d::duplicates_policy) != 0) [[unlikely]]
-                                fail();
-                        }
+                            insert_array_pair(result, std::move(e));
                         else
                         {
                             if (rec.size > std::ranges::size(result)) [[unlikely]]
@@ -41306,14 +41406,14 @@ namespace yyjson
                             if (count++ == d::bounded_capacity<X>) [[unlikely]]
                                 fail(mismatch::capacity, name<X>, open, 0, 0, d::bounded_capacity<X>);
                     };
-                    if constexpr (recording && !std::is_empty_v<d::record_t<X>>)
+                    if constexpr (recording && !std::is_empty_v<d::record_t<X>> && !requires { rec->extras.elements; })
+                        unsupported();
+                    else if constexpr (recording && !std::is_empty_v<d::record_t<X>>)
                     {
                         for (; more; more = next())
                         {
                             check_capacity();
-                            auto r = d::record_t<E>();
-                            auto e = read_recorded<E>(r);
-                            keep_element<E>(rec->extras.elements, e, r);
+                            auto e = read_kept_element<E, E>(rec->extras.elements);
                             ++rec->extras.size;
                             extra.push_back(std::move(e));
                         }
@@ -41970,15 +42070,7 @@ namespace yyjson
                         }
                     }
                     else if constexpr (yyjson::detail::pair_array_map<T>)
-                    {
-                        auto kv = read_element<value_type>();
-                        [[maybe_unused]] const auto inserted =
-                            result.emplace(std::move(kv.first), std::move(kv.second));
-                        if constexpr (yyjson::detail::unique_set<T>)
-                        {
-                            if (!inserted.second && (policies_ & yyjson::detail::duplicates_policy) != 0) fail();
-                        }
-                    }
+                        insert_array_pair(result, read_element<value_type>());
                     else if constexpr (builtin_variant<value_type>)
                     {
                         // the alternative is emplaced into the element, as a field's is; returning the variant
@@ -42448,8 +42540,8 @@ namespace yyjson
             template <typename S, std::size_t K, typename F, typename Input>
             void read_recorded_field(F& field, Input* input)
             {
-                auto local = std::conditional_t<std::same_as<Input, std::nullptr_t>, yyjson::detail::record_t<F>,
-                                                std::nullptr_t>();
+                auto local =
+                    std::conditional_t<std::same_as<Input, std::nullptr_t>, local_field_input<F>, std::nullptr_t>();
                 auto& rec = [&]() -> auto& {
                     if constexpr (std::same_as<Input, std::nullptr_t>)
                         return local;
@@ -42465,12 +42557,22 @@ namespace yyjson
 
             // Fails for a value of the field K of S that its keywords reject on the record `rec` of the JSON value.
             template <typename S, std::size_t K, typename F, typename Record>
-            static void check_recorded_field(const F& field, const Record& rec)
+            void check_recorded_field(const F& field, const Record& rec)
             {
                 if constexpr (yyjson::detail::constrained_field<S, K>)
                 {
-                    if (yyjson::detail::field_read_violation<S, K>(field, &rec) !=
-                        yyjson::detail::constraint_kind::none) [[unlikely]]
+                    if constexpr (std::same_as<Record, local_range_input>)
+                    {
+                        const auto guard = cursor_guard{*this, cur_};
+                        cur_ = rec.at;
+                        with_document([&](const const_value_ref& json) {
+                            if (yyjson::detail::field_read_violation<S, K>(field, &json) !=
+                                yyjson::detail::constraint_kind::none)
+                                fail();
+                        });
+                    }
+                    else if (yyjson::detail::field_read_violation<S, K>(field, &rec) !=
+                             yyjson::detail::constraint_kind::none) [[unlikely]]
                         fail();
                 }
             }

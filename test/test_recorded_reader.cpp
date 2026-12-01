@@ -217,3 +217,131 @@ TEST(RecordedReader, ElementsFromString)
     EXPECT_THROW(direct_value<V>(j), yyjson::reader::detail::direct_read_unsupported);
 #endif
 }
+
+namespace recorded_test
+{
+    struct MoveMapRow
+    {
+        std::map<std::string, std::vector<std::unique_ptr<double>>> m;
+        double d{};
+    };
+    struct CopyProbe
+    {
+        int n{};
+        explicit CopyProbe(int i = 0) : n(i) {}
+        CopyProbe(CopyProbe&&) noexcept = default;
+        CopyProbe& operator=(CopyProbe&&) noexcept = default;
+        CopyProbe(const CopyProbe&) { throw std::runtime_error("copy called"); }
+    };
+    struct TailRow
+    {
+        double d{};
+        std::vector<std::pair<std::string, double>> rest;
+    };
+    struct VoidMulti : std::multimap<int, double>
+    {
+        void emplace(int k, double v) { std::multimap<int, double>::emplace(k, v); }
+    };
+}  // namespace recorded_test
+template <>
+inline constexpr auto yyjson::annotations<MoveMapRow> =
+    yyjson::annotate(yyjson::as_array, yyjson::field("d", yyjson::multiple_of(0.5)));
+VISITABLE_STRUCT(recorded_test::MoveMapRow, m, d);
+template <>
+struct yyjson::caster<CopyProbe>
+{
+    static CopyProbe from_json(int n) { return CopyProbe(n); }
+    static int to_json(const CopyProbe& v) { return v.n; }
+};
+template <>
+inline constexpr auto yyjson::annotations<TailRow> = yyjson::annotate(
+    yyjson::as_array, yyjson::field("d", yyjson::multiple_of(0.5)), yyjson::field("rest", yyjson::extra_items));
+
+TEST(RecordedReader, MoveOnlyElements)
+{
+    using R = RecordedRow<std::vector<std::unique_ptr<double>>>;
+    constexpr std::string_view j = "[[1],1]";
+    const auto value = yyjson::read<R>(j);
+    const auto expected = yyjson::read(j).cast<R>();
+    ASSERT_TRUE(value.value.at(0));
+    EXPECT_EQ(*value.value.at(0), *expected.value.at(0));
+}
+
+TEST(RecordedReader, MoveOnlyMemberChildren)
+{
+    constexpr std::string_view j = R"([{"k":[1]},1])";
+    const auto value = yyjson::read<MoveMapRow>(j);
+    const auto expected = yyjson::read(j).cast<MoveMapRow>();
+    ASSERT_TRUE(value.m.at("k").at(0));
+    EXPECT_EQ(*value.m.at("k").at(0), *expected.m.at("k").at(0));
+}
+
+TEST(RecordedReader, CopiesOfElements)
+{
+    using R = RecordedRow<std::vector<CopyProbe>>;
+    constexpr std::string_view j = "[[7],1]";
+    EXPECT_EQ(yyjson::read<R>(j).value.at(0).n, yyjson::read(j).cast<R>().value.at(0).n);
+    EXPECT_TRUE(expect_direct_read<RecordedRow<std::vector<double>>>("[[7],1]"));
+}
+
+TEST(RecordedReader, PairTail)
+{
+    constexpr std::string_view j = R"([1,["k",2]])";
+    EXPECT_EQ(yyjson::read<TailRow>(j).rest, yyjson::read(j).cast<TailRow>().rest);
+}
+
+TEST(RecordedReader, MultiplePairInsertions)
+{
+    using R = RecordedRow<std::multimap<int, double>>;
+    constexpr std::string_view j = "[[[1,2.0],[1,3.0]],1]";
+    EXPECT_EQ(yyjson::read<R>(j, yyjson::reject_duplicates).value,
+              yyjson::read(j).cast<R>(yyjson::reject_duplicates).value);
+}
+
+namespace recorded_test
+{
+    struct KeyLength
+    {
+        bool operator()(const std::string& a, const std::string& b) const { return a.size() < b.size(); }
+    };
+    struct VectorMembers
+    {
+        std::map<std::string, std::vector<double>, KeyLength> m;
+    };
+    struct MapElements
+    {
+        std::deque<decltype(VectorMembers::m)> v;
+    };
+}  // namespace recorded_test
+template <>
+inline constexpr auto yyjson::annotations<VectorMembers> =
+    yyjson::annotate(yyjson::field("m", yyjson::min_properties(2)));
+template <>
+inline constexpr auto yyjson::annotations<MapElements> =
+    yyjson::annotate(yyjson::field("v", yyjson::items(yyjson::min_properties(2))));
+
+TEST(RecordedReader, ReplacedKey)
+{
+    auto into = VectorMembers{{{"z", {99}}}};
+    constexpr auto json = R"({"m":{"a":[1],"b":[2]}})";
+    yyjson::read_into(json, into);
+    EXPECT_EQ(into.m, yyjson::read(json).cast<VectorMembers>().m);
+}
+
+TEST(RecordedReader, ReplacedNestedKey)
+{
+    auto into = MapElements{};
+    into.v.push_back({{"z", {99}}});
+    constexpr auto j = R"({"v":[{"a":[1],"b":[2]}]})";
+    yyjson::read_into(j, into);
+    EXPECT_EQ(into.v, yyjson::read(j).cast<MapElements>().v);
+}
+
+TEST(RecordedReader, VoidPairInsertion)
+{
+    using R = RecordedRow<VoidMulti>;
+    constexpr std::string_view j = "[[[1,2.0],[1,3.0]],1]";
+    const auto expected = yyjson::read(j).cast<R>().value;
+    EXPECT_EQ(yyjson::read<R>(j).value, expected);
+    EXPECT_EQ(yyjson::read<VoidMulti>("[[1,2.0],[1,3.0]]"), expected);
+}
