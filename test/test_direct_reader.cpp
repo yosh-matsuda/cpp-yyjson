@@ -742,6 +742,8 @@ TEST(DirectReader, LocalDocuments)
         EXPECT_EQ(direct(type, json), expected) << json.substr(0, 80);
         EXPECT_EQ(read<T>(json), expected) << json.substr(0, 80);
     };
+    using alternatives = std::variant<yyjson::array, std::vector<yyjson::value>>;
+    EXPECT_THROW((void)read<alternatives>("[[1]"), yyjson::read_error);
 
     // numbers that a chunk may cut short, from every offset in the text, and a number longer than a chunk
     check(std::type_identity<std::vector<DocumentOf<double>>>{},
@@ -787,6 +789,17 @@ TEST(DirectReader, LocalDocuments)
             json += std::format(R"("k{}":[{},{}{}] ,)", i, i, std::string(static_cast<std::size_t>(i % 9) * 40, ' '), i);
         json += R"("last":[1,2]})";
         check(std::type_identity<std::map<std::string, DocumentOf<std::vector<int>>>>{}, json);
+    }
+
+    // values whose document grows past 1 MiB, which grows at once to the size for the rest of the text, and a
+    // short value between them in the block that the first one leaves
+    {
+        auto json = std::string("[[");
+        for (auto i = 0; i < 300000; ++i) json += std::format("{},", i % 10);
+        json += "0],[1],[";
+        for (auto i = 0; i < 200000; ++i) json += std::format("{},", i % 7);
+        json += "0]]";
+        check(std::type_identity<std::vector<DocumentOf<std::vector<int>>>>{}, json);
     }
 
     // the root itself, and a value that is the whole of the root

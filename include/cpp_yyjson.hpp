@@ -36410,7 +36410,41 @@ namespace yyjson
             {
                 void operator()(yyjson_doc* doc) const noexcept { yyjson_doc_free(doc); }
             };
+            // The dyn allocator of yyjson for the documents that are freed before the next one is read.  It grows
+            // the values of a document to `hint` bytes at once when they reach 1 MiB.
+            struct local_alc
+            {
+                yyjson_alc self;
+                std::unique_ptr<yyjson_alc, free_alc> dyn;
+                std::size_t hint = 0;
+                local_alc() : self{&malloc, &realloc, &free, this}, dyn(yyjson_alc_dyn_new())
+                {
+                    if (dyn == nullptr) throw std::bad_alloc();
+                }
+                local_alc(const local_alc&) = delete;
+                local_alc& operator=(const local_alc&) = delete;
+                static void* malloc(void* ctx, std::size_t size)
+                {
+                    auto& dyn = *static_cast<local_alc*>(ctx)->dyn;
+                    return dyn.malloc(dyn.ctx, size);
+                }
+                static void* realloc(void* ctx, void* ptr, std::size_t old_size, std::size_t size)
+                {
+                    auto& a = *static_cast<local_alc*>(ctx);
+                    auto& dyn = *a.dyn;
+                    if (size >= (std::size_t{1} << 20) && a.hint > size)
+                        if (auto* const p = dyn.realloc(dyn.ctx, ptr, old_size, std::exchange(a.hint, 0)); p != nullptr)
+                            return p;
+                    return dyn.realloc(dyn.ctx, ptr, old_size, size);
+                }
+                static void free(void* ctx, void* ptr)
+                {
+                    auto& dyn = *static_cast<local_alc*>(ctx)->dyn;
+                    dyn.free(dyn.ctx, ptr);
+                }
+            };
             std::unique_ptr<yyjson_alc, free_alc> alc_;
+            std::unique_ptr<local_alc> sized_alc_;
             // The copy of the text that `read_local_document` reads documents from in place: `local_[0]` is the
             // character at `local_from_` of the text, and the copy is the text from `local_used_` to `local_to_`.
             std::unique_ptr<char[]> local_;
@@ -38239,13 +38273,21 @@ namespace yyjson
             // end within the chunk is read again from a chunk four times as long, which the next values start with.
             // yyjson writes into the part of the copy that holds the value, so that part is copied again before a
             // value earlier in the text is read.
-            yyjson_doc* read_local_document()
+            enum class document_lifetime
+            {
+                temporary,
+                retained
+            };
+
+            yyjson_doc* read_local_document(document_lifetime lifetime)
             {
                 if (documents_left_) unsupported();
                 const char* const p = cur_;
                 // a value in the root ends before its closing bracket, and only the root itself reaches `end_`
                 const char* const end = p == first_ ? end_ : last_;
-                local_allocator();
+                const bool sized = lifetime == document_lifetime::temporary;
+                if (sized && !sized_alc_) sized_alc_ = std::make_unique<local_alc>();
+                auto* const alc = sized ? &sized_alc_->self : local_allocator();
                 if (local_ == nullptr || p < local_from_ || p < local_kept_)
                 {
                     if (local_kept_ != nullptr)
@@ -38266,6 +38308,7 @@ namespace yyjson
                     std::memcpy(copy, p, static_cast<std::size_t>(local_used_ - p));
                     local_used_ = p;
                 }
+                local_to_ = std::min(local_to_, end);
                 for (auto chunk = local_chunk_;;)
                 {
                     if (const char* const to = p + std::min(chunk, static_cast<std::size_t>(end - p)); to > local_to_)
@@ -38276,9 +38319,12 @@ namespace yyjson
                     }
                     const auto len = static_cast<std::size_t>(local_to_ - p);
                     auto err = yyjson_read_err();
+                    // Limit the estimate when a long string has few JSON values.
+                    if (sized) sized_alc_->hint = (std::min(len, std::size_t{64} << 20) / 6 + 8) * sizeof(yyjson_val);
                     auto* const doc = yyjson_read_opts(
-                        copy, len, detail::to_underlying(flg_) | YYJSON_READ_INSITU | YYJSON_READ_STOP_WHEN_DONE,
-                        alc_.get(), &err);
+                        copy, len, detail::to_underlying(flg_) | YYJSON_READ_INSITU | YYJSON_READ_STOP_WHEN_DONE, alc,
+                        &err);
+                    if (sized) sized_alc_->hint = 0;
                     if (doc != nullptr)
                     {
                         const auto read = yyjson_doc_get_read_size(doc);
@@ -38286,7 +38332,7 @@ namespace yyjson
                         if (read < len || local_to_ == end)
                         {
                             local_used_ = p + read;
-                            local_chunk_ = chunk;
+                            local_chunk_ = read < chunk / 4 ? std::max(read * 4, std::size_t{4096}) : chunk;
                             cur_ = p + read;
                             return doc;
                         }
@@ -38300,7 +38346,7 @@ namespace yyjson
                         fail();
                     }
                     std::memcpy(copy, p, len);
-                    chunk = len * 4;
+                    chunk = len < (std::size_t{1} << 20) ? len * 4 : static_cast<std::size_t>(end - p);
                 }
             }
             yyjson_alc* local_allocator()
@@ -38366,7 +38412,8 @@ namespace yyjson
                 }
                 else
                 {
-                    const auto doc = std::unique_ptr<yyjson_doc, free_doc>(read_local_document());
+                    const auto doc =
+                        std::unique_ptr<yyjson_doc, free_doc>(read_local_document(document_lifetime::temporary));
                     return with_checked_root<T>(yyjson_doc_get_root(doc.get()), check, std::forward<F>(f));
                 }
             }
@@ -38811,7 +38858,8 @@ namespace yyjson
             {
                 const auto guard = cursor_guard{*this, cur_};
                 cur_ = at;
-                const auto doc = std::unique_ptr<yyjson_doc, free_doc>(read_local_document());
+                const auto doc =
+                    std::unique_ptr<yyjson_doc, free_doc>(read_local_document(document_lifetime::temporary));
                 const auto root = const_value_ref(yyjson_doc_get_root(doc.get()));
                 return yyjson::detail::combinator_violation<Schema, Schema::node.combinators>(field, &root) !=
                        yyjson::detail::constraint_kind::none;
@@ -39223,7 +39271,7 @@ namespace yyjson
                 const auto guard = cursor_guard{*this, cur_};
                 cur_ = p;
                 view_docs_.reserve(view_docs_.size() + 1);
-                auto* const doc = read_local_document();
+                auto* const doc = read_local_document(document_lifetime::retained);
                 end = cur_;
                 view_docs_.push_back({std::unique_ptr<yyjson_doc, free_doc>(doc), p, end});
                 local_kept_ = local_used_;
