@@ -148,6 +148,11 @@ TEST(DirectReader, Numbers)
         }
     }
 
+    using numbers_tuple = std::tuple<double, std::uint32_t, bool>;
+    for (const auto* json : {"[1.25e-2,4294967295,true]", "[-0.0,0,false]", "[1,4294967296,true]", "[1.0x,2,true]",
+                             "[1,2.5,false]", "[1,2]", "[1,2,true,4]"})
+        expect_direct_read<numbers_tuple>(json);
+
     // every length of the integer part and of the fraction around the bounds of the short form of reals
     for (auto n1 = 1; n1 <= 10; ++n1)
     {

@@ -40967,7 +40967,10 @@ namespace yyjson
                             {
                                 if (i == size) fail();
                                 each(i, [&]<typename E>(auto& e, std::type_identity<E>) {
-                                    if constexpr (!std::is_const_v<E> && std::is_move_assignable_v<E>)
+                                    if constexpr (std::is_arithmetic_v<E> && !std::is_const_v<E> &&
+                                                  yyjson::detail::reads_by_default<E>)
+                                        e = read_value<E, true>();
+                                    else if constexpr (!std::is_const_v<E> && std::is_move_assignable_v<E>)
                                         assign_value(e);
                                     else
                                         e = read_value<std::remove_cv_t<E>>();
@@ -41541,11 +41544,11 @@ namespace yyjson
                 return result;
             }
 
-            // Reads the value at `cur_` as `cast<T>` reads it from a document.
-            template <typename T>
+            // Reads the value at `cur_` as `cast<T>` reads it from a document, with `InArray` as `read_value_inline`.
+            template <typename T, bool InArray = false>
             T read_value()
             {
-                return read_value_inline<T, false>();
+                return read_value_inline<T, InArray>();
             }
 
             // `read_value` for an element of an array, inlined into the loop for a number.
@@ -42176,7 +42179,7 @@ namespace yyjson
                     else
                     {
                         if (count++ == std::ranges::size(result)) fail();
-                        *out = read_value<value_type>();
+                        *out = read_element<value_type>();
                         ++out;
                     }
                     skip_ws();
