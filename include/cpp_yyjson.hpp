@@ -41102,7 +41102,7 @@ namespace yyjson
                                                           d::c_array_from_object<F, const_object_ref>())))
                     {
                         if constexpr (d::std_array<F> || std::is_array_v<F>)
-                            check_recorded_size(std::ranges::size(field));
+                            check_fixed_size(std::ranges::size(field));
                         else
                             unsupported();
                     }
@@ -41202,7 +41202,7 @@ namespace yyjson
                 fail();
             }
 
-            void check_recorded_size(std::size_t size)
+            void check_fixed_size(std::size_t size)
             {
                 const auto guard = cursor_guard{*this, cur_};
                 if (count_values(cur_) != size) fail();
@@ -41285,7 +41285,7 @@ namespace yyjson
                     auto position = d::emplace_position<V>::first(result);
                     [[maybe_unused]] auto out = std::ranges::begin(result);
                     if constexpr (d::object_assignable_range<V, const_object_ref>)
-                        check_recorded_size(std::ranges::size(result));
+                        check_fixed_size(std::ranges::size(result));
                     const auto member = [&] {
                         if constexpr (d::object_assignable_range<V, const_object_ref>)
                             if (rec.size == std::ranges::size(result)) [[unlikely]]
@@ -41314,7 +41314,7 @@ namespace yyjson
                         recorded_kind_mismatch<V>();
                     if constexpr (d::bounded_range<V>) unsupported();
                     auto result = V();
-                    if constexpr (d::fixed_size_range<V>) check_recorded_size(std::ranges::size(result));
+                    if constexpr (d::fixed_size_range<V>) check_fixed_size(std::ranges::size(result));
                     const char* const open = cur_;
                     ++cur_;
                     skip_ws();
@@ -41841,6 +41841,7 @@ namespace yyjson
                 {
                     using value_type = yyjson::detail::key_value_mapped_t<T>;
                     auto result = T();
+                    check_fixed_size(std::ranges::size(result));
                     auto key_buf = std::string();
                     auto out = std::ranges::begin(result);
                     auto count = std::size_t{0};

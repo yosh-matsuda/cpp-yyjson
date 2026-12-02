@@ -446,7 +446,8 @@ TEST(Reader, FixedSizeRangesOfPairs)
         EXPECT_TRUE(expect_direct_read<pairs>(json)) << json;
 
     // an object of another number of members throws, as an array of another length does
-    for (const auto* json : {R"({"a":1})", "{}", R"({"a":1,"b":2,"c":3})", R"({"a":"x","b":1})", R"([["a",1]])"})
+    for (const auto* json :
+         {R"({"a":1})", "{}", R"({"a":1,"b":2,"c":3})", R"({"a":"x"})", R"({"a":"x","b":1})", R"([["a",1]])"})
     {
         EXPECT_THROW((void)yyjson::read<pairs>(json), bad_cast) << json;
         expect_direct_read<pairs>(json);
@@ -543,8 +544,8 @@ TEST(Reader, CArraysOfPairs)
     EXPECT_TRUE(expect_direct_read<PairArrayList>(std::string(yyjson::write(list))));
 
     // an object of another number of members throws, as an array of another length does
-    for (const auto* text :
-         {R"({"kv":{"a":1}})", R"({"kv":{}})", R"({"kv":{"a":1,"b":2,"c":3}})", R"({"grid":[{"a":1,"b":2},{"c":3}]})"})
+    for (const auto* text : {R"({"kv":{"a":1}})", R"({"kv":{}})", R"({"kv":{"a":"x"}})",
+                             R"({"kv":{"a":1,"b":2,"c":3}})", R"({"grid":[{"a":1,"b":2},{"c":3}]})"})
     {
         EXPECT_THROW((void)yyjson::read<PairArrays>(text), bad_cast) << text;
         EXPECT_THROW((void)yyjson::read<PairArrayList>(std::string(R"({"items":[)") + text + "]}"), bad_cast) << text;
