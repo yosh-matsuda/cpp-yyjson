@@ -350,10 +350,10 @@ namespace recorded_test
 {
     struct Bounded : std::vector<double>
     {
-        static constexpr std::size_t static_capacity = 1;
+        static constexpr std::size_t capacity() noexcept { return 1; }
         void push_back(double d)
         {
-            if (size() == static_capacity) throw std::length_error("full");
+            if (size() == capacity()) throw std::length_error("full");
             std::vector<double>::push_back(d);
         }
     };
@@ -447,7 +447,7 @@ namespace recorded_test
     };
     struct BoundedElements : std::vector<ObservedElement>
     {
-        static constexpr std::size_t static_capacity = 1;
+        static constexpr std::size_t capacity() noexcept { return 1; }
     };
     template <typename R>
     struct LocalElements
@@ -516,7 +516,7 @@ namespace recorded_test
     };
     struct BoundedCount : std::vector<int>
     {
-        static constexpr std::size_t static_capacity = 1;
+        static constexpr std::size_t capacity() noexcept { return 1; }
     };
     struct CountRow
     {

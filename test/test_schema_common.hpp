@@ -440,6 +440,54 @@ namespace schema_test
         std::map<std::string, std::optional<int>> rest;
     };
 
+    // A range that cannot grow past N, as `std::inplace_vector` cannot
+    template <typename T, std::size_t N>
+    class Capped
+    {
+        std::array<T, N> data_{};
+        std::size_t size_ = 0;
+
+    public:
+        using value_type = T;
+        static constexpr std::size_t capacity() noexcept { return N; }
+        const T* begin() const noexcept { return data_.data(); }
+        const T* end() const noexcept { return data_.data() + size_; }
+        T* begin() noexcept { return data_.data(); }
+        T* end() noexcept { return data_.data() + size_; }
+        std::size_t size() const noexcept { return size_; }
+        void clear() noexcept { size_ = 0; }
+        void push_back(const T& v) { emplace_back(v); }
+        template <typename... Args>
+        T& emplace_back(Args&&... args)
+        {
+            if (size_ == N) throw std::bad_alloc();
+            return data_[size_++] = T(std::forward<Args>(args)...);
+        }
+    };
+
+    // A range whose capacity is the largest size, which a member of a tag would exceed
+    template <typename T>
+    class Endless
+    {
+        std::vector<T> data_;
+
+    public:
+        using value_type = T;
+        static constexpr std::size_t capacity() noexcept { return std::numeric_limits<std::size_t>::max(); }
+        auto begin() const noexcept { return data_.begin(); }
+        auto end() const noexcept { return data_.end(); }
+        auto begin() noexcept { return data_.begin(); }
+        auto end() noexcept { return data_.end(); }
+        std::size_t size() const noexcept { return data_.size(); }
+        void clear() noexcept { data_.clear(); }
+        void push_back(const T& v) { data_.push_back(v); }
+        template <typename... Args>
+        T& emplace_back(Args&&... args)
+        {
+            return data_.emplace_back(std::forward<Args>(args)...);
+        }
+    };
+
     // structs annotated with `yyjson::as_array`
     namespace arrays
     {
@@ -502,6 +550,17 @@ namespace schema_test
         {
             float f = 0.1f;
             std::vector<float> rest;
+        };
+        struct CappedRest
+        {
+            int a = 0;
+            std::optional<int> b;
+            Capped<int, 2> rest;
+        };
+        struct CappedShort
+        {
+            int a = 0;
+            Capped<int, 3> rest;
         };
     }  // namespace arrays
 
@@ -808,6 +867,8 @@ namespace schema_test
             Outer v;
         };
         // alternatives that a write puts as pairs beside the tag
+        using CappedPairs =
+            std::variant<Capped<std::tuple<std::string, int>, 2>, Endless<std::tuple<std::string, int>>, int>;
         using Pairs = std::variant<std::tuple<std::pair<std::string, int>>, std::array<std::pair<std::string, int>, 1>,
                                    std::tuple<>, int>;
         // a field holds the tag of a variant with a default
@@ -1061,6 +1122,12 @@ inline constexpr auto yyjson::annotations<schema_test::arrays::Above> =
     yyjson::annotate(yyjson::as_array, yyjson::field("rest", yyjson::extra_items),
                      yyjson::contains(yyjson::minimum(0.10000000149011612)));
 template <>
+inline constexpr auto yyjson::annotations<schema_test::arrays::CappedRest> =
+    yyjson::annotate(yyjson::as_array, yyjson::field("rest", yyjson::extra_items));
+template <>
+inline constexpr auto yyjson::annotations<schema_test::arrays::CappedShort> =
+    yyjson::annotate(yyjson::as_array, yyjson::field("rest", yyjson::extra_items), yyjson::max_items(2));
+template <>
 inline constexpr auto yyjson::annotations<schema_test::UserId> = yyjson::annotate(yyjson::transparent);
 template <>
 inline constexpr auto yyjson::annotations<schema_test::OptionalId> = yyjson::annotate(yyjson::transparent);
@@ -1179,6 +1246,9 @@ inline constexpr auto yyjson::annotations<schema_test::tags::ClosedOuter> =
 template <>
 inline constexpr auto yyjson::annotations<schema_test::tags::Pairs> =
     yyjson::annotate(yyjson::internal_tag("type", {"tuple", "array", "empty", "int"}));
+template <>
+inline constexpr auto yyjson::annotations<schema_test::tags::CappedPairs> =
+    yyjson::annotate(yyjson::internal_tag("type", {"capped", "endless", "int"}));
 template <>
 inline constexpr auto yyjson::annotations<schema_test::tags::KindDefault> = yyjson::annotate(
     yyjson::field("kind", yyjson::default_), yyjson::field("d", yyjson::adjacent_tag("kind", {"i", "s"})));

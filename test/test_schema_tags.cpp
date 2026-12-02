@@ -67,6 +67,19 @@ TEST(Schema, InternalTag)
          {tags::Pairs(std::tuple<std::pair<std::string, int>>{{"a", 1}}),
           tags::Pairs(std::array<std::pair<std::string, int>, 1>{{{"a", 1}}}), tags::Pairs(std::tuple<>{})})
         EXPECT_TRUE(pairs.is_valid(json::parse(std::string(yyjson::write(p)))));
+    // the members of a written range of a capacity are its pairs and the tag, and a capacity that the tag would
+    // exceed bounds nothing
+    check<tags::CappedPairs>({R"({"type":"capped","a":1})", R"({"type":"endless","a":1})", R"({"type":"capped"})"});
+    const auto capped = compile(checked_schema(yyjson::json_schema<tags::CappedPairs>(yyjson::write_direction)));
+    auto two = schema_test::Capped<std::tuple<std::string, int>, 2>();
+    two.emplace_back("a", 1);
+    two.emplace_back("b", 2);
+    auto endless = schema_test::Endless<std::tuple<std::string, int>>();
+    endless.emplace_back("a", 1);
+    for (const auto& p : {tags::CappedPairs(two), tags::CappedPairs(endless)})
+        EXPECT_TRUE(capped.is_valid(json::parse(std::string(yyjson::write(p))))) << yyjson::write(p);
+    EXPECT_EQ(yyjson::write(tags::CappedPairs(two)), R"({"type":"capped","a":1,"b":2})");
+    EXPECT_FALSE(capped.is_valid(json::parse(R"({"type":"capped","a":1,"b":2,"c":3})")));
     // a struct whose keywords see the tag has a schema of its own for it
     const auto s = to_jsoncons(yyjson::json_schema<tags::Kinds>());
     EXPECT_TRUE(s["$defs"].contains("schema_test.tags.Sealed-type"));

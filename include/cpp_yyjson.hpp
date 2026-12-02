@@ -15389,13 +15389,14 @@ namespace yyjson
         concept back_insertable =
             std::ranges::range<T> && requires(T& t, std::ranges::range_value_t<T> v) { t.push_back(v); };
 
-        // A back insertable range that cannot grow past a capacity known at compile time, such as
-        // `boost::container::static_vector` and `std::inplace_vector`.  Neither throws `bad_cast` when it is full,
-        // so that the size of the JSON array is checked first, and neither may reserve more than its capacity.
+        // A back insertable range of a static `capacity()`, such as `std::inplace_vector`.  It throws no `bad_cast`
+        // when full and must not reserve past its capacity, so the size of the JSON value is checked first.
+        // `boost::container::small_vector` grows past its `static_capacity`, and its `capacity()` is not static.
         template <typename T>
         concept bounded_range =
-            back_insertable<T> && (requires { std::integral_constant<std::size_t, T::static_capacity>{}; } ||
-                                   requires { std::integral_constant<std::size_t, T::capacity()>{}; });
+            back_insertable<T> && requires { T::capacity(); } &&
+            (requires { std::integral_constant<std::size_t, T::static_capacity>{}; } ||
+             requires { std::integral_constant<std::size_t, T::capacity()>{}; });
         template <bounded_range T>
         inline constexpr std::size_t bounded_capacity = [] {
             if constexpr (requires { std::integral_constant<std::size_t, T::static_capacity>{}; })
@@ -24632,6 +24633,11 @@ namespace yyjson
         static dependent_t<T, Json> from_json(const Json& obj)
         {
             using value_type = std::remove_cvref_t<std::tuple_element_t<1, std::ranges::range_value_t<T>>>;
+            if constexpr (bounded_range<T>)
+            {
+                if (obj.size() > bounded_capacity<T>)
+                    detail::throw_size_mismatch<T, true>(detail::target_of(obj), bounded_capacity<T>, "");
+            }
             check_object_keys_unique(dependent_t<writer::detail::json_value_access, Json>::get(obj), type_name<T>());
             auto result = T();
             reserve_if_possible(result, obj.size());
@@ -24648,6 +24654,11 @@ namespace yyjson
         static dependent_t<T, Json> from_json(const Json& obj)
         {
             using value_type = std::remove_cvref_t<std::tuple_element_t<1, std::ranges::range_value_t<T>>>;
+            if constexpr (bounded_range<T>)
+            {
+                if (obj.size() > bounded_capacity<T>)
+                    detail::throw_size_mismatch<T, true>(detail::target_of(obj), bounded_capacity<T>, "");
+            }
             check_object_keys_unique(dependent_t<writer::detail::json_value_access, Json>::get(obj), type_name<T>());
             auto result = T();
             reserve_if_possible(result, obj.size());
@@ -25947,6 +25958,21 @@ namespace yyjson
         template <typename S>
         using extra_items_type = struct_field_type<S, struct_field_count<S> - 1>;
 
+        template <typename S>
+        inline constexpr std::size_t array_struct_capacity = [] {
+            constexpr auto unlimited = std::numeric_limits<std::size_t>::max();
+            if constexpr (has_extra_items<S>)
+            {
+                if constexpr (bounded_range<extra_items_type<S>>)
+                {
+                    constexpr auto n = array_position_count<S>;
+                    constexpr auto capacity = bounded_capacity<extra_items_type<S>>;
+                    if constexpr (capacity <= unlimited - n) return n + capacity;
+                }
+            }
+            return unlimited;
+        }();
+
         template <typename V>
         struct input_record
         {
@@ -26576,6 +26602,9 @@ namespace yyjson
                 static_assert(!extras_denied || least <= array_position_count<S>,
                               "yyjson::min_items of a struct annotated with yyjson::as_array and yyjson::items(false) "
                               "is greater than the number of its fields");
+                static_assert(least <= array_struct_capacity<S>,
+                              "yyjson::min_items of a struct annotated with yyjson::as_array is greater than the "
+                              "number of its fields and the capacity of its field of yyjson::extra_items");
                 static_assert(most >= required_positions<S>(),
                               "yyjson::max_items of a struct annotated with yyjson::as_array is less than the number "
                               "of its fields up to the last one that every array must have");
@@ -27047,7 +27076,7 @@ namespace yyjson
                 {
                     if constexpr (bounded_range<X>)
                         if (count == bounded_capacity<X>) [[unlikely]]
-                            throw_size_mismatch<X, true>(target_of(json), bounded_capacity<X>, "");
+                            throw_size_mismatch<T, true>(target_of(json), array_struct_capacity<T>, "");
                     extra.push_back(cast_nested<E>(*it));
                 }
                 if constexpr (constrained_field<T, n>)
@@ -41146,7 +41175,7 @@ namespace yyjson
                 if ((policies_ & d::duplicates_policy) != 0) unsupported();
                 if constexpr (has_sized_child<F>()) unsupported();
                 if constexpr (d::bounded_range<F> && d::reads_by_default<F>)
-                    check_recorded_capacity<F>();
+                    check_range_capacity<F>();
                 else if constexpr (d::fixed_size_range<F> || std::is_array_v<F>)
                 {
                     if (*cur_ == '[' || (*cur_ == '{' && (d::object_assignable_range<F, const_object_ref> ||
@@ -41260,9 +41289,9 @@ namespace yyjson
             }
 
             template <typename F>
-            void check_recorded_capacity()
+            void check_range_capacity()
             {
-                if (*cur_ != '[') return;
+                if (*cur_ != '[' && *cur_ != '{') return;
                 const auto guard = cursor_guard{*this, cur_};
                 if (count_values(cur_) > yyjson::detail::bounded_capacity<F>) fail();
             }
@@ -41337,6 +41366,8 @@ namespace yyjson
                     [[maybe_unused]] auto out = std::ranges::begin(result);
                     if constexpr (d::object_assignable_range<V, const_object_ref>)
                         check_fixed_size(std::ranges::size(result));
+                    else if constexpr (d::bounded_range<V>)
+                        check_range_capacity<V>();
                     const auto member = [&] {
                         if constexpr (d::object_assignable_range<V, const_object_ref>)
                             if (rec.size == std::ranges::size(result)) [[unlikely]]
@@ -41521,7 +41552,7 @@ namespace yyjson
                         (!std::same_as<Record, std::nullptr_t> || d::has_array_struct_keywords<T> ||
                          !(d::bounded_range<F> && d::reads_by_default<F>) || d::array_field_counts_input<T, i>());
                     if constexpr (recording && !keep)
-                        if (more) check_recorded_capacity<F>();
+                        if (more) check_range_capacity<F>();
                     read_array_position<T, i, keep>(result, rec, more, size, policies, next);
                     return true;
                 });
@@ -41532,17 +41563,16 @@ namespace yyjson
                     auto& extra = struct_field<n>(result);
                     extra.clear();
                     // fails at the element that the range has no room for, after the elements before it
-                    [[maybe_unused]] auto count = std::size_t{0};
                     const auto check_capacity = [&] {
                         if constexpr (d::bounded_range<X>)
-                            if (count++ == d::bounded_capacity<X>) [[unlikely]]
-                                fail(mismatch::capacity, name<X>, open, 0, 0, d::bounded_capacity<X>);
+                            if (size - n == d::bounded_capacity<X>) [[unlikely]]
+                                fail(mismatch::capacity, name<T>, open, 0, 0, d::array_struct_capacity<T>);
                     };
                     if constexpr (recording && !std::is_empty_v<d::record_t<X>> && !requires { rec->extras.elements; })
                         unsupported();
                     else if constexpr (recording && !std::is_empty_v<d::record_t<X>>)
                     {
-                        for (; more; more = next())
+                        for (; more; more = next(), ++size)
                         {
                             check_capacity();
                             auto e = read_kept_element<E, E>(rec->extras.elements);
@@ -41551,12 +41581,11 @@ namespace yyjson
                         }
                     }
                     else
-                        for (; more; more = next())
+                        for (; more; more = next(), ++size)
                         {
                             check_capacity();
                             extra.push_back(read_element<E>());
                         }
-                    size += static_cast<std::size_t>(std::ranges::distance(extra));
                     if constexpr (d::constrained_field<T, n> && recording)
                     {
                         if (d::field_violation<T, n>(extra, &rec->extras) != d::constraint_kind::none) [[unlikely]]
@@ -41870,6 +41899,7 @@ namespace yyjson
                     auto result = T();
                     auto key_buf = std::string();
                     auto position = yyjson::detail::emplace_position<T>::first(result);
+                    if constexpr (yyjson::detail::bounded_range<T>) check_range_capacity<T>();
                     const auto member = [&] {
                         // the key is kept in `key_buf` while the value is read if it has escapes
                         const auto key = read_key<T>(key_buf);
@@ -42122,7 +42152,7 @@ namespace yyjson
                     {
                         if constexpr (yyjson::detail::bounded_range<T>)
                         {
-                            if (std::ranges::size(result) == yyjson::detail::bounded_capacity<T>) [[unlikely]]
+                            if (count++ == yyjson::detail::bounded_capacity<T>) [[unlikely]]
                                 fail();
                         }
                         if constexpr (Root)
@@ -42854,6 +42884,11 @@ namespace yyjson
             template <typename T>
             void read_map_over(T& result)
             {
+                if constexpr (yyjson::detail::bounded_range<T>)
+                {
+                    result = read_object<T>();
+                    return;
+                }
                 using value_type = std::remove_cvref_t<std::tuple_element_t<1, std::ranges::range_value_t<T>>>;
                 auto key_buf = std::string();
                 auto lookup = typename T::key_type();

@@ -4,6 +4,16 @@
 
 Version 2.3 adds a [C++ code generator](../tools/codegen) for JSON Schema and OpenAPI. It also checks more conversions in `yyjson::readable` and `yyjson::writable`. This section lists changes that can affect a program that compiled with 2.2.
 
+## Fixed-capacity ranges
+
+**What changed.** A bounded range must have a static `capacity()` function. It gets the limit from `T::static_capacity` or a constant expression `T::capacity()`. A `boost::container::small_vector` can now grow past its inline capacity. A `boost::container::static_vector` still has a fixed limit.
+
+An oversized array reports `expected an array of at most N elements`. An oversized object reports `expected an object of at most N members`. For a positional struct with bounded `extra_items`, `N` includes the preceding positions. The error names the struct. The reader counts JSON elements or members, including duplicate names. A wrong member count takes precedence over a member conversion error for fixed-size ranges of pairs.
+
+**Who is affected.** Generated schemas now include `maxItems` or `maxProperties` for bounded ranges. A stricter explicit maximum still applies.
+
+**What to do.** Update stored schemas and tests that compare error messages. To limit a growing container, declare an explicit constraint. See [Values that do not convert](conversions.md#values-that-do-not-convert).
+
 ## Maps with a `final` caster for the key
 
 **What changed.** A map can change from `{"a":1}` to `[["a",1]]` even when the key caster writes a string. For a numeric key, 2.2 could write invalid JSON such as `{42:7}`. Version 2.3 writes `[[42,7]]`. The reader now expects the array and calls `from_json` for each key. Version 2.2 constructed the key from the member name. Both schema directions now describe an array of pairs.
@@ -82,7 +92,7 @@ Version 2.3 adds a [C++ code generator](../tools/codegen) for JSON Schema and Op
 
 *   For `{"s":null}`, a struct can retain the default in an `indirect` field containing an optional set. If a map also accepts the object, `one_of_variant` now rejects the ambiguity. Version 2.2 could select the map.
 *   A constrained field containing a sequence of pairs can accept an array of pairs. A range with a string constructor can accept a JSON string. In both cases, a text read can now select that alternative where 2.2 selected a later one.
-*   If an array exceeds a range's `static_capacity`, the reader can try the next alternative. Version 2.2 could call `push_back` and propagate its `std::length_error` instead.
+*   If an array exceeds the fixed capacity of a range, the reader can try the next alternative. Version 2.2 could call `push_back` and propagate its `std::length_error` instead.
 *   With `reject_duplicates`, a map field can now accept distinct member names that its C++ comparator considers equivalent. For example, `"a"` and `"b"` are distinct JSON names even when the comparator checks only their lengths. Version 2.2 could skip the alternative that held the map.
 
 **Who is affected.** A program that reads overlapping alternatives, including constrained arrays, sequences of pairs, and objects with default-initialized fields.

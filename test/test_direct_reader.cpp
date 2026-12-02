@@ -905,10 +905,11 @@ public:
         grow(size_ + 1);
         data_[size_++] = v;
     }
-    T& emplace_back()
+    template <typename... Args>
+    T& emplace_back(Args&&... args)
     {
         grow(size_ + 1);
-        return data_[size_++] = T();
+        return data_[size_++] = T(std::forward<Args>(args)...);
     }
     T* erase(T* first, T* last) noexcept
     {
@@ -916,6 +917,64 @@ public:
         return first;
     }
 };
+
+// A range that grows past its `static_capacity`, as `boost::container::small_vector` does
+class GrowingVector
+{
+    std::vector<int> data_;
+
+public:
+    static constexpr std::size_t static_capacity = 2;
+    using value_type = int;
+    std::size_t capacity() const noexcept { return data_.capacity(); }
+    auto begin() const noexcept { return data_.begin(); }
+    auto end() const noexcept { return data_.end(); }
+    std::size_t size() const noexcept { return data_.size(); }
+    void clear() noexcept { data_.clear(); }
+    void push_back(int v) { data_.push_back(v); }
+};
+
+// A map of two members at most, whose `emplace` keeps the first value of a key
+class BoundedMap
+{
+    std::array<std::pair<std::string, int>, 2> data_{};
+    std::size_t size_ = 0;
+
+public:
+    using value_type = std::pair<std::string, int>;
+    static constexpr std::size_t capacity() noexcept { return 2; }
+    const value_type* begin() const noexcept { return data_.data(); }
+    const value_type* end() const noexcept { return data_.data() + size_; }
+    value_type* begin() noexcept { return data_.data(); }
+    value_type* end() noexcept { return data_.data() + size_; }
+    std::size_t size() const noexcept { return size_; }
+    void clear() noexcept { size_ = 0; }
+    void push_back(const value_type& kv) { emplace(kv.first, kv.second); }
+    template <typename K>
+    void emplace(K&& key, int value)
+    {
+        if (std::ranges::any_of(*this, [&](const value_type& kv) { return kv.first == key; })) return;
+        if (size_ == 2) throw std::length_error("full");
+        data_[size_++] = {std::string(std::forward<K>(key)), value};
+    }
+};
+
+// bounded ranges whose elements the read keeps for a keyword that needs the text of each one
+struct HalvesHolder
+{
+    BoundedVector<std::tuple<std::string, double>, 2, true> m;
+};
+template <>
+inline constexpr auto yyjson::annotations<HalvesHolder> =
+    yyjson::annotate(yyjson::field("m", yyjson::additional_properties(yyjson::multiple_of(0.5))));
+struct HalfRest
+{
+    double a = 0;
+    BoundedVector<double, 2, true> rest;
+};
+template <>
+inline constexpr auto yyjson::annotations<HalfRest> = yyjson::annotate(
+    yyjson::as_array, yyjson::field("rest", yyjson::extra_items, yyjson::items(yyjson::multiple_of(0.5))));
 
 // elements after the positions kept in a bounded range
 template <bool Boost>
@@ -978,8 +1037,8 @@ void expect_bounded_reads()
         ADD_FAILURE() << "no exception";
         return yyjson::bad_cast("no exception");
     };
-    const auto head = std::string("expected an array of at most 2 elements at /r");
-    const auto note = std::format("; reading {}", yyjson::detail::type_name<BoundedVector<int, 2, Boost>>());
+    const auto head = std::string("expected an array of at most 3 elements at /r");
+    const auto note = std::format("; reading {}", yyjson::detail::type_name<BoundedRest<Boost>>());
     const auto read = bad_cast_of([&] { (void)yyjson::read<HoldsBoundedRest<Boost>>(json); });
     const auto into = bad_cast_of([&] {
         auto t = HoldsBoundedRest<Boost>();
@@ -994,6 +1053,28 @@ void expect_bounded_reads()
     const auto cast = bad_cast_of([&] { (void)yyjson::read(json).cast<HoldsBoundedRest<Boost>>(); });
     EXPECT_EQ(cast.what(), head + note);
     EXPECT_EQ(cast.path(), "/r");
+    const auto filled = yyjson::read<HoldsBoundedRest<Boost>>(R"({"r":[0,1,2]})");
+    EXPECT_EQ(filled.r.rest.size(), 2);
+    EXPECT_EQ(yyjson::read(R"({"r":[0,1,2]})").template cast<HoldsBoundedRest<Boost>>().r.rest.size(), 2);
+
+    // an object of more members than the capacity fails before its members, as the cast of a document checks
+    using members = BoundedVector<std::tuple<std::string, int>, 2, Boost>;
+    const auto members_note = std::format("; reading {}", yyjson::detail::type_name<members>());
+    for (const auto* object : {R"({"a":1,"b":2,"c":3})", R"({"a":"x","b":2,"c":3})"})
+    {
+        const auto direct = bad_cast_of([&] { (void)yyjson::read<members>(object); });
+        EXPECT_EQ(direct.what(), "expected an object of at most 2 members (line 1, column 1, pos 0)" + members_note);
+        const auto document = bad_cast_of([&] { (void)yyjson::read(object).template cast<members>(); });
+        EXPECT_EQ(document.what(), "expected an object of at most 2 members" + members_note);
+    }
+    const auto two = yyjson::read<members>(R"({"a":1,"b":2})");
+    ASSERT_EQ(two.size(), 2);
+    EXPECT_EQ(*two.begin(), std::tuple(std::string("a"), 1));
+    EXPECT_EQ(yyjson::read(R"({"a":1,"b":2})").template cast<members>().size(), 2);
+    // a variant passes over the range to the next alternative
+    using either = std::variant<members, std::map<std::string, int>>;
+    EXPECT_EQ(yyjson::read<either>(R"({"a":1,"b":2,"c":3})").index(), 1);
+    EXPECT_EQ(yyjson::read(R"({"a":1,"b":2,"c":3})").template cast<either>().index(), 1);
 }
 
 TEST(DirectReader, VariantsBySize)
@@ -1013,6 +1094,76 @@ TEST(DirectReader, BoundedRanges)
 {
     expect_bounded_reads<true>();
     expect_bounded_reads<false>();
+
+    // the error of `yyjson::read<T>` and of the cast of a document, which must be the same
+    const auto errors = [](auto type, std::string_view json, const auto&... policies) {
+        using T = typename decltype(type)::type;
+        auto messages = std::array<std::string, 2>();
+        try
+        {
+            (void)yyjson::read<T>(json, policies...);
+        }
+        catch (const yyjson::bad_cast& e)
+        {
+            messages[0] = what_without_position(e);
+        }
+        try
+        {
+            (void)yyjson::read(json).template cast<T>(policies...);
+        }
+        catch (const yyjson::bad_cast& e)
+        {
+            messages[1] = what_without_position(e);
+        }
+        EXPECT_EQ(messages[0], messages[1]) << json;
+        return messages[0];
+    };
+
+    // the capacity counts each member of the object, also one of a key given before
+    const auto map_note = std::format("; reading {}", yyjson::detail::type_name<BoundedMap>());
+    EXPECT_EQ(errors(std::type_identity<BoundedMap>{}, R"([["a",1],["a",2],["b",3]])"),
+              "expected an array of at most 2 elements" + map_note);
+    for (const auto* json : {R"({"a":1,"a":2,"b":3})", R"({"a":1,"b":3,"a":2})"})
+        EXPECT_EQ(errors(std::type_identity<BoundedMap>{}, json), "expected an object of at most 2 members" + map_note);
+    for (const auto& map :
+         {yyjson::read<BoundedMap>(R"({"a":1,"a":2})"), yyjson::read(R"({"a":1,"a":2})").cast<BoundedMap>()})
+    {
+        ASSERT_EQ(map.size(), 1);
+        EXPECT_EQ(map.begin()->second, 1);
+    }
+    // a duplicate key within the capacity is a duplicate, and an object over the capacity is too large first
+    using members = BoundedVector<std::tuple<std::string, int>, 2, true>;
+    const auto members_note = std::format("; reading {}", yyjson::detail::type_name<members>());
+    EXPECT_EQ(errors(std::type_identity<members>{}, R"({"a":1,"a":2})", yyjson::reject_duplicates),
+              "the object has a duplicate key at /a" + members_note);
+    EXPECT_EQ(errors(std::type_identity<members>{}, R"({"a":1,"a":2,"b":3})", yyjson::reject_duplicates),
+              "expected an object of at most 2 members" + members_note);
+
+    // the read that keeps each element for a keyword checks the capacity as the read without the keyword
+    const auto halves_note = std::format("; reading {}", yyjson::detail::type_name<decltype(HalvesHolder::m)>());
+    EXPECT_EQ(yyjson::read<HalvesHolder>(R"({"m":{"a":0.5,"b":1}})").m.size(), 2);
+    if constexpr (reads_directly)
+    {
+        EXPECT_TRUE(read_directly<HalvesHolder>(R"({"m":{"a":0.5,"b":1}})", yyjson::ReadFlag::NoFlag));
+        EXPECT_TRUE(read_directly<HalfRest>("[1,0.5,1]", yyjson::ReadFlag::NoFlag));
+    }
+    EXPECT_EQ(errors(std::type_identity<HalvesHolder>{}, R"({"m":{"a":0.3}})"),
+              "the number is not a multiple of 0.5 at /m/a; reading an element of the value at the key \"m\" of "
+              "HalvesHolder");
+    for (const auto* json : {R"({"m":{"a":0.5,"b":1,"c":1.5}})", R"({"m":{"a":"x","b":1,"c":1.5}})"})
+        EXPECT_EQ(errors(std::type_identity<HalvesHolder>{}, json),
+                  "expected an object of at most 2 members at /m" + halves_note);
+    const auto half_note = std::format("; reading {}", yyjson::detail::type_name<HalfRest>());
+    EXPECT_EQ(yyjson::read<HalfRest>("[1,0.5,1]").rest.size(), 2);
+    for (const auto* json : {"[1,0.5,1,1.5]", R"([1,0.5,1,"x"])"})
+        EXPECT_EQ(errors(std::type_identity<HalfRest>{}, json), "expected an array of at most 3 elements" + half_note);
+    EXPECT_EQ(errors(std::type_identity<HalfRest>{}, "[1,0.3]"),
+              "the number is not a multiple of 0.5 at /1; reading an element of HalfRest");
+
+    // a `static_capacity` alone does not bound a range whose `capacity()` is not static
+    static_assert(!yyjson::detail::bounded_range<GrowingVector>);
+    for (const auto& v : {yyjson::read<GrowingVector>("[1,2,3]"), yyjson::read("[1,2,3]").cast<GrowingVector>()})
+        EXPECT_TRUE(std::ranges::equal(v, std::vector{1, 2, 3}));
 }
 
 // structs whose read the reader leaves to a document for some texts, and a struct that reads any object

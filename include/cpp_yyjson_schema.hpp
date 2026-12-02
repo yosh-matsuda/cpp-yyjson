@@ -2437,6 +2437,8 @@ namespace yyjson
             else if (yd::array_struct_table<S>.second ||
                      (!writing_ && ((policies_ | yd::struct_policies<S>)&yd::unknown_keys_policy) != 0))
                 out.emplace("items", false);
+            if constexpr (yd::array_struct_capacity<S> != std::numeric_limits<std::size_t>::max())
+                out.emplace("maxItems", yd::array_struct_capacity<S>);
             if constexpr (yd::has_array_struct_keywords<S>) emit_node<yd::array_struct_schema<S>, S, S>(out);
         }
 
@@ -2493,6 +2495,8 @@ namespace yyjson
                 out.emplace("minItems", fixed_size<T>());
                 out.emplace("maxItems", fixed_size<T>());
             }
+            else if constexpr (yd::bounded_range<T> && !yd::tuple_like<T>)
+                out.emplace("maxItems", yd::bounded_capacity<T>);
             if constexpr (yyjson::detail::json_unique_set<T>) out.emplace("uniqueItems", true);
         }
 
@@ -2508,6 +2512,12 @@ namespace yyjson
             {
                 out.emplace("minProperties", fixed_size<T>());
                 out.emplace("maxProperties", fixed_size<T>() + tags.size());
+            }
+            else if constexpr (yd::bounded_range<T> && !yd::tuple_like<T>)
+            {
+                constexpr auto capacity = yd::bounded_capacity<T>;
+                if (capacity <= std::numeric_limits<std::size_t>::max() - tags.size())
+                    out.emplace("maxProperties", capacity + tags.size());
             }
             declare_tag_keys(out, tags);
             emit<V>(out.emplace("additionalProperties", empty_object));

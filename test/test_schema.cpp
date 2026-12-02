@@ -91,10 +91,28 @@ TEST(Schema, Sequences)
     const auto array = to_jsoncons(yyjson::json_schema<std::array<int, 3>>(yyjson::write_direction));
     EXPECT_EQ(array["minItems"].as<int>(), 3);
     EXPECT_EQ(array["maxItems"].as<int>(), 3);
+    // a range of a capacity known at compile time bounds the array
+    check<schema_test::Capped<int, 2>>({"[]", "[1,2]", "[1,2,3]", R"([1,"x"])"});
+    EXPECT_EQ(to_jsoncons(yyjson::json_schema<schema_test::Capped<int, 2>>())["maxItems"].as<int>(), 2);
+    EXPECT_EQ(
+        to_jsoncons(yyjson::json_schema<schema_test::Capped<int, 2>>(yyjson::write_direction))["maxItems"].as<int>(),
+        2);
 }
 
 TEST(Schema, Maps)
 {
+    // a range of pairs of a capacity bounds the object and the array of pairs
+    using capped = schema_test::Capped<std::tuple<std::string, int>, 2>;
+    check<capped>({R"({"a":1,"b":2})", R"({"a":1,"b":2,"c":3})", R"([["a",1],["b",2]])", R"([["a",1],["b",2],["c",3]])",
+                   R"({"a":"x"})"});
+    const auto capped_read = to_jsoncons(yyjson::json_schema<capped>());
+    EXPECT_EQ(capped_read["anyOf"][0]["maxItems"].as<int>(), 2);
+    EXPECT_EQ(capped_read["anyOf"][1]["maxProperties"].as<int>(), 2);
+    EXPECT_EQ(to_jsoncons(yyjson::json_schema<capped>(yyjson::write_direction))["maxProperties"].as<int>(), 2);
+    auto two = capped();
+    two.emplace_back("a", 1);
+    two.emplace_back("b", 2);
+    EXPECT_EQ(yyjson::write(two), R"({"a":1,"b":2})");
     check<std::map<std::string, int>>(
         {"{}", R"({"a":1,"b":2})", R"({"a":"x"})", "[]", R"([["a",1]])", {R"({"a":1,"a":2})", not_expressible}});
     check<std::unordered_map<std::string, std::vector<int>>>({R"({"a":[1]})", R"({"a":1})"});

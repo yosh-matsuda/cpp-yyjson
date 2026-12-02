@@ -333,6 +333,20 @@ TEST(Schema, ArrayStructs)
     EXPECT_EQ(definition<LateRequired>(false)["minItems"].as<int>(), 2);
     EXPECT_EQ(definition<LateRequired>(true)["minItems"].as<int>(), 2);
     EXPECT_EQ(definition<SkippedAt>(false)["prefixItems"].size(), 2U);
+    // a range of a capacity after the positions bounds the array, and a smaller `max_items` wins
+    check<CappedRest>({"[1]", "[1,2]", "[1,2,3,4]", "[1,2,3,4,5]", "[1,null,3]"});
+    check<CappedShort>({"[1]", "[1,2]", "[1,2,3]", "[1,2,3,4]"});
+    for (const auto writing : {false, true})
+    {
+        EXPECT_EQ(definition<CappedRest>(writing)["maxItems"].as<int>(), 4);
+        EXPECT_EQ(definition<CappedShort>(writing)["maxItems"].as<int>(), 2);
+    }
+    auto written = CappedRest{1, 2, {}};
+    written.rest.push_back(3);
+    written.rest.push_back(4);
+    EXPECT_EQ(yyjson::write(written), "[1,2,3,4]");
+    EXPECT_TRUE(compile(checked_schema(yyjson::json_schema<CappedRest>(yyjson::write_direction)))
+                    .is_valid(json::parse(std::string(yyjson::write(written)))));
 }
 
 TEST(Schema, TransparentStructs)
