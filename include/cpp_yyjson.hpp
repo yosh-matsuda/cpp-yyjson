@@ -12407,7 +12407,7 @@ namespace yyjson
 
         // What the direct reader keeps of the JSON value that it reads into V, for the keywords that count the
         // input: its number of elements or members, and those that the value drops.  Defined after the ranges.
-        template <typename V>
+        template <typename V, bool Positions = false>
         struct input_record;
         template <typename F>
         using record_t = input_record<constrained_value_t<F>>;
@@ -22305,10 +22305,10 @@ namespace yyjson
         // annotated with `yyjson::as_array`.
         template <typename Input>
         inline constexpr bool record_input = false;
-        template <typename V>
-        inline constexpr bool record_input<const input_record<V>*> = true;
-        template <typename V>
-        inline constexpr bool record_input<input_record<V>*> = true;
+        template <typename V, bool P>
+        inline constexpr bool record_input<const input_record<V, P>*> = true;
+        template <typename V, bool P>
+        inline constexpr bool record_input<input_record<V, P>*> = true;
 
         // The number of the elements of the JSON array that the range V was read from, as `input` gives it.
         template <typename V, typename Input>
@@ -25973,7 +25973,7 @@ namespace yyjson
             return unlimited;
         }();
 
-        template <typename V>
+        template <typename V, bool Positions>
         struct input_record
         {
         };
@@ -26007,7 +26007,7 @@ namespace yyjson
         // A range keeps the number of the elements of the array, and each element as read, in their order, unless
         // a caster of the user reads it.
         template <typename V>
-        requires (input_sensitive<V>() && array_written_range<V> && !caster_reads_json<V>)
+        requires (input_sensitive<V>() && array_written_range<V> && !as_array_struct<V> && !caster_reads_json<V>)
         struct input_record<V>
         {
             std::size_t size = 0;
@@ -26016,7 +26016,7 @@ namespace yyjson
         // A map keeps the number of the members of the object, and each value as read, in their order, unless a
         // caster of the user reads it.
         template <typename V>
-        requires (input_sensitive<V>() && object_written_range<V> && !caster_reads_json<V>)
+        requires (input_sensitive<V>() && object_written_range<V> && !as_array_struct<V> && !caster_reads_json<V>)
         struct input_record<V>
         {
             std::size_t size = 0;
@@ -26041,11 +26041,16 @@ namespace yyjson
         // A struct annotated with `yyjson::as_array` keeps the number of the elements of the array, and the records
         // of its positions and of its `yyjson::extra_items`.
         template <as_array_struct V>
-        struct input_record<V>
+        struct input_record<V, true>
         {
             std::size_t size = 0;
             typename position_records<V>::type positions;
             typename decltype(extras_record<V>())::type extras;
+        };
+        template <as_array_struct V>
+        requires (std::derived_from<caster<V>, builtin_caster> && !recursive_type<V>)
+        struct input_record<V> : input_record<V, true>
+        {
         };
         // A struct keeps its JSON object in a document of its own.
         template <typename V>
@@ -26059,7 +26064,8 @@ namespace yyjson
         // depend on the whole value, and so does a type that a caster of the user converts.
         template <typename V>
         requires (input_sensitive<V>() &&
-                  (variant_value<V> || array_written_tuple<V> ||
+                  (((variant_value<V> || array_written_tuple<V>) && !as_array_struct<V>) ||
+                   (as_array_struct<V> && (!std::derived_from<caster<V>, builtin_caster> || recursive_type<V>)) ||
                    (caster_json_type<V> && !object_struct_value<V>() && !as_array_struct<V> &&
                     (caster_reads_json<V> || (!array_written_range<V> && !object_written_range<V>)))))
         struct input_record<V>
@@ -41339,13 +41345,8 @@ namespace yyjson
                             return F(std::in_place, read_recorded<typename F::value_type>(rec));
                     }
                 }
-                else if constexpr (d::as_array_struct<V>)
-                {
-                    if constexpr (d::caster_reads_json<V>)
-                        unsupported();
-                    else
-                        return read_array_fields<V>(&rec);
-                }
+                else if constexpr (requires { rec.positions; })
+                    return read_array_fields<V>(&rec);
                 else if constexpr (requires { rec.number; })
                     return read_recorded_number<V>(rec.number);
                 else if constexpr (requires { rec.root; })
@@ -41355,6 +41356,11 @@ namespace yyjson
                     record_document(rec, start);
                     return result;
                 }
+                else if constexpr (requires { rec.members; } &&
+                                   !(d::object_assignable_range<V, const_object_ref> ||
+                                     d::object_emplaceable_range<V, const_object_ref> ||
+                                     d::object_back_emplaceable_range<V, const_object_ref>))
+                    unsupported();
                 else if constexpr (requires { rec.members; })
                 {
                     using E = std::remove_cvref_t<std::tuple_element_t<1, std::ranges::range_value_t<V>>>;
@@ -41389,6 +41395,8 @@ namespace yyjson
                             fail();
                     return result;
                 }
+                else if constexpr (!d::array_castable_range<V, const_array_ref>)
+                    unsupported();
                 else
                 {
                     using E = d::array_element_t<V>;
@@ -41441,6 +41449,15 @@ namespace yyjson
                 }
             }
 
+            template <typename F, bool Recording>
+            static consteval bool keeps_record()
+            {
+                if constexpr (Recording)
+                    return !std::is_empty_v<yyjson::detail::record_t<F>>;
+                else
+                    return false;
+            }
+
             // Reads the position K of T at `cur_` into `result`, for `read_array_fields`.  A function of its own,
             // because Clang 18 instantiates the discarded branches of a lambda in a pack expansion.
             template <typename T, std::size_t K, bool Recording, typename Rec, typename Next>
@@ -41470,9 +41487,9 @@ namespace yyjson
                 if constexpr (Recording && d::constrained_field<T, K> && d::null_reads_as_missing<F> &&
                               !d::reads_by_default<F>)
                     if (null) unsupported();
-                read_caster_field<T, K, !(Recording && !std::is_empty_v<d::record_t<F>>)>(
+                read_caster_field<T, K, !(keeps_record<F, Recording>())>(
                     field, [&](F& f) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
-                        if constexpr (Recording && !std::is_empty_v<d::record_t<F>>)
+                        if constexpr (keeps_record<F, Recording>())
                         {
                             if (*cur_ == 'n')
                                 read_field(f, d::array_field_replaceable<K>(result));
@@ -41482,7 +41499,7 @@ namespace yyjson
                         else
                             read_field(f, d::array_field_replaceable<K>(result));
                     });
-                if constexpr (Recording && !std::is_empty_v<d::record_t<F>>)
+                if constexpr (keeps_record<F, Recording>())
                 {
                     // a value made from null has no record, and the document checks it against null
                     if (null && d::holds_checked_value(field)) [[unlikely]]
@@ -41513,7 +41530,7 @@ namespace yyjson
                 // a record of the positions, kept when a keyword counts the JSON value of one
                 [[maybe_unused]] auto local =
                     std::conditional_t<std::same_as<Record, std::nullptr_t> && d::array_struct_records<T>,
-                                       d::input_record<T>, std::monostate>();
+                                       d::input_record<T, true>, std::monostate>();
                 constexpr bool recording = !std::same_as<Record, std::nullptr_t> || d::array_struct_records<T>;
                 auto* const rec = [&] {
                     if constexpr (!std::same_as<Record, std::nullptr_t>)
@@ -41568,9 +41585,9 @@ namespace yyjson
                             if (size - n == d::bounded_capacity<X>) [[unlikely]]
                                 fail(mismatch::capacity, name<T>, open, 0, 0, d::array_struct_capacity<T>);
                     };
-                    if constexpr (recording && !std::is_empty_v<d::record_t<X>> && !requires { rec->extras.elements; })
+                    if constexpr (keeps_record<X, recording>() && !requires { rec->extras.elements; })
                         unsupported();
-                    else if constexpr (recording && !std::is_empty_v<d::record_t<X>>)
+                    else if constexpr (keeps_record<X, recording>())
                     {
                         for (; more; more = next(), ++size)
                         {
