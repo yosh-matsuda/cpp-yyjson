@@ -324,7 +324,7 @@ namespace cpp_yyjson_codegen
             std::map<std::pair<const draft7_registry::resource*, std::string>,
                      std::pair<std::string, std::optional<unsigned>>>
                 draft7_objects;
-            std::set<std::string> draft7_forwarded;
+            std::set<std::string> indirect_targets;
             std::set<std::pair<const draft7_registry::resource*, std::string>> draft7_containers;
             std::string forwards;
             bool uses_vector = false, uses_map = false, uses_bool_flat_map = false;
@@ -626,6 +626,7 @@ namespace cpp_yyjson_codegen
                 {
                     if (required || !plain_object(t.schema))
                         throw schema_error(s.at("$ref"), "unsupported recursive reference");
+                    indirect_targets.insert(t.name);
                     return "::yyjson::indirect<" + qualified(t.name) + ">";
                 }
                 const auto outer = blame;
@@ -2450,7 +2451,7 @@ namespace cpp_yyjson_codegen
                         if (!allow_indirect || !plain_object(prop.schema))
                             throw schema_error(site, "unsupported recursive reference");
                         const auto& name = it->second.first;
-                        if (draft7_forwarded.insert(name).second) forwards += "struct " + name + ";\n";
+                        if (indirect_targets.insert(name).second) forwards += "struct " + name + ";\n";
                         height = 0;
                         return "::yyjson::indirect<" + qualified(name) + ">";
                     }
@@ -3556,10 +3557,10 @@ namespace cpp_yyjson_codegen
                 if (!opts.ns.empty()) header += "namespace " + opts.ns + "\n{\n";
                 header += forwards;
                 std::string deleters;
-                if (!draft7_forwarded.empty())
+                if (!indirect_targets.empty())
                 {
                     if (!opts.ns.empty()) header += "}\n";
-                    for (const auto& name : draft7_forwarded)
+                    for (const auto& name : indirect_targets)
                     {
                         const auto signature =
                             "template <>\nconstexpr void yyjson::detail::delete_indirect(" + qualified(name) + "* p)";

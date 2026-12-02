@@ -345,9 +345,10 @@ def container_arguments(container):
     return ["--map=" + container], defines
 
 
-def build_probe(cxx, include, library, directory, defines, cpp26=False, container=None):
-    return command([cxx, *standard_flags(cpp26, container), "-O0", "-I", directory, "-I", include, *defines,
-                    HERE / "probe.cpp", library, "-o", directory / "probe"], directory)
+def build_probe(cxx, include, library, directory, defines, cpp26=False, container=None, source="probe.cpp"):
+    return command([cxx, *standard_flags(cpp26, container), "-O0", "-Werror=delete-incomplete",
+                    "-I", directory, "-I", include, *defines, HERE / source, library, "-o", directory / "probe"],
+                   directory)
 
 
 def run_case(args, case, model, directory):
@@ -394,8 +395,6 @@ def run_case(args, case, model, directory):
     defines = ["-DLEGACY"] if legacy else []
     if case.probe:
         defines.append("-D" + case.probe)
-    if case.name.startswith("draft7-recursive-"):
-        defines.append("-Werror=delete-incomplete")
     p = build_probe(args.cxx, args.include, args.library, directory, [*defines, *map_defines], args.cpp26, args.map)
     if p.returncode:
         report["compile_error"] = p.stderr

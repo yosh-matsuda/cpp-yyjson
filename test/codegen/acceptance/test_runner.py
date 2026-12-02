@@ -1079,8 +1079,8 @@ class MapContainers(unittest.TestCase):
         def build(container, model):
             directory = cls.generate(work / (container[5:] + "-" + model), cls.document, "--model=" + model,
                                      "--map=" + container)
-            p = command([cls.cxx, *standard_flags(False, container), "-O0", "-I", directory, "-I", ROOT / "include",
-                         HERE / "container_probe.cpp", archive, "-o", directory / "probe"], directory)
+            p = build_probe(cls.cxx, ROOT / "include", archive, directory, [], container=container,
+                            source="container_probe.cpp")
             if p.returncode:
                 raise RuntimeError(p.stderr)
             return (container, model), directory / "probe"
