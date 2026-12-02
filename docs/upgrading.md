@@ -64,7 +64,7 @@ An oversized array reports `expected an array of at most N elements`. An oversiz
 
 ## Borrowed strings in derived ranges and annotated maps
 
-**What changed.** `read<Views>` no longer compiles for `struct Views : std::vector<std::string_view> {};`. Version 2.2 could return views into storage that the read released. The check also covers borrowed keys and values in `extra_keys` and `pattern_properties` maps that reflection fills. It affects `readable`, `read<T>`, `read_into` and `merge_into`.
+**What changed.** `read<Views>` no longer compiles for `struct Views : std::vector<std::string_view> {};`. Version 2.2 could return views into storage that the read released. The check also inspects keys and values in `extra_keys` and `pattern_properties` maps that reflection fills. It affects `readable`, `read<T>`, `read_into` and `merge_into`. Even when `readable<T>` is true, some text reads can return keys or values that point into the released document. A JSON string that stays alive does not keep that document alive. See [Limits of the ownership check](reference.md#limits-of-the-ownership-check).
 
 **Who is affected.** A program that keeps `std::string_view` or `const char*` in one of these results. The library cannot inspect all storage inside a custom range.
 

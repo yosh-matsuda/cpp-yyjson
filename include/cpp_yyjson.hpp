@@ -21318,8 +21318,8 @@ namespace yyjson
 
     // `yyjson::read<T>(json)` reads a T from JSON text: T is move-constructible,
     // `yyjson::castable<yyjson::reader::const_value_ref, T>` holds, as it does for the fields of the recursive
-    // types that T holds, and the value owns its strings.  `yyjson::read_into` and `yyjson::merge_into` also need
-    // T to be move-assignable and not const.
+    // types that T holds, and the check finds no borrowed strings (docs/reference.md gives its limits).
+    // `yyjson::read_into` and `yyjson::merge_into` also need T to be move-assignable and not const.
     template <typename T>
     concept readable = (!std::is_reference_v<T>) && std::move_constructible<std::remove_cv_t<T>> &&
                        detail::read_castable<std::remove_cv_t<T>> && detail::reads_owned_values<std::remove_cv_t<T>>;

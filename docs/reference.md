@@ -162,7 +162,7 @@ auto points = read<std::vector<Point>>(R"([{"x":1,"y":2},{"x":3,"y":4}])");
 // -> {{1, 2}, {3, 4}}
 ```
 
-A `T` that would refer into the JSON string, such as `std::string_view`, `const char*`, or a struct or a range that holds one, is a compile error for `read<T>`, `read_into` and `merge_into`: the string that it would point into does not outlive the call. Use `std::string`, or cast such types from a `yyjson::reader::value` that outlives them. The parameter of a [translator `from_json`](conversions.md#translator) may still be a `std::string_view`, which is valid during the call. The check also covers the maps of `yyjson::extra_keys` and `yyjson::pattern_properties` that the read fills through the fields of a struct. It cannot see the storage of a class that is a range. Such a class must copy each string that the read inserts into it.
+`read<T>`, `read_into` and `merge_into` check for references into the JSON text, such as `std::string_view` and `const char*`. The storage for these strings need not outlive the call. Use `std::string`, or cast such types from a `yyjson::reader::value` that outlives them. The parameter of a [translator `from_json`](conversions.md#translator) may still be a `std::string_view`, which is valid during the call. The check also inspects `yyjson::extra_keys` and `yyjson::pattern_properties` maps. See [Limits of the ownership check](#limits-of-the-ownership-check). It cannot see the storage of a class that is a range. Such a class must copy each string that the read inserts into it.
 
 #### Direct reads and the fallback to a document
 
@@ -2481,11 +2481,21 @@ template <typename T>
 concept writable = /* see below */;
 ```
 
-*   `readable<T>` holds when all of these are true: `T` is not a reference, `T` is move-constructible, `castable<yyjson::reader::const_value_ref, T>` holds for `T` and the types that it holds, and `T` owns its strings, unlike `std::string_view` and `yyjson::json_view`. `yyjson::read_into` and `yyjson::merge_into` also need `T` to be move-assignable and not `const`.
+*   `readable<T>` checks that `T` is not a reference and is move-constructible. It checks `castable<yyjson::reader::const_value_ref, T>` and the conversions of types that `T` holds. It also checks for borrowed values such as `std::string_view` and `yyjson::json_view`, with the limits below. `yyjson::read_into` and `yyjson::merge_into` also need `T` to be move-assignable and not `const`.
 *   `writable<T>` checks whether the writer can construct a `yyjson::value` from `const T&`. DOM value types also pass this check. The concept also checks the fields and elements of the recursive types that `T` holds. If `to_json` accepts only `T&&`, `yyjson::value(T{})` can compile even though `writable<T>` is false.
 *   `yyjson::write(t)` requires `writable<T>`, but the concept does not compile the body of the write. If a caster result contains an unwritable recursive type, `writable<T>` can return true even though the write fails to compile. The type in the result can recur through an ordinary or derived container.
 *   `writable<T>` can also return false when `yyjson::value(t)` compiles for a `const T&`. For example, a `final` caster with a template `to_json` can construct the DOM value despite an unwritable recursive field. See [A type that holds itself through a derived container](conversions.md#a-type-that-holds-itself-through-a-derived-container).
 *   In two cases, `readable<T>` or `writable<T>` can fail to compile instead of being false. In the first case, a constraint of a caster requires `readable` or `writable` of the type that the caster converts. A constraint that requires it of a type that holds that type has the same effect. `writable` does not reach such a caster when an earlier field of a reflected struct cannot be written. In the second case, a type holds itself only through the value that `to_json` of a caster returns.
+
+#### Limits of the ownership check
+
+Reflection constructs each key in `extra_keys` and `pattern_properties` maps from the JSON member name. A key of type `std::string_view` borrows that name. A user-defined key can also borrow it, even if its `from_json` caster would return a key with permanent storage. `read<T>`, `read_into` and `merge_into` can leave borrowed keys dangling even when `readable<T>` is true. Examples include:
+
+*   A non-`final` caster has only `from_json(T&, const yyjson::reader::const_value_ref&)`. When the reader constructs a whole `T` by reflection, the check skips its reflected fields, including its `extra_keys` map.
+*   A reflected aggregate has an `extra_keys` field and also supports insertion as a range of key-value pairs. Even if the whole-object conversion is ambiguous, the reader can still fill a field of this type by reflection.
+*   A `final` caster has only an in-place `from_json` that the reader calls for a field. At the root or in a vector, the reader can instead use reflection and store borrowed keys.
+
+The check can also miss borrowed mapped values in `extra_keys` and `pattern_properties` maps. For text reads, use keys and mapped values that own any strings they keep. For example, use `std::string` for a string key. To keep borrowed keys or values, parse a document and call `doc.cast<T>()`. In the second example, `T` is the type that holds the field. Keep the document alive for every use of those keys and values. A cast constructs a new value, so it does not apply a patch as `merge_into` does.
 
 See [Conversion rules](conversions.md#conversion-rules) and [Compile errors](validation.md#compile-errors).
 
