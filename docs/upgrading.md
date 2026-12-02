@@ -14,6 +14,14 @@ An oversized array reports `expected an array of at most N elements`. An oversiz
 
 **What to do.** Update stored schemas and tests that compare error messages. To limit a growing container, declare an explicit constraint. See [Values that do not convert](conversions.md#values-that-do-not-convert).
 
+## Reading positional structs inside ranges
+
+**What changed.** The reader can now read `yyjson::as_array` elements without a document. Array constraints count input elements even when a trailing range discards values. A field constraint and the constraints of its caster type both apply.
+
+**Who is affected.** A positional struct with a trailing sink can now reject an array that exceeds its declared `max_items`. A caster field can now reject input that violates its type constraints.
+
+**What to do.** Include discarded elements in test inputs. Check inputs against both field and type constraints. See [Validation](validation.md).
+
 ## Maps with a `final` caster for the key
 
 **What changed.** A map can change from `{"a":1}` to `[["a",1]]` even when the key caster writes a string. For a numeric key, 2.2 could write invalid JSON such as `{42:7}`. Version 2.3 writes `[[42,7]]`. The reader now expects the array and calls `from_json` for each key. Version 2.2 constructed the key from the member name. Both schema directions now describe an array of pairs.

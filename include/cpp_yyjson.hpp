@@ -26666,6 +26666,24 @@ namespace yyjson
                 return fields;
         }();
 
+        // Whether the keywords of the field of `yyjson::extra_items` of S check the JSON of a caster of the range,
+        // which the direct reader bypasses because it reads the elements one by one.  It then reads a document.
+        template <typename S>
+        inline constexpr bool array_extras_check_caster_json = [] {
+            if constexpr (has_extra_items<S>)
+            {
+                constexpr auto n = struct_field_count<S> - 1;
+                using X = extra_items_type<S>;
+                if constexpr (constrained_field<S, n>)
+                    return checks_caster_json<field_schema<S, struct_declared_index<S, n>>, X>() &&
+                           caster_reads_json<constrained_value_t<X>>;
+                else
+                    return false;
+            }
+            else
+                return false;
+        }();
+
         // Whether the direct reader keeps a record of the JSON value of the field K of T: if the keywords of the
         // field or the conditions of T count it.
         template <typename T, std::size_t K>
@@ -36804,6 +36822,17 @@ namespace yyjson
                                            node<false, decltype(elements())>>::type;
             };
 
+            template <typename T, typename S>
+            static consteval bool translator_document()
+            {
+                namespace d = yyjson::detail;
+                if constexpr (std::same_as<S, yyjson::json_view>)
+                    return caster_typed<T> || d::struct_closed<T> || d::struct_property_names<T>;
+                else
+                    return d::borrows_strings<S> || d::compares_json_values<S> || caster_typed<T> ||
+                           (caster_counted<T> && !caster_scalar_source<S>);
+            }
+
             template <typename T, bool Loop>
             static consteval auto value_node_of()
             {
@@ -36821,13 +36850,23 @@ namespace yyjson
                     return typename tuple_part<T, Loop>::type{};
                 else if constexpr (yyjson::detail::from_json_translator<T>::castable)
                 {
-                    if constexpr (yyjson::detail::borrows_strings<yyjson::detail::from_json_source<T>>)
+                    // `with_source` and the in-place read check the keywords of T on a document
+                    if constexpr (translator_document<T, yyjson::detail::from_json_source<T>>())
                         return node<Loop>{};
                     else
                         return node<false, type_list<value_node<yyjson::detail::from_json_source<T>, Loop>>>{};
                 }
+                else if constexpr (yyjson::detail::as_array_struct<T> &&
+                                   std::derived_from<caster<T>, yyjson::detail::builtin_caster>)
+                {
+                    if constexpr (yyjson::detail::array_extras_check_caster_json<T>)
+                        return node<true>{};
+                    else
+                        return typename as_array_part<T, Loop>::type{};
+                }
                 else if constexpr (transparent_readable<T>)
-                    return field_part<yyjson::detail::struct_field_type<T, 0>, Loop>();
+                    return declared_field_part<T, yyjson::detail::struct_declared_index<T, 0>,
+                                               yyjson::detail::struct_field_type<T, 0>, Loop>();
                 else if constexpr (from_json_val_usr_defined<T>)
                 {
                     if constexpr (yyjson::detail::owning_pointer<T> &&
@@ -36894,7 +36933,8 @@ namespace yyjson
                 if constexpr (std::is_array_v<F>)
                     return node<false, type_list<value_node<std::remove_cv_t<std::remove_all_extents_t<F>>, true>>>{};
                 else if constexpr (transparent_readable<F>)
-                    return field_part<yyjson::detail::struct_field_type<F, 0>, Loop>();
+                    return declared_field_part<F, yyjson::detail::struct_declared_index<F, 0>,
+                                               yyjson::detail::struct_field_type<F, 0>, Loop>();
                 else if constexpr (yyjson::detail::nullable_value<F> &&
                                    std::derived_from<caster<F>, yyjson::detail::builtin_caster>)
                 {
@@ -36920,7 +36960,7 @@ namespace yyjson
                 }
                 else if constexpr (yyjson::detail::from_json_translator<F>::in_place)
                 {
-                    if constexpr (yyjson::detail::borrows_strings<yyjson::detail::from_json_in_place_source<F>>)
+                    if constexpr (translator_document<F, yyjson::detail::from_json_in_place_source<F>>())
                         return node<Loop>{};
                     else
                         return node<false,
@@ -36964,15 +37004,88 @@ namespace yyjson
                 else
                     return node<false>{};
             }
+            template <typename Schema, typename F, bool ByValue = false>
+            static consteval bool checked_source_document()
+            {
+                namespace d = yyjson::detail;
+                if constexpr (d::owning_pointer<F> && std::derived_from<caster<F>, d::builtin_caster>)
+                    return checked_source_document<Schema, std::remove_cv_t<typename F::element_type>, true>();
+                else if constexpr ((is_std_optional<F>::value || d::indirect_value<F> || d::nullable_value<F>) &&
+                                   std::derived_from<caster<F>, d::builtin_caster>)
+                {
+                    using V = typename F::value_type;
+                    if constexpr (!ByValue && d::nullable_value<F> && !std::is_nothrow_default_constructible_v<V>)
+                        return checked_source_document<Schema, V, false>() ||
+                               checked_source_document<Schema, V, true>();
+                    else
+                        return checked_source_document<Schema, V, ByValue || is_std_optional<F>::value>();
+                }
+                else if constexpr (d::from_json_translator<F>::castable ||
+                                   (!ByValue && d::from_json_translator<F>::in_place))
+                {
+                    using S = typename d::translator_source<F, !ByValue && d::from_json_translator<F>::in_place>::type;
+                    return Schema::node.combinators != 0 ||
+                           (std::same_as<S, yyjson::json_view> ? view_document_kinds<Schema>() != 0
+                                                               : !caster_scalar_source<S>);
+                }
+                else
+                    return false;
+            }
+            template <typename T, std::size_t R, typename F>
+            static consteval bool checked_field_document()
+            {
+                namespace d = yyjson::detail;
+                if constexpr (!d::has_constraints<T> || !d::caster_reads_json<d::constrained_value_t<F>>)
+                    return false;
+                else
+                {
+                    using schema = d::field_schema<T, R>;
+                    return d::checks_caster_json<schema, F>() && checked_source_document<schema, F>();
+                }
+            }
+            template <typename T, std::size_t R, typename F, bool Loop>
+            static consteval auto declared_field_part()
+            {
+                if constexpr (Loop && checked_field_document<T, R, F>())
+                    return node<true>{};
+                else
+                    return field_part<F, Loop>();
+            }
+            template <typename T>
+            static consteval bool single_document_field()
+            {
+                namespace d = yyjson::detail;
+                if constexpr (transparent_readable<T> ||
+                              (d::as_array_struct<T> && std::derived_from<caster<T>, d::builtin_caster>))
+                {
+                    if constexpr (d::struct_field_count<T> == 1 && !d::has_extra_items<T>)
+                        return checked_field_document<T, d::struct_declared_index<T, 0>, d::struct_field_type<T, 0>>();
+                    else
+                        return false;
+                }
+                else if constexpr (!d::reads_by_default<T> || !d::object_struct_value<T>())
+                    return false;
+                else if constexpr (d::struct_field_count<T> != 1 || d::has_key_maps<T>)
+                    return false;
+                else
+                {
+                    using F = d::struct_field_type<T, 0>;
+                    if constexpr (transparent_readable<F>)
+                        return single_document_field<F>();
+                    else
+                        return checked_field_document<T, d::struct_declared_index<T, 0>, F>();
+                }
+            }
             template <typename T, bool Loop>
             static consteval auto reflected_fields_part()
             {
                 return []<std::size_t... Is>(std::index_sequence<Is...>) {
-                    return
-                        typename join<decltype(extra_keys_part<T, Loop>()),
-                                      decltype(field_part<std::remove_cvref_t<decltype(field_reflection::get_field<Is>(
-                                                              std::declval<T&>()))>,
-                                                          Loop>())...>::type{};
+                    return typename join<
+                        decltype(extra_keys_part<T, Loop>()),
+                        decltype(declared_field_part<
+                                 T, Is,
+                                 std::remove_cvref_t<decltype(field_reflection::get_field<Is>(std::declval<T&>()))>,
+                                 Loop>())...>::type{};
                 }(yyjson::detail::reflected_fields<T>{});
             }
             template <typename T, bool Loop>
@@ -36982,12 +37095,36 @@ namespace yyjson
                 return []<std::size_t... Is>(std::index_sequence<Is...>) {
                     return typename join<
                         node<false>,
-                        decltype(field_part<
+                        decltype(declared_field_part<
+                                 T, Is,
                                  std::remove_cvref_t<decltype(std::declval<T&>().*yyjson::detail::member_pointer<Is>(
                                                                                       visit_struct<T>::members))>,
                                  Loop>())...>::type{};
                 }(std::make_index_sequence<std::tuple_size_v<members>>{});
             }
+
+            // The part of a struct read from an array: the fields at the positions, and the elements after them.
+            template <typename T, bool Loop,
+                      typename = std::make_index_sequence<yyjson::detail::array_position_count<T>>>
+            struct as_array_part;
+            template <typename T, bool Loop, std::size_t... Ks>
+            struct as_array_part<T, Loop, std::index_sequence<Ks...>>
+            {
+                static consteval auto extra_items()
+                {
+                    if constexpr (yyjson::detail::has_extra_items<T>)
+                    {
+                        using E = std::ranges::range_value_t<yyjson::detail::extra_items_type<T>>;
+                        return node<false, yyjson::detail::type_list<value_node<E, true>>>{};
+                    }
+                    else
+                        return node<false>{};
+                }
+                using type = typename join<
+                    decltype(extra_items()),
+                    decltype(declared_field_part<T, yyjson::detail::struct_declared_index<T, Ks>,
+                                                 yyjson::detail::struct_field_type<T, Ks>, Loop>())...>::type;
+            };
 
             template <typename T, bool Loop>
             struct value_node : decltype(value_node_of<T, Loop>())
@@ -37009,7 +37146,7 @@ namespace yyjson
             // The keywords that compare JSON values take the nodes of a document, which this reader does not keep.
             template <typename T>
             static constexpr bool reads_documents =
-                reads_documents_in_loop<T> || yyjson::detail::compares_json_values<T>;
+                reads_documents_in_loop<T> || yyjson::detail::compares_json_values<T> || single_document_field<T>();
 
             template <typename T>
             T read_root()
@@ -38620,7 +38757,8 @@ namespace yyjson
             // A source of a translator that is a JSON number, string or bool, which `read_checked_source` checks.
             template <typename S>
             static constexpr bool caster_scalar_source =
-                std::is_arithmetic_v<S> || std::same_as<S, std::string> || std::same_as<S, std::string_view>;
+                (std::is_arithmetic_v<S> || std::same_as<S, std::string> || std::same_as<S, std::string_view>) &&
+                yyjson::detail::reads_by_default<S>;
 
             // Whether `check` rejects `source` as a JSON value.
             template <typename S>
@@ -38801,28 +38939,34 @@ namespace yyjson
                 return !d::all_indices<Schema::values.size()>([&](auto i) { return !equals(i); });
             }
 
-            // Whether the keywords of `Schema` reject the value at `p`, which a caster read through a view: an
-            // array and an object by their counts, and by a document for `yyjson::const_`, `yyjson::enum_` and
-            // the other keywords of an array and an object, which check its elements, keys and members.
             template <typename Schema>
-            static bool caster_view_violated(direct_reader& r, const char* p)
+            static consteval auto view_document_kinds()
             {
                 namespace d = yyjson::detail;
-                constexpr const d::field_constraints& c = Schema::constraints;
-                constexpr bool listed = !Schema::values.empty();
+                constexpr const auto& c = Schema::constraints;
+                if constexpr (!Schema::values.empty() && !text_listed<Schema>)
+                    return d::json_kind_array | d::json_kind_object;
                 constexpr std::uint32_t counts =
                     d::constraint_bit<yyjson::min_items> | d::constraint_bit<yyjson::max_items> |
                     d::constraint_bit<yyjson::min_properties> | d::constraint_bit<yyjson::max_properties>;
                 constexpr bool array_document = (c.bits & d::array_constraints & ~counts) != 0;
                 constexpr bool object_document = (c.bits & d::object_kind_constraints & ~counts) != 0 ||
                                                  Schema::node.members != 0 || Schema::node.closed;
+                return (array_document ? d::json_kind_array : 0) | (object_document ? d::json_kind_object : 0);
+            }
+            template <typename Schema>
+            static bool caster_view_violated(direct_reader& r, const char* p)
+            {
+                namespace d = yyjson::detail;
+                constexpr const d::field_constraints& c = Schema::constraints;
+                constexpr bool listed = !Schema::values.empty();
                 const auto rejects = [](yyjson_val val) {
                     return d::dom_violation<Schema>(const_value_ref(&val)) != d::constraint_kind::none;
                 };
                 switch (*p)
                 {
                     case '{':
-                        if constexpr ((listed && !text_listed<Schema>) || object_document)
+                        if constexpr ((view_document_kinds<Schema>() & d::json_kind_object) != 0)
                             return d::dom_violation<Schema>(const_value_ref(r.view_document(p))) !=
                                    d::constraint_kind::none;
                         else
@@ -38839,7 +38983,7 @@ namespace yyjson
                             return false;
                         }
                     case '[':
-                        if constexpr ((listed && !text_listed<Schema>) || array_document)
+                        if constexpr ((view_document_kinds<Schema>() & d::json_kind_array) != 0)
                             return d::dom_violation<Schema>(const_value_ref(r.view_document(p))) !=
                                    d::constraint_kind::none;
                         else
@@ -38916,7 +39060,8 @@ namespace yyjson
             static constexpr bool source_checked = [] {
                 namespace d = yyjson::detail;
                 using T = d::from_json_translator<F>;
-                if constexpr (!d::checks_caster_json<Schema, F>() || !d::caster_reads_json<d::constrained_value_t<F>>)
+                if constexpr (!d::checks_caster_json<Schema, F>() || !d::caster_reads_json<d::constrained_value_t<F>> ||
+                              d::caster_type_keywords<F> || d::caster_type_keywords<d::constrained_value_t<F>>)
                     return false;
                 else if constexpr (!(T::in_place || T::castable) || std::is_array_v<F> || transparent_readable<F> ||
                                    builtin_variant<F> || d::caster_assigns_from_json<F, const_value_ref> ||
@@ -38930,7 +39075,8 @@ namespace yyjson
                         d::constraint_bit<yyjson::min_items> | d::constraint_bit<yyjson::max_items> |
                         d::constraint_bit<yyjson::unique_items_t> | d::constraint_bit<yyjson::min_properties> |
                         d::constraint_bit<yyjson::max_properties> | d::constraint_bit<yyjson::satisfies_t>;
-                    return (std::is_arithmetic_v<U> || std::same_as<U, std::string>) && Schema::values.empty() &&
+                    return (std::is_arithmetic_v<U> || std::same_as<U, std::string>) && d::reads_by_default<U> &&
+                           Schema::values.empty() && Schema::node.combinators == 0 &&
                            (Schema::constraints.bits & ~bounds) == 0;
                 }
             }();
@@ -41585,7 +41731,8 @@ namespace yyjson
                             if (size - n == d::bounded_capacity<X>) [[unlikely]]
                                 fail(mismatch::capacity, name<T>, open, 0, 0, d::array_struct_capacity<T>);
                     };
-                    if constexpr (keeps_record<X, recording>() && !requires { rec->extras.elements; })
+                    if constexpr (d::array_extras_check_caster_json<T> ||
+                                  (keeps_record<X, recording>() && !requires { rec->extras.elements; }))
                         unsupported();
                     else if constexpr (keeps_record<X, recording>())
                     {
@@ -43021,7 +43168,8 @@ namespace yyjson
                         }
                         if (i < size)
                             read_value_into(result[i]);
-                        else if constexpr (std::is_arithmetic_v<value_type>)
+                        else if constexpr (std::is_arithmetic_v<value_type> ||
+                                           !std::is_default_constructible_v<value_type>)
                             result.push_back(read_element<value_type>());
                         else
                             read_value_into(result.emplace_back());

@@ -41,6 +41,16 @@ struct VTree
     int v = 0;
     VKids kids;
 };
+// a struct read as an array whose elements after the first are its children
+struct RecArrayTree
+{
+    int v = 0;
+    std::vector<RecArrayTree> kids;
+    bool operator==(const RecArrayTree&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<RecArrayTree> =
+    yyjson::annotate(yyjson::as_array, yyjson::field("kids", yyjson::extra_items));
 struct RecList
 {
     int v = 0;
@@ -711,6 +721,12 @@ TEST(Reader, RecursiveTypes)
     expect_recursive<RecTree>(R"({"v":1,"kids":[{"v":2,"kids":[{"v":3,"kids":[]}]},{"v":4}]})");
     expect_recursive<std::vector<RecTree>>(R"([{"v":1,"kids":[{"v":2}]},{"v":3}])");
     expect_recursive<DTree>(R"({"v":1,"kids":[{"v":2,"kids":[{"v":3,"kids":[]}]},{"v":4}]})");
+    expect_recursive<RecArrayTree>("[1,[2,[3]],[4]]");
+    expect_recursive<std::vector<RecArrayTree>>("[[1,[2]],[3]]");
+#if YYJSON_VERSION_HEX >= 0x000C00
+    EXPECT_FALSE(yyjson::reader::detail::direct_reader::reads_documents<RecArrayTree>);
+    EXPECT_FALSE(yyjson::reader::detail::direct_reader::reads_documents<std::vector<RecArrayTree>>);
+#endif
     expect_recursive<RecList>(R"({"v":1,"next":{"v":2,"next":{"v":3,"next":null}}})");
     expect_recursive<RecUList>(R"({"v":1,"next":{"v":2,"next":{"v":3,"next":null}},"kids":[{"v":4},null]})");
     expect_recursive<RecDict>(R"({"v":1,"children":{"x":{"v":2,"children":{"y":{"v":3}}},"z":{}}})");
@@ -808,6 +824,9 @@ TEST(Reader, RecursionDepthLimit)
         return nested(depth - 1, R"({"v":1,"kids":[)", R"({"v":2})", "]}");
     });
     expect_depth_limit<RecList>([](std::size_t depth) { return nested(depth, R"({"next":)", "null", "}"); });
+    expect_depth_limit<RecArrayTree>([](std::size_t depth) { return nested(depth - 1, "[1,", "[2]", "]"); });
+    expect_depth_limit<std::vector<RecArrayTree>>(
+        [](std::size_t depth) { return "[" + nested(depth - 1, "[1,", "[2]", "]") + "]"; });
     // each level of a struct annotated with `yyjson::transparent` counts
     expect_depth_limit<TrNest>([](std::size_t depth) { return nested(depth - 1, "[", "[]", "]"); });
     expect_depth_limit<TrMap>([](std::size_t depth) { return nested(depth - 1, R"({"a":)", "{}", "}"); });

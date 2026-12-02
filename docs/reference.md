@@ -175,7 +175,7 @@ A `T` that would refer into the JSON string, such as `std::string_view`, `const 
 *   a [translator `from_json`](conversions.md#translator), read as its parameter type and then converted;
 *   a `from_json` that takes a [`yyjson::json_view`](conversions.md#reading-a-json-value-in-a-caster), which is given a view of the string. The view is valid until that `from_json` returns.
 
-A user-defined `from_json` that takes a DOM value needs a document. So does a tuple of key-value pairs whose keys are not `std::string`. The reader uses a temporary document for that value alone. For such elements of a range or map, or alternatives of a `std::variant`, it parses the whole input into one document. A range of `yyjson::as_array` structs also reads through a document. The struct alone can read directly.
+A user-defined `from_json` that takes a DOM value needs a document. So does a tuple of key-value pairs whose keys are not `std::string`. The reader uses a temporary document for that value alone. For such elements of a range or map, or alternatives of a `std::variant`, it parses the whole input into one document. The reader can read `yyjson::as_array` elements directly when their positions and trailing elements need no document.
 
 If an alternative of a variant without a tag can call code of the program, the variant reads through a document. This holds for `std::variant`, `yyjson::any_of_variant` and `yyjson::one_of_variant`, and for the types that the alternative holds. The code of the program is one of these:
 

@@ -1040,7 +1040,7 @@ A field without constraints reads as it does without this feature. A constraint 
     *   `yyjson::const_` or `yyjson::enum_` on a `float`, a `double` or a variant.
     *   A `yyjson::json_text` in `yyjson::const_` or `yyjson::enum_` on another type.
     *   `yyjson::unique_items` or a `yyjson::json_text` under a type with a [user-defined caster](#values-that-a-caster-reads).
-*   A range of `yyjson::as_array` structs reads through a document even without constraints. The same struct at the root can read directly.
+    *   A field with `yyjson::extra_items` whose constraint checks the original JSON of a user-defined caster for the range.
 *   A direct read of a set or map can count its input before reading the elements or members. This extra pass checks size bounds such as `yyjson::min_items` or `yyjson::max_properties`. It needs no document.
 *   The document keeps a number as yyjson reads it. A real number above 2<sup>53</sup>, such as `9007199254740993.0`, reads as the nearest `double`. An integer that does not fit in 64 bits reads as a `double` too. Thus two such numbers can compare equal, although their texts are different.
 *   With `WriteFlag::AllowInvalidUnicode` and `WriteFlag::EscapeUnicode`, `write` writes each invalid byte of a string as `\uFFFD`. The [check before a write](#checking-a-value-before-writing) compares the bytes of the strings. Thus it accepts two strings that write as the same text.
