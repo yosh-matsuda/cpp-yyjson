@@ -2480,11 +2480,12 @@ namespace yyjson
         inline constexpr std::size_t literal_size<const char[N]> = N;
 #endif
         template <typename... Ss>
-        inline constexpr std::size_t literal_sizes = [] {
+        consteval std::size_t literal_sizes()
+        {
             std::size_t size = 0;
             for (const auto n : std::initializer_list<std::size_t>{literal_size<Ss>...}) size += n;
             return size;
-        }();
+        }
 
         constexpr bool all_true(std::initializer_list<bool> values) noexcept;
 
@@ -2777,9 +2778,9 @@ namespace yyjson
     };
     template <typename... Ss>
     requires (sizeof...(Ss) != 0) && (detail::all_true({std::convertible_to<const Ss&, std::string_view>...}))
-    consteval examples_t<sizeof...(Ss), detail::literal_sizes<Ss...>> examples(const Ss&... texts)
+    consteval examples_t<sizeof...(Ss), detail::literal_sizes<Ss...>()> examples(const Ss&... texts)
     {
-        detail::char_pool<detail::literal_sizes<Ss...>> chars{};
+        detail::char_pool<detail::literal_sizes<Ss...>()> chars{};
         const auto add = [&]<typename S>(const S& text) consteval -> detail::tree_string {
             if constexpr (detail::literal_size<S> != 0)
                 return chars.add(detail::setting_string(text).view());
@@ -3129,7 +3130,7 @@ namespace yyjson
         std::array<detail::json_scalar, N> values;
 
         template <typename... Vs>
-        requires (sizeof...(Vs) == N && detail::literal_sizes<Vs...> == L)
+        requires (sizeof...(Vs) == N && detail::literal_sizes<Vs...>() == L)
         consteval explicit enum_(const Vs&... vs) : values{detail::json_scalar(vs, chars)...}
         {
             static_assert(N != 0, "yyjson::enum_ needs a value");
@@ -3143,7 +3144,7 @@ namespace yyjson
         }
     };
     template <typename... Vs>
-    enum_(const Vs&...) -> enum_<sizeof...(Vs), detail::literal_sizes<Vs...>>;
+    enum_(const Vs&...) -> enum_<sizeof...(Vs), detail::literal_sizes<Vs...>()>;
 
     // A check of a field that `yyjson::satisfies<f>` gives, which `f` makes with the value of the field.
     struct satisfies_t
