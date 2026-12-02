@@ -2480,7 +2480,13 @@ namespace yyjson
         inline constexpr std::size_t literal_size<const char[N]> = N;
 #endif
         template <typename... Ss>
-        inline constexpr std::size_t literal_sizes = (std::size_t{0} + ... + literal_size<Ss>);
+        inline constexpr std::size_t literal_sizes = [] {
+            std::size_t size = 0;
+            for (const auto n : std::initializer_list<std::size_t>{literal_size<Ss>...}) size += n;
+            return size;
+        }();
+
+        constexpr bool all_true(std::initializer_list<bool> values) noexcept;
 
         // A string of a setting: at `data`, or at `offset` in the characters that the setting holds when `data` is
         // null and `size` is not 0.
@@ -2770,23 +2776,20 @@ namespace yyjson
         [[nodiscard]] constexpr std::string_view text(std::size_t i) const noexcept { return chars.view(texts[i]); }
     };
     template <typename... Ss>
-    requires (sizeof...(Ss) != 0) && (std::convertible_to<const Ss&, std::string_view> && ...)
+    requires (sizeof...(Ss) != 0) && (detail::all_true({std::convertible_to<const Ss&, std::string_view>...}))
     consteval examples_t<sizeof...(Ss), detail::literal_sizes<Ss...>> examples(const Ss&... texts)
     {
-        auto result = examples_t<sizeof...(Ss), detail::literal_sizes<Ss...>>{};
-        std::size_t i = 0;
-        (
-            [&]<typename S>(const S& text) consteval {
-                if constexpr (detail::literal_size<S> != 0)
-                    result.texts[i++] = result.chars.add(detail::setting_string(text).view());
-                else
-                {
-                    const auto view = std::string_view(text);
-                    result.texts[i++] = {detail::static_string(view), view.size()};
-                }
-            }(texts),
-            ...);
-        return result;
+        detail::char_pool<detail::literal_sizes<Ss...>> chars{};
+        const auto add = [&]<typename S>(const S& text) consteval -> detail::tree_string {
+            if constexpr (detail::literal_size<S> != 0)
+                return chars.add(detail::setting_string(text).view());
+            else
+            {
+                const auto view = std::string_view(text);
+                return {detail::static_string(view), view.size()};
+            }
+        };
+        return {{add(texts)...}, chars};
     }
 
     // A JSON Schema text that replaces the derived schema of a field, a type or an alternative, in both directions or
@@ -3130,8 +3133,9 @@ namespace yyjson
         consteval explicit enum_(const Vs&... vs) : values{detail::json_scalar(vs, chars)...}
         {
             static_assert(N != 0, "yyjson::enum_ needs a value");
-            static_assert((detail::is_json_text<Vs> && ...) || (!detail::is_json_text<Vs> && ...),
-                          "yyjson::enum_ takes either JSON texts only or C++ values only");
+            static_assert(
+                detail::all_true({detail::is_json_text<Vs>...}) || detail::all_true({!detail::is_json_text<Vs>...}),
+                "yyjson::enum_ takes either JSON texts only or C++ values only");
         }
         [[nodiscard]] constexpr std::string_view text(std::size_t i) const noexcept
         {
@@ -38698,22 +38702,20 @@ namespace yyjson
                 namespace d = yyjson::detail;
                 using access = writer::detail::json_value_access;
                 const auto guard = cursor_guard{*this, cur_};
-                return [&]<std::size_t... Is>(std::index_sequence<Is...>) {
-                    const auto equals = [&]<std::size_t I>(std::integral_constant<std::size_t, I>) {
-                        if constexpr (Schema::values[I].kind != d::json_scalar::kind_t::json)
-                            return false;
-                        else
-                        {
-                            const auto& constant = d::json_text_constant<Schema, I, writer::value>();
-                            if (!constant.has_value()) return false;
-                            auto* const b = const_cast<yyjson_mut_val*>(access::get(*constant));
-                            static const bool plain = plain_strings(b);
-                            cur_ = p;
-                            return plain ? text_equals<true>(b) : text_equals<false>(b);
-                        }
-                    };
-                    return (equals(std::integral_constant<std::size_t, Is>()) || ...);
-                }(std::make_index_sequence<Schema::values.size()>());
+                const auto equals = [&]<std::size_t I>(std::integral_constant<std::size_t, I>) {
+                    if constexpr (Schema::values[I].kind != d::json_scalar::kind_t::json)
+                        return false;
+                    else
+                    {
+                        const auto& constant = d::json_text_constant<Schema, I, writer::value>();
+                        if (!constant.has_value()) return false;
+                        auto* const b = const_cast<yyjson_mut_val*>(access::get(*constant));
+                        static const bool plain = plain_strings(b);
+                        cur_ = p;
+                        return plain ? text_equals<true>(b) : text_equals<false>(b);
+                    }
+                };
+                return !d::all_indices<Schema::values.size()>([&](auto i) { return !equals(i); });
             }
 
             // Whether the keywords of `Schema` reject the value at `p`, which a caster read through a view: an

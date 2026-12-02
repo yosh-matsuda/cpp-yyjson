@@ -103,7 +103,7 @@ target_compile_options("${PROJECT_NAME}_test"
                        PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
 # the limit of the operands of a fold expression of clang before 22, which the many fields reach
 set_source_files_properties(
-  test_many_fields.cpp
+  test_many_fields.cpp test_many_literals.cpp
   PROPERTIES COMPILE_OPTIONS
              "$<$<CXX_COMPILER_ID:Clang,AppleClang>:-fbracket-depth=256>")
 
@@ -129,6 +129,7 @@ add_executable(
   test_schema_tags.cpp
   test_schema_casters.cpp
   test_schema_metadata.cpp
+  test_many_literals.cpp
   test_schema_kinds.cpp)
 target_link_libraries(
   "${PROJECT_NAME}_test_schema" PRIVATE ${PROJECT_NAME} jsoncons::jsoncons
