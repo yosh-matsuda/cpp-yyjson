@@ -35032,6 +35032,7 @@ namespace yyjson
         // The JSON that RFC 7396 gives for a merge into a value of no type, built with a stack and no recursion, as
         // the patch can be of any depth.  A node is a value of the patch or of the JSON before the merge, a copy of
         // a patch object, which drops the members that a null of their key at or after them removes, or an object.
+        template <typename>
         class generic_merge
         {
             enum class kind : std::uint8_t
@@ -35355,7 +35356,7 @@ namespace yyjson
             return later;
         }
 
-        template <typename F>
+        template <typename F, typename Merge = generic_merge<void>>
         void append_merged(const reader::const_value_ref* before, const reader::const_value_ref& patch,
                            std::string& out, merged_origin& origin);
 
@@ -35571,7 +35572,7 @@ namespace yyjson
         // Appends the JSON that a merge of `patch` gives for the value of F that `write` gave as `before`, or that
         // is absent before the merge if `before` is null, as the merge applies it there.  A struct, a map and a
         // variant tagged by `internal_tag` merge an object into theirs, and the patch replaces any other value.
-        template <typename F>
+        template <typename F, typename Merge>
         void append_merged(const reader::const_value_ref* before, const reader::const_value_ref& patch,
                            std::string& out, merged_origin& origin)
         {
@@ -35582,7 +35583,7 @@ namespace yyjson
             };
             using access = writer::detail::json_value_access;
             const auto alone = [&] {
-                generic_merge::append(nullptr, access::get(patch), out);
+                Merge::append(nullptr, access::get(patch), out);
                 origin.from = merged_origin::source::patch;
             };
             if (!patch.is_object())
@@ -35590,7 +35591,7 @@ namespace yyjson
             else if constexpr (std::is_void_v<G>)
             {
                 // a value of no type binds no C++ value, so the walk reads all of it as read reads the patch
-                generic_merge::append(before != nullptr ? access::get(*before) : nullptr, access::get(patch), out);
+                Merge::append(before != nullptr ? access::get(*before) : nullptr, access::get(patch), out);
                 origin.from = merged_origin::source::patch;
             }
             else if constexpr ((is_std_optional<G>::value || indirect_value<G> || nullable_value<G>) &&
