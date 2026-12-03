@@ -185,9 +185,11 @@ namespace
     // document
 #if YYJSON_VERSION_HEX >= 0x000C00
     constexpr auto reads_directly = true;
+    using CasterReadValue = yyjson::json_view;
 #else
     // `yyjson::read<T>` casts a document before yyjson 0.12
     constexpr auto reads_directly = false;
+    using CasterReadValue = yyjson::reader::const_value_ref;
 #endif
 
 #if YYJSON_VERSION_HEX >= 0x000C00

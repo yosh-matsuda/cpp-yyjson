@@ -521,6 +521,7 @@ struct ExtraBorrowed
 };
 template <typename V>
 inline constexpr auto yyjson::annotations<ExtraBorrowed<V>> = yyjson::annotate(yyjson::field("extra", yyjson::extra_keys));
+#if YYJSON_VERSION_HEX >= 0x000C00
 class HiddenViews
 {
     std::vector<yyjson::json_view> v_;
@@ -559,6 +560,7 @@ struct yyjson::caster<FinalIntoViews> final
 {
     static void from_json(FinalIntoViews&, yyjson::reader::const_value_ref) {}
 };
+#endif
 struct HoldsView
 {
     std::string_view s;

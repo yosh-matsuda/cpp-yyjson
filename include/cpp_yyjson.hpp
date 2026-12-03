@@ -16104,7 +16104,7 @@ namespace yyjson
             concept to_json_inp_def_defined = to_json_val_def<T> || to_json_arr_def<T> || to_json_obj_def<T>;
 
             template <typename T>
-            concept to_json_defined = to_json_usr<T> || to_json_def<T>;
+            concept to_json_defined = (!to_json_inp_usr_defined<T>) && (to_json_usr<T> || to_json_def<T>);
 
             template <typename T>
             concept to_json_inp_defined = to_json_inp_usr_defined<T> || to_json_inp_def_defined<T>;
@@ -16288,7 +16288,7 @@ namespace yyjson
             template <typename T>
             concept directly_create_visitable_object =
                 visitable<std::remove_cvref_t<T>> && requires { visit_struct<std::remove_cvref_t<T>>::field_count; } &&
-                (!to_json_usr<T>) && (!to_json_inp_usr_defined<T>) &&
+                (!to_json_inp_usr_defined<T>) && (!to_json_usr<T>) &&
                 visitable_fields_creatable<std::remove_cvref_t<T>>();
 
             template <typename T>
@@ -16438,7 +16438,7 @@ namespace yyjson
             // through `object_emitter`, and ranges of key-value pairs.
             template <typename T>
             concept members_by_default_caster =
-                to_json_obj_def<T> && (!to_json_usr<T>) && (!to_json_inp_usr_defined<T>);
+                to_json_obj_def<T> && (!to_json_inp_usr_defined<T>) && (!to_json_usr<T>);
             template <typename T>
             concept members_emplaceable =
                 to_json_obj_emit<T> || members_by_default_caster<T> ||
@@ -17284,6 +17284,28 @@ namespace yyjson
                 }
 
                 template <std::ranges::input_range Range, typename... Ts>
+                requires copy_string_args<Ts...> && (!std::ranges::sized_range<Range>) &&
+                         key_value_like_create_value_callable<std::ranges::range_value_t<Range>>
+                yyjson_mut_val* yyjson_mut_obj_with_range(yyjson_mut_val* dst, Range&& range, Ts... ts)
+                {
+                    if (dst)
+                        yyjson_mut_set_obj(dst);
+                    else if (!(dst = yyjson_mut_obj(ptrs->self)))
+                        return nullptr;
+                    for (auto&& v : range)
+                    {
+                        auto* pair = unsafe_yyjson_mut_val(ptrs->self, 2);
+                        if (!pair ||
+                            !set_key(pair, forward_key<Range&&>(std::get<0>(std::forward<decltype(v)>(v))), ts...) ||
+                            !set_new_value(
+                                pair + 1, forward_element<Range&&>(std::get<1>(std::forward<decltype(v)>(v))), ts...) ||
+                            !yyjson_mut_obj_add(dst, pair, pair + 1))
+                            return nullptr;
+                    }
+                    return dst;
+                }
+
+                template <std::ranges::sized_range Range, typename... Ts>
                 requires copy_string_args<Ts...> &&
                          key_value_like_create_value_callable<std::ranges::range_value_t<Range>>
                 yyjson_mut_val* yyjson_mut_obj_with_range(yyjson_mut_val* dst, Range&& range, Ts... ts)

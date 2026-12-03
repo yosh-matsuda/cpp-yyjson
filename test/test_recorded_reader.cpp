@@ -94,7 +94,7 @@ struct yyjson::caster<MaybeValue>
 template <>
 struct yyjson::caster<Maybe>
 {
-    static Maybe from_json(yyjson::json_view) { return std::nullopt; }
+    static Maybe from_json(CasterReadValue) { return std::nullopt; }
     static std::optional<int> to_json(const Maybe&) { return std::nullopt; }
 };
 template <>

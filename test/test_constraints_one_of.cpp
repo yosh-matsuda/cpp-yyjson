@@ -313,7 +313,7 @@ struct OneOfViewed
 template <>
 struct yyjson::caster<OneOfViewed>
 {
-    static OneOfViewed from_json(yyjson::json_view v) { return {v.cast<OneOfDocumentPairs>().index()}; }
+    static OneOfViewed from_json(CasterReadValue v) { return {v.cast<OneOfDocumentPairs>().index()}; }
 };
 
 TEST(Constraints, OneOfReading)

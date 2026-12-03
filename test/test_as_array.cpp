@@ -610,7 +610,7 @@ inline constexpr auto yyjson::annotations<ViewBelowTwo> = yyjson::annotate(yyjso
 template <>
 struct yyjson::caster<ViewBelowTwo>
 {
-    static ViewBelowTwo from_json(yyjson::json_view json) { return {json.cast<int>()}; }
+    static ViewBelowTwo from_json(CasterReadValue json) { return {json.cast<int>()}; }
     static int to_json(const ViewBelowTwo& b) { return b.v; }
 };
 struct ViewBelowTwoRow

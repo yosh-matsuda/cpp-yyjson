@@ -1,3 +1,4 @@
+#include <sstream>
 #include "test_common.hpp"
 
 // `constructor_copy_value` and `count_children` are deprecated to keep them out of user code, not out of the tests
@@ -1747,6 +1748,15 @@ TEST(Writer, ObjectConversion)
 {
     using yyjson::copy_string_t;
     using namespace yyjson::writer;  // NOLINT
+
+    std::istringstream input("1 2");
+    const auto prefix = std::string(40, 'a');
+    auto members = std::ranges::istream_view<int>(input) | std::views::transform([&](int v) {
+                       auto text = prefix + std::to_string(v);
+                       return std::pair<const std::string, const std::string>{text, text};
+                   });
+    const auto obj = object(members);
+    EXPECT_EQ(obj.write(), std::format(R"({{"{0}1":"{0}1","{0}2":"{0}2"}})", prefix));
 
     // convert immutable json value
     static_assert(std::constructible_from<object, const yyjson::reader::const_value_ref&>);

@@ -101,12 +101,12 @@ namespace derived
 template <>
 struct yyjson::caster<derived::Mark>
 {
-    static derived::Mark from_json(yyjson::json_view j) { return {j.cast<derived::Row>().index()}; }
+    static derived::Mark from_json(CasterReadValue j) { return {j.cast<derived::Row>().index()}; }
 };
 template <>
 struct yyjson::caster<derived::FinalMark> final
 {
-    static derived::FinalMark from_json(yyjson::json_view j) { return {j.cast<derived::Row>().index()}; }
+    static derived::FinalMark from_json(CasterReadValue j) { return {j.cast<derived::Row>().index()}; }
 };
 template <>
 struct yyjson::caster<derived::IntoMark>
@@ -161,10 +161,12 @@ namespace
         };
         auto indices = std::array{first(yyjson::read(json).template cast<V>()), first(yyjson::read<V>(json)),
                                   std::size_t{9}};
+#if YYJSON_VERSION_HEX >= 0x000C00
         if (const auto direct = read_root_directly(json, yyjson::ReadFlag::NoFlag, [&](auto& reader) {
                 return std::to_string(first(reader.template read_root<V>()));
             }))
             indices[2] = std::stoul(*direct);
+#endif
         return indices;
     }
     template <typename R>
@@ -287,9 +289,11 @@ namespace derived
         Word() = default;
         Word(std::string_view s) : std::string_view(s) {}
     };
+#if YYJSON_VERSION_HEX >= 0x000C00
     struct JsonViews : std::vector<yyjson::json_view>
     {
     };
+#endif
 
     // a range of the user that copies the strings that it is given and keeps them
     template <typename E>
@@ -432,7 +436,10 @@ TEST(DerivedRanges, BorrowedStrings)
     static_assert(!yyjson::readable<RegisteredViews>);
     static_assert(!yyjson::readable<Word>);
     static_assert(!yyjson::readable<BorrowedList>);
+#if YYJSON_VERSION_HEX >= 0x000C00
     static_assert(yyjson::readable<JsonViews> == yyjson::readable<std::vector<yyjson::json_view>>);
+    static_assert(yyjson::detail::holds_json_view<JsonViews>);
+#endif
 #ifdef __cpp_lib_flat_map
     static_assert(!yyjson::readable<FlatViewMap>);
 #endif
@@ -441,7 +448,6 @@ TEST(DerivedRanges, BorrowedStrings)
     static_assert(yyjson::readable<FlatNames>);
     EXPECT_EQ(yyjson::read<FlatNames>(R"(["b","a"])"), (FlatNames{{"a", "b"}}));
 #endif
-    static_assert(yyjson::detail::holds_json_view<JsonViews>);
 
     // a type that owns what it reads is read
     static_assert(yyjson::readable<CopiedTexts>);
@@ -2382,6 +2388,7 @@ TEST(DerivedRanges, CasterChecksThatCompile)
     const auto burls = std::tuple<BurlPair>{};
     static_assert(yyjson::writable<std::tuple<BurlPair>>);
     EXPECT_EQ(std::string_view(yyjson::write(burls)), "[7]");
+    EXPECT_EQ(std::string_view(yyjson::value(burls).write()), "[7]");
 
     using Selfed = yyjson::with_caster<int, SelfConverter>;
     static_assert(yyjson::writable<Selfed>);
@@ -2398,6 +2405,7 @@ TEST(DerivedRanges, CasterChecksThatCompile)
     EXPECT_EQ(std::string_view(yyjson::write(BrokenView(*doc.as_array()))), "[1,2]");
     static_assert(yyjson::writable<Deferred<int>>);
     EXPECT_EQ(std::string_view(yyjson::write(Deferred<int>{})), "42");
+    EXPECT_EQ(std::string_view(yyjson::value(Deferred<int>{}).write()), "42");
     EXPECT_EQ(yyjson::read<Deferred<int>>("7").x, 7);
     static_assert(yyjson::writable<Sheet>);
     EXPECT_EQ(std::string_view(yyjson::write(Sheet{})), "[17]");
