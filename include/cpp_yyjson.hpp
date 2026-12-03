@@ -36457,7 +36457,7 @@ namespace yyjson
             const char* scalar_from_ = nullptr;  // where the text has the scalar root
             struct free_alc
             {
-                void operator()(yyjson_alc* alc) const noexcept { yyjson_alc_dyn_free(alc); }
+                CPPYYJSON_COLD void operator()(yyjson_alc* alc) const noexcept { yyjson_alc_dyn_free(alc); }
             };
             struct free_doc
             {
