@@ -2525,6 +2525,18 @@ namespace yyjson
             [[nodiscard]] constexpr std::string_view view(const tree_string& s) const noexcept { return s.view(); }
         };
 
+        template <std::size_t L, typename S>
+        consteval tree_string example_text(char_pool<L>& chars, const S& text)
+        {
+            if constexpr (literal_size<S> != 0)
+                return chars.add(setting_string(text).view());
+            else
+            {
+                const auto view = std::string_view(text);
+                return {static_string(view), view.size()};
+            }
+        }
+
         // A number that bounds a field, kept as it was written: a signed or an unsigned integer, or a real.
         struct bound_number
         {
@@ -2781,16 +2793,7 @@ namespace yyjson
     consteval examples_t<sizeof...(Ss), detail::literal_sizes<Ss...>()> examples(const Ss&... texts)
     {
         detail::char_pool<detail::literal_sizes<Ss...>()> chars{};
-        const auto add = [&]<typename S>(const S& text) consteval -> detail::tree_string {
-            if constexpr (detail::literal_size<S> != 0)
-                return chars.add(detail::setting_string(text).view());
-            else
-            {
-                const auto view = std::string_view(text);
-                return {detail::static_string(view), view.size()};
-            }
-        };
-        return {{add(texts)...}, chars};
+        return {{detail::example_text(chars, texts)...}, chars};
     }
 
     // A JSON Schema text that replaces the derived schema of a field, a type or an alternative, in both directions or
