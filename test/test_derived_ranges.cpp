@@ -2283,8 +2283,8 @@ struct yyjson::caster<derived::Sprigs>
 template <typename U>
 struct yyjson::caster<derived::Lazy<U>>
 {
-#if defined(__clang__)
-    // Clang deduces the return type of a `to_json` that a call names, even when the call fails.
+#if defined(__clang__) || defined(_MSC_VER)
+    // Probing the name or a nonmatching call must not instantiate the body.
     template <std::same_as<std::nullptr_t> N>
     static auto to_json(N)
 #else
