@@ -294,10 +294,10 @@ cpp-yyjson, [Glaze](https://github.com/stephenberry/glaze) and [reflect-cpp](htt
 
 | Operation | vs. Glaze | vs. reflect-cpp |
 | --- | --- | --- |
-| Read into a new object: `read<T>` | 1.09 - 1.61x | 1.68 - 5.95x |
-| Read into a reused object: `merge_into` | 1.05 - 1.64x | - |
-| Write into a new string: `write(t)` | 1.15 - 2.53x | 1.70 - 5.73x |
-| Write into a reused string: `write(t, out)` | 1.05 - 1.53x | - |
+| Read into a new object: `read<T>` | 1.14 - 1.62x | 1.75 - 5.98x |
+| Read into a reused object: `merge_into` | 1.12 - 1.65x | - |
+| Write into a new string: `write(t)` | 1.15 - 2.52x | 1.71 - 5.67x |
+| Write into a reused string: `write(t, out)` | 1.05 - 1.51x | - |
 
 ![Read throughput into C++ types](docs/benchmark/images/typed_read_throughput.svg)
 
@@ -311,8 +311,8 @@ cpp-yyjson is compared with [yyjson](https://github.com/ibireme/yyjson), [simdjs
 
 |       | vs. yyjson 0.12.0 | vs. simdjson | vs. RapidJSON | vs. nlohmann-json |
 | ----- | ----------------- | ------------ | ------------- | ----------------- |
-| Read  | 1.1 - 1.8x | 1.0 - 1.6x   | 1.4 - 4.6x    | 8.7 - 24x         |
-| Write | 1.2 - 2.5x | 2.5 - 6.0x   | 3.2 - 10x     | 3.8 - 34x         |
+| Read  | 1.1 - 1.8x | 1.1 - 1.6x   | 1.4 - 4.6x    | 8.8 - 24x         |
+| Write | 1.2 - 2.5x | 2.5 - 5.9x   | 3.2 - 10x     | 3.8 - 34x         |
 
 ![Read throughput per document](docs/benchmark/images/read_throughput.svg)
 
@@ -332,7 +332,7 @@ The table below shows what gets faster. It was measured in the [benchmark](#dom-
 | Reading pretty-printed (indented) JSON | the indentation of each line is skipped in one step | 1.3 - 1.4x |
 | Reading numbers | digits are read four at a time | 1.1x |
 | Writing JSON with many or long strings | strings that need no escape are copied in blocks with SSE2/AVX2 | 1.4 - 2.5x |
-| Writing floating-point numbers | `double` and `float` are converted to text with C ports of [xjb64 and xjb32](https://github.com/xjb714/xjb), faster shortest round-trip algorithms, which give the same text as yyjson | 1.2 - 1.4x |
+| Writing floating-point numbers | `double` and `float` are converted to text with C ports of [xjb64 and xjb32](https://github.com/xjb714/xjb), faster shortest round-trip algorithms, which give the same text as yyjson | 1.2 - 1.3x |
 | Reading or writing documents of tens of megabytes, on Linux | large blocks are backed by transparent huge pages, which saves most of the page faults | 1.4 - 1.8x |
 
 Documents that are none of these are read and written at about the upstream speed. The SSE2/AVX2 paths are for x86-64, with AVX2 on request (see [CMake options](#cmake-options)), and the huge pages need Linux with glibc and apply only to blocks of 32 MiB or more.

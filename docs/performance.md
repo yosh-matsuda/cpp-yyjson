@@ -6,10 +6,10 @@ This document describes how to choose between the APIs and how to set up a build
 
 ## Read and write C++ types with the data binding API
 
-When the JSON has a C++ type, `yyjson::read<T>` and `yyjson::write` are the fastest way to convert it. They skip the document that the DOM API builds. In the [benchmark](benchmark/README.md#data-binding-api):
+When the JSON has a C++ type, `yyjson::read<T>` and `yyjson::write` are the fastest way to convert it. They skip the document that the DOM API builds. On the seven documents and two messages in the [benchmark](benchmark/README.md#data-binding-api):
 
-*   `read<T>` takes 72% to 94% of the time of `read(json).cast<T>()`;
-*   `write` takes 29% to 86% of the time of `value(t).write()`.
+*   `read<T>` takes 71% to 93% of the time of `read(json).cast<T>()`;
+*   `write` takes 31% to 84% of the time of `value(t).write()`.
 
 `read<T>` reads the string directly with most read flags; the [flag table](reference.md#flags-of-yyjsonreadt) tells which flags make it read a document instead. A flag that allows more than strict JSON, such as `ReadFlag::AllowComments` or `ReadFlag::Json5`, costs nothing while the string is strict JSON. A string that uses the extended syntax is read directly up to that syntax and then again into a document. When most of the strings use it, `read(json, flag).cast<T>()` is faster.
 
@@ -17,7 +17,7 @@ When the JSON has a C++ type, `yyjson::read<T>` and `yyjson::write` are the fast
 
 These options apply to the bundled backend only:
 
-*   `-DCPPYYJSON_ENABLE_AVX2=ON` lets the backend scan and copy strings 32 bytes at a time instead of 16. The binary then requires a CPU with AVX2. The option does not reach `cpp_yyjson.hpp`, which uses AVX2 only when your own code is compiled with it, for example with `-march=x86-64-v3`. In the benchmark, which uses this option, the SIMD string paths of the backend are most of the reason why cpp-yyjson reads the string-heavy documents in 56% to 66% of the time of yyjson, and builds arrays of long strings 53% to 75% faster.
+*   `-DCPPYYJSON_ENABLE_AVX2=ON` lets the backend scan and copy strings 32 bytes at a time instead of 16. The binary then requires a CPU with AVX2. The option does not reach `cpp_yyjson.hpp`, which uses AVX2 only when your own code is compiled with it, for example with `-march=x86-64-v3`. In the benchmark, which uses this option, the SIMD string paths of the backend are most of the reason why cpp-yyjson reads the string-heavy documents in 56% to 66% of the time of yyjson, and builds arrays of long strings 54% to 75% faster.
 *   `cpp_yyjson_enable_lto(<target>)` optimizes the backend together with your code. It gains a few percent on every document.
 *   On Linux with glibc, the backend asks for transparent huge pages for blocks of 32 MiB or more, which avoids most of the page faults of large documents. It needs no action; `-DCPPYYJSON_DISABLE_HUGE_PAGES=ON` turns it off.
 
@@ -25,7 +25,7 @@ See [Installation](../README.md#installation) and [Build configuration](referenc
 
 ## Reuse the result object and the output string
 
-A program that reads documents of the same shape over and over can read them into one object with `yyjson::read_into`. It reuses the capacity of the strings and vectors in the object and the nodes of its maps. In the benchmark, this saves 9% to 43% on the documents that have strings. `yyjson::merge_into` is as fast; use it when the fields that a document does not have should keep their values.
+A program that reads documents of the same shape over and over can read them into one object with `yyjson::read_into`. It reuses the capacity of the strings and vectors in the object and the nodes of its maps. In the benchmark, this saves 8% to 43% on the documents that have strings. `yyjson::merge_into` is as fast on those documents. Use it to keep the values of fields that the next document omits.
 
 ```cpp
 auto config = Config();
