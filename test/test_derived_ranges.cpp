@@ -305,6 +305,29 @@ namespace derived
     struct CopiedTexts : Copying<std::string_view>
     {
     };
+    struct CopyingSet
+    {
+        using key_type = std::string_view;
+        std::list<std::string> store;
+        std::set<key_type> views;
+        auto begin() const { return views.begin(); }
+        auto end() const { return views.end(); }
+        auto size() const { return views.size(); }
+        auto insert(std::set<key_type>::iterator hint, key_type s) { return views.insert(hint, store.emplace_back(s)); }
+    };
+    struct CopiedTextSet : CopyingSet
+    {
+    };
+#if FIELD_RFL_STD_REFLECTION
+    struct TextFields : Copying<std::string_view>
+    {
+    };
+#if FIELD_RFL_ANNOTATIONS
+    struct[[= yyjson::strict]] StrictTextFields : Copying<std::string_view>
+    {
+    };
+#endif
+#endif
     struct Name : std::string
     {
     };
@@ -368,6 +391,10 @@ namespace derived
 }  // namespace derived
 
 VISITABLE_STRUCT(derived::RegisteredViews, index);
+#if FIELD_RFL_STD_REFLECTION
+template <>
+inline constexpr auto yyjson::annotations<derived::TextFields> = yyjson::annotate(yyjson::as_array);
+#endif
 template <>
 inline constexpr auto yyjson::annotations<derived::SkippedViews> = yyjson::annotate(yyjson::field("v", yyjson::skip));
 template <>
@@ -428,6 +455,24 @@ TEST(DerivedRanges, BorrowedStrings)
 
     const auto texts = yyjson::read<CopiedTexts>(std::string(R"(["a\nb"])"));
     EXPECT_EQ(std::vector<std::string_view>(texts.begin(), texts.end()), (std::vector<std::string_view>{"a\nb"}));
+    const auto cast_texts = yyjson::read(R"(["a\nb"])").cast<CopiedTexts>();
+    ASSERT_EQ(cast_texts.views.size(), 1u);
+    EXPECT_EQ(cast_texts.views.front(), "a\nb");
+    EXPECT_THROW((void)yyjson::read("{}").cast<CopiedTexts>(), yyjson::bad_cast);
+    EXPECT_EQ(yyjson::write(texts), R"(["a\nb"])");
+    const auto set = yyjson::read<CopiedTextSet>(std::string(R"(["a\nb"])"));
+    ASSERT_EQ(set.views.size(), 1u);
+    EXPECT_EQ(*set.begin(), "a\nb");
+#if FIELD_RFL_STD_REFLECTION
+    static_assert(!yyjson::readable<TextFields>);
+    const auto fields_doc = yyjson::read(R"([["owned"],["borrowed"]])");
+    const auto fields = fields_doc.cast<TextFields>();
+    EXPECT_EQ(fields.store, (std::list<std::string>{"owned"}));
+    EXPECT_EQ(fields.views, (std::vector<std::string_view>{"borrowed"}));
+#if FIELD_RFL_ANNOTATIONS
+    static_assert(!yyjson::readable<StrictTextFields>);
+#endif
+#endif
     EXPECT_EQ(yyjson::read<Names>(R"(["a\nb","c"])"), (Names{{"a\nb", "c"}}));
     EXPECT_EQ(yyjson::read<Name>("[97,98]"), yyjson::read("[97,98]").cast<Name>());
     EXPECT_EQ(yyjson::read<Node>("3").id.i, 3);

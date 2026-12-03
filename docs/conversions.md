@@ -447,7 +447,8 @@ The other conditions depend on the C++ standard. C++26 static reflection is used
 
 *   A struct that is written but not read, such as one with a `const` member, fails to compile where it is read, by `cast<T>`, `yyjson::read<T>` or any other function.
 *   With C++26, `yyjson::annotations` of a derived class can rename the fields of its base classes as well.
-*   A struct that also has `begin()` and `end()` is still a JSON object of its fields. Among the aggregates, only `std::array` is a JSON array.
+*   A reflected struct with `begin()` and `end()` is still a JSON object of its fields. `std::array` converts to a JSON array.
+*   An unannotated aggregate that only wraps a single input range base uses range conversion in both C++20 and C++26. It must itself be an input range and have no data members of its own.
 
 A field that is a C array, such as `int a[3]` or `double m[2][3]`, converts to and from a JSON array as `std::array` does: a JSON array with more or fewer elements throws `yyjson::bad_cast`. A field that is a `char` array is an array of integers, as `std::array<char, N>` is; use `std::string` for text. These rules apply to the fields of a struct registered with `VISITABLE_STRUCT` as well. Only a `char` array given to `value` or `write` itself is a string, as a string literal is, and the string ends at the first NUL character or at the end of the array.
 

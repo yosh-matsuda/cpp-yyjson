@@ -4997,14 +4997,21 @@ namespace yyjson
             return name.starts_with("std::") || name.starts_with("yyjson::");
         }
 
+#if FIELD_RFL_STD_REFLECTION
+        template <typename T>
+        consteval bool inherits_range_representation();
+#endif
+
         // The structs converted field by field through field-reflection.  An empty struct is an object without
         // members, unless it is a class of `std` or of this library: those are mostly tags such as `std::monostate`
         // and `copy_string_t`, which have meanings of their own.  Were `copy_string_t` an object, a pair of a value
         // and it would be a value too, and assigning the pair would be ambiguous with assigning the copy.
         template <typename T>
-        concept reflectable =
-            field_reflection::field_namable<T> &&
-            ((field_reflection::field_count<T> > 0) || (std::is_empty_v<T> && !library_class<T>()));
+        concept reflectable = field_reflection::field_namable<T> &&
+#if FIELD_RFL_STD_REFLECTION
+                              (!inherits_range_representation<std::remove_cv_t<T>>()) &&
+#endif
+                              ((field_reflection::field_count<T> > 0) || (std::is_empty_v<T> && !library_class<T>()));
 
         template <typename T>
         struct is_basic_string : std::false_type
@@ -6261,6 +6268,28 @@ namespace yyjson
             else
                 return false;
         }();
+
+#if FIELD_RFL_STD_REFLECTION
+        template <typename T>
+        consteval bool inherits_range_representation()
+        {
+            constexpr auto access = std::meta::access_context::unchecked();
+            if constexpr (!std::same_as<decltype(annotations<T>), const annotation_list<>> ||
+                          !std::ranges::input_range<T> || std::meta::bases_of(^^T, access).size() != 1 ||
+                          !std::meta::nonstatic_data_members_of(^^T, access).empty())
+                return false;
+#if FIELD_RFL_ANNOTATIONS
+            else if constexpr (!std::meta::annotations_of(std::meta::dealias(^^T)).empty() ||
+                               library_annotated_members(^^T))
+                return false;
+#endif
+            else
+            {
+                using base = typename[:std::meta::type_of(std::meta::bases_of(^^T, access).front()):];
+                return std::ranges::input_range<base>;
+            }
+        }
+#endif
 
         template <typename T>
         struct reflected_field_names

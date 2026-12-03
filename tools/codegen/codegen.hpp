@@ -549,7 +549,8 @@ namespace cpp_yyjson_codegen
             void dropped_patterns(const object& s, unsigned depth)
             {
                 const auto& p = *s.patterns;
-                const auto extra = std::ranges::find(s.dropped, "additionalProperties", &dropped_member::key);
+                const auto extra =
+                    std::ranges::find(s.dropped, std::string_view("additionalProperties"), &dropped_member::key);
                 const auto* ap = extra == s.dropped.end() ? nullptr : &*extra;
                 if (p.kind == pattern_kind::universal)
                 {

@@ -2489,6 +2489,8 @@ concept writable = /* see below */;
 
 #### Limits of the ownership check
 
+When the reader uses a [derived range](conversions.md#reflection), it does not inspect the storage fields of a user-defined container. Its insertion function must copy any strings the container keeps after the read.
+
 Reflection constructs each key in `extra_keys` and `pattern_properties` maps from the JSON member name. A key of type `std::string_view` borrows that name. A user-defined key can also borrow it, even if its `from_json` caster would return a key with permanent storage. `read<T>`, `read_into` and `merge_into` can leave borrowed keys dangling even when `readable<T>` is true. Examples include:
 
 *   A non-`final` caster has only `from_json(T&, const yyjson::reader::const_value_ref&)`. When the reader constructs a whole `T` by reflection, the check skips its reflected fields, including its `extra_keys` map.
