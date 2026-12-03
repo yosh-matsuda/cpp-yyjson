@@ -4743,20 +4743,47 @@ namespace yyjson
         constexpr type_name_buffer<N> without_type_keywords(std::string_view name) noexcept
         {
             auto result = type_name_buffer<N>{};
-            for (std::size_t i = 0; i < name.size();)
+            const auto* const first = name.data();
+            const auto* const end = first + name.size();
+            const auto* from = first;
+            auto* out = result.chars.data();
+            for (const auto* p = first; p != end; ++p)
             {
-                const auto c = i == 0 ? ' ' : name[i - 1];
-                const auto word =
+                p = std::char_traits<char>::find(p, static_cast<std::size_t>(end - p), ' ');
+                if (!p) break;
+                if (p == first) continue;
+
+                using namespace std::string_view_literals;
+                std::string_view keyword;
+                switch (p[-1])
+                {
+                    case 't':
+                        keyword = "struct"sv;
+                        break;
+                    case 's':
+                        keyword = "class"sv;
+                        break;
+                    case 'm':
+                        keyword = "enum"sv;
+                        break;
+                    case 'n':
+                        keyword = "union"sv;
+                        break;
+                    default:
+                        continue;
+                }
+                if (static_cast<std::size_t>(p - from) < keyword.size()) continue;
+                const auto* start = p - keyword.size();
+                const auto c = start == first ? ' ' : start[-1];
+                const bool word =
                     (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
-                auto keyword = std::size_t{0};
-                for (const auto k : {std::string_view{"struct "}, std::string_view{"class "}, std::string_view{"enum "},
-                                     std::string_view{"union "}})
-                    if (!word && name.substr(i).starts_with(k)) keyword = k.size();
-                if (keyword != 0)
-                    i += keyword;
-                else
-                    result.chars[result.size++] = name[i++];
+                if (word || std::string_view(start, keyword.size()) != keyword) continue;
+
+                while (from != start) *out++ = *from++;
+                from = p + 1;
             }
+            while (from != end) *out++ = *from++;
+            result.size = static_cast<std::size_t>(out - result.chars.data());
             return result;
         }
 

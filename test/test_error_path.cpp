@@ -3,9 +3,10 @@
 // NOLINTBEGIN
 
 // a message names a type without the keywords that MSVC writes before each name in it
-constexpr bool name_without_keywords(std::string_view name, std::string_view expected)
+template <std::size_t N>
+constexpr bool name_without_keywords(const char (&name)[N], std::string_view expected)
 {
-    const auto buffer = yyjson::detail::without_type_keywords<64>(name);
+    const auto buffer = yyjson::detail::without_type_keywords<N - 1>(name);
     return std::string_view(buffer.chars.data(), buffer.size) == expected;
 }
 static_assert(name_without_keywords("struct ns::S", "ns::S"));
@@ -13,6 +14,47 @@ static_assert(name_without_keywords("class std::vector<struct A,class std::alloc
                                     "std::vector<A,std::allocator<A> >"));
 static_assert(name_without_keywords("enum E", "E") && name_without_keywords("union U", "U"));
 static_assert(name_without_keywords("my_struct Xclass Y", "my_struct Xclass Y"));
+static_assert(name_without_keywords("struct `anonymous namespace'::enum_list<enum E,class reclass *> & __ptr64",
+                                    "`anonymous namespace'::enum_list<E,reclass *> & __ptr64"));
+static_assert(
+    name_without_keywords("class std::basic_string<char,struct std::char_traits<char>,class std::allocator<char> >",
+                          "std::basic_string<char,std::char_traits<char>,std::allocator<char> >"));
+static_assert(name_without_keywords("enum class E,preenum * __ptr64,constructor &,class_ X",
+                                    "E,preenum * __ptr64,constructor &,class_ X"));
+static_assert(name_without_keywords(" int *,struct S *,ns::item &,struct ", " int *,S *,ns::item &,"));
+static_assert(name_without_keywords("", ""));
+
+namespace
+{
+    // Model the type name of the 300-property alternative in OneOfBudget.ReadsWideAlternative.
+    constexpr auto wide_name = [] {
+        constexpr std::string_view prefix =
+            "struct yyjson::one_of_variant<struct yyjson::alt<struct trial_budget::Registered,";
+        constexpr std::string_view property =
+            "struct yyjson::detail::member_schema<5,struct yyjson::minimum>{struct yyjson::detail::setting_string<5>"
+            "{char{102,48,48,48,0},unsigned __int64:4},struct yyjson::detail::setting_list<struct yyjson::minimum>"
+            "{struct yyjson::minimum{struct yyjson::detail::bound_number{enum yyjson::detail::bound_number::kind_t:0,"
+            "__int64:0,unsigned __int64:0,double:0.000000}},struct yyjson::detail::setting_list<>{}}},";
+        constexpr std::string_view suffix =
+            "struct yyjson::min_properties{unsigned __int64:0}>,struct trial_budget::Other>";
+        std::array<char, prefix.size() + 300 * property.size() + suffix.size()> name{};
+        auto* out = name.data();
+        const auto append = [&](std::string_view part) {
+            const auto* p = part.data();
+            const auto* end = p + part.size();
+            while (p != end) *out++ = *p++;
+        };
+        append(prefix);
+        for (int i = 0; i < 300; ++i) append(property);
+        append(suffix);
+        return name;
+    }();
+    constexpr auto wide_result =
+        yyjson::detail::without_type_keywords<wide_name.size()>({wide_name.data(), wide_name.size()});
+    static_assert(wide_result.size == wide_name.size() - (5 + 300 * 8) * 7 - 300 * 5);
+    static_assert(std::string_view(wide_result.chars.data(), wide_result.size)
+                      .ends_with("yyjson::min_properties{unsigned __int64:0}>,trial_budget::Other>"));
+}  // namespace
 
 // `bad_cast` names the JSON Pointer of the value that fails, and `yyjson::read<T>` its position in the text
 struct PathItem
