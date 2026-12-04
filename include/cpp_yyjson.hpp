@@ -9851,24 +9851,24 @@ namespace yyjson
     {
         // The nodes and the pools of the tree of the field R of S, by its index among all the fields.
         template <typename S, std::size_t R>
-        constexpr void build_field_tree(tree_builder& b)
+        constexpr tree_builder build_field_tree()
         {
+            auto b = tree_builder{};
             build_schema_node(
                 b, [](const auto& f) { for_each_field_constraint<S, R>(f); },
                 [](std::string_view s) { return tree_string{s.data(), s.size()}; });
+            return b;
         }
 
         // The tree of the nodes and the pools that `Build` gives, in arrays of their sizes.
-        template <void (*Build)(tree_builder&)>
+        template <tree_builder (*Build)()>
         consteval auto make_schema_tree()
         {
             constexpr auto sizes = [] {
-                auto b = tree_builder{};
-                Build(b);
+                const auto b = Build();
                 return std::array{b.nodes.size(), b.values.size(), b.patterns.size()};
             }();
-            auto b = tree_builder{};
-            Build(b);
+            const auto b = Build();
             auto tree = schema_tree<sizes[0], sizes[1], sizes[2]>{};
             std::ranges::copy(b.nodes, tree.nodes.begin());
             std::ranges::copy(b.values, tree.values.begin());
@@ -9908,7 +9908,7 @@ namespace yyjson
         }
 
         // The tree that `Build` gives, with an error of its keywords as a compile error.
-        template <void (*Build)(tree_builder&)>
+        template <tree_builder (*Build)()>
         struct checked_tree
         {
             static constexpr auto tree = make_schema_tree<Build>();
@@ -10031,10 +10031,12 @@ namespace yyjson
 
         // The tree of the settings of `yyjson::alt`.
         template <auto... Settings>
-        constexpr void build_alternative_tree(tree_builder& b)
+        constexpr tree_builder build_alternative_tree()
         {
+            auto b = tree_builder{};
             build_schema_node(b, visit_alternative_settings<Settings...>{},
                               [](std::string_view s) { return tree_string{s.data(), s.size()}; });
+            return b;
         }
         // The schema of the settings of the alternative A of a union.
         template <typename A>
@@ -10279,13 +10281,15 @@ namespace yyjson
         }(std::make_index_sequence<struct_field_count<T>>{});
 
         template <typename S>
-        constexpr void build_struct_tree(tree_builder& b)
+        constexpr tree_builder build_struct_tree()
         {
+            auto b = tree_builder{};
             b.drop_root = true;
             b.field_keys = struct_field_keys<S>;
             build_schema_node(
                 b, [](const auto& f) { for_each_struct_condition<S>(f); },
                 [](std::string_view s) { return tree_string{s.data(), s.size()}; });
+            return b;
         }
 
         // Whether the class S has a setting that `for_each_struct_condition` takes. True for an `as_array` struct too.
@@ -10513,11 +10517,13 @@ namespace yyjson
             }
         }
         template <typename T>
-        constexpr void build_caster_type_tree(tree_builder& b)
+        constexpr tree_builder build_caster_type_tree()
         {
+            auto b = tree_builder{};
             build_schema_node(
                 b, [](const auto& f) { for_each_caster_type_keyword<T>(f); },
                 [](std::string_view s) { return tree_string{s.data(), s.size()}; });
+            return b;
         }
         // The schema of the keywords of `for_each_caster_type_keyword`, whose root is the JSON of the caster.
         template <typename T>
@@ -10597,11 +10603,13 @@ namespace yyjson
 #endif
         }
         template <typename S>
-        constexpr void build_struct_count_tree(tree_builder& b)
+        constexpr tree_builder build_struct_count_tree()
         {
+            auto b = tree_builder{};
             build_schema_node(
                 b, [](const auto& f) { for_each_struct_count_keyword<S>(f); },
                 [](std::string_view s) { return tree_string{s.data(), s.size()}; });
+            return b;
         }
         template <typename S>
         struct struct_count_tree : checked_tree<&build_struct_count_tree<S>>
@@ -10630,11 +10638,13 @@ namespace yyjson
 #endif
         }
         template <typename S>
-        constexpr void build_struct_names_tree(tree_builder& b)
+        constexpr tree_builder build_struct_names_tree()
         {
+            auto b = tree_builder{};
             build_schema_node(
                 b, [](const auto& f) { for_each_struct_names_keyword<S>(f); },
                 [](std::string_view s) { return tree_string{s.data(), s.size()}; });
+            return b;
         }
         template <typename S>
         struct struct_names_tree : checked_tree<&build_struct_names_tree<S>>
@@ -26312,11 +26322,13 @@ namespace yyjson
         }();
 
         template <typename S>
-        constexpr void build_array_struct_tree(tree_builder& b)
+        constexpr tree_builder build_array_struct_tree()
         {
+            auto b = tree_builder{};
             build_schema_node(
                 b, [](const auto& f) { for_each_array_struct_keyword<S>(f); },
                 [](std::string_view s) { return tree_string{s.data(), s.size()}; });
+            return b;
         }
         // The tree of the keywords of the whole array of S: the combinators take the keywords of an array, as at the
         // type, and the root is a position.
