@@ -1361,7 +1361,7 @@ namespace derived
     };
     struct CrateShelf
     {
-        Holder holder;
+        std::optional<Holder> holder;
     };
 }  // namespace derived
 
@@ -1390,7 +1390,10 @@ TEST(DerivedRanges, UnwritableCasterResults)
     EXPECT_THROW((void)yyjson::read<Holder>(R"({"crate":-1})"), yyjson::bad_cast);
     auto shelf = CrateShelf{};
     yyjson::merge_into(R"({"holder":{"crate":5}})", shelf);
-    EXPECT_EQ(shelf.holder.crate.x, 5);
+    ASSERT_TRUE(shelf.holder);
+    EXPECT_EQ(shelf.holder->crate.x, 5);
+    shelf.holder.reset();
+    EXPECT_THROW(yyjson::merge_into(R"({"holder":{}})", shelf), yyjson::bad_cast);
 }
 
 // The writer writes a range by its caster when it cannot write the elements.  The elements are checked as the

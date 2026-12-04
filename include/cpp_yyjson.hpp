@@ -42923,6 +42923,9 @@ namespace yyjson
                     if (*cur_ == '{')
                     {
                         fail_omitted<I>(t);
+                        if constexpr (may_be_absent<field_type> && yyjson::detail::constrained_field<T, I>)
+                            if (absent_value(field)) [[unlikely]]
+                                fail();
                         merge_value(field);
                         return;
                     }
