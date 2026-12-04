@@ -196,6 +196,8 @@ Without CMake, copy `cpp_yyjson.hpp`, `field_reflection.hpp` and `yyjson.h` from
 *   GCC 16 with `-std=c++26 -freflection` is also supported. C++26 reflection also converts structs with base classes or more than 100 fields, and accepts annotations on members and types, such as `[[=yyjson::rename("@context")]]` ([details](docs/conversions.md#reflection)).
 *   [yyjson](https://github.com/ibireme/yyjson) 0.6.0 or later, only when it is used instead of the [bundled backend](#bundled-backend). With yyjson older than 0.12.0, `read<T>` and `write` build an intermediate document and are slower.
 
+On `windows-2022`, MSVC 19.44 (STL 14.44.35207) reported C2131 during constant evaluation of schema checks in a Debug build with iterator debugging. The program used validated reads and writes with a generated model whose structs had `extra_keys` maps. The Windows test suite compiles in Release, including the schema-tree code that dates to v2.2.0.
+
 ### CMake options
 
 | Option | Default | Effect |
