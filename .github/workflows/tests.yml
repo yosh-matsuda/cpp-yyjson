@@ -33,8 +33,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        - { os: windows-2022, generator: "Visual Studio 17 2022" }
-        - { os: macos-15, generator: "Xcode" }
+        - { os: windows-2022, generator: "Visual Studio 17 2022", config: Release }
+        - { os: macos-15, generator: "Xcode", config: Debug }
     runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@v4
@@ -45,15 +45,17 @@ jobs:
       if: runner.os == 'Windows'
     - name: Build and exercise the distributed generator
       shell: bash
+      env:
+        CONFIG: ${{ matrix.config }}
       run: |
         cmake -S . -B build -G "Ninja Multi-Config" -DCPPYYJSON_BUILD_TEST=OFF -DCPPYYJSON_BUILD_CODEGEN=ON
-        cmake --build build --config Debug
+        cmake --build build --config "$CONFIG"
         python -m pip install -r test/codegen/acceptance/requirements.txt
-        exe=build/tools/codegen/Debug/cpp-yyjson-codegen
+        exe="build/tools/codegen/$CONFIG/cpp-yyjson-codegen"
         if [[ "$RUNNER_OS" == Windows ]]; then exe="$exe.exe"; fi
         CPPYYJSON_TEST_GENERATOR="$exe" python -m unittest discover -s test/codegen/acceptance -p test_cli.py
-        python test/codegen/installed/run.py build --generator 'Ninja Multi-Config'
-        python test/codegen/installed/run.py build --generator '${{ matrix.generator }}' --visibility PUBLIC
+        python test/codegen/installed/run.py build --config "$CONFIG" --generator 'Ninja Multi-Config'
+        python test/codegen/installed/run.py build --config "$CONFIG" --generator '${{ matrix.generator }}' --visibility PUBLIC
 
   windows-build:
     strategy:

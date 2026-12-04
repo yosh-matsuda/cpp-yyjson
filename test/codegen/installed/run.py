@@ -25,7 +25,7 @@ def snapshot(path):
     return path.read_bytes(), path.stat().st_mtime_ns
 
 
-def exercise(work, prefix, generator, visibility=None):
+def exercise(work, prefix, generator, config, visibility=None):
     src = work / "consumer source"
     shutil.copytree(HERE / "app", src / "app")
     shutil.copyfile(HERE / "CMakeLists.txt", src / "CMakeLists.txt")
@@ -49,12 +49,12 @@ def exercise(work, prefix, generator, visibility=None):
     exe = build / "run" / ("consumer.exe" if os.name == "nt" else "consumer")
 
     def configure(options, standard=""):
-        command("cmake", "-Werror=dev", "-S", src, "-B", build, "-G", generator, "-DCMAKE_BUILD_TYPE=Debug",
+        command("cmake", "-Werror=dev", "-S", src, "-B", build, "-G", generator, f"-DCMAKE_BUILD_TYPE={config}",
                 f"-DPACKAGE_PREFIX={prefix}", f"-DSCHEMA={root}", f"-DGENERATION_OPTIONS={options}",
                 f"-DVISIBILITY={visibility or ''}", f"-DCONSUMER_CXX_STANDARD={standard}")
 
     def compile(expected=0):
-        return command("cmake", "--build", build, "--config", "Debug", expected=expected)
+        return command("cmake", "--build", build, "--config", config, expected=expected)
 
     def direct(options=(), expected=0):
         return command(cli, root, "--namespace", "fixture", "--model=write", *options,
@@ -248,6 +248,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("build", type=Path)
     parser.add_argument("--generator", default="Ninja")
+    parser.add_argument("--config", choices=("Debug", "Release"), default="Debug",
+                        help="Configuration to install and use for the consumer build (default: Debug)")
     parser.add_argument("--visibility", choices=("PUBLIC", "INTERFACE"))
     parser.add_argument("--check-off", action="store_true")
     args = parser.parse_args()
@@ -255,9 +257,9 @@ def main():
     with tempfile.TemporaryDirectory(dir=build) as temp:
         work = Path(temp)
         original, relocated = work / "prefix", work / "relocated prefix"
-        command("cmake", "--install", build, "--config", "Debug", "--prefix", original)
+        command("cmake", "--install", build, "--config", args.config, "--prefix", original)
         original.rename(relocated)
-        exercise(work, relocated, args.generator, args.visibility)
+        exercise(work, relocated, args.generator, args.config, args.visibility)
         if args.check_off:
             check_disabled(work)
 
