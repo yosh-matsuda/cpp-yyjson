@@ -25,6 +25,7 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
+  CMAKE_BUILD_PARALLEL_LEVEL: 2
   CTEST_PARALLEL_LEVEL: 4
 
 jobs:
@@ -117,7 +118,7 @@ jobs:
         - { name: "LLVM 22 (C++26)", os: "ubuntu-24.04", install: "brew", c: "$(brew --prefix llvm@22)/bin/clang", cxx: "$(brew --prefix llvm@22)/bin/clang++", brewpkg: "llvm@22", std: "26" }
     name: Ubuntu - ${{ matrix.compiler.name }}
     runs-on: ${{ matrix.compiler.os }}
-    timeout-minutes: 180
+    timeout-minutes: ${{ matrix.compiler.name == 'GCC 16 (C++26 reflection)' && 300 || 180 }}
 
     env:
       triplet: x64-linux
@@ -146,7 +147,6 @@ jobs:
           eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
         fi
         export CC=${{ matrix.compiler.c }} CXX=${{ matrix.compiler.cxx }}
-        if [[ "$CC" == gcc-* ]]; then export CMAKE_BUILD_PARALLEL_LEVEL=2; fi
         rm -rf ${{ github.workspace }}/build
         cmake -B ${{ github.workspace }}/build -DCMAKE_TOOLCHAIN_FILE=$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=${{ env.triplet }} -DCMAKE_C_COMPILER=${{ matrix.compiler.c }} -DCMAKE_CXX_COMPILER=${{ matrix.compiler.cxx }} -DCMAKE_CXX_STANDARD=${{ matrix.compiler.std || 20 }} "-DCMAKE_CXX_FLAGS=${{ matrix.compiler.flags }}" -G "Ninja Multi-Config"
         cmake --build ${{ github.workspace }}/build --config Debug
@@ -236,13 +236,15 @@ jobs:
         - { name: "LLVM 18 - x86-64-v3 + AVX2", os: "ubuntu-24.04", triplet: "x64-linux", c: "clang-18", cxx: "clang++-18", packages: "clang-18", flags: "-march=x86-64-v3", avx2: "ON" }
         - { name: "GCC 14 - SSSE3", os: "ubuntu-24.04", triplet: "x64-linux", c: "gcc-14", cxx: "g++-14", packages: "gcc-14 g++-14", flags: "-mssse3", avx2: "OFF" }
         - { name: "LLVM 18 - SSSE3", os: "ubuntu-24.04", triplet: "x64-linux", c: "clang-18", cxx: "clang++-18", packages: "clang-18", flags: "-mssse3", avx2: "OFF" }
-        # ASan + UBSan at -O3 take up to 9 GB per translation unit; two at a time fit in the 16 GB of the runner
-        - { name: "GCC 14 - x86-64-v3 + AVX2 - ASan/UBSan", os: "ubuntu-24.04", triplet: "x64-linux", c: "gcc-14", cxx: "g++-14", packages: "gcc-14 g++-14", flags: "-march=x86-64-v3 -fsanitize=address,undefined -fno-sanitize-recover=all", avx2: "ON", parallel: "2" }
+        - { name: "GCC 14 - x86-64-v3 + AVX2 - ASan/UBSan", os: "ubuntu-24.04", triplet: "x64-linux", c: "gcc-14", cxx: "g++-14", packages: "gcc-14 g++-14", flags: "-march=x86-64-v3 -fsanitize=address,undefined -fno-sanitize-recover=all", avx2: "ON", parallel: 1, timeout: 300 }
         - { name: "GCC 14 - arm64", os: "ubuntu-24.04-arm", triplet: "arm64-linux", c: "gcc-14", cxx: "g++-14", packages: "gcc-14 g++-14", flags: "", avx2: "OFF" }
         - { name: "LLVM 18 - arm64", os: "ubuntu-24.04-arm", triplet: "arm64-linux", c: "clang-18", cxx: "clang++-18", packages: "clang-18", flags: "", avx2: "OFF" }
     name: Ubuntu - ${{ matrix.config.name }}
     runs-on: ${{ matrix.config.os }}
-    timeout-minutes: 120
+    timeout-minutes: ${{ matrix.config.timeout || 120 }}
+
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: ${{ matrix.config.parallel || 2 }}
 
     steps:
     - uses: actions/checkout@v4
@@ -268,10 +270,9 @@ jobs:
     - name: Build and test
       run: |
         export CC=${{ matrix.config.c }} CXX=${{ matrix.config.cxx }}
-        if [[ "$CC" == gcc-* ]]; then export CMAKE_BUILD_PARALLEL_LEVEL=2; fi
         rm -rf ${{ github.workspace }}/build
         cmake -B ${{ github.workspace }}/build -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=${{ matrix.config.triplet }} -DCMAKE_C_COMPILER=${{ matrix.config.c }} -DCMAKE_CXX_COMPILER=${{ matrix.config.cxx }} -DCMAKE_C_FLAGS="${{ matrix.config.flags }}" -DCMAKE_CXX_FLAGS="${{ matrix.config.flags }}" -DCMAKE_EXE_LINKER_FLAGS="${{ matrix.config.flags }}" -DCPPYYJSON_ENABLE_AVX2=${{ matrix.config.avx2 }} -G "Ninja Multi-Config"
-        cmake --build ${{ github.workspace }}/build --config Release ${{ matrix.config.parallel && format('--parallel {0}', matrix.config.parallel) || '' }}
+        cmake --build ${{ github.workspace }}/build --config Release
         ctest --test-dir ${{ github.workspace }}/build -C Release --output-on-failure --timeout 900
 
   upstream-yyjson-build:
@@ -302,7 +303,6 @@ jobs:
     - name: Build and test
       run: |
         export CC=${{ matrix.compiler.c }} CXX=${{ matrix.compiler.cxx }}
-        if [[ "$CC" == gcc-* ]]; then export CMAKE_BUILD_PARALLEL_LEVEL=2; fi
         rm -rf ${{ github.workspace }}/build
         cmake -B ${{ github.workspace }}/build -DCMAKE_TOOLCHAIN_FILE=$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=${{ env.triplet }} -DCMAKE_C_COMPILER=${{ matrix.compiler.c }} -DCMAKE_CXX_COMPILER=${{ matrix.compiler.cxx }} -DCPPYYJSON_USE_BUNDLED_YYJSON=OFF -DCMAKE_PREFIX_PATH=${{ runner.temp }}/yyjson-install -G "Ninja Multi-Config"
         # The jobs with the bundled yyjson test Debug with the same compilers.
@@ -326,11 +326,12 @@ jobs:
         - { name: "AppleClang21", os: "macos-26", c: "/usr/bin/clang", cxx: "/usr/bin/clang++", xcode: "/Applications/Xcode_26.6.app", allow_failure: true }
     name: MacOS - ${{ matrix.compiler.name }}
     runs-on: ${{ matrix.compiler.os }}
-    timeout-minutes: 120
+    timeout-minutes: 240
     # The workaround for the Clang 21 crash is not verified on AppleClang 21.
     continue-on-error: ${{ matrix.compiler.allow_failure == true }}
 
     env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 1
       triplet: arm64-osx
       # Clang writes the preprocessed source and the command of a crash into this directory.
       CCC_OVERRIDE_OPTIONS: "# +-fcrash-diagnostics-dir=${{ github.workspace }}/crash"
@@ -363,8 +364,6 @@ jobs:
     - name: Build and test
       run: |
         export CC=${{ matrix.compiler.c }} CXX=${{ matrix.compiler.cxx }}
-        # the runner has 7 GB of memory, and a test TU can take more than 3 GB
-        export CMAKE_BUILD_PARALLEL_LEVEL=2
         rm -rf ${{ github.workspace }}/build
         cmake -B ${{ github.workspace }}/build -DCMAKE_TOOLCHAIN_FILE=./external/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=${{ env.triplet }} -DCMAKE_C_COMPILER=${{ matrix.compiler.c }} -DCMAKE_CXX_COMPILER=${{ matrix.compiler.cxx }} -DCMAKE_CXX_STANDARD=${{ matrix.compiler.std || 20 }} "-DCMAKE_CXX_FLAGS=${{ matrix.compiler.flags }}" -G "Ninja Multi-Config"
         # GCC on macOS cannot build both configurations within the time limit of the job

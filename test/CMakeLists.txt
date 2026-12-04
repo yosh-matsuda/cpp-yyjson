@@ -107,6 +107,13 @@ set_source_files_properties(
   PROPERTIES COMPILE_OPTIONS
              "$<$<CXX_COMPILER_ID:Clang,AppleClang>:-fbracket-depth=256>")
 
+# Limit compiler memory for the largest test sources without changing optimization or debug information.
+set_property(SOURCE test_many_fields.cpp test_direct_reader.cpp test_as_array.cpp
+             APPEND PROPERTY COMPILE_OPTIONS
+             "$<$<CXX_COMPILER_ID:GNU>:-ftrack-macro-expansion=0;--param=ggc-min-expand=10;--param=ggc-min-heapsize=32768>")
+set_property(SOURCE test_many_fields.cpp APPEND PROPERTY COMPILE_OPTIONS
+             "$<$<AND:$<PLATFORM_ID:Darwin>,$<CXX_COMPILER_ID:Clang,AppleClang>>:-no-integrated-cpp>")
+
 # a caster of the user for a type that the library reads by itself applies to the whole program
 add_executable("${PROJECT_NAME}_test_user_casters" test_user_casters.cpp)
 target_link_libraries("${PROJECT_NAME}_test_user_casters"
