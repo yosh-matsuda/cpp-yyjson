@@ -35719,52 +35719,46 @@ namespace yyjson
         // Throws as `read<T>` of the merged JSON, `write(t)` with the patch `json` merged in, throws.  The kept parts
         // are checked as `validate` checks them, and the parts of the patch as read checks them.  Gives the merged
         // JSON for `check_deferred_merge`, or nothing if it checked nothing.
-        template <typename T>
+        template <writable T>
         std::optional<merge_check> check_merge_result(std::string_view json, ReadFlag read_flag, const T& t)
         {
-            // without the JSON of the values that `t` holds, the merge checks the values that it reads from the patch
-            if constexpr (!writable<T>)
-                return std::nullopt;
-            else
+            auto before = std::optional<reader::value>();
+            auto patch = std::optional<reader::value>();
+            try
             {
-                auto before = std::optional<reader::value>();
-                auto patch = std::optional<reader::value>();
-                try
-                {
-                    before.emplace(reader::read(yyjson::write(t)));
-                    patch.emplace(reader::read(json, read_flag));
-                }
-                catch (const read_error&)
-                {
-                    // the merge throws for a patch that is no JSON, and checks the values that it reads from the patch
-                    return std::nullopt;
-                }
-                catch (const write_error&)
-                {
-                    return std::nullopt;
-                }
-                catch (const std::invalid_argument&)
-                {
-                    return std::nullopt;
-                }
-                catch (const bad_cast&)
-                {
-                    return std::nullopt;
-                }
-                auto text = std::string();
-                auto origin = merged_origin();
-                const auto held = reader::const_value_ref(*before);
-                append_merged<T>(&held, reader::const_value_ref(*patch), text, origin);
-                auto result = std::optional<merge_check>(merge_check{reader::read(text), std::move(origin), {}});
-                auto unknowns = unknown_values();
-                note_unknowns(unknowns, t, result->origin);
-                {
-                    const scoped_value scope(current_unknowns, &unknowns);
-                    check_merged_root(t, reader::const_value_ref(result->merged), result->origin);
-                }
-                result->deferred = std::move(unknowns.deferred);
-                return result;
+                before.emplace(reader::read(yyjson::write(t)));
+                patch.emplace(reader::read(json, read_flag));
             }
+            catch (const read_error&)
+            {
+                // the merge throws for a patch that is no JSON, and checks the values that it reads from the patch
+                return std::nullopt;
+            }
+            catch (const write_error&)
+            {
+                return std::nullopt;
+            }
+            catch (const std::invalid_argument&)
+            {
+                return std::nullopt;
+            }
+            catch (const bad_cast&)
+            {
+                return std::nullopt;
+            }
+            auto text = std::string();
+            auto origin = merged_origin();
+            const auto held = reader::const_value_ref(*before);
+            append_merged<T>(&held, reader::const_value_ref(*patch), text, origin);
+            auto result = std::optional<merge_check>(merge_check{reader::read(text), std::move(origin), {}});
+            auto unknowns = unknown_values();
+            note_unknowns(unknowns, t, result->origin);
+            {
+                const scoped_value scope(current_unknowns, &unknowns);
+                check_merged_root(t, reader::const_value_ref(result->merged), result->origin);
+            }
+            result->deferred = std::move(unknowns.deferred);
+            return result;
         }
 
         // Checks `t` after the merge that `check_merge_result` checked as `checked`, on the keywords that it left:
@@ -45106,7 +45100,7 @@ namespace yyjson
             }
             yyjson::detail::merge_text(json, t, read_flag);
         };
-        if constexpr (yyjson::detail::checks_merged_json<T>)
+        if constexpr (yyjson::detail::checks_merged_json<T> && writable<T>)
         {
             const auto checked = yyjson::detail::check_merge_result(json, read_flag, t);
             commit();
@@ -45147,7 +45141,7 @@ namespace yyjson
             const auto outer = reader::detail::absent_before_scope();
             yyjson::detail::merge_text(json, t, read_flag);
         };
-        if constexpr (yyjson::detail::checks_merged_json<T>)
+        if constexpr (yyjson::detail::checks_merged_json<T> && writable<T>)
         {
             const auto checked = yyjson::detail::check_merge_result(json, read_flag, t);
             commit();

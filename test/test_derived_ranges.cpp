@@ -1359,6 +1359,10 @@ namespace derived
     {
         Crate crate;
     };
+    struct CrateShelf
+    {
+        Holder holder;
+    };
 }  // namespace derived
 
 template <>
@@ -1370,6 +1374,9 @@ struct yyjson::caster<derived::Crate>
 template <>
 inline constexpr auto yyjson::annotations<derived::Holder> =
     yyjson::annotate(yyjson::field("crate", yyjson::minimum(0)));
+template <>
+inline constexpr auto yyjson::annotations<derived::CrateShelf> =
+    yyjson::annotate(yyjson::field("holder", yyjson::min_properties(1)));
 
 TEST(DerivedRanges, UnwritableCasterResults)
 {
@@ -1379,7 +1386,11 @@ TEST(DerivedRanges, UnwritableCasterResults)
     auto merged = Holder{};
     yyjson::merge_into(R"({"crate":4})", merged);
     EXPECT_EQ(merged.crate.x, 4);
+    EXPECT_THROW(yyjson::merge_into(R"({"crate":-1})", merged), yyjson::bad_cast);
     EXPECT_THROW((void)yyjson::read<Holder>(R"({"crate":-1})"), yyjson::bad_cast);
+    auto shelf = CrateShelf{};
+    yyjson::merge_into(R"({"holder":{"crate":5}})", shelf);
+    EXPECT_EQ(shelf.holder.crate.x, 5);
 }
 
 // The writer writes a range by its caster when it cannot write the elements.  The elements are checked as the
