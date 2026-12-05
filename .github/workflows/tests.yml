@@ -118,7 +118,7 @@ jobs:
         - { name: "LLVM 22 (C++26)", os: "ubuntu-24.04", install: "brew", c: "$(brew --prefix llvm@22)/bin/clang", cxx: "$(brew --prefix llvm@22)/bin/clang++", brewpkg: "llvm@22", std: "26" }
     name: Ubuntu - ${{ matrix.compiler.name }}
     runs-on: ${{ matrix.compiler.os }}
-    timeout-minutes: ${{ matrix.compiler.name == 'GCC 16 (C++26 reflection)' && 300 || 180 }}
+    timeout-minutes: ${{ matrix.compiler.name == 'GCC 16 (C++26 reflection)' && 300 || matrix.compiler.name == 'GCC 15' && 240 || 180 }}
 
     env:
       triplet: x64-linux
