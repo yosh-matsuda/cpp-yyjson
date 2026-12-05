@@ -78,7 +78,9 @@ def exercise(work, prefix, generator, config, visibility=None):
         return
     built = compile()
     parity(built, ("--input=json-schema", "--root-name", "Root"))
-    assert f"{leaf.as_posix()}#/$defs/Item/properties/n/type: warning [rejects-valid] [read]" in built, built
+    # The generator spells a path it reached through $ref with native separators.
+    warning = f"{leaf.as_posix()}#/$defs/Item/properties/n/type: warning [rejects-valid] [read]"
+    assert warning in built.replace("\\", "/"), built
     assert json.loads(command(exe, '{"item":{"n":1}}')) == {"item": {"n": 1}}
     assert json.loads(command(exe, '{"item":{"n":1,"notes":{"t39":"x"}}}')) == {"item": {"n": 1, "notes": {"t39": "x"}}}
     previous = snapshot(header)
