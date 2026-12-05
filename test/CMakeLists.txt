@@ -205,19 +205,17 @@ endif()
 
 # add google test
 include(GoogleTest)
-gtest_discover_tests("${PROJECT_NAME}_test" DISCOVERY_MODE PRE_TEST)
-gtest_discover_tests("${PROJECT_NAME}_test_user_casters" DISCOVERY_MODE PRE_TEST)
-gtest_discover_tests("${PROJECT_NAME}_test_allocation_failure" DISCOVERY_MODE
-                     PRE_TEST)
-gtest_discover_tests("${PROJECT_NAME}_test_schema" DISCOVERY_MODE PRE_TEST)
-gtest_discover_tests("${PROJECT_NAME}_test_schema_units" DISCOVERY_MODE PRE_TEST)
-gtest_discover_tests("${PROJECT_NAME}_test_schema_units_reversed" DISCOVERY_MODE
-                     PRE_TEST)
-gtest_discover_tests("${PROJECT_NAME}_test_conformance" DISCOVERY_MODE PRE_TEST)
-gtest_discover_tests("${PROJECT_NAME}_test_codegen_regex" DISCOVERY_MODE PRE_TEST)
+set(discovery_options DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60)
+gtest_discover_tests("${PROJECT_NAME}_test" ${discovery_options})
+gtest_discover_tests("${PROJECT_NAME}_test_user_casters" ${discovery_options})
+gtest_discover_tests("${PROJECT_NAME}_test_allocation_failure" ${discovery_options})
+gtest_discover_tests("${PROJECT_NAME}_test_schema" ${discovery_options})
+gtest_discover_tests("${PROJECT_NAME}_test_schema_units" ${discovery_options})
+gtest_discover_tests("${PROJECT_NAME}_test_schema_units_reversed" ${discovery_options})
+gtest_discover_tests("${PROJECT_NAME}_test_conformance" ${discovery_options})
+gtest_discover_tests("${PROJECT_NAME}_test_codegen_regex" ${discovery_options})
 if(CPPYYJSON_USE_BUNDLED_YYJSON)
-  gtest_discover_tests("${PROJECT_NAME}_test_depth_limit" DISCOVERY_MODE
-                       PRE_TEST)
+  gtest_discover_tests("${PROJECT_NAME}_test_depth_limit" ${discovery_options})
 endif()
 
 # benchmark
