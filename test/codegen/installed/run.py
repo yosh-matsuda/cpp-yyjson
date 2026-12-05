@@ -57,7 +57,7 @@ def exercise(work, prefix, generator, config, visibility=None):
         return command("cmake", "--build", build, "--config", config, expected=expected)
 
     def direct(options=(), expected=0):
-        return command(cli, root, "--namespace", "fixture", "--model=write", *options,
+        return command(cli, root.as_posix(), "--namespace", "fixture", "--model=write", *options,
                        "-o", work / "direct.hpp", expected=expected)
 
     def parity(output, options=(), expected=0):
@@ -78,7 +78,7 @@ def exercise(work, prefix, generator, config, visibility=None):
         return
     built = compile()
     parity(built, ("--input=json-schema", "--root-name", "Root"))
-    assert f"{leaf}#/$defs/Item/properties/n/type: warning [rejects-valid] [read]" in built, built
+    assert f"{leaf.as_posix()}#/$defs/Item/properties/n/type: warning [rejects-valid] [read]" in built, built
     assert json.loads(command(exe, '{"item":{"n":1}}')) == {"item": {"n": 1}}
     assert json.loads(command(exe, '{"item":{"n":1,"notes":{"t39":"x"}}}')) == {"item": {"n": 1, "notes": {"t39": "x"}}}
     previous = snapshot(header)
@@ -178,7 +178,7 @@ def exercise(work, prefix, generator, config, visibility=None):
     write(count, {"definitions": {"Count": {"$ref": limits_uri + "#/definitions/Range"}}})
     constraint = {"type": "integer", "minimum": 1, "maximum": 9}
     write(limits, {"definitions": {"Range": constraint}})
-    configure(f"ROOT_NAME;Root;RESOURCES;{count_uri};../shared/{count.name};{limits_uri};{limits}")
+    configure(f"ROOT_NAME;Root;RESOURCES;{count_uri};../shared/{count.name};{limits_uri};{limits.as_posix()}")
     compile()
     command(exe, '{"n":1}')
     original = header.read_bytes()
