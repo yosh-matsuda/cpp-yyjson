@@ -434,7 +434,7 @@ A plain `write` does not check the constraints. Thus it can write a value outsid
 
 The read schema does not describe all of the JSON that `read<T>` accepts. A read accepts these forms, and the read schema rejects them:
 
-*   A missing key of a field that has no declared default. Without `yyjson::strict`, the read keeps the value of the field in `T()`.
+*   A missing key of a field that has no declared default. For an `as_array` struct, the schema uses `minItems` to reject a [missing element](conversions.md#a-struct-as-a-json-array) of such a field. Without `yyjson::strict` or `yyjson::reject_missing_keys`, the read keeps the value of the field in `T()`.
 *   `null` in a `std::optional` field. The read reads it as a [missing key](validation.md#null-in-a-stdoptional).
 *   An element repeated in a `std::set`. The read schema has `uniqueItems`.
 *   An object read into a tuple or a `std::array` of key-value pairs whose value types differ. The read schema requires each value to satisfy every value type. For example, `std::tuple<std::pair<std::string, int>, std::pair<std::string, std::string>>` reads `{"a":1,"b":"x"}`, and its read schema rejects it.
