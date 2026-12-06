@@ -2,6 +2,15 @@ name: Tests
 
 on:
   workflow_dispatch:
+    inputs:
+      tier:
+        description: Test matrix
+        type: choice
+        required: true
+        default: full
+        options: [full, gate]
+  schedule:
+    - cron: "37 2 * * *"
   pull_request:
     paths-ignore:
     - "**.md"
@@ -21,7 +30,7 @@ on:
     - "LICENSE"
 
 concurrency:
-  group: test-${{ github.ref }}
+  group: test-${{ github.ref }}-${{ github.event_name }}-${{ inputs.tier }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
@@ -29,11 +38,34 @@ env:
   CTEST_PARALLEL_LEVEL: 4
 
 jobs:
+  select-tier:
+    runs-on: ubuntu-latest
+    outputs:
+      full: ${{ steps.select.outputs.full }}
+      ubuntu: ${{ steps.select.outputs.ubuntu }}
+      macos: ${{ steps.select.outputs.macos }}
+    steps:
+    - uses: actions/checkout@v4
+    - id: select
+      env:
+        FULL: >-
+          ${{ github.event_name == 'schedule' ||
+              (github.event_name == 'workflow_dispatch' && inputs.tier == 'full') ||
+              (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) }}
+      run: |
+        echo "full=$FULL" >> "$GITHUB_OUTPUT"
+        for os in ubuntu macos; do
+          rows=$(jq -ce --arg os "$os" --argjson full "$FULL" \
+            '.[$os] | map(select($full or .gate)) | select(length > 0)' .github/ci/compilers.json)
+          echo "$os=$rows" >> "$GITHUB_OUTPUT"
+        done
+
   installed-codegen:
     strategy:
       fail-fast: false
       matrix:
         include:
+        - { os: ubuntu-24.04, generator: "Unix Makefiles", config: Debug }
         - { os: windows-2022, generator: "Visual Studio 17 2022", config: Release }
         - { os: macos-15, generator: "Xcode", config: Debug }
     runs-on: ${{ matrix.os }}
@@ -57,14 +89,21 @@ jobs:
         CPPYYJSON_TEST_GENERATOR="$exe" python -m unittest discover -s test/codegen/acceptance -p test_cli.py
         python test/codegen/installed/run.py build --config "$CONFIG" --generator 'Ninja Multi-Config'
         python test/codegen/installed/run.py build --config "$CONFIG" --generator '${{ matrix.generator }}' --visibility PUBLIC
+    - name: Check generated map models
+      if: runner.os == 'Linux'
+      run: |
+        python test/codegen/acceptance/run.py --case map-booleans \
+          --generator build/tools/codegen/Debug/cpp-yyjson-codegen --library build/Debug/libcpp_yyjson.a
 
   windows-build:
+    needs: select-tier
     strategy:
       fail-fast: false
       matrix:
         os: [ windows-2022, windows-2025 ]
-        compiler: [ { c: "clang-cl", cxx: "clang-cl" }, { c: "cl", cxx: "cl" } ]
-    name: Windows - ${{ matrix.os }} - ${{ matrix.compiler.cxx }}
+        compiler: [ clang-cl, cl ]
+        exclude: ${{ fromJSON(needs.select-tier.outputs.full == 'true' && '[]' || '[{"os":"windows-2022"},{"compiler":"clang-cl"}]') }}
+    name: Windows - ${{ matrix.os }} - ${{ matrix.compiler }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
 
@@ -80,7 +119,7 @@ jobs:
       uses: ilammy/msvc-dev-cmd@v1
 
     - name: Install LLVM 22 for the Visual Studio 2026 STL
-      if: matrix.os == 'windows-2025' && matrix.compiler.cxx == 'clang-cl'
+      if: matrix.os == 'windows-2025' && matrix.compiler == 'clang-cl'
       shell: pwsh
       run: |
         choco upgrade llvm --version=22.1.8 --yes --no-progress
@@ -90,7 +129,7 @@ jobs:
     - name: Build and test
       run: |
         rm -rf "${{ github.workspace }}\build"
-        cmake -B "${{ github.workspace }}\build" -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT\\scripts\\buildsystems\\vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=${{ env.triplet }} -DCMAKE_C_COMPILER=${{ matrix.compiler.c }} -DCMAKE_CXX_COMPILER=${{ matrix.compiler.cxx }} -G "Ninja Multi-Config"
+        cmake -B "${{ github.workspace }}\build" -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT\\scripts\\buildsystems\\vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=${{ env.triplet }} -DCMAKE_C_COMPILER=${{ matrix.compiler }} -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -G "Ninja Multi-Config"
         # cmake --build "${{ github.workspace }}\build" --config Debug
         # ctest --test-dir "${{ github.workspace }}\build" -C Debug
         cmake --build "${{ github.workspace }}\build" --config Release -- -k 0
@@ -98,30 +137,18 @@ jobs:
       shell: bash
 
   ubuntu-build:
+    needs: select-tier
     strategy:
       fail-fast: false
       matrix:
-        compiler:
-        - { name: "GCC 13", os: "ubuntu-24.04", install: "apt", c: "gcc-13", cxx: "g++-13", packages: "gcc-13 g++-13" }
-        - { name: "GCC 14", os: "ubuntu-24.04", install: "apt", c: "gcc-14", cxx: "g++-14", packages: "gcc-14 g++-14" }
-        - { name: "GCC 15", os: "ubuntu-26.04", install: "apt", c: "gcc-15", cxx: "g++-15", packages: "gcc-15 g++-15" }
-        - { name: "GCC 15 (C++23)", os: "ubuntu-26.04", install: "apt", c: "gcc-15", cxx: "g++-15", packages: "gcc-15 g++-15", std: "23" }
-        - { name: "GCC 16", os: "ubuntu-26.04", install: "apt", c: "gcc-16", cxx: "g++-16", packages: "gcc-16 g++-16" }
-        - { name: "GCC 16 (C++26 reflection)", os: "ubuntu-26.04", install: "apt", c: "gcc-16", cxx: "g++-16", packages: "gcc-16 g++-16", std: "26", flags: "-freflection -DCPPYYJSON_TEST_REQUIRE_STD_REFLECTION" }
-        - { name: "LLVM 17", os: "ubuntu-24.04", install: "brew", c: "$(brew --prefix llvm@17)/bin/clang", cxx: "$(brew --prefix llvm@17)/bin/clang++", brewpkg: "llvm@17" }
-        - { name: "LLVM 18", os: "ubuntu-24.04", install: "brew", c: "$(brew --prefix llvm@18)/bin/clang", cxx: "$(brew --prefix llvm@18)/bin/clang++", brewpkg: "llvm@18" }
-        - { name: "LLVM 19", os: "ubuntu-24.04", install: "brew", c: "$(brew --prefix llvm@19)/bin/clang", cxx: "$(brew --prefix llvm@19)/bin/clang++", brewpkg: "llvm@19" }
-        - { name: "LLVM 20", os: "ubuntu-24.04", install: "brew", c: "$(brew --prefix llvm@20)/bin/clang", cxx: "$(brew --prefix llvm@20)/bin/clang++", brewpkg: "llvm@20" }
-        - { name: "LLVM 21", os: "ubuntu-24.04", install: "brew", c: "$(brew --prefix llvm@21)/bin/clang", cxx: "$(brew --prefix llvm@21)/bin/clang++", brewpkg: "llvm@21" }
-        - { name: "LLVM 22", os: "ubuntu-24.04", install: "brew", c: "$(brew --prefix llvm@22)/bin/clang", cxx: "$(brew --prefix llvm@22)/bin/clang++", brewpkg: "llvm@22" }
-        - { name: "LLVM 22 (C++23)", os: "ubuntu-24.04", install: "brew", c: "$(brew --prefix llvm@22)/bin/clang", cxx: "$(brew --prefix llvm@22)/bin/clang++", brewpkg: "llvm@22", std: "23" }
-        - { name: "LLVM 22 (C++26)", os: "ubuntu-24.04", install: "brew", c: "$(brew --prefix llvm@22)/bin/clang", cxx: "$(brew --prefix llvm@22)/bin/clang++", brewpkg: "llvm@22", std: "26" }
+        compiler: ${{ fromJSON(needs.select-tier.outputs.ubuntu) }}
     name: Ubuntu - ${{ matrix.compiler.name }}
     runs-on: ${{ matrix.compiler.os }}
     timeout-minutes: ${{ matrix.compiler.name == 'GCC 16 (C++26 reflection)' && 300 || matrix.compiler.name == 'GCC 15' && 240 || 180 }}
 
     env:
       triplet: x64-linux
+      FULL: ${{ needs.select-tier.outputs.full }}
       # Clang writes the preprocessed source and the command of a crash into this directory.
       CCC_OVERRIDE_OPTIONS: "# +-fcrash-diagnostics-dir=${{ github.workspace }}/crash"
 
@@ -151,6 +178,7 @@ jobs:
         cmake -B ${{ github.workspace }}/build -DCMAKE_TOOLCHAIN_FILE=$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=${{ env.triplet }} -DCMAKE_C_COMPILER=${{ matrix.compiler.c }} -DCMAKE_CXX_COMPILER=${{ matrix.compiler.cxx }} -DCMAKE_CXX_STANDARD=${{ matrix.compiler.std || 20 }} "-DCMAKE_CXX_FLAGS=${{ matrix.compiler.flags }}" -G "Ninja Multi-Config"
         cmake --build ${{ github.workspace }}/build --config Debug
         ctest --test-dir ${{ github.workspace }}/build -C Debug --output-on-failure --timeout 900
+        if [[ "$FULL" != true ]]; then exit 0; fi
         cmake --build ${{ github.workspace }}/build --config Release
         ctest --test-dir ${{ github.workspace }}/build -C Release --output-on-failure --timeout 900
 
@@ -228,6 +256,8 @@ jobs:
         if-no-files-found: ignore
 
   ubuntu-target-build:
+    needs: select-tier
+    if: needs.select-tier.outputs.full == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -276,6 +306,8 @@ jobs:
         ctest --test-dir ${{ github.workspace }}/build -C Release --output-on-failure --timeout 900
 
   upstream-yyjson-build:
+    needs: select-tier
+    if: needs.select-tier.outputs.full == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -310,20 +342,11 @@ jobs:
         ctest --test-dir ${{ github.workspace }}/build -C Release --output-on-failure --timeout 900
 
   macos-build:
+    needs: select-tier
     strategy:
       fail-fast: false
       matrix:
-        compiler:
-        - { name: "GCC 15", os: "macos-latest", c: "gcc-15", cxx: "g++-15", brewpkg: "gcc@15" }
-        - { name: "GCC 16", os: "macos-latest", c: "gcc-16", cxx: "g++-16", brewpkg: "gcc@16" }
-        - { name: "GCC 16 (C++26 reflection)", os: "macos-latest", c: "gcc-16", cxx: "g++-16", brewpkg: "gcc@16", std: "26", flags: "-freflection -DCPPYYJSON_TEST_REQUIRE_STD_REFLECTION" }
-        - { name: "Clang 19", os: "macos-latest", c: "$(brew --prefix llvm@19)/bin/clang", cxx: "$(brew --prefix llvm@19)/bin/clang++", brewpkg: "llvm@19" }
-        - { name: "Clang 20", os: "macos-latest", c: "$(brew --prefix llvm@20)/bin/clang", cxx: "$(brew --prefix llvm@20)/bin/clang++", brewpkg: "llvm@20" }
-        - { name: "Clang 21", os: "macos-latest", c: "$(brew --prefix llvm@21)/bin/clang", cxx: "$(brew --prefix llvm@21)/bin/clang++", brewpkg: "llvm@21" }
-        - { name: "Clang 22", os: "macos-latest", c: "$(brew --prefix llvm@22)/bin/clang", cxx: "$(brew --prefix llvm@22)/bin/clang++", brewpkg: "llvm@22" }
-        - { name: "AppleClang16", os: "macos-15", c: "/usr/bin/clang", cxx: "/usr/bin/clang++", xcode: "/Applications/Xcode_16.2.app" }
-        - { name: "AppleClang17", os: "macos-15", c: "/usr/bin/clang", cxx: "/usr/bin/clang++", xcode: "/Applications/Xcode_26.3.app" }
-        - { name: "AppleClang21", os: "macos-26", c: "/usr/bin/clang", cxx: "/usr/bin/clang++", xcode: "/Applications/Xcode_26.6.app", allow_failure: true }
+        compiler: ${{ fromJSON(needs.select-tier.outputs.macos) }}
     name: MacOS - ${{ matrix.compiler.name }}
     runs-on: ${{ matrix.compiler.os }}
     timeout-minutes: 240
@@ -333,6 +356,7 @@ jobs:
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: 1
       triplet: arm64-osx
+      FULL: ${{ needs.select-tier.outputs.full }}
       # Clang writes the preprocessed source and the command of a crash into this directory.
       CCC_OVERRIDE_OPTIONS: "# +-fcrash-diagnostics-dir=${{ github.workspace }}/crash"
 
@@ -370,6 +394,7 @@ jobs:
         if [[ "$CC" != gcc-* ]]; then
           cmake --build ${{ github.workspace }}/build --config Debug
           ctest --test-dir ${{ github.workspace }}/build -C Debug --output-on-failure --timeout 900
+          if [[ "$FULL" != true ]]; then exit 0; fi
         fi
         cmake --build ${{ github.workspace }}/build --config Release
         ctest --test-dir ${{ github.workspace }}/build -C Release --output-on-failure --timeout 900
