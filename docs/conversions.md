@@ -82,7 +82,7 @@ inline constexpr bool yyjson::enable_array_sink<Total> = true;
 auto total = yyjson::read<Total>("[1,2]");  // total.sum == 3
 ```
 
-`read<T>` and a DOM `cast<T>` construct an empty sink with `T()`. They convert each element to `T::value_type` and call `push_back` in input order. `read<T>` uses a document, including when a container or struct holds the sink. If element conversion or `push_back` throws, earlier calls can have external effects. The reader does not retry those calls through a DOM fallback.
+`read<T>` and a DOM `cast<T>` construct an empty sink with `T()`. They convert each element to `T::value_type` and call `push_back` in input order. `read<T>` delivers elements from a document, including when a container or struct holds the sink. For a root sink, it can reject a numeric `items(...)` constraint before it builds that document. If element conversion or `push_back` throws, earlier calls can have external effects. The reader does not retry those calls through a DOM fallback.
 
 A user-defined caster can call `cast<T>` itself. Each call creates a new sink. The [rules for user-defined casters](reference.md#yyjsonreadt) still apply to that caster.
 

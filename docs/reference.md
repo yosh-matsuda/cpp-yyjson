@@ -2374,7 +2374,7 @@ A caster converts a C++ type in a way that the [conversion rules](conversions.md
 
 The variable template defaults to `false`. Specialize it as `true` for a default-constructible, move-constructible sink that accepts `push_back` with an rvalue of `T::value_type`. The type needs no iterators. Use this specialization in place of a custom caster.
 
-`read<T>` and `cast<T>` read an array into the sink. `json_schema<T>()` gives the read schema. `yyjson::writable<T>` is false. See [Read-only array sinks](conversions.md#read-only-array-sinks) for array constraints, replacement and failure behavior.
+`read<T>` and `cast<T>` check the sink's array constraints before the first `push_back`. If an element conversion fails, the reader does not send earlier elements again. `json_schema<T>()` gives the read schema. `yyjson::writable<T>` is false. See [Read-only array sinks](conversions.md#read-only-array-sinks) for array constraints, replacement and failure behavior.
 
 ### `yyjson::caster<T>`
 

@@ -1028,14 +1028,20 @@ namespace yyjson
                                 if (!key.has_value()) return none;
                                 token = escape(*key);
                             }
-                            else
-                                token = std::to_string(k);
                             const auto value = s.i;
-                            if (!s.skip_value()) return none;
+                            if (!at_end && offset == value)
+                            {
+                                path += '/';
+                                path += open == '{' ? token : std::to_string(k);
+                                ordinals.push_back(k);
+                                start = value;
+                                break;
+                            }
+                            if (!s.skip_value() && s.i <= offset) return none;
                             if (at_end ? offset <= s.i : offset < s.i)
                             {
                                 path += '/';
-                                path += token;
+                                path += open == '{' ? token : std::to_string(k);
                                 ordinals.push_back(k);
                                 start = s.i = value;
                                 found = true;
@@ -1053,11 +1059,12 @@ namespace yyjson
                     }
                     auto& st = *e.state_;
                     st.path = path + st.path;
+                    const bool has_relative_path = !st.ordinals.empty();
                     ordinals.insert(ordinals.end(), st.ordinals.begin(), st.ordinals.end());
                     st.ordinals = std::move(ordinals);
                     st.value = nullptr;
                     st.text_value = nullptr;
-                    const auto value = locate(json, st.ordinals).value_or(start);
+                    const auto value = has_relative_path ? locate(json, st.ordinals).value_or(start) : start;
                     if (with_position) st.position = count_position(json, value);
                     update_what(e);
                     return value;
@@ -13151,15 +13158,6 @@ namespace yyjson
         // check of the value alone cannot do.
         template <typename S, std::size_t K, typename F>
         inline constexpr bool field_counts_input = counts_input<field_schema<S, struct_declared_index<S, K>>, F>();
-
-        // Whether the keywords of the field K of S reject `field`, read by a reader that keeps no record of the JSON
-        // value, which the keywords must then not count.
-        template <typename S, std::size_t K, typename F>
-        CPPYYJSON_ALWAYS_INLINE inline bool field_value_rejected(const F& field)
-        {
-            static_assert(!field_counts_input<S, K, F>, "the reader keeps a record of the field");
-            return field_read_violation<S, K>(field) != constraint_kind::none;
-        }
 
         // What a violation is found in: the value of a field, an element at any depth in it, or a key of a map in it.
         enum class constraint_subject : std::uint8_t
@@ -36634,6 +36632,8 @@ namespace yyjson
             ReadFlag flg_;
             bool inv_;
             bool into_ = false;
+            bool report_keywords_ = false;
+            bool checked_root_ = false;
             // the values that a merge read as absent, for the document to read anew if the merge fails
             std::vector<absent_key>* absent_ = nullptr;
             // the read policies of the call, which the thread has while the reader reads
@@ -37338,6 +37338,117 @@ namespace yyjson
             };
 
         public:
+            // A custom range can publish elements outside its storage, even if a later read discards the range.
+            template <typename T>
+            static constexpr bool custom_range = [] {
+                namespace d = yyjson::detail;
+                if constexpr (!std::is_class_v<T> || !requires { sizeof(T); })
+                    return false;
+                else if constexpr (!std::ranges::range<T> || d::dom_value<T>)
+                    return false;
+                else if constexpr (requires { d::std_range_base(static_cast<const volatile T*>(nullptr)); })
+                    return !std::same_as<T, typename decltype(d::range_base_of<T>())::type>;
+                else
+                    return true;
+            }();
+
+            template <typename T>
+            struct sink_node : yyjson::detail::read_part_edges<sink_node, T, yyjson::detail::read_parts::candidates>
+            {
+                using edges = decltype([] {
+                    namespace d = yyjson::detail;
+                    using base = typename d::read_part_edges<sink_node, T, d::read_parts::candidates>::edges;
+                    if constexpr (!requires { sizeof(T); } || std::is_array_v<T>)
+                        return base{};
+                    else if constexpr (!d::reads_by_default<T> && d::from_json_translator<T>::castable &&
+                                       d::from_json_translator<T>::in_place)
+                        return d::concat_types(base{}, d::type_list<sink_node<d::from_json_source<T>>,
+                                                                    sink_node<d::from_json_in_place_source<T>>>{});
+                    else if constexpr (!d::reads_by_default<T> && d::from_json_translator<T>::castable)
+                        return d::concat_types(base{}, d::type_list<sink_node<d::from_json_source<T>>>{});
+                    else if constexpr (!d::reads_by_default<T> && d::from_json_translator<T>::in_place)
+                        return d::concat_types(base{}, d::type_list<sink_node<d::from_json_in_place_source<T>>>{});
+                    else
+                        return base{};
+                }());
+                static constexpr bool marked = [] {
+                    namespace d = yyjson::detail;
+                    if constexpr (!std::is_class_v<T> || !requires { sizeof(T); })
+                        return false;
+                    else if constexpr (d::as_array_struct<T> && d::reads_value_by_default<T> &&
+                                       (d::reflectable<T> || d::visitable<T>))
+                    {
+                        if constexpr (d::has_extra_items<T>)
+                            return custom_range<d::extra_items_type<T>>;
+                        else
+                            return false;
+                    }
+                    else if constexpr (d::reflectable<T> && d::reads_value_by_default<T> && d::has_key_maps<T>)
+                    {
+                        if constexpr (d::has_extra_keys<T>)
+                            if constexpr (custom_range<d::extra_keys_type<T>>) return true;
+                        return []<std::size_t... Ps>(std::index_sequence<Ps...>) {
+                            return (custom_range<d::pattern_type<T, Ps>> || ...);
+                        }(std::make_index_sequence<d::pattern_count<T>>{});
+                    }
+                    else
+                        return custom_range<T>;
+                }();
+            };
+            template <typename T>
+            static constexpr bool contains_sink =
+                yyjson::detail::graph_search(&yyjson::detail::graph_node<sink_node<T>>);
+
+            // The document can reject a key or a variant before the direct reader checks a field.
+            template <typename T>
+            struct deferred_keyword_node
+                : yyjson::detail::read_part_edges<deferred_keyword_node, T, yyjson::detail::read_parts::candidates>
+            {
+                static constexpr bool marked = [] {
+                    namespace d = yyjson::detail;
+                    if constexpr (!requires { sizeof(T); })
+                        return false;
+                    else if constexpr (!d::reads_by_default<T> || d::variant_value<T>)
+                        return true;
+                    else if constexpr (d::object_struct_value<T>())
+                        return d::struct_policies<T> != 0 || d::struct_closed<T> || d::has_required_fields<T> ||
+                               d::struct_property_counts<T> || d::struct_property_names<T> ||
+                               d::has_adjacent_fields<T> || d::has_key_maps<T>;
+                    else
+                        return false;
+                }();
+            };
+
+            template <typename T>
+            static constexpr bool reports_field_keywords =
+                !yyjson::detail::graph_search(&yyjson::detail::graph_node<deferred_keyword_node<T>>);
+
+            template <typename T>
+            static constexpr bool streams_root = [] {
+                namespace d = yyjson::detail;
+                if constexpr (!custom_range<T> || !d::reads_class_range<T> || !d::back_insertable<T>)
+                    return false;
+                else if constexpr (builtin_variant<T> || builtin_tuple<T> || transparent_readable<T> ||
+                                   d::from_json_translator<T>::castable || from_json_val_usr_defined<T> ||
+                                   !from_json_def_arr_defined<T> || from_json_def_obj_defined<T> ||
+                                   d::bounded_range<T> || requires(T& t) { t.emplace_back(); } || d::reservable<T> ||
+                                   !reports_field_keywords<T>)
+                    return false;
+                else
+                    return !contains_sink<std::ranges::range_value_t<T>> && !d::reads_array_sink<T>;
+            }();
+
+            bool valid_for_failure(const bad_cast& e, std::string_view json, root_kind root, const char* first,
+                                   const char* last, ReadFlag flag) const
+            {
+                if (checked_root_ || is_valid_root(root, first, last, flag)) return true;
+                if (!report_keywords_ || e.kind() != error_kind::keyword ||
+                    yyjson::detail::bad_cast_access::text_value(e) == nullptr)
+                    return false;
+                (void)reader::read(json, flag);
+                return true;
+            }
+
             template <typename T>
             static constexpr bool reads_documents_in_loop =
                 yyjson::detail::graph_search(&yyjson::detail::graph_node<value_node<T, false>>);
@@ -37345,12 +37456,68 @@ namespace yyjson
             template <typename T>
             static constexpr bool reads_documents =
                 reads_documents_in_loop<T> || yyjson::detail::compares_json_values<T> || single_document_field<T>() ||
-                yyjson::detail::reads_array_sink<T>;
+                yyjson::detail::reads_array_sink<T> || (contains_sink<T> && !streams_root<T>);
+
+            template <typename T>
+            static void check_sink_items(std::string_view json, ReadFlag flag)
+            {
+                namespace d = yyjson::detail;
+                using schema = d::caster_type_schema<T>;
+                if constexpr (schema::constraints.bits == d::constraint_bit<items<>> && schema::node.items != 0)
+                {
+                    using item = d::schema_at<schema, schema::node.items>;
+                    if constexpr ((item::constraints.bits & ~d::numeric_constraints) == 0)
+                    {
+                        const char* first;
+                        const char* last;
+                        if (flag != ReadFlag::NoFlag || d::read_policies != 0 ||
+                            find_root(json, flag, first, last) != root_kind::container || *first != '[')
+                            return;
+                        auto r = direct_reader(first, last, flag);
+                        bool rejected = false;
+                        try
+                        {
+                            do
+                            {
+                                ++r.cur_;
+                                r.skip_ws();
+                                if (!is_digit(*r.cur_) && *r.cur_ != '-') return;
+                                const auto number = r.scan_number();
+                                rejected =
+                                    rejected || d::json_number_violation<item>(number) != d::constraint_kind::none;
+                                r.skip_ws();
+                            } while (*r.cur_ == ',');
+                        }
+                        catch (const direct_read_failure&)
+                        {
+                            return;
+                        }
+                        catch (const direct_read_unsupported&)
+                        {
+                            return;
+                        }
+                        if (!rejected || r.cur_ != last) return;
+                        try
+                        {
+                            d::throw_keyword_at<schema, T>({}, d::constraint_kind::items, "reading {}",
+                                                           d::type_name<T>());
+                        }
+                        catch (bad_cast& e)
+                        {
+                            d::bad_cast_access::set_location(e, json, first, false, true);
+                            throw;
+                        }
+                    }
+                }
+            }
 
             template <typename T>
             T read_root()
             {
-                if constexpr (yyjson::detail::compares_json_values<T>)
+                report_keywords_ = reports_field_keywords<T>;
+                if constexpr (streams_root<T>)
+                    return read_sink_root<T>();
+                else if constexpr (yyjson::detail::compares_json_values<T>)
                     unsupported();
                 else
                 {
@@ -37380,7 +37547,10 @@ namespace yyjson
             template <typename T>
             void read_root_into(T& t)
             {
-                if constexpr (yyjson::detail::compares_json_values<T>)
+                report_keywords_ = reports_field_keywords<T>;
+                if constexpr (streams_root<T>)
+                    t = read_sink_root<T>();
+                else if constexpr (yyjson::detail::compares_json_values<T>)
                     unsupported();
                 else
                 {
@@ -37401,7 +37571,10 @@ namespace yyjson
             template <typename T>
             void merge_root(T& t, std::vector<absent_key>& absent)
             {
-                if constexpr (yyjson::detail::compares_json_values<T>)
+                report_keywords_ = reports_field_keywords<T>;
+                if constexpr (streams_root<T>)
+                    t = read_sink_root<T>();
+                else if constexpr (yyjson::detail::compares_json_values<T>)
                     unsupported();
                 else
                 {
@@ -37413,6 +37586,56 @@ namespace yyjson
             }
 
         private:
+            template <typename T>
+            T read_sink_root()
+            {
+                // A syntax fallback must precede the first push. A conversion fallback belongs to one element.
+                if (*cur_ != '[' || !is_valid_root(root_kind::container, first_, last_, flg_)) unsupported();
+                checked_root_ = true;
+                auto result = T();
+                ++cur_;
+                skip_ws();
+                while (*cur_ != ']')
+                {
+                    result.push_back(read_sink_element<std::ranges::range_value_t<T>>());
+                    skip_ws();
+                    if (*cur_ != ',') break;
+                    ++cur_;
+                    skip_ws();
+                }
+                close(first_);
+                return result;
+            }
+
+            template <typename E>
+            E read_sink_element()
+            {
+                const char* const at = cur_;
+                try
+                {
+                    return read_element<E>();
+                }
+                catch (const direct_read_failure& e)
+                {
+                    if (e.what != direct_read_failure::mismatch::unknown) throw;
+                }
+                catch (const direct_read_unsupported&)
+                {
+                }
+                cur_ = at;
+                skip_value();
+                try
+                {
+                    return reader::read(std::string_view(at, static_cast<std::size_t>(cur_ - at)), flg_)
+                        .template cast<E>();
+                }
+                catch (bad_cast& e)
+                {
+                    yyjson::detail::bad_cast_access::set_text_value(e, at);
+                    throw;
+                }
+            }
+
             [[noreturn]] CPPYYJSON_COLD static void fail() { throw direct_read_failure{}; }
             [[noreturn]] CPPYYJSON_COLD static void fail(direct_read_failure::mismatch what, std::string_view type,
                                                          const char* at, char first = 0, std::uint16_t accepted = 0,
@@ -39667,6 +39890,7 @@ namespace yyjson
             template <typename U>
             U view_cast(const char* p)
             {
+                if constexpr (contains_sink<U>) return view_cast_document<U>(p);
                 // a view of the text would see the keys of the tags, which a view of the cast does not see
                 if constexpr (yyjson::detail::holds_json_view<U>)
                     for (auto* tags = tags_; tags != nullptr; tags = tags->outer)
@@ -40259,7 +40483,8 @@ namespace yyjson
                         rec = std::remove_cvref_t<decltype(rec)>();
                         if constexpr (std::same_as<std::remove_cvref_t<decltype(rec)>, local_range_input>)
                             rec.at = cur_;
-                        const bool null = *cur_ == 'n';
+                        const char* const at = cur_;
+                        const bool null = *at == 'n';
                         read_caster_field<T, I>(struct_field<I>(t),
                                                 [&](field_type& field) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
                                                     if (null)
@@ -40275,16 +40500,15 @@ namespace yyjson
                         // a value made from null has no record, and the document checks it against null
                         if (null && yyjson::detail::holds_checked_value(struct_field<I>(t))) [[unlikely]]
                             unsupported();
-                        check_recorded_field<T, I>(struct_field<I>(t), rec);
+                        check_recorded_field<T, I>(struct_field<I>(t), rec, at);
                     }
                     else if constexpr (!Merge && yyjson::detail::constrained_field<T, I>)
                     {
-                        // the document throws for a value that the keywords of the field reject
-                        const bool null = *cur_ == 'n';
+                        const char* const at = cur_;
+                        const bool null = *at == 'n';
                         read_caster_field<T, I, ByField>(struct_field<I>(t), std::forward<Read>(read));
                         if (null && yyjson::detail::null_reads_as_missing<field_type>) return;
-                        if (yyjson::detail::field_value_rejected<T, I>(struct_field<I>(t))) [[unlikely]]
-                            fail();
+                        check_field_keywords<T, I>(struct_field<I>(t), at);
                     }
                     else
                         std::forward<Read>(read)(struct_field<I>(t));
@@ -41829,7 +42053,8 @@ namespace yyjson
                         fail();
                 }
                 ++size;
-                [[maybe_unused]] const bool null = *cur_ == 'n';
+                [[maybe_unused]] const char* const at = cur_;
+                [[maybe_unused]] const bool null = *at == 'n';
                 if constexpr (Recording && d::constrained_field<T, K> && d::null_reads_as_missing<F> &&
                               !d::reads_by_default<F>)
                     if (null) unsupported();
@@ -41853,14 +42078,11 @@ namespace yyjson
                 }
                 if constexpr (d::constrained_field<T, K> && Recording)
                 {
-                    if (d::field_read_violation<T, K>(field, &std::get<K>(rec->positions)) != d::constraint_kind::none)
-                        [[unlikely]]
-                        fail();
+                    check_recorded_field<T, K>(field, std::get<K>(rec->positions), at);
                 }
                 else if constexpr (d::constrained_field<T, K>)
                 {
-                    if (d::field_value_rejected<T, K>(field)) [[unlikely]]
-                        fail();
+                    check_field_keywords<T, K>(field, at);
                 }
                 more = next();
             }
@@ -41923,6 +42145,7 @@ namespace yyjson
                 {
                     using X = d::extra_items_type<T>;
                     using E = std::ranges::range_value_t<X>;
+                    [[maybe_unused]] const char* const at = cur_;
                     auto& extra = struct_field<n>(result);
                     extra.clear();
                     // fails at the element that the range has no room for, after the elements before it
@@ -41952,13 +42175,13 @@ namespace yyjson
                         }
                     if constexpr (d::constrained_field<T, n> && recording)
                     {
-                        if (d::field_violation<T, n>(extra, &rec->extras) != d::constraint_kind::none) [[unlikely]]
-                            fail();
+                        if (const auto kind = d::field_violation<T, n>(extra, &rec->extras);
+                            kind != d::constraint_kind::none) [[unlikely]]
+                            report_field_violation<T, n, X>(at, kind, open);
                     }
                     else if constexpr (d::constrained_field<T, n>)
                     {
-                        if (d::field_value_rejected<T, n>(extra)) [[unlikely]]
-                            fail();
+                        check_field_keywords<T, n>(extra, at, open);
                     }
                 }
                 else if (more)
@@ -41971,15 +42194,17 @@ namespace yyjson
                 {
                     rec->size = size;
                     if constexpr (d::has_array_struct_keywords<T>)
-                        if (d::array_struct_node_violation<d::array_struct_schema<T>>(
-                                result, std::min(size, n), size, rec) != d::constraint_kind::none) [[unlikely]]
-                            fail();
+                        if (const auto kind = d::array_struct_node_violation<d::array_struct_schema<T>>(
+                                result, std::min(size, n), size, rec);
+                            kind != d::constraint_kind::none) [[unlikely]]
+                            report_array_violation(open, result, kind);
                 }
                 else if constexpr (d::has_array_struct_keywords<T>)
                 {
-                    if (d::array_struct_node_violation<d::array_struct_schema<T>>(result, std::min(size, n), size) !=
-                        d::constraint_kind::none) [[unlikely]]
-                        fail();
+                    if (const auto kind =
+                            d::array_struct_node_violation<d::array_struct_schema<T>>(result, std::min(size, n), size);
+                        kind != d::constraint_kind::none) [[unlikely]]
+                        report_array_violation(open, result, kind);
                 }
                 close(open);
                 return result;
@@ -43072,9 +43297,10 @@ namespace yyjson
                     });
                 else
                 {
+                    [[maybe_unused]] const char* const at = cur_;
                     read_caster_field<T, I, true>(
                         field, [&](field_type& f) CPPYYJSON_LAMBDA_ALWAYS_INLINE { read_field(f, false); });
-                    check_field_keywords<T, I>(field);
+                    check_field_keywords<T, I>(field, at);
                 }
             }
 
@@ -43094,13 +43320,14 @@ namespace yyjson
                         return input->read;
                     }
                 }();
+                const char* const at = cur_;
                 read_recorded_into(field, rec);
-                check_recorded_field<S, K>(field, rec);
+                check_recorded_field<S, K>(field, rec, at);
             }
 
             // Fails for a value of the field K of S that its keywords reject on the record `rec` of the JSON value.
             template <typename S, std::size_t K, typename F, typename Record>
-            void check_recorded_field(const F& field, const Record& rec)
+            void check_recorded_field(const F& field, const Record& rec, const char* at)
             {
                 if constexpr (yyjson::detail::constrained_field<S, K>)
                 {
@@ -43109,25 +43336,142 @@ namespace yyjson
                         const auto guard = cursor_guard{*this, cur_};
                         cur_ = rec.at;
                         with_document([&](const const_value_ref& json) {
-                            if (yyjson::detail::field_read_violation<S, K>(field, &json) !=
-                                yyjson::detail::constraint_kind::none)
-                                fail();
+                            if (const auto kind = yyjson::detail::field_read_violation<S, K>(field, &json);
+                                kind != yyjson::detail::constraint_kind::none)
+                                throw_document_keyword(
+                                    rec.at, json, [&] { yyjson::detail::throw_field_violation<S, K, F>(json, kind); });
                         });
                     }
-                    else if (yyjson::detail::field_read_violation<S, K>(field, &rec) !=
-                             yyjson::detail::constraint_kind::none) [[unlikely]]
-                        fail();
+                    else if (const auto kind = yyjson::detail::field_read_violation<S, K>(field, &rec);
+                             kind != yyjson::detail::constraint_kind::none) [[unlikely]]
+                        report_field_violation<S, K, F>(at, kind);
                 }
             }
 
-            // Fails for a value of the field K of S that its keywords reject, which the document then throws for.
+            template <typename Throw>
+            [[noreturn]] CPPYYJSON_COLD void throw_document_keyword(const char* at, const const_value_ref& json,
+                                                                    Throw f)
+            {
+                if (!report_keywords_ || policies_ != 0) fail();
+                throw_at(at, [&] {
+                    try
+                    {
+                        f();
+                    }
+                    catch (bad_cast& e)
+                    {
+                        yyjson::detail::bad_cast_access::add_path(
+                            e, static_cast<const yyjson_val*>(yyjson::detail::target_of(json).value()));
+                        throw;
+                    }
+                });
+            }
+
+            template <typename Throw>
+            [[noreturn]] CPPYYJSON_COLD void with_keyword_document(const char* at, Throw f)
+            {
+                const auto guard = cursor_guard{*this, cur_};
+                cur_ = at;
+                with_document([&](const const_value_ref& json) { throw_document_keyword(at, json, [&] { f(json); }); });
+                std::terminate();
+            }
+
+            template <typename T>
+            [[noreturn]] CPPYYJSON_COLD void report_array_violation(const char* open, const T& t,
+                                                                    yyjson::detail::constraint_kind kind)
+            {
+                namespace d = yyjson::detail;
+                if (!report_keywords_ || policies_ != 0) fail();
+                if (kind == d::constraint_kind::unique_items)
+                    with_keyword_document(open,
+                                          [&](const auto& json) { d::throw_array_struct_violation(json, kind, t); });
+                throw_at(open, [kind] {
+                    d::throw_keyword_at<d::array_struct_schema<T>, T>({}, kind, "reading {}", d::type_name<T>());
+                });
+            }
+
             template <typename S, std::size_t K, typename F>
-            CPPYYJSON_ALWAYS_INLINE static void check_field_keywords(const F& field)
+            [[noreturn]] CPPYYJSON_COLD void report_field_violation(const char* at,
+                                                                    yyjson::detail::constraint_kind kind,
+                                                                    const char* open = nullptr)
+            {
+                namespace d = yyjson::detail;
+                using schema = d::field_schema<S, d::struct_declared_index<S, K>>;
+                if (!report_keywords_ || policies_ != 0) fail();
+                constexpr bool tail = d::as_array_struct<S> && K == d::array_position_count<S>;
+                if constexpr (!tail && (schema::constraints.bits & d::structure_constraints) == 0)
+                    throw_at(at, [kind] {
+                        d::throw_constraint_violation<S, K, schema>(static_cast<const yyjson_val*>(nullptr), kind,
+                                                                    d::constraint_subject::value);
+                    });
+                if constexpr (!tail)
+                    if (kind == d::constraint_kind::min_items || kind == d::constraint_kind::max_items ||
+                        kind == d::constraint_kind::min_contains || kind == d::constraint_kind::max_contains ||
+                        kind == d::constraint_kind::contains)
+                        throw_at(at, [kind] {
+                            d::throw_constraint_violation<S, K, schema>(static_cast<const yyjson_val*>(nullptr), kind,
+                                                                        d::constraint_subject::value);
+                        });
+                using V = d::constrained_value_t<F>;
+                if constexpr (schema::node.items != 0 && d::ordered_array_range<V>)
+                {
+                    using E = d::array_element_t<V>;
+                    using item = d::schema_at<schema, schema::node.items>;
+                    if constexpr ((std::integral<E> || std::floating_point<E>) && !std::same_as<E, bool> &&
+                                  d::reads_by_default<E> && (item::constraints.bits & ~d::numeric_constraints) == 0 &&
+                                  item::node.combinators == 0)
+                        if (kind == d::constraint_kind::items && (tail || *at == '['))
+                        {
+                            const auto guard = cursor_guard{*this, cur_};
+                            cur_ = tail ? at : at + 1;
+                            skip_ws();
+                            for (std::size_t i = 0; *cur_ != ']'; ++i)
+                            {
+                                const char* const start = cur_;
+                                const auto violation = [&] {
+                                    if constexpr (std::floating_point<E>)
+                                    {
+                                        yyjson_val num{};
+                                        (void)read_recorded_number<E>(num);
+                                        return yyjson_is_num(&num) ? d::json_number_violation<item>(num)
+                                                                   : d::constraint_kind::none;
+                                    }
+                                    else
+                                        return d::number_violation<item>(read_element<E>());
+                                }();
+                                if (i >= schema::node.prefix_count && violation != d::constraint_kind::none)
+                                    throw_at(start, [violation] {
+                                        d::throw_constraint_violation<S, K, item>(
+                                            static_cast<const yyjson_val*>(nullptr), violation,
+                                            d::constraint_subject::element);
+                                    });
+                                skip_ws();
+                                if (*cur_ != ',') break;
+                                ++cur_;
+                                skip_ws();
+                            }
+                        }
+                }
+                if constexpr (tail)
+                    with_keyword_document(open, [kind](const auto& json) {
+                        d::throw_extra_items_violation<S, K>(*json.as_array(), json, kind);
+                    });
+                else
+                    with_keyword_document(at,
+                                          [kind](const auto& json) { d::throw_field_violation<S, K, F>(json, kind); });
+            }
+
+            template <typename S, std::size_t K, typename F>
+            CPPYYJSON_ALWAYS_INLINE void check_field_keywords(const F& field, const char* at,
+                                                              const char* open = nullptr)
             {
                 if constexpr (yyjson::detail::constrained_field<S, K>)
                 {
-                    if (yyjson::detail::field_value_rejected<S, K>(field)) [[unlikely]]
-                        fail();
+                    static_assert(!yyjson::detail::field_counts_input<S, K, F>,
+                                  "the reader keeps a record of the field");
+                    if (const auto kind = yyjson::detail::field_read_violation<S, K>(field);
+                        kind != yyjson::detail::constraint_kind::none) [[unlikely]]
+                        report_field_violation<S, K, F>(at, kind, open);
                 }
             }
 
@@ -43665,13 +44009,14 @@ namespace yyjson
                 }
                 else
                 {
-                    const bool null = *cur_ == 'n';
+                    const char* const at = cur_;
+                    const bool null = *at == 'n';
                     read_caster_field<T, 0, true>(struct_field<0>(t),
                                                   [&](field_type& f)
                                                       CPPYYJSON_LAMBDA_ALWAYS_INLINE { read_field(f, replaceable); });
                     if constexpr (yyjson::detail::null_reads_as_missing<field_type>)
                         if (null) return;
-                    check_field_keywords<T, 0>(struct_field<0>(t));
+                    check_field_keywords<T, 0>(struct_field<0>(t), at);
                 }
             }
 
@@ -45015,6 +45360,7 @@ namespace yyjson
                 e, json, r.stop(at), at == nullptr, (read_flag & ReadFlag::AllowExtWhitespace) == ReadFlag::NoFlag);
             if (value >= json.size()) return;
             auto& facts = bad_cast_access::failure(e);
+            if (facts.kind == error_kind::keyword) return;
             constexpr auto containers = json_kind_string | json_kind_array | json_kind_object;
             if ((facts.got & containers) != 0) return;
             const auto kind =
@@ -45060,6 +45406,7 @@ namespace yyjson
         yyjson::detail::assert_reads_through_casters<T>();
         const yyjson::detail::independent_checks_for<T> independent;
         using U = std::remove_cv_t<T>;
+        if constexpr (enable_array_sink<U>) reader::detail::direct_reader::check_sink_items<U>(json, read_flag);
         if constexpr (reader::detail::direct_reader::reads_documents<U>)
             return yyjson::detail::cast_text<U>(json, read_flag);
         else
@@ -45090,10 +45437,11 @@ namespace yyjson
                 }
                 catch (const detail::recursion_limit_error&)
                 {
+                    if constexpr (direct_reader::streams_root<U>) throw;
                 }
                 catch (bad_cast& e)
                 {
-                    if (reader::detail::direct_reader::is_valid_root(root, first, last, read_flag))
+                    if (r.valid_for_failure(e, json, root, first, last, read_flag))
                     {
                         yyjson::detail::locate_direct_failure(e, json, read_flag, r, nullptr);
                         throw;
@@ -45121,6 +45469,7 @@ namespace yyjson
         yyjson::detail::assert_reads_owned_strings<T>();
         yyjson::detail::assert_reads_through_casters<T>();
         const yyjson::detail::independent_checks_for<T> independent;
+        if constexpr (enable_array_sink<T>) reader::detail::direct_reader::check_sink_items<T>(json, read_flag);
         if constexpr (reader::detail::direct_reader::reads_documents<T>)
             t = yyjson::detail::cast_text<T>(json, read_flag);
         else
@@ -45152,10 +45501,11 @@ namespace yyjson
                 }
                 catch (const detail::recursion_limit_error&)
                 {
+                    if constexpr (direct_reader::streams_root<T>) throw;
                 }
                 catch (bad_cast& e)
                 {
-                    if (reader::detail::direct_reader::is_valid_root(root, first, last, read_flag))
+                    if (r.valid_for_failure(e, json, root, first, last, read_flag))
                     {
                         yyjson::detail::locate_direct_failure(e, json, read_flag, r, nullptr);
                         throw;
@@ -45186,6 +45536,7 @@ namespace yyjson
         const yyjson::detail::independent_checks_for<T> independent;
         const auto commit = [&]() CPPYYJSON_LAMBDA_ALWAYS_INLINE {
             const auto outer = reader::detail::absent_before_scope();
+            if constexpr (enable_array_sink<T>) reader::detail::direct_reader::check_sink_items<T>(json, read_flag);
             if constexpr (!reader::detail::direct_reader::reads_documents<T>)
             {
                 using reader::detail::direct_reader;
@@ -45216,10 +45567,11 @@ namespace yyjson
                     }
                     catch (const detail::recursion_limit_error&)
                     {
+                        if constexpr (direct_reader::streams_root<T>) throw;
                     }
                     catch (bad_cast& e)
                     {
-                        if (direct_reader::is_valid_root(root, first, last, read_flag))
+                        if (r.valid_for_failure(e, json, root, first, last, read_flag))
                         {
                             yyjson::detail::locate_direct_failure(e, json, read_flag, r, nullptr);
                             throw;

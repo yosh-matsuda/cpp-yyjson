@@ -169,6 +169,7 @@ add_executable(
   "${PROJECT_NAME}_test_schema"
   test_schema.cpp
   test_array_sink.cpp
+  test_array_sink_failure.cpp
   test_schema_structs.cpp
   test_schema_keywords.cpp
   test_schema_keywords_objects.cpp
@@ -182,6 +183,10 @@ add_executable(
 target_link_libraries(
   "${PROJECT_NAME}_test_schema" PRIVATE ${PROJECT_NAME} jsoncons::jsoncons
                                         GTest::gtest GTest::gtest_main)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CPPYYJSON_USE_BUNDLED_YYJSON)
+  target_link_options("${PROJECT_NAME}_test_schema" PRIVATE "LINKER:--wrap=yyjson_read_opts")
+  set_source_files_properties(test_array_sink_failure.cpp PROPERTIES COMPILE_DEFINITIONS CPPYYJSON_TEST_PARSER_BYTES)
+endif()
 target_compile_options("${PROJECT_NAME}_test_schema"
                        PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
 

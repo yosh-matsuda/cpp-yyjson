@@ -297,9 +297,9 @@ TEST(AsArray, ElementsWithoutDocument)
     EXPECT_FALSE(direct_reader::reads_documents<std::vector<Term>>);
     EXPECT_FALSE(direct_reader::reads_documents<std::vector<std::vector<Term>>>);
     EXPECT_FALSE(direct_reader::reads_documents<Polynomial>);
-    EXPECT_FALSE(direct_reader::reads_documents<std::vector<BoundedTerm>>);
+    EXPECT_TRUE(direct_reader::reads_documents<std::vector<BoundedTerm>>);
     EXPECT_FALSE(direct_reader::reads_documents<TermSum>);
-    EXPECT_FALSE(direct_reader::reads_documents<TermSumHolder>);
+    EXPECT_TRUE(direct_reader::reads_documents<TermSumHolder>);
     EXPECT_FALSE(direct_reader::reads_documents<std::vector<Rule>>);
     EXPECT_FALSE(direct_reader::reads_documents<std::vector<Closed>>);
     EXPECT_FALSE(direct_reader::reads_documents<std::vector<Setting>>);

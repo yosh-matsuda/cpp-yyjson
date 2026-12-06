@@ -49,6 +49,121 @@ namespace recorded_test
 }  // namespace recorded_test
 using namespace recorded_test;
 
+struct CheckedTerm
+{
+    double coefficient;
+    std::vector<unsigned> indices;
+};
+template <>
+inline constexpr auto yyjson::annotations<CheckedTerm> =
+    yyjson::annotate(yyjson::as_array, yyjson::min_items(2), yyjson::max_items(5),
+                     yyjson::field("indices", yyjson::extra_items, yyjson::items(yyjson::maximum(4294967294u))));
+
+class CheckedTermSink
+{
+public:
+    using value_type = CheckedTerm;
+    CheckedTermSink() {}
+    CheckedTerm* begin() const { return nullptr; }
+    CheckedTerm* end() const { return nullptr; }
+    void push_back(CheckedTerm) { ++calls; }
+    static inline int calls = 0;
+};
+
+struct CheckedTermHolder
+{
+    CheckedTermSink sink;
+    int number;
+};
+template <>
+inline constexpr auto yyjson::annotations<CheckedTermHolder> =
+    yyjson::annotate(yyjson::field("number", yyjson::minimum(0)));
+
+enum class CheckedSinkTag
+{
+    done
+};
+template <>
+struct yyjson::caster<CheckedSinkTag>
+{
+    static CheckedSinkTag from_json(CheckedTermSink) { return CheckedSinkTag::done; }
+};
+
+struct CheckedExtraSink
+{
+    using value_type = unsigned;
+    value_type* begin() const { return nullptr; }
+    value_type* end() const { return nullptr; }
+    void clear() {}
+    void push_back(value_type&&) { ++calls; }
+    static inline int calls = 0;
+};
+struct CheckedExtraRow
+{
+    int head;
+    CheckedExtraSink tail;
+};
+template <>
+inline constexpr auto yyjson::annotations<CheckedExtraRow> =
+    yyjson::annotate(yyjson::as_array, yyjson::field("tail", yyjson::extra_items));
+
+#if !YYJSON_DISABLE_NON_STANDARD
+TEST(RecordedReader, RelaxedSyntaxDoesNotReplayHiddenSink)
+{
+    constexpr auto flag = yyjson::ReadFlag::AllowTrailingCommas;
+    CheckedTermSink::calls = 0;
+    EXPECT_EQ(yyjson::read<CheckedSinkTag>("[[1,2],[3,4],]", flag), CheckedSinkTag::done);
+    EXPECT_EQ(CheckedTermSink::calls, 2);
+    CheckedExtraSink::calls = 0;
+    EXPECT_EQ(yyjson::read<CheckedExtraRow>("[0,1,2,]", flag).head, 0);
+    EXPECT_EQ(CheckedExtraSink::calls, 2);
+}
+#endif
+
+TEST(RecordedReader, DoesNotReplaySinkWhenAnotherFieldFails)
+{
+    constexpr std::string_view j = R"({"sink":[[1,2],[3,4]],"number":-1})";
+    CheckedTermSink::calls = 0;
+    EXPECT_THROW((void)yyjson::read<CheckedTermHolder>(j), yyjson::bad_cast);
+    EXPECT_LE(CheckedTermSink::calls, 2);
+    CheckedTermSink::calls = 0;
+    CheckedTermHolder dest{};
+    EXPECT_THROW(yyjson::read_into(j, dest), yyjson::bad_cast);
+    EXPECT_LE(CheckedTermSink::calls, 2);
+}
+
+TEST(RecordedReader, NumericItemFailureDoesNotReplaySink)
+{
+    constexpr std::string_view j = "[[1,2],\n [3,4294967295]]";
+    CheckedTermSink::calls = 0;
+    try
+    {
+        (void)yyjson::read<CheckedTermSink>(j);
+        FAIL();
+    }
+    catch (const yyjson::bad_cast& e)
+    {
+        EXPECT_EQ(CheckedTermSink::calls, 1);
+        EXPECT_EQ(e.kind(), yyjson::error_kind::keyword);
+        EXPECT_EQ(e.keyword(), "maximum");
+        EXPECT_EQ(e.message(), "the number is greater than the maximum 4294967294");
+        EXPECT_EQ(e.path(), "/1/1");
+        EXPECT_EQ(e.position(), (yyjson::text_position{2, 5, j.find("4294967295")}));
+    }
+    CheckedTermSink::calls = 0;
+    EXPECT_THROW((void)yyjson::read<CheckedTermSink>("[[1,2],null]"), yyjson::bad_cast);
+    EXPECT_EQ(CheckedTermSink::calls, 1);
+    CheckedTermSink::calls = 0;
+    EXPECT_THROW((void)yyjson::read<CheckedTermSink>("[[1,2],[3]]"), yyjson::bad_cast);
+    EXPECT_EQ(CheckedTermSink::calls, 1);
+#if !YYJSON_DISABLE_NON_STANDARD
+    CheckedTermSink::calls = 0;
+    EXPECT_THROW((void)yyjson::read<CheckedTermSink>("[[1,2],[3,4294967295],]", yyjson::ReadFlag::AllowTrailingCommas),
+                 yyjson::bad_cast);
+    EXPECT_EQ(CheckedTermSink::calls, 1);
+#endif
+}
+
 template <typename T>
 inline constexpr auto yyjson::annotations<RecordedRow<T>> =
     yyjson::annotate(yyjson::as_array, yyjson::field("d", yyjson::multiple_of(0.5)));
@@ -477,6 +592,44 @@ inline constexpr auto yyjson::annotations<LocalElements<R>> =
 template <typename R>
 inline constexpr auto yyjson::annotations<LocalMembers<R>> =
     yyjson::annotate(yyjson::field("values", yyjson::additional_properties(yyjson::minimum(0))));
+
+#if YYJSON_VERSION_HEX >= 0x000C00
+TEST(RecordedReader, NumericItemFailureIsDirect)
+{
+    using T = LocalElements<std::vector<int>>;
+    constexpr std::string_view j = R"({"values":[1, -2, 3]})";
+    EXPECT_THROW((void)direct_value<T>(j), yyjson::bad_cast);
+    try
+    {
+        (void)direct_value<LocalElements<std::vector<double>>>(R"({"values":[1, -0.5]})");
+        FAIL();
+    }
+    catch (const yyjson::bad_cast& e)
+    {
+        EXPECT_EQ(e.keyword(), "minimum");
+    }
+    EXPECT_THROW((void)yyjson::read<T>(R"({"values":[1,-2],})"), yyjson::read_error);
+    try
+    {
+        (void)yyjson::read<T>(R"({"values":[-2],"values":[]})", yyjson::reject_duplicates);
+        FAIL();
+    }
+    catch (const yyjson::bad_cast& e)
+    {
+        EXPECT_EQ(e.kind(), yyjson::error_kind::duplicate);
+    }
+    try
+    {
+        (void)yyjson::read<T>(R"({"values":[-2,"x"]})");
+        FAIL();
+    }
+    catch (const yyjson::bad_cast& e)
+    {
+        EXPECT_EQ(e.kind(), yyjson::error_kind::type);
+        EXPECT_EQ(e.path(), "/values/1");
+    }
+}
+#endif
 
 template <typename T>
 static void expect_size_before_conversion(std::string_view j)
