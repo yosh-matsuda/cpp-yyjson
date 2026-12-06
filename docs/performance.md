@@ -13,6 +13,13 @@ When the JSON has a C++ type, `yyjson::read<T>` and `yyjson::write` are the fast
 
 `read<T>` reads the string directly with most read flags; the [flag table](reference.md#flags-of-yyjsonreadt) tells which flags make it read a document instead. A flag that allows more than strict JSON, such as `ReadFlag::AllowComments` or `ReadFlag::Json5`, costs nothing while the string is strict JSON. A string that uses the extended syntax is read directly up to that syntax and then again into a document. When most of the strings use it, `read(json, flag).cast<T>()` is faster.
 
+### Choose between strings and views
+
+`read<T>`, `read_into` and `merge_into` release any temporary document before they return. Their compile-time ownership check (`yyjson::readable<T>`) rejects borrowed views it can detect. See [Limits of the ownership check](reference.md#limits-of-the-ownership-check).
+
+*   `std::string` copies the text of fields, map keys and values. It works with all three text reads and with `doc.cast<T>()`. For documents of the same shape, `read_into` can reuse string capacity in the same object to reduce allocations.
+*   `std::string_view` and `yyjson::json_view` borrow from a parsed document without copying the text. Parse the document with `auto doc = yyjson::read(json)`. Call `doc.cast<T>()` and keep `doc` alive for as long as you use the views.
+
 ## Build with the fast paths of the bundled backend
 
 These options apply to the bundled backend only:
