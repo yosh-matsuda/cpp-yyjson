@@ -65,6 +65,7 @@ This page lists the functions, classes and other entities of cpp-yyjson, grouped
     *   [`yyjson::pattern_matcher<>`, `yyjson::format_checker<>`](#yyjsonpattern_matcher-yyjsonformat_checker)
     *   [`VISITABLE_STRUCT`](#visitable_struct)
 *   [Casters](#casters)
+    *   [`yyjson::enable_array_sink<T>`](#yyjsonenable_array_sinkt)
     *   [`yyjson::caster<T>`](#yyjsoncastert)
     *   [`yyjson::object_emitter`, `yyjson::array_emitter`](#yyjsonobject_emitter-yyjsonarray_emitter)
     *   [`yyjson::json_view`](#yyjsonjson_view)
@@ -2368,6 +2369,12 @@ A registered type converts only the fields that the macro lists, and the registr
 ## Casters
 
 A caster converts a C++ type in a way that the [conversion rules](conversions.md#conversion-rules) do not give. Both APIs use the same casters.
+
+### `yyjson::enable_array_sink<T>`
+
+The variable template defaults to `false`. Specialize it as `true` for a default-constructible, move-constructible sink that accepts `push_back` with an rvalue of `T::value_type`. The type needs no iterators. Use this specialization in place of a custom caster.
+
+`read<T>` and `cast<T>` read an array into the sink. `json_schema<T>()` gives the read schema. `yyjson::writable<T>` is false. See [Read-only array sinks](conversions.md#read-only-array-sinks) for array constraints, replacement and failure behavior.
 
 ### `yyjson::caster<T>`
 

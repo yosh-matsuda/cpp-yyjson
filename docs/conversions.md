@@ -64,6 +64,34 @@ A `float` is written with the shortest digits that read back as the same `float`
 
 A conversion that fails throws `yyjson::bad_cast`, which [names the value](validation.md#conversion-errors) that failed. A field of `yyjson::object` or `yyjson::array` that gets another kind of JSON value is an exception. `read<T>`, `read_into` and `merge_into` give the path and the position of that value, but no note with the C++ type. `cast<T>` of a document gives no path for it. A type that cannot be converted at all is a [compile error](validation.md#compile-errors).
 
+### Read-only array sinks
+
+A sink takes array elements without storing them in a range. It needs no `begin()`, `end()` or `size()`. Specialize `yyjson::enable_array_sink<T>` before the first conversion of the type:
+
+```cpp
+struct Total
+{
+    using value_type = int;
+    int sum = 0;
+    void push_back(int n) { sum += n; }
+};
+
+template <>
+inline constexpr bool yyjson::enable_array_sink<Total> = true;
+
+auto total = yyjson::read<Total>("[1,2]");  // total.sum == 3
+```
+
+`read<T>` and a DOM `cast<T>` construct an empty sink with `T()`. They convert each element to `T::value_type` and call `push_back` in input order. `read<T>` uses a document, including when a container or struct holds the sink. If element conversion or `push_back` throws, earlier calls can have external effects. The reader does not retry those calls through a DOM fallback.
+
+A user-defined caster can call `cast<T>` itself. Each call creates a new sink. The [rules for user-defined casters](reference.md#yyjsonreadt) still apply to that caster.
+
+`one_of_variant` cannot read an alternative that contains a sink. It can read an alternative twice: first to count matches, then to construct the result under the policies of the call.
+
+Put array constraints in `yyjson::annotations<T>`. The reader checks `items(...)`, `min_items`, `max_items`, `unique_items` and `contains(...)` on the input array before the first `push_back`. These constraints see JSON values. They cannot inspect converted C++ elements or the sink. Put type-specific checks on the element type. A constraint on an enclosing field can fail after delivery. `json_schema<T>()` describes an array with the element schema and the constraints.
+
+For a move-assignable sink, `read_into` and `merge_into` replace the destination with a new sink. They do not append to the existing sink. `write`, `validate`, `write(..., with_validation)` and the write-direction schema do not accept a sink.
+
 ### Values that do not convert
 
 Each of the following throws `yyjson::bad_cast`:

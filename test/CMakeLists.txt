@@ -168,6 +168,7 @@ find_package(jsoncons CONFIG REQUIRED)
 add_executable(
   "${PROJECT_NAME}_test_schema"
   test_schema.cpp
+  test_array_sink.cpp
   test_schema_structs.cpp
   test_schema_keywords.cpp
   test_schema_keywords_objects.cpp

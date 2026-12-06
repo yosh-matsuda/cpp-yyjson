@@ -4528,6 +4528,9 @@ namespace yyjson
     inline constexpr auto annotations = annotate();
 
     template <typename T>
+    inline constexpr bool enable_array_sink = false;
+
+    template <typename T>
     struct caster
     {
     };
@@ -4901,7 +4904,7 @@ namespace yyjson
         constexpr bool is_tuple_element<T, 0> = true;
 
         template <typename T, typename U = std::remove_cvref_t<T>>
-        concept tuple_like = requires {
+        concept tuple_like = !enable_array_sink<U> && requires {
             typename std::tuple_size<U>::value_type;
             requires std::same_as<typename std::tuple_size<U>::value_type, std::size_t>;
         } && is_tuple_element<U, std::tuple_size_v<U>>;
@@ -5017,7 +5020,7 @@ namespace yyjson
         concept user_caster_type = user_caster_forms<T>::reads || user_caster_forms<T>::writes;
 
         template <typename T>
-        concept visitable = visit_struct<T>::value;
+        concept visitable = !enable_array_sink<std::remove_cvref_t<T>> && visit_struct<T>::value;
 
         // Whether a class is declared in `std` or in this library, by the name that the compiler gives it.
         template <typename T>
@@ -5037,7 +5040,7 @@ namespace yyjson
         // and `copy_string_t`, which have meanings of their own.  Were `copy_string_t` an object, a pair of a value
         // and it would be a value too, and assigning the pair would be ambiguous with assigning the copy.
         template <typename T>
-        concept reflectable = field_reflection::field_namable<T> &&
+        concept reflectable = !enable_array_sink<std::remove_cvref_t<T>> && field_reflection::field_namable<T> &&
 #if FIELD_RFL_STD_REFLECTION
                               (!inherits_range_representation<std::remove_cv_t<T>>()) &&
 #endif
@@ -6750,6 +6753,8 @@ namespace yyjson
                     return decltype(nodes(type_list<std::remove_all_extents_t<T>>{})){};
                 else if constexpr (!std::is_class_v<T> || !requires { sizeof(T); })
                     return type_list<>{};
+                else if constexpr (enable_array_sink<T>)
+                    return decltype(nodes(type_list<typename T::value_type>{})){};
                 else if constexpr (visitable<T>)
                     return []<std::size_t... Is>(std::index_sequence<Is...>) {
                         return decltype(nodes(joined_types(
@@ -7339,7 +7344,8 @@ namespace yyjson
         // `caster<T>::from_json(json)` that returns a `T` from the JSON value `json` or from its copy.
         template <typename T, typename Json>
         concept caster_from_json_or_copy =
-            caster_from_json<T, Json> || caster_from_json<T, typename json_value_of_copy<Json>::other>;
+            caster_from_json<T, Json> ||
+            (!enable_array_sink<T> && caster_from_json<T, typename json_value_of_copy<Json>::other>);
         template <typename T, typename Json>
         void check_caster_members(const Json& json);
         template <typename T, typename Json>
@@ -12165,6 +12171,7 @@ namespace yyjson
         template <typename V>
         consteval unsigned caster_json_kinds()
         {
+            if constexpr (enable_array_sink<V>) return array_kind;
             const auto of = []<typename P>(std::type_identity<P>, bool read) {
                 using sig = caster_signature<P>;
                 if constexpr (!sig::known)
@@ -15993,7 +16000,8 @@ namespace yyjson
             template <typename T>
             concept from_json_val_usr_defined =
                 caster_from_json<T, const_value_ref> ||
-                caster_from_json<T, writer::detail::const_value_base<const writer::detail::mutable_document&>> ||
+                (!enable_array_sink<T> &&
+                 caster_from_json<T, writer::detail::const_value_base<const writer::detail::mutable_document&>>) ||
                 yyjson::detail::from_json_translator<T>::castable;
             template <typename T>
             concept from_json_def_val_defined = default_caster_from_json<T, const_value_ref>;
@@ -16295,10 +16303,11 @@ namespace yyjson
             // A `from_json` that takes only the value of the DOM API that reads JSON is given a copy.  A
             // `json_view` would view that copy after its release, so it is not.
             template <typename T>
-            concept from_json_val_usr_defined = caster_from_json<T, const_value_ref> ||
-                                                (caster_from_json<T, reader::const_value_ref> &&
-                                                 !std::same_as<T, yyjson::json_view>) ||
-                                                yyjson::detail::from_json_translator<T>::castable;
+            concept from_json_val_usr_defined =
+                caster_from_json<T, const_value_ref> ||
+                (!enable_array_sink<T> && caster_from_json<T, reader::const_value_ref> &&
+                 !std::same_as<T, yyjson::json_view>) ||
+                yyjson::detail::from_json_translator<T>::castable;
             template <typename T>
             concept from_json_def_val_defined = default_caster_from_json<T, const_value_ref>;
             template <typename T>
@@ -16307,24 +16316,24 @@ namespace yyjson
             concept from_json_def_arr_defined = default_caster_from_json<T, const_array_ref>;
 #pragma endregion caster
 
+            template <typename T>
+            concept dom_conversion_source = !enable_array_sink<std::remove_cvref_t<T>> && (!base_of_value<T>) &&
+                                            (!reader::detail::base_of_value_ref<T>);
             template <typename T, typename DocType = mutable_document>
-            concept create_primitive_callable =
-                (!base_of_value<T>) && (!reader::detail::base_of_value_ref<T>) && requires(T&& t, DocType doc) {
-                    doc.create_primitive(std::forward<T>(t));
-                    doc.create_primitive(std::forward<T>(t), copy_string);
-                };
+            concept create_primitive_callable = dom_conversion_source<T> && requires(T&& t, DocType doc) {
+                doc.create_primitive(std::forward<T>(t));
+                doc.create_primitive(std::forward<T>(t), copy_string);
+            };
             template <typename T, typename DocType = mutable_document>
-            concept create_array_callable =
-                (!base_of_value<T>) && (!reader::detail::base_of_value_ref<T>) && requires(T&& t, DocType doc) {
-                    doc.create_array(std::forward<T>(t));
-                    doc.create_array(std::forward<T>(t), copy_string);
-                };
+            concept create_array_callable = dom_conversion_source<T> && requires(T&& t, DocType doc) {
+                doc.create_array(std::forward<T>(t));
+                doc.create_array(std::forward<T>(t), copy_string);
+            };
             template <typename T, typename DocType = mutable_document>
-            concept create_object_callable =
-                (!base_of_value<T>) && (!reader::detail::base_of_value_ref<T>) && requires(T&& t, DocType doc) {
-                    doc.create_object(std::forward<T>(t));
-                    doc.create_object(std::forward<T>(t), copy_string);
-                };
+            concept create_object_callable = dom_conversion_source<T> && requires(T&& t, DocType doc) {
+                doc.create_object(std::forward<T>(t));
+                doc.create_object(std::forward<T>(t), copy_string);
+            };
 
             // In the order that the writer dispatches in.  A map is then not also checked as an array of its
             // elements, whose check can depend on itself when the map holds its own type.
@@ -21141,7 +21150,7 @@ namespace yyjson
             template <typename T>
             static constexpr bool opaque = !reads_by_default<T>;
             template <typename T>
-            static constexpr bool stops = opaque<T>;
+            static constexpr bool stops = opaque<T> && !enable_array_sink<T>;
             template <typename T>
             static consteval bool converts_recursive()
             {
@@ -21341,6 +21350,8 @@ namespace yyjson
             }
             else if constexpr (std::is_enum_v<T>)
                 return type_list<>{};
+            else if constexpr (enable_array_sink<T> && !std::derived_from<P, write_conversion>)
+                return type_list<cause_child<element_label<T>, std::remove_cvref_t<typename T::value_type>>>{};
             else if constexpr (std::derived_from<P, write_conversion> && library_writes_with_caster<T>::value)
                 return type_list<cause_child<element_label<T>, typename T::value_type>>{};
             else if constexpr (visitable<T>)
@@ -22280,7 +22291,8 @@ namespace yyjson
                 return enum_by_integer<V> ? string_kind | number_kind : string_kind;
             else if constexpr (constraint_string<V>)
                 return string_kind;
-            else if constexpr (array_written_range<V> || array_written_tuple<V> || as_array_struct<V>)
+            else if constexpr (enable_array_sink<V> || array_written_range<V> || array_written_tuple<V> ||
+                               as_array_struct<V>)
                 return array_kind;
             else if constexpr (object_written_range<V> || object_struct_value<V>())
                 return object_kind;
@@ -24588,8 +24600,9 @@ namespace yyjson
         // a struct with a const field, `std::forward_list` or a class with private fields, and a type whose caster in
         // this library cannot read it, such as `std::optional` of such a struct or a `with_caster` of an unusable X.
         template <typename T>
-        concept default_readable = (!caster_names_from_json<T> || !std::derived_from<caster<T>, builtin_caster>) &&
-                                   !library_cannot_read_with_caster<T>::value && reads_some_json<T>;
+        concept default_readable =
+            !enable_array_sink<T> && (!caster_names_from_json<T> || !std::derived_from<caster<T>, builtin_caster>) &&
+            !library_cannot_read_with_caster<T>::value && reads_some_json<T>;
 
         // T is read as a value by this library rather than by a `from_json` of the user, which a `final` caster that
         // only reads into a field leaves to the library.
@@ -24700,6 +24713,8 @@ namespace yyjson
         {
             if constexpr (!std::is_class_v<T> || !requires { sizeof(T); })
                 return type_list<>{};
+            else if constexpr (enable_array_sink<T>)
+                return type_list<std::remove_cvref_t<typename T::value_type>>{};
             else if constexpr (!reads_value_by_default<T>)
                 return type_list<>{};
             else if constexpr (Parts == read_parts::legacy_view && reads_class_range<T>)
@@ -24747,6 +24762,31 @@ namespace yyjson
                 -> type_list<Node<Us>..., Node<Vs>...>;
             using edges = decltype(nodes(typename read_type_node<T>::edges{}, hidden_read_parts<T, Parts>()));
         };
+
+        template <typename T>
+        struct sink_read_node
+        {
+            using parts = read_part_edges<sink_read_node, T, read_parts::candidates>;
+            static consteval auto sources()
+            {
+                if constexpr (reads_by_default<T> || enable_array_sink<T>)
+                    return type_list<>{};
+                else if constexpr (from_json_translator<T>::returns && from_json_translator<T>::in_place)
+                    return type_list<sink_read_node<from_json_source<T>>,
+                                     sink_read_node<from_json_in_place_source<T>>>{};
+                else if constexpr (from_json_translator<T>::returns)
+                    return type_list<sink_read_node<from_json_source<T>>>{};
+                else if constexpr (from_json_translator<T>::in_place)
+                    return type_list<sink_read_node<from_json_in_place_source<T>>>{};
+                else
+                    return type_list<>{};
+            }
+            using edges = decltype(joined_types(typename parts::edges{}, sources()));
+            static constexpr bool marked = enable_array_sink<T>;
+        };
+        template <typename T>
+        constexpr bool reads_array_sink = graph_search(&graph_node<sink_read_node<std::remove_cv_t<T>>>);
+
         template <typename T>
         struct view_read_type_node : read_part_edges<view_read_type_node, T, read_parts::legacy_view>
         {
@@ -25509,6 +25549,25 @@ namespace yyjson
             }
         };
     }  // namespace detail
+
+    template <typename T>
+    requires enable_array_sink<T>
+    struct caster<T>
+    {
+        using E = std::remove_cvref_t<typename T::value_type>;
+
+        template <json_value Json>
+        requires std::default_initializable<T> && std::move_constructible<T> && castable<Json, E> &&
+                 (!detail::views_copy<E, Json>) && requires(T& t, E e) { t.push_back(std::move(e)); }
+        static T from_json(const Json& json)
+        {
+            const auto arr = json.as_array();
+            if (!arr) detail::throw_kind_mismatch<detail::json_kind_array, T>(detail::target_of(json), "");
+            auto result = T();
+            for (const auto& e : *arr) result.push_back(detail::cast_nested<E>(e));
+            return result;
+        }
+    };
 
     template <typename T>
     struct caster<std::shared_ptr<T>> : detail::owning_pointer_caster<std::shared_ptr<T>, T>
@@ -27449,7 +27508,9 @@ namespace yyjson
             }
             else if constexpr (caster_from_json_or_copy<T, Json>)
             {
-                if constexpr (!std::derived_from<caster<T>, builtin_caster>)
+                if constexpr (enable_array_sink<T>)
+                    return json_kind_array;
+                else if constexpr (!std::derived_from<caster<T>, builtin_caster>)
                     return json_kind_all;
                 else if constexpr (std::same_as<T, writer::object>)
                     return json_kind_object;
@@ -30903,7 +30964,9 @@ namespace yyjson
         using V = one_of_variant<As...>;
 
         template <typename Json>
-        requires (castable<Json, detail::alternative_type_t<As>> && ...)
+        requires ((!detail::reads_array_sink<detail::alternative_type_t<As>> &&
+                   castable<Json, detail::alternative_type_t<As>>) &&
+                  ...)
         static V from_json(const Json& json)
         {
             static_assert(!detail::internally_tagged<V>);
@@ -37281,7 +37344,8 @@ namespace yyjson
             // The keywords that compare JSON values take the nodes of a document, which this reader does not keep.
             template <typename T>
             static constexpr bool reads_documents =
-                reads_documents_in_loop<T> || yyjson::detail::compares_json_values<T> || single_document_field<T>();
+                reads_documents_in_loop<T> || yyjson::detail::compares_json_values<T> || single_document_field<T>() ||
+                yyjson::detail::reads_array_sink<T>;
 
             template <typename T>
             T read_root()
@@ -39613,7 +39677,8 @@ namespace yyjson
                     if (*p == '"') return view_string(p);
                     return cast_tagged<U>(view_document(p), p, tags_);
                 }
-                else if constexpr (std::same_as<U, const char*> || yyjson::detail::borrows_strings<U>)
+                else if constexpr (std::same_as<U, const char*> || yyjson::detail::borrows_strings<U> ||
+                                   yyjson::detail::reads_array_sink<U>)
                     return cast_tagged<U>(view_document(p), p, tags_);
                 else
                 {

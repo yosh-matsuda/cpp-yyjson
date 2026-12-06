@@ -1786,7 +1786,9 @@ namespace yyjson
         {
             namespace yd = yyjson::detail;
             constexpr auto source = caster_source_of<T, Field>();
-            if constexpr (source == caster_source::library)
+            if constexpr (enable_array_sink<T>)
+                emit_array_form<T, typename T::value_type>(out);
+            else if constexpr (source == caster_source::library)
                 emit<T, false>(out);
             else if constexpr (source == caster_source::in_place)
                 emit<yd::from_json_in_place_source<T>>(out);
