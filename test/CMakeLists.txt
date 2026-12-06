@@ -61,6 +61,7 @@ add_executable(
   test_differential.cpp
   test_tagged_variant.cpp
   test_error_path.cpp
+  test_declared_messages.cpp
   test_many_fields.cpp
   test_transparent.cpp
   test_read_policies.cpp

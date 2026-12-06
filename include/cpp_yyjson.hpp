@@ -7172,11 +7172,60 @@ namespace yyjson
             return n;
         }
 
+        constexpr void append_json_name(std::string& out, std::string_view name)
+        {
+            out += '"';
+            for (const char c : name)
+            {
+                switch (c)
+                {
+                    case '"':
+                        out += "\\\"";
+                        break;
+                    case '\\':
+                        out += "\\\\";
+                        break;
+                    case '\b':
+                        out += "\\b";
+                        break;
+                    case '\f':
+                        out += "\\f";
+                        break;
+                    case '\n':
+                        out += "\\n";
+                        break;
+                    case '\r':
+                        out += "\\r";
+                        break;
+                    case '\t':
+                        out += "\\t";
+                        break;
+                    default:
+                        if (const auto u = static_cast<unsigned char>(c); u < 0x20)
+                        {
+                            out += "\\u00";
+                            out += "0123456789ABCDEF"[u >> 4];
+                            out += "0123456789ABCDEF"[u & 15];
+                        }
+                        else
+                            out += c;
+                }
+            }
+            out += '"';
+        }
+
+        inline std::string json_name(std::string_view name)
+        {
+            auto text = std::string();
+            append_json_name(text, name);
+            return text;
+        }
+
         template <typename>
         CPPYYJSON_COLD std::string default_note(const cast_failure& facts)
         {
             if (!facts.key.empty() && !facts.owner.empty())
-                return std::format("reading the key \"{}\" of {}", facts.key, facts.owner);
+                return std::format("reading the key {} of {}", json_name(facts.key), facts.owner);
             if (!facts.type.empty()) return std::format("reading {}", facts.type);
             if (!facts.owner.empty()) return std::format("reading {}", facts.owner);
             return {};
@@ -7242,23 +7291,6 @@ namespace yyjson
             facts.limit = failure_number_of(size);
             facts.at_most = AtMost;
             throw_cast_failure(facts, at, {}, fmt, std::forward<Args>(args)...);
-        }
-
-        // Throws the `bad_cast` of the number `value` of the input, which T cannot hold.
-        template <typename T, typename V, typename... Args>
-        [[noreturn]] CPPYYJSON_COLD void throw_out_of_range(cast_target at, V value, std::format_string<Args...> fmt,
-                                                            Args&&... args)
-        {
-            auto facts = failure_facts<error_kind::out_of_range, T>();
-            facts.value = failure_number_of(value);
-            throw_cast_failure(facts, at, {}, fmt, std::forward<Args>(args)...);
-        }
-
-        // Throws the `bad_cast` of the JSON number `value`, which overflows T.
-        template <typename T, typename V>
-        [[noreturn]] CPPYYJSON_COLD void throw_overflow(cast_target at, V value)
-        {
-            throw_out_of_range<T>(at, value, "");
         }
 
         // Selects the overload of a member `cast` that does not add the path, for a cast nested in another one.
@@ -11691,7 +11723,7 @@ namespace yyjson
                     text = "does not have all the keys that dependentRequired requires";
                     break;
                 case constraint_kind::required:
-                    return "a required key is missing";
+                    return "the required key " + json_name(f.key) + " is missing";
                 case constraint_kind::required_groups_none:
                     subject = "the object";
                     text = "does not have all the keys that one subschema of anyOf requires";
@@ -11723,12 +11755,16 @@ namespace yyjson
                     text = "does not satisfy all the subschemas of allOf";
                     break;
                 case constraint_kind::any_of:
+                    if (!f.text.empty()) return std::format("the object has all the keys of none of {}", f.text);
                     text = "satisfies none of the subschemas of anyOf";
                     break;
                 case constraint_kind::one_of_none:
+                    if (!f.text.empty()) return std::format("the object has all the keys of none of {}", f.text);
                     text = "satisfies none of the subschemas of oneOf";
                     break;
                 case constraint_kind::one_of_many:
+                    if (!f.text.empty())
+                        return std::format("the object has all the keys of more than one of {}", f.text);
                     text = "satisfies more than one subschema of oneOf";
                     break;
                 default:
@@ -11756,7 +11792,8 @@ namespace yyjson
                 }
                 case error_kind::out_of_range:
                 {
-                    auto text = std::string("the number is out of range");
+                    auto text = f.limit.form == failure_number::form_t::none ? std::string("the number is out of range")
+                                                                             : keyword_failure_text(f);
                     if (with_value && f.value.form != failure_number::form_t::none)
                         text += ", got " + failure_number_text(f.value);
                     return text;
@@ -11773,7 +11810,8 @@ namespace yyjson
                     return element ? "the array has an element that is not allowed"
                                    : "the object has a key that is not allowed";
                 case error_kind::missing_key:
-                    return element ? "a required element is missing" : "a required key is missing";
+                    return element ? "a required element is missing"
+                                   : "the required key " + json_name(f.key) + " is missing";
                 case error_kind::duplicate:
                     return element ? "the array has a duplicate element" : "the object has a duplicate key";
                 case error_kind::null:
@@ -11784,13 +11822,13 @@ namespace yyjson
                     switch (static_cast<failure_detail>(f.detail))
                     {
                         case failure_detail::tag_unknown:
-                            return std::format("the tag \"{}\" names no alternative", f.text);
+                            return std::format("the tag {} names no alternative", json_name(f.text));
                         case failure_detail::tag_not_string:
-                            return std::format("the tag \"{}\" is not a string", f.text);
+                            return std::format("the tag {} is not a string", json_name(f.text));
                         case failure_detail::tag_without_value:
-                            return std::format("the object has no value for the tag \"{}\"", f.text);
+                            return std::format("the object has no value for the tag {}", json_name(f.text));
                         default:
-                            return std::format("the object has no tag \"{}\"", f.text);
+                            return std::format("the object has no tag {}", json_name(f.text));
                     }
                 case error_kind::no_alternative:
                     return "no alternative accepts the value";
@@ -13799,7 +13837,7 @@ namespace yyjson
             facts.owner = type_name<T>();
             facts.key = key;
             if (via.empty()) throw_cast_failure(facts, at, {}, "");
-            throw_cast_failure(facts, at, {}, "reading the key \"{}\" of {}, which yyjson::{} requires", key,
+            throw_cast_failure(facts, at, {}, "reading the key {} of {}, which yyjson::{} requires", json_name(key),
                                type_name<T>(), via);
         }
 
@@ -13859,10 +13897,8 @@ namespace yyjson
                 result += j == 0 ? "[" : ", [";
                 for (auto m = nodes[nodes[R].operands_first + j].members; m != 0; m = nodes[m].next)
                 {
-                    result += m == nodes[nodes[R].operands_first + j].members ? "\"" : ", \"";
-                    // GCC with -fsanitize cannot fold the null check of append on a pointer into annotations<T>
-                    for (const char c : nodes[m].key.view()) result += c;
-                    result += '"';
+                    if (m != nodes[nodes[R].operands_first + j].members) result += ", ";
+                    append_json_name(result, nodes[m].key.view());
                 }
                 result += ']';
             }
@@ -13934,6 +13970,7 @@ namespace yyjson
                                                      : none ? constraint_kind::one_of_none
                                                             : constraint_kind::one_of_many);
                     facts.owner = type_name<T>();
+                    if constexpr (groups.size() <= 256) facts.text = {groups.data(), groups.size()};
                     throw_cast_failure(facts, target_of(obj), {}, "reading {} {} of {}", type_name<T>(),
                                        none ? "without all the keys of one" : "with all the keys of more than one",
                                        std::string_view(groups.data(), groups.size()));
@@ -15570,6 +15607,28 @@ namespace yyjson
             typename T::rep;
             { t.count() } -> std::same_as<typename T::rep>;
         } && std::integral<typename T::rep> && (!std::same_as<typename T::rep, bool>);
+
+        template <typename T, typename V>
+        [[noreturn]] CPPYYJSON_COLD void throw_overflow(cast_target at, V value)
+        {
+            auto facts = failure_facts<error_kind::out_of_range, T>();
+            facts.value = failure_number_of(value);
+            const auto bound = [&]<typename I>() {
+                if constexpr (sizeof(I) <= sizeof(std::uint64_t))
+                {
+                    const bool below = value < 0;
+                    facts.keyword =
+                        static_cast<std::uint8_t>(below ? constraint_kind::minimum : constraint_kind::maximum);
+                    facts.limit =
+                        failure_number_of(below ? std::numeric_limits<I>::lowest() : std::numeric_limits<I>::max());
+                }
+            };
+            if constexpr (integer_like<T>)
+                bound.template operator()<integer_of_t<T>>();
+            else if constexpr (integer_count<T>)
+                bound.template operator()<typename T::rep>();
+            throw_cast_failure(facts, at, {}, "");
+        }
 
         // The names of an enumeration that `enum_conversion` gives, which are read by a key matcher.
         template <typename E>

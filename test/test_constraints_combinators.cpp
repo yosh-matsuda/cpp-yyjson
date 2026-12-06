@@ -304,7 +304,8 @@ TEST(Constraints, DeadBranches)
         R"(the value satisfies none of the subschemas of anyOf at /low; reading the key "low" of DeadBranches)",
         "/low");
     expect_rejected<DeadBranches>(R"({"byte":256})",
-                                  "the number is out of range, got 256 at /byte; reading unsigned char", "/byte");
+                                  "the number is greater than the maximum 255, got 256 at /byte; reading unsigned char",
+                                  "/byte");
 }
 
 TEST(Constraints, Matches)

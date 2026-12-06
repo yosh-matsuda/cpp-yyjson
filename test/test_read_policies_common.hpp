@@ -957,7 +957,7 @@ namespace
     }
     std::string missing(std::string_view type, std::string_view key)
     {
-        return error(std::format("a required key is missing; reading the key \"{}\" of {}", key, type));
+        return error(std::format("the required key \"{0}\" is missing; reading the key \"{0}\" of {1}", key, type));
     }
     std::string closed(std::string_view type)
     {
@@ -1012,20 +1012,18 @@ namespace
                         "key \"{}\" of {}, which yyjson::dependent_required requires",
                         key, type));
     }
-    // `keyword` names the combinator that holds the groups
-    std::string none_of(std::string_view type, std::string_view groups, std::string_view keyword = "oneOf")
+    std::string none_of(std::string_view type, std::string_view groups)
     {
         return error(
-            std::format("the value satisfies none of the subschemas of {}; reading {} without all the keys "
-                        "of one of {}",
-                        keyword, type, groups));
+            std::format("the object has all the keys of none of {0}; reading {1} without all the keys of one of {0}",
+                        groups, type));
     }
     std::string many_of(std::string_view type, std::string_view groups)
     {
         return error(
-            std::format("the value satisfies more than one subschema of oneOf; reading {} with all the keys "
-                        "of more than one of {}",
-                        type, groups));
+            std::format("the object has all the keys of more than one of {0}; reading {1} with all the keys "
+                        "of more than one of {0}",
+                        groups, type));
     }
 
     // the cases of the objects of `{"x":..,"y":..}` for a struct of <= 8 fields, both kinds of struct

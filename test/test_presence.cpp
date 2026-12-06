@@ -463,7 +463,7 @@ namespace
     std::string error(std::string_view what) { return std::format("bad cast: {}", what); }
     std::string missing(std::string_view type, std::string_view key)
     {
-        return error(std::format("a required key is missing; reading the key \"{}\" of {}", key, type));
+        return error(std::format("the required key \"{}\" is missing; reading the key \"{}\" of {}", key, key, type));
     }
 
     template <typename T>
@@ -502,7 +502,7 @@ TEST(Presence, Required)
               R"({"a":1,"b":0,"c":0,"d":0,"e":0,"f":0,"g":0,"h":0,"i":0,"j":10})");
     // a vector of them, whose elements are read whole
     EXPECT_EQ(read_with<std::vector<PreReq>>(R"([{"a":1},{"b":2}])"),
-              "bad cast: a required key is missing at /1; reading the key \"a\" of PreReq");
+              "bad cast: the required key \"a\" is missing at /1; reading the key \"a\" of PreReq");
 }
 
 TEST(Presence, RequiredKeys)
@@ -742,7 +742,7 @@ TEST(Presence, Sentinel)
     };
     EXPECT_EQ(write_all(PreSentinelOuter()), R"({"n":0})");
     EXPECT_EQ(merge(PreSentinelOuter(), R"({"in":{"b":1}})"),
-              "bad cast: a required key is missing at /in; reading the key \"a\" of PreSentinelInner");
+              "bad cast: the required key \"a\" is missing at /in; reading the key \"a\" of PreSentinelInner");
     EXPECT_EQ(merge(PreSentinelOuter(), R"({"in":{"a":1}})"), R"({"in":{"a":1},"n":0})");
     auto held = PreSentinelOuter{{2, std::nullopt}, 0};
     EXPECT_EQ(merge(held, R"({"in":{"b":1}})"), R"({"in":{"a":2,"b":1},"n":0})");

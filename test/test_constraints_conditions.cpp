@@ -263,7 +263,7 @@ TEST(Constraints, StructConditions)
     expect_conditions<S>(R"({"kind":"square","radius":-1})", "");
     expect_conditions<S>(
         R"({"kind":"circle"})",
-        R"(a required key is missing; reading the key "radius" of ConditionShape, which yyjson::if_then_else requires)");
+        R"(the required key "radius" is missing; reading the key "radius" of ConditionShape, which yyjson::if_then_else requires)");
     expect_conditions<S>(
         R"({"kind":"circle","radius":-1})",
         R"(the value satisfies if and not then at /radius; reading the key "radius" of ConditionShape)", "/radius");
@@ -285,13 +285,13 @@ TEST(Constraints, StructConditions)
     // a null that the read takes as a missing key is no key
     expect_conditions<S>(
         R"({"kind":"circle","radius":null})",
-        R"(a required key is missing; reading the key "radius" of ConditionShape, which yyjson::if_then_else requires)");
+        R"(the required key "radius" is missing; reading the key "radius" of ConditionShape, which yyjson::if_then_else requires)");
 
     expect_conditions<Leveled>(R"({"level":4})", "");
     expect_conditions<Leveled>(R"({"level":5,"note":"n"})", "");
     expect_conditions<Leveled>(
         R"({"level":5})",
-        R"(a required key is missing; reading the key "note" of Leveled, which yyjson::if_then_else requires)");
+        R"(the required key "note" is missing; reading the key "note" of Leveled, which yyjson::if_then_else requires)");
     expect_conditions<Leveled>(R"({"level":5,"note":""})",
                                R"(the value satisfies neither if nor else at /note; reading the key "note" of Leveled)",
                                "/note");
@@ -300,7 +300,7 @@ TEST(Constraints, StructConditions)
     expect_conditions<ConditionVisitable>(R"({"b":2})", "");
     expect_conditions<ConditionVisitable>(
         R"({"a":1})",
-        R"(a required key is missing; reading the key "b" of ConditionVisitable, which yyjson::if_then_else requires)");
+        R"(the required key "b" is missing; reading the key "b" of ConditionVisitable, which yyjson::if_then_else requires)");
     expect_conditions<ConditionReordered>(R"({"a":1,"b":1,"c":5})", "");
     expect_conditions<ConditionReordered>(
         R"({"a":9,"b":9,"c":1})", "the value satisfies none of the subschemas of anyOf; reading ConditionReordered");
@@ -308,7 +308,7 @@ TEST(Constraints, StructConditions)
     expect_conditions<ConditionConstructed>(R"({"a_":1,"b_":0})", "");
     expect_conditions<ConditionConstructed>(
         R"({"a_":1})",
-        R"(a required key is missing; reading the key "b_" of ConditionConstructed, which yyjson::if_then_else requires)");
+        R"(the required key "b_" is missing; reading the key "b_" of ConditionConstructed, which yyjson::if_then_else requires)");
 
     // the keys of the object tell which fields it has, whatever values the fields have in T()
     expect_conditions<ConditionPresence>(R"({})", "");
@@ -317,13 +317,13 @@ TEST(Constraints, StructConditions)
     expect_conditions<ConditionPresence>(R"({"d":1,"a":5})", "");
     expect_conditions<ConditionPresence>(
         R"({"a":5})",
-        R"(a required key is missing; reading the key "d" of ConditionPresence, which yyjson::if_then_else requires)");
+        R"(the required key "d" is missing; reading the key "d" of ConditionPresence, which yyjson::if_then_else requires)");
     expect_conditions<ConditionPresence>(
         R"({"b":0})",
-        R"(a required key is missing; reading the key "d" of ConditionPresence, which yyjson::if_then_else requires)");
+        R"(the required key "d" is missing; reading the key "d" of ConditionPresence, which yyjson::if_then_else requires)");
     expect_conditions<ConditionPresence>(
         R"({"c":7,"b":0})",
-        R"(a required key is missing; reading the key "d" of ConditionPresence, which yyjson::if_then_else requires)");
+        R"(the required key "d" is missing; reading the key "d" of ConditionPresence, which yyjson::if_then_else requires)");
     expect_conditions<ConditionPresence>(
         R"({"a":5,"b":0,"c":7,"e":0,"d":1})",
         "the value satisfies the subschema of not; reading ConditionPresence in yyjson::not_");
@@ -335,13 +335,13 @@ TEST(Constraints, StructConditions)
     // a yyjson::one_of or any_of of yyjson::required("key", ...) names the keys in its message
     expect_conditions<Contact>(
         R"({"email":"e"})",
-        R"(the value satisfies none of the subschemas of anyOf; reading Contact without all the keys of one of ["name"], ["id"])");
+        R"(the object has all the keys of none of ["name"], ["id"]; reading Contact without all the keys of one of ["name"], ["id"])");
     expect_conditions<Contact>(
         R"({"name":"a"})",
-        R"(the value satisfies none of the subschemas of oneOf; reading Contact without all the keys of one of ["email"], ["phone"])");
+        R"(the object has all the keys of none of ["email"], ["phone"]; reading Contact without all the keys of one of ["email"], ["phone"])");
     expect_conditions<Contact>(
         R"({"name":"a","email":"e","phone":"p"})",
-        R"(the value satisfies more than one subschema of oneOf; reading Contact with all the keys of more than one of ["email"], ["phone"])");
+        R"(the object has all the keys of more than one of ["email"], ["phone"]; reading Contact with all the keys of more than one of ["email"], ["phone"])");
     expect_conditions<Contact>(
         R"({"name":"a","email":"e","age":-1})",
         R"(the value does not satisfy all the subschemas of allOf at /age; reading the key "age" of Contact)", "/age");
@@ -365,10 +365,10 @@ TEST(Constraints, PropertyAndField)
     expect_conditions<ManyKeys>(R"({"z":1})", "");
     expect_conditions<ManyKeys>(
         R"({"a":1,"b":1,"c":1,"d":1,"e":1,"f":1,"g":1,"h":1,"i":1,"j":1,"k":1,"l":1,"m":1,"n":1,"o":1,"p":1})",
-        R"(the value satisfies none of the subschemas of oneOf; reading ManyKeys without all the keys of one of ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q"], ["z"])");
+        R"(the object has all the keys of none of ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q"], ["z"]; reading ManyKeys without all the keys of one of ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q"], ["z"])");
     expect_conditions<ManyKeys>(
         R"({"a":1,"b":1,"c":1,"d":1,"e":1,"f":1,"g":1,"h":1,"i":1,"j":1,"k":1,"l":1,"m":1,"n":1,"o":1,"p":1,"q":1,"z":1})",
-        R"(the value satisfies more than one subschema of oneOf; reading ManyKeys with all the keys of more than one of ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q"], ["z"])");
+        R"(the object has all the keys of more than one of ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q"], ["z"]; reading ManyKeys with all the keys of more than one of ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q"], ["z"])");
 
     expect_conditions<NestedAllOfProperty>(R"({"a":1,"b":2})", "");
     expect_conditions<NestedAllOfProperty>(
@@ -407,7 +407,7 @@ TEST(Constraints, StructConditionsOfNull)
     expect_conditions<NullKeys>(R"({"a":null,"b":1})", "");
     expect_conditions<NullKeys>(
         R"({"a":null})",
-        R"(the value satisfies none of the subschemas of oneOf; reading NullKeys without all the keys of one of ["a"], ["b"])");
+        R"(the object has all the keys of none of ["a"], ["b"]; reading NullKeys without all the keys of one of ["a"], ["b"])");
     expect_conditions<NullKeys>(
         R"({"a":4})",
         R"(the value does not satisfy all the subschemas of allOf at /a; reading the key "a" of NullKeys)", "/a");
@@ -415,7 +415,7 @@ TEST(Constraints, StructConditionsOfNull)
     expect_conditions<NullKeys>(R"({"b":1,"c":null,"d":1})", "");
     expect_conditions<NullKeys>(
         R"({"b":1,"c":null})",
-        R"(a required key is missing; reading the key "d" of NullKeys, which yyjson::if_then_else requires)", "",
+        R"(the required key "d" is missing; reading the key "d" of NullKeys, which yyjson::if_then_else requires)", "",
         false);
 }
 
@@ -436,13 +436,13 @@ TEST(Constraints, StructConditionsMerged)
     e = bad_cast_of([&] { yyjson::merge_into(R"({"name":null})", c); });
     EXPECT_EQ(
         message_of(e),
-        R"(the value satisfies none of the subschemas of anyOf; reading Contact without all the keys of one of ["name"], ["id"])")
+        R"(the object has all the keys of none of ["name"], ["id"]; reading Contact without all the keys of one of ["name"], ["id"])")
         << e.what();
     c = Contact{.name = "a", .email = "e"};
     e = bad_cast_of([&] { yyjson::merge_into(R"({"phone":"p"})", c); });
     EXPECT_EQ(
         message_of(e),
-        R"(the value satisfies more than one subschema of oneOf; reading Contact with all the keys of more than one of ["email"], ["phone"])")
+        R"(the object has all the keys of more than one of ["email"], ["phone"]; reading Contact with all the keys of more than one of ["email"], ["phone"])")
         << e.what();
     c = Contact{.name = "a", .email = "e"};
     yyjson::merge_into(R"({"name":"b","email":null,"phone":"p"})", c);
@@ -490,17 +490,17 @@ TEST(Constraints, MergedObject)
     const auto choice = yyjson::read<MergedChoice>(R"({"a":1})");
     rejected(
         expect_merge_rule(choice, R"({"b":2})"),
-        R"(the value satisfies more than one subschema of oneOf; reading MergedChoice with all the keys of more than one of ["a"], ["b"])");
+        R"(the object has all the keys of more than one of ["a"], ["b"]; reading MergedChoice with all the keys of more than one of ["a"], ["b"])");
     EXPECT_EQ(expect_merge_rule(choice, R"({"x":1})"), R"({"a":1})");
     EXPECT_EQ(expect_merge_rule(choice, R"({"a":null,"b":2})"), R"({"b":2})");
     rejected(
         expect_merge_rule(choice, R"({"a":null})"),
-        R"(the value satisfies none of the subschemas of oneOf; reading MergedChoice without all the keys of one of ["a"], ["b"])");
+        R"(the object has all the keys of none of ["a"], ["b"]; reading MergedChoice without all the keys of one of ["a"], ["b"])");
 
     // a null removes the key that the object needs
     EXPECT_EQ(expect_merge_rule(MergedRequired{1, {}}, R"({"n":2})"), R"({"id":1,"n":2})");
     rejected(expect_merge_rule(MergedRequired{1, {}}, R"({"id":null})"),
-             R"(a required key is missing; reading the key "id" of MergedRequired)");
+             R"(the required key "id" is missing; reading the key "id" of MergedRequired)");
     EXPECT_THROW(yyjson::merge_into(R"({"id":null})", *std::make_unique<MergedRequired>()), yyjson::bad_cast);
 
     // the counts take the members of the object after the merge
@@ -571,16 +571,16 @@ TEST(Constraints, MergedAbsent)
         return expect_merge_rule<MergedAbsent, true>(MergedAbsent(), patch);
     };
     rejected(merge(R"({"req":{"n":1}})"),
-             R"(a required key is missing at /req; reading the key "id" of MergedRequired)");
+             R"(the required key "id" is missing at /req; reading the key "id" of MergedRequired)");
     rejected(merge(R"({"req":{"id":null,"n":1}})"),
-             R"(a required key is missing at /req; reading the key "id" of MergedRequired)");
+             R"(the required key "id" is missing at /req; reading the key "id" of MergedRequired)");
     EXPECT_EQ(merge(R"({"req":{"id":1,"n":null}})"), R"({"req":{"id":1},"reqs":{},"mins":{}})");
     EXPECT_EQ(merge(R"({"init":{"x":null,"y":4}})"), R"({"init":{"x":5,"y":4},"reqs":{},"mins":{}})");
     EXPECT_EQ(merge(R"({"point":{"x":null,"y":4}})"), R"({"point":{"x":0,"y":4},"reqs":{},"mins":{}})");
     rejected(merge(R"({"reqs":{"k":{"n":1}}})"),
-             R"(a required key is missing at /reqs/k; reading the key "id" of MergedRequired)");
+             R"(the required key "id" is missing at /reqs/k; reading the key "id" of MergedRequired)");
     rejected(merge(R"({"reqs":{"k":{"id":null}}})"),
-             R"(a required key is missing at /reqs/k; reading the key "id" of MergedRequired)");
+             R"(the required key "id" is missing at /reqs/k; reading the key "id" of MergedRequired)");
     EXPECT_EQ(merge(R"({"reqs":{"k":{"id":1,"n":null}}})"), R"({"reqs":{"k":{"id":1}},"mins":{}})");
     rejected(merge(R"({"mins":{"k":{"b":1}}})"),
              "the object has fewer properties than the minimum 2 at /mins/k; reading MergedMinimum");
@@ -633,13 +633,15 @@ TEST(Constraints, MergedAbsentField)
     const auto rest = [](std::string_view patch) {
         return expect_merge_rule<MergedRest, true>(MergedRest{.a = 1, .ks = {}, .rest = {{"r", {1, {}}}}}, patch);
     };
-    rejected(rest(R"({"x":{"n":1}})"), R"(a required key is missing at /x; reading the key "id" of MergedRequired)");
-    rejected(rest(R"({"k":{"n":1}})"), R"(a required key is missing at /k; reading the key "id" of MergedRequired)");
+    rejected(rest(R"({"x":{"n":1}})"),
+             R"(the required key "id" is missing at /x; reading the key "id" of MergedRequired)");
+    rejected(rest(R"({"k":{"n":1}})"),
+             R"(the required key "id" is missing at /k; reading the key "id" of MergedRequired)");
     EXPECT_EQ(rest(R"({"x":{"id":2,"n":null},"k":{"id":3,"n":null}})"),
               R"({"a":1,"k":{"id":3},"r":{"id":1},"x":{"id":2}})");
     EXPECT_EQ(rest(R"({"r":{"n":2}})"), R"({"a":1,"r":{"id":1,"n":2}})");
     rejected(rest(R"({"r":{"id":null}})"),
-             R"(a required key is missing at /r; reading the key "id" of MergedRequired)");
+             R"(the required key "id" is missing at /r; reading the key "id" of MergedRequired)");
 
     // a field that the write wrote before a merge without a document changed it to its default is not absent in
     // the merge through a document that follows, which the null of the adjacent tag starts
@@ -656,7 +658,7 @@ TEST(Constraints, MergedAbsentField)
     EXPECT_EQ(fallback(WrittenOuter{{}, {{"a", 1}}, {}}, R"({"m":{"a":null},"body":null,"t":null})"),
               R"({"in":{"z":0},"m":{},"body":null})");
     rejected(fallback(WrittenOuter(), R"({"in":{"y":1},"body":null,"t":null})"),
-             R"(a required key is missing at /in; reading the key "z" of WrittenInner)");
+             R"(the required key "z" is missing at /in; reading the key "z" of WrittenInner)");
 }
 
 // NOLINTEND

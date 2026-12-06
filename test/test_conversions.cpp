@@ -73,7 +73,9 @@ TEST(Reader, RealToIntegers)
     }
     catch (const bad_cast& e)
     {
-        EXPECT_STREQ(e.what(), "the number is out of range, got 300 (line 1, column 1, pos 0); reading unsigned char");
+        EXPECT_STREQ(
+            e.what(),
+            "the number is greater than the maximum 255, got 300 (line 1, column 1, pos 0); reading unsigned char");
     }
     try
     {

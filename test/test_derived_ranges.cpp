@@ -245,7 +245,7 @@ TEST(DerivedRanges, MergedValues)
         return std::tuple(error, m["k"].a, m["k"].b);
     };
     const auto expected = merge(std::type_identity<std::map<std::string, Choice>>{});
-    EXPECT_NE(std::get<0>(expected).find("more than one subschema of oneOf"), std::string::npos);
+    EXPECT_NE(std::get<0>(expected).find(R"(more than one of ["a"], ["b"])"), std::string::npos);
     EXPECT_EQ(std::get<1>(expected), 1);
     EXPECT_EQ(std::get<2>(expected), std::nullopt);
     EXPECT_EQ(merge(std::type_identity<Choices>{}), expected);

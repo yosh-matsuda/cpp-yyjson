@@ -154,7 +154,7 @@ TEST(Constraints, JsonKindKeys)
     expect_accepted<KjExtra>(R"({"a":1,"b":5})", {1, {{"b", 5}}});
     expect_rejected<KjExtra>(R"({"a":1,"b":-5})",
                              R"(the number is less than the minimum 0 at /b; reading the key "b" of KjExtra)", "/b");
-    expect_rejected<KjExtra>(R"({"a":1})", R"(a required key is missing; reading the key "b" of KjExtra)", "");
+    expect_rejected<KjExtra>(R"({"a":1})", R"(the required key "b" is missing; reading the key "b" of KjExtra)", "");
     expect_accepted<KjEvent>(R"({"id":1,"data":5,"kind":"count"})", {1, 5});
     expect_rejected<KjEvent>(
         R"({"id":1,"data":{"w":1,"h":2},"kind":"rect"})",

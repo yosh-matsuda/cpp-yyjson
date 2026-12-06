@@ -141,11 +141,11 @@ TEST(Validate, Unions)
     // another alternative that reads the JSON only without its required keys
     expect_invalid(
         std::variant<VdUnionA, VdUnionE>(VdUnionA{-1}),
-        R"(no alternative accepts the value; reading std::variant<VdUnionA, VdUnionE>: alternative 0 (VdUnionA) at /x: the number is less than the minimum 0 (reading the key "x" of VdUnionA); alternative 1 (VdUnionE): a required key is missing (reading the key "msg" of VdUnionE))",
+        R"(no alternative accepts the value; reading std::variant<VdUnionA, VdUnionE>: alternative 0 (VdUnionA) at /x: the number is less than the minimum 0 (reading the key "x" of VdUnionA); alternative 1 (VdUnionE): the required key "msg" is missing (reading the key "msg" of VdUnionE))",
         "", read_leg::skipped);
     expect_invalid(
         VdOneAD(VdUnionA{-1}),
-        R"(no alternative accepts the value; reading yyjson::one_of_variant<VdUnionA, VdUnionD>: alternative 0 (VdUnionA) at /x: the number is less than the minimum 0 (reading the key "x" of VdUnionA); alternative 1 (VdUnionD): a required key is missing (reading the key "y" of VdUnionD))",
+        R"(no alternative accepts the value; reading yyjson::one_of_variant<VdUnionA, VdUnionD>: alternative 0 (VdUnionA) at /x: the number is less than the minimum 0 (reading the key "x" of VdUnionA); alternative 1 (VdUnionD): the required key "y" is missing (reading the key "y" of VdUnionD))",
         "");
     // a walk that fails for the alternative that read gives too, which read does not check
     expect_invalid(

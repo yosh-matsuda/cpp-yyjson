@@ -337,7 +337,8 @@ TEST(Constraints, InputCounts)
     expect_accepted<CountGate>(R"({"s":[1]})", {{1}, 0});
     expect_rejected<CountGate>(
         R"({"s":[1,1]})",
-        R"(a required key is missing; reading the key "k" of CountGate, which yyjson::if_then_else requires)", "");
+        R"(the required key "k" is missing; reading the key "k" of CountGate, which yyjson::if_then_else requires)",
+        "");
     auto direct = false;
     static_cast<void>(expect_merge_into(CountGate{}, R"({"s":[2,2],"k":3})", &direct));
     EXPECT_TRUE(direct || !reads_directly);

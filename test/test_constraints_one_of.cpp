@@ -350,7 +350,7 @@ TEST(Constraints, OneOfReading)
     expect_accepted<ClosedOrXZ>(R"({"x":1})", ClosedOrXZ(OneOfClosedX{1}));
     expect_rejected<ClosedOrXZ>(
         R"({"z":1})",
-        R"(no alternative accepts the value; reading yyjson::one_of_variant<OneOfClosedX, OneOfXZ>: alternative 0 (OneOfClosedX) at /z: the object has a key that is not allowed (reading OneOfClosedX, which yyjson::additional_properties(false) closes); alternative 1 (OneOfXZ): a required key is missing (reading the key "x" of OneOfXZ))",
+        R"(no alternative accepts the value; reading yyjson::one_of_variant<OneOfClosedX, OneOfXZ>: alternative 0 (OneOfClosedX) at /z: the object has a key that is not allowed (reading OneOfClosedX, which yyjson::additional_properties(false) closes); alternative 1 (OneOfXZ): the required key "x" is missing (reading the key "x" of OneOfXZ))",
         "");
 
     // yyjson::reject_unknown_keys of the call closes the struct alternatives
@@ -563,7 +563,7 @@ TEST(Constraints, UnionFailureReasons)
     using ClosedOrXZ = yyjson::one_of_variant<OneOfClosedX, OneOfXZ>;
     expect_reasons<ClosedOrXZ>(
         R"({"z":1})",
-        R"(no alternative accepts the value; reading yyjson::one_of_variant<OneOfClosedX, OneOfXZ>: alternative 0 (OneOfClosedX) at /z: the object has a key that is not allowed (reading OneOfClosedX, which yyjson::additional_properties(false) closes); alternative 1 (OneOfXZ): a required key is missing (reading the key "x" of OneOfXZ))",
+        R"(no alternative accepts the value; reading yyjson::one_of_variant<OneOfClosedX, OneOfXZ>: alternative 0 (OneOfClosedX) at /z: the object has a key that is not allowed (reading OneOfClosedX, which yyjson::additional_properties(false) closes); alternative 1 (OneOfXZ): the required key "x" is missing (reading the key "x" of OneOfXZ))",
         "");
     // the one that matches under those policies and fails under the policies of the call gives its own failure
     using XOrText = yyjson::one_of_variant<OneOfX, std::string>;

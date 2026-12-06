@@ -2152,16 +2152,18 @@ TEST(AsArray, RecordedPositions)
     // a null that a caster of the user reads into a value is a JSON null for the keywords of the struct
     expect_rejected<NullIsZeroRow>("[-5.0,null]",
                                    "the array has more than 1 item that satisfies contains; reading NullIsZeroRow", "");
-    expect_rejected<NullIsZeroObject>(R"({"x":null})",
-                                      "a required key is missing; reading the key \"y\" of NullIsZeroObject, which "
-                                      "yyjson::if_then_else requires",
-                                      "");
+    expect_rejected<NullIsZeroObject>(
+        R"({"x":null})",
+        "the required key \"y\" is missing; reading the key \"y\" of NullIsZeroObject, which "
+        "yyjson::if_then_else requires",
+        "");
     expect_rejected<OptionalZeroRow>(
         "[-5.0,null]", "the array has more than 1 item that satisfies contains; reading OptionalZeroRow", "");
-    expect_rejected<OptionalZeroObject>(R"({"x":null})",
-                                        "a required key is missing; reading the key \"y\" of OptionalZeroObject, "
-                                        "which yyjson::if_then_else requires",
-                                        "");
+    expect_rejected<OptionalZeroObject>(
+        R"({"x":null})",
+        "the required key \"y\" is missing; reading the key \"y\" of OptionalZeroObject, "
+        "which yyjson::if_then_else requires",
+        "");
     // a null reads a field as the document reads it: through an indirect, and in place; the record of a number cannot
     // keep the null that an indirect of an optional leaves out of its value, so the document reads it
     expect_read<IndirectOptionalRow>("[1.0,null]", {1.0}, true, false);
@@ -2172,7 +2174,7 @@ TEST(AsArray, RecordedPositions)
     expect_read<InPlaceNullRow>("[1.0,null]", {1.0, {17}}, true, std::nullopt);
     expect_read<InPlaceNullObject>(R"({"x":null,"y":1})", {{17}, 1}, true, std::nullopt);
     expect_rejected<IndirectOptionalNumber>(R"({"x":null})",
-                                            "a required key is missing; reading the key \"y\" of "
+                                            "the required key \"y\" is missing; reading the key \"y\" of "
                                             "IndirectOptionalNumber, which yyjson::if_then_else requires",
                                             "");
     // a field that its caster reads in place keeps the value of the struct, and the keywords see the JSON value
@@ -2180,10 +2182,11 @@ TEST(AsArray, RecordedPositions)
     expect_read<InPlaceSumObject>(R"({"x":3,"y":1})", {{13}, 1}, true, std::nullopt);
     static_cast<void>(expect_read_into(InPlaceSumObject{{99}, {}}, R"({"x":3,"y":1})"));
     static_cast<void>(expect_read_into(InPlaceSumRow{2.0, {99}, {InPlaceSum{99}}}, "[1.0,3,4]"));
-    expect_rejected<InPlaceSumObject>(R"({"x":3})",
-                                      "a required key is missing; reading the key \"y\" of InPlaceSumObject, which "
-                                      "yyjson::if_then_else requires",
-                                      "");
+    expect_rejected<InPlaceSumObject>(
+        R"({"x":3})",
+        "the required key \"y\" is missing; reading the key \"y\" of InPlaceSumObject, which "
+        "yyjson::if_then_else requires",
+        "");
 
     // pairs after the positions, which the record of a map cannot keep
     auto pair_tail = PairTail{1.0, {{"a", 2.0}}};
@@ -2367,7 +2370,8 @@ TEST(AsArray, FieldArrayConditions)
     expect_read<PointGate>(R"({"p":[1,2,3],"k":1})", {{1, 2}, 1});
     expect_rejected<PointGate>(
         R"({"p":[1,2,3]})",
-        R"(a required key is missing; reading the key "k" of PointGate, which yyjson::if_then_else requires)", "");
+        R"(the required key "k" is missing; reading the key "k" of PointGate, which yyjson::if_then_else requires)",
+        "");
     auto gate = PointGate{{1, 2}, 4};
     yyjson::merge_into(R"({"p":[3,4,5],"k":2})", gate);
     EXPECT_EQ(gate, (PointGate{{3, 4}, 2}));

@@ -293,7 +293,7 @@ TEST(Constraints, StructConditionsOfValues)
     expect_conditions<TypeTested>(R"({})", "");
     expect_conditions<TypeTested>(
         R"({"auto":{}})",
-        R"(a required key is missing; reading the key "name" of TypeTested, which yyjson::if_then_else requires)");
+        R"(the required key "name" is missing; reading the key "name" of TypeTested, which yyjson::if_then_else requires)");
     expect_conditions<TypeTested>(R"({"auto":{},"name":"a"})", "");
     expect_conditions<TypeTested>(R"({"auto":[]})", "");
     expect_conditions<TypeTested>(
@@ -301,14 +301,14 @@ TEST(Constraints, StructConditionsOfValues)
     expect_conditions<TypeTested>(R"({"kind":1})", "");
     expect_conditions<TypeTested>(
         R"({"point":{"x":1}})",
-        R"(a required key is missing; reading the key "label" of TypeTested, which yyjson::if_then_else requires)");
+        R"(the required key "label" is missing; reading the key "label" of TypeTested, which yyjson::if_then_else requires)");
     expect_conditions<TypeTested>(R"({"point":{"x":1,"y":2},"label":"l"})", "");
     expect_conditions<TypeTested>(R"({"point":"a"})", "");
 
     expect_conditions<AlignedConditions>(R"({"xs":[1],"ys":[],"rows":[]})", "");
     expect_conditions<AlignedConditions>(
         R"({"xs":[1,2],"ys":[],"rows":[]})",
-        R"(a required key is missing; reading the key "kind" of AlignedConditions, which yyjson::if_then_else requires)");
+        R"(the required key "kind" is missing; reading the key "kind" of AlignedConditions, which yyjson::if_then_else requires)");
     expect_conditions<AlignedConditions>(R"({"xs":[1,2,3],"kind":"few","ys":[],"rows":[]})", "");
     expect_conditions<AlignedConditions>(R"({"xs":[1,2,3,4],"ys":[],"rows":[]})", "");
     expect_conditions<AlignedConditions>(
@@ -321,10 +321,10 @@ TEST(Constraints, StructConditionsOfValues)
     expect_conditions<PrefixConditions>(R"({"v":[],"w":[],"t":[0,""]})", "");
     expect_conditions<PrefixConditions>(
         R"({"v":[],"w":[],"t":[0,""],"d":["a"]})",
-        R"(a required key is missing; reading the key "n" of PrefixConditions, which yyjson::if_then_else requires)");
+        R"(the required key "n" is missing; reading the key "n" of PrefixConditions, which yyjson::if_then_else requires)");
     expect_conditions<PrefixConditions>(
         R"({"v":[],"w":[],"t":[0,""],"d":[]})",
-        R"(a required key is missing; reading the key "n" of PrefixConditions, which yyjson::if_then_else requires)");
+        R"(the required key "n" is missing; reading the key "n" of PrefixConditions, which yyjson::if_then_else requires)");
     expect_conditions<PrefixConditions>(R"({"v":[],"w":[],"t":[0,""],"d":["b"]})", "");
     expect_conditions<PrefixConditions>(R"({"v":[],"w":[],"t":[0,""],"d":["a"],"n":1})", "");
 }
@@ -403,7 +403,7 @@ TEST(Constraints, CountedConditions)
     expect_conditions<ConditionCounted>(R"({"a":1,"x":2})", "");
     expect_conditions<ConditionCounted>(
         R"({"kind":"one","x":2})",
-        R"(a required key is missing; reading the key "a" of ConditionCounted, which yyjson::if_then_else requires)");
+        R"(the required key "a" is missing; reading the key "a" of ConditionCounted, which yyjson::if_then_else requires)");
     expect_conditions<ConditionCounted>(
         R"({"kind":"pair","a":1,"x":2,"y":3,"z":4})",
         "the value satisfies the subschema of not; reading ConditionCounted in yyjson::not_");
@@ -419,7 +419,7 @@ TEST(Constraints, CountedConditions)
     expect_conditions<CountedAlternatives>(R"({"type":"c"})", "");
     expect_conditions<CountedAlternatives>(
         R"({"type":"c","a":1})",
-        R"(a required key is missing; reading the key "b" of CountedAlternative, which yyjson::if_then_else requires)");
+        R"(the required key "b" is missing; reading the key "b" of CountedAlternative, which yyjson::if_then_else requires)");
     EXPECT_NO_THROW((void)yyjson::read<CountedAlternative>(R"({"a":1})"));
 
     expect_conditions<ConditionNamed>(R"({"kind":"short","a":1})", "");

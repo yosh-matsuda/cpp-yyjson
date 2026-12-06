@@ -135,7 +135,7 @@ TEST(Constraints, PatternProperties)
     expect_accepted<PatternStrict>(R"({"ax":{}})", {{{"ax", {}}}, {}, {}});
     expect_accepted<PatternStrict>(R"({"ab":{"x":1}})", {{{"ab", {1}}}, {}, {}}, false);
     expect_rejected<PatternStrict>(
-        R"({"ab":{}})", R"(a required key is missing at /ab; reading the key "x" of PatternPoint)", "/ab", false);
+        R"({"ab":{}})", R"(the required key "x" is missing at /ab; reading the key "x" of PatternPoint)", "/ab", false);
     expect_rejected<PatternStrict>(R"({"vb":{"x":null}})", "expected an integer, got null at /vb/x; reading int",
                                    "/vb/x", false);
     EXPECT_EQ(
@@ -146,7 +146,7 @@ TEST(Constraints, PatternProperties)
          {std::tuple{R"({"vn":{"in":{"x":"s"}}})", "expected an integer, got a string at /vn/in/x; reading int",
                      "/vn/in/x"},
           std::tuple{R"({"vn":{"in":{}}})",
-                     R"(a required key is missing at /vn/in; reading the key "x" of PatternInner)", "/vn/in"},
+                     R"(the required key "x" is missing at /vn/in; reading the key "x" of PatternInner)", "/vn/in"},
           std::tuple{R"({"vn":1})", "expected an object, got a number at /vn; reading PatternOuter", "/vn"}})
     {
         const auto read = bad_cast_of([&] { (void)yyjson::read<PatternReread>(json); });

@@ -210,7 +210,7 @@ TEST(RequiredGroups, Read)
     EXPECT_TRUE(direct_read);
     EXPECT_EQ(read_with<Reachable>(R"({"phone":"p"})"), R"({"phone":"p"})");
     EXPECT_EQ(read_with<Reachable>(R"({"email":"a"})"), none_of("Reachable", R"(["phone"], ["fax"])"));
-    EXPECT_EQ(read_with<Reachable>(R"({"fax":"f"})"), none_of("Reachable", R"(["email"], ["phone"])", "anyOf"));
+    EXPECT_EQ(read_with<Reachable>(R"({"fax":"f"})"), none_of("Reachable", R"(["email"], ["phone"])"));
     EXPECT_EQ(read_with<Reachable>(R"({"email":"a","phone":"p","fax":"f"})"),
               many_of("Reachable", R"(["phone"], ["fax"])"));
     EXPECT_EQ(read_with<ExclusiveVisitable>(R"({"b":1})"), R"({"b":1})");
@@ -229,7 +229,7 @@ TEST(RequiredGroups, Read)
     EXPECT_EQ(read_with<PresenceChecked>(R"({"n":1,"a":1,"b":1})"), more("PresenceChecked", 2));
     EXPECT_EQ(read_with<PresenceChecked>(R"({"n":-1})"),
               error(R"(the number is less than the minimum 0 at /n; reading the key "n" of PresenceChecked)"));
-    EXPECT_EQ(read_with<PresenceChecked>(R"({"n":1})"), none_of("PresenceChecked", R"(["a"], ["b"])", "anyOf"));
+    EXPECT_EQ(read_with<PresenceChecked>(R"({"n":1})"), none_of("PresenceChecked", R"(["a"], ["b"])"));
     EXPECT_EQ(read_with<PresenceChecked>(R"({"a":0})"),
               error("the value satisfies the subschema of not; reading PresenceChecked in yyjson::not_"));
     // a struct in an element checks its own object

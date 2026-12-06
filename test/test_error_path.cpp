@@ -599,11 +599,11 @@ TEST(ErrorPath, Message)
     using std::type_identity;
     expect_message(type_identity<std::int64_t>(), R"("abc")", "expected an integer, got a string", {"abc"});
     expect_message(type_identity<std::vector<int>>(), "{}", "expected an array, got an object", {});
-    expect_message(type_identity<std::uint8_t>(), "3000", "the number is out of range", {"3000"});
+    expect_message(type_identity<std::uint8_t>(), "3000", "the number is greater than the maximum 255", {"3000"});
     expect_message(type_identity<std::array<int, 2>>(), "[1]", "expected an array of 2 elements", {});
     expect_message(type_identity<KindPoint>(), R"({"x":1,"secret":2})", "the object has a key that is not allowed",
                    {"secret", "KindPoint"}, yyjson::reject_unknown_keys);
-    expect_message(type_identity<KindPoint>(), R"({"y":1})", "a required key is missing", {"\"x\""},
+    expect_message(type_identity<KindPoint>(), R"({"y":1})", R"(the required key "x" is missing)", {"\"y\""},
                    yyjson::reject_missing_keys);
     expect_message(type_identity<KindPoint>(), R"({"x":1,"x":2})", "the object has a duplicate key", {"\"x\""},
                    yyjson::reject_duplicates);
@@ -649,8 +649,10 @@ TEST(ErrorPath, Message)
     EXPECT_STREQ(e.what(), "negative at /1 (line 1, column 5, pos 4)");
     // a copy gives the same text
     const auto copy = bad_cast_of([] { (void)yyjson::read<std::uint8_t>("3000"); });
-    EXPECT_EQ(yyjson::bad_cast(copy).message(), "the number is out of range");
-    EXPECT_STREQ(copy.what(), "the number is out of range, got 3000 (line 1, column 1, pos 0); reading unsigned char");
+    EXPECT_EQ(yyjson::bad_cast(copy).message(), "the number is greater than the maximum 255");
+    EXPECT_STREQ(
+        copy.what(),
+        "the number is greater than the maximum 255, got 3000 (line 1, column 1, pos 0); reading unsigned char");
 }
 
 TEST(ErrorPath, Keyword)

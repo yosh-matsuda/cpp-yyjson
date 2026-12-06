@@ -338,16 +338,17 @@ TEST(Validate, Conditions)
     expect_valid(VdConditions{1, 1, std::nullopt, 1});
     expect_invalid(
         VdConditions{1, std::nullopt, 1, std::nullopt},
-        R"(a required key is missing; reading the key "x" of VdConditions, which yyjson::if_then_else requires)", "");
+        R"(the required key "x" is missing; reading the key "x" of VdConditions, which yyjson::if_then_else requires)",
+        "");
     expect_invalid(VdConditions{0, 1, 1, std::nullopt},
                    "the value satisfies neither if nor else; reading VdConditions in yyjson::not_", "");
     expect_invalid(
         VdConditions{0, std::nullopt, 1, 1},
-        R"(the value satisfies more than one subschema of oneOf; reading VdConditions with all the keys of more than one of ["y"], ["z"])",
+        R"(the object has all the keys of more than one of ["y"], ["z"]; reading VdConditions with all the keys of more than one of ["y"], ["z"])",
         "");
     expect_invalid(
         VdConditions{0, std::nullopt, std::nullopt, std::nullopt},
-        R"(the value satisfies none of the subschemas of oneOf; reading VdConditions without all the keys of one of ["y"], ["z"])",
+        R"(the object has all the keys of none of ["y"], ["z"]; reading VdConditions without all the keys of one of ["y"], ["z"])",
         "");
     expect_invalid(VdConditions{1, 1, 1, std::nullopt},
                    "the value satisfies none of the subschemas of anyOf; reading VdConditions", "");
@@ -626,9 +627,11 @@ void operator delete(void* p, const std::nothrow_t&) noexcept { std::free(p); }
 TEST(Validate, MissingKeys)
 {
     expect_valid(VdRequiredOmitted{1});
-    expect_invalid(VdRequiredOmitted{0}, R"(a required key is missing; reading the key "a" of VdRequiredOmitted)", "");
+    expect_invalid(VdRequiredOmitted{0}, R"(the required key "a" is missing; reading the key "a" of VdRequiredOmitted)",
+                   "");
     expect_valid(VdMissingOmitted{1, 0});
-    expect_invalid(VdMissingOmitted{0, 1}, R"(a required key is missing; reading the key "a" of VdMissingOmitted)", "");
+    expect_invalid(VdMissingOmitted{0, 1},
+                   R"(the required key "a" is missing; reading the key "a" of VdMissingOmitted)", "");
     EXPECT_EQ(validate_allocations(VdUnknownOnly{1}), 0U);
     EXPECT_EQ(validate_allocations(VdRequiredOnly{1}), 0U);
     EXPECT_EQ(validate_allocations(VdRequiredOmitted{1}), 0U);
