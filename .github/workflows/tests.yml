@@ -45,7 +45,7 @@ jobs:
       ubuntu: ${{ steps.select.outputs.ubuntu }}
       macos: ${{ steps.select.outputs.macos }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
     - id: select
       env:
         FULL: >-
@@ -70,8 +70,8 @@ jobs:
         - { os: macos-15, generator: "Xcode", config: Debug }
     runs-on: ${{ matrix.os }}
     steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-python@v5
+    - uses: actions/checkout@v5
+    - uses: actions/setup-python@v6
       with:
         python-version: "3.12"
     - uses: ilammy/msvc-dev-cmd@v1
@@ -111,7 +111,7 @@ jobs:
       triplet: x64-windows
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
       with:
         submodules: true
 
@@ -153,7 +153,7 @@ jobs:
       CCC_OVERRIDE_OPTIONS: "# +-fcrash-diagnostics-dir=${{ github.workspace }}/crash"
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
       with:
         submodules: true
 
@@ -184,7 +184,7 @@ jobs:
 
     - name: Get the pinned SchemaStore acceptance inputs
       if: matrix.compiler.name == 'GCC 15' || matrix.compiler.name == 'GCC 16 (C++26 reflection)'
-      uses: actions/checkout@v4
+      uses: actions/checkout@v5
       with:
         repository: SchemaStore/schemastore
         ref: 526b7d5314d1aa566262277accf6681b4eb3bf9a
@@ -249,7 +249,7 @@ jobs:
 
     - name: Upload compiler crash reports
       if: failure()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: crash-ubuntu-${{ matrix.compiler.name }}
         path: ${{ github.workspace }}/crash
@@ -277,7 +277,7 @@ jobs:
       CMAKE_BUILD_PARALLEL_LEVEL: ${{ matrix.config.parallel || 2 }}
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
       with:
         submodules: true
 
@@ -321,7 +321,7 @@ jobs:
       triplet: x64-linux
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
 
     - name: Install yyjson
       run: |
@@ -361,7 +361,7 @@ jobs:
       CCC_OVERRIDE_OPTIONS: "# +-fcrash-diagnostics-dir=${{ github.workspace }}/crash"
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
       with:
         submodules: true
 
@@ -401,7 +401,7 @@ jobs:
 
     - name: Upload compiler crash reports
       if: failure()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: crash-macos-${{ matrix.compiler.name }}
         path: |
