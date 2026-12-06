@@ -144,7 +144,7 @@ jobs:
         compiler: ${{ fromJSON(needs.select-tier.outputs.ubuntu) }}
     name: Ubuntu - ${{ matrix.compiler.name }}
     runs-on: ${{ matrix.compiler.os }}
-    timeout-minutes: ${{ matrix.compiler.name == 'GCC 16 (C++26 reflection)' && 300 || matrix.compiler.name == 'GCC 15' && 240 || 180 }}
+    timeout-minutes: 180
 
     env:
       triplet: x64-linux
@@ -182,8 +182,37 @@ jobs:
         cmake --build ${{ github.workspace }}/build --config Release
         ctest --test-dir ${{ github.workspace }}/build -C Release --output-on-failure --timeout 900
 
+    - name: Upload compiler crash reports
+      if: failure()
+      uses: actions/upload-artifact@v6
+      with:
+        name: crash-ubuntu-${{ matrix.compiler.name }}
+        path: ${{ github.workspace }}/crash
+        if-no-files-found: ignore
+
+  generated-models:
+    needs: select-tier
+    if: needs.select-tier.outputs.full == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - { gcc: 15, standard: 20, flags: "" }
+        - { gcc: 16, standard: 26, flags: "-freflection -DCPPYYJSON_TEST_REQUIRE_STD_REFLECTION" }
+    name: Generated models - GCC ${{ matrix.gcc }} (C++${{ matrix.standard }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    env:
+      CC: gcc-${{ matrix.gcc }}
+      CXX: g++-${{ matrix.gcc }}
+    steps:
+    - uses: actions/checkout@v5
+    - name: Install compiler
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y ninja-build "$CC" "$CXX"
+
     - name: Get the pinned SchemaStore acceptance inputs
-      if: matrix.compiler.name == 'GCC 15' || matrix.compiler.name == 'GCC 16 (C++26 reflection)'
       uses: actions/checkout@v5
       with:
         repository: SchemaStore/schemastore
@@ -210,11 +239,9 @@ jobs:
           /src/test/tsd/example.json
 
     - name: Check generated models and the installed generator
-      if: matrix.compiler.name == 'GCC 15' || matrix.compiler.name == 'GCC 16 (C++26 reflection)'
-      env:
-        CXX: ${{ matrix.compiler.cxx }}
       run: |
-        cmake -B build -DCPPYYJSON_BUILD_CODEGEN=ON
+        cmake -B build -G "Ninja Multi-Config" -DCPPYYJSON_BUILD_TEST=OFF -DCPPYYJSON_BUILD_CODEGEN=ON \
+          -DCMAKE_CXX_STANDARD=${{ matrix.standard }} "-DCMAKE_CXX_FLAGS=${{ matrix.flags }}"
         cmake --build build --config Debug --target cpp_yyjson_codegen
         python3 -m venv build/acceptance-venv
         build/acceptance-venv/bin/pip install -r test/codegen/acceptance/requirements.txt
@@ -246,14 +273,6 @@ jobs:
           build/acceptance-venv/bin/python test/codegen/acceptance/run.py "${flags[@]}" --map "$map" "${cases[@]}" \
             --generator build/tools/codegen/Debug/cpp-yyjson-codegen --library build/Debug/libcpp_yyjson.a
         done
-
-    - name: Upload compiler crash reports
-      if: failure()
-      uses: actions/upload-artifact@v6
-      with:
-        name: crash-ubuntu-${{ matrix.compiler.name }}
-        path: ${{ github.workspace }}/crash
-        if-no-files-found: ignore
 
   ubuntu-target-build:
     needs: select-tier
