@@ -285,7 +285,7 @@ jobs:
         - { name: "LLVM 18 - x86-64-v3 + AVX2", os: "ubuntu-24.04", triplet: "x64-linux", c: "clang-18", cxx: "clang++-18", packages: "clang-18", flags: "-march=x86-64-v3", avx2: "ON" }
         - { name: "GCC 14 - SSSE3", os: "ubuntu-24.04", triplet: "x64-linux", c: "gcc-14", cxx: "g++-14", packages: "gcc-14 g++-14", flags: "-mssse3", avx2: "OFF" }
         - { name: "LLVM 18 - SSSE3", os: "ubuntu-24.04", triplet: "x64-linux", c: "clang-18", cxx: "clang++-18", packages: "clang-18", flags: "-mssse3", avx2: "OFF" }
-        - { name: "GCC 14 - x86-64-v3 + AVX2 - ASan/UBSan", os: "ubuntu-24.04", triplet: "x64-linux", c: "gcc-14", cxx: "g++-14", packages: "gcc-14 g++-14", flags: "-march=x86-64-v3 -fsanitize=address,undefined -fno-sanitize-recover=all", avx2: "ON", parallel: 1, timeout: 300 }
+        - { name: "GCC 14 - x86-64-v3 + AVX2 - ASan/UBSan", os: "ubuntu-24.04", triplet: "x64-linux", c: "gcc-14", cxx: "g++-14", packages: "gcc-14 g++-14", flags: "-march=x86-64-v3 -fsanitize=address,undefined -fno-sanitize-recover=all", avx2: "ON", parallel: 2, timeout: 300 }
         - { name: "GCC 14 - arm64", os: "ubuntu-24.04-arm", triplet: "arm64-linux", c: "gcc-14", cxx: "g++-14", packages: "gcc-14 g++-14", flags: "", avx2: "OFF" }
         - { name: "LLVM 18 - arm64", os: "ubuntu-24.04-arm", triplet: "arm64-linux", c: "clang-18", cxx: "clang++-18", packages: "clang-18", flags: "", avx2: "OFF" }
     name: Ubuntu - ${{ matrix.config.name }}
