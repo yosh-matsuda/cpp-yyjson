@@ -17,12 +17,8 @@
   ],
   "macos": [
     { "name": "GCC 15", "os": "macos-latest", "c": "gcc-15", "cxx": "g++-15", "brewpkg": "gcc@15" },
-    { "name": "GCC 16", "os": "macos-latest", "c": "gcc-16", "cxx": "g++-16", "brewpkg": "gcc@16" },
     { "name": "GCC 16 (C++26 reflection)", "os": "macos-latest", "c": "gcc-16", "cxx": "g++-16", "brewpkg": "gcc@16", "std": "26", "flags": "-freflection -DCPPYYJSON_TEST_REQUIRE_STD_REFLECTION" },
-    { "name": "Clang 19", "os": "macos-latest", "c": "$(brew --prefix llvm@19)/bin/clang", "cxx": "$(brew --prefix llvm@19)/bin/clang++", "brewpkg": "llvm@19" },
     { "name": "Clang 20", "os": "macos-latest", "c": "$(brew --prefix llvm@20)/bin/clang", "cxx": "$(brew --prefix llvm@20)/bin/clang++", "brewpkg": "llvm@20" },
-    { "name": "Clang 21", "os": "macos-latest", "c": "$(brew --prefix llvm@21)/bin/clang", "cxx": "$(brew --prefix llvm@21)/bin/clang++", "brewpkg": "llvm@21" },
-    { "name": "Clang 22", "os": "macos-latest", "c": "$(brew --prefix llvm@22)/bin/clang", "cxx": "$(brew --prefix llvm@22)/bin/clang++", "brewpkg": "llvm@22" },
     { "name": "AppleClang16", "os": "macos-15", "c": "/usr/bin/clang", "cxx": "/usr/bin/clang++", "xcode": "/Applications/Xcode_16.2.app" },
     { "name": "AppleClang17", "gate": true, "os": "macos-15", "c": "/usr/bin/clang", "cxx": "/usr/bin/clang++", "xcode": "/Applications/Xcode_26.3.app" },
     { "name": "AppleClang21", "os": "macos-26", "c": "/usr/bin/clang", "cxx": "/usr/bin/clang++", "xcode": "/Applications/Xcode_26.6.app", "allow_failure": true }
