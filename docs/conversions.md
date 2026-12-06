@@ -608,7 +608,7 @@ yyjson::write(q);
 yyjson::write(q, yyjson::emit_defaults);
 // -> {"text":"cpp","limit":20,"user":"guest","version":1}
 yyjson::read<Query>(R"({"limit":5})");
-// throws yyjson::bad_cast: a required key is missing ... reading the key "text" of Query
+// throws yyjson::bad_cast: the required key "text" is missing ... reading the key "text" of Query
 ```
 
 *   `yyjson::read<T>`, `read_into` and `cast<T>` give a field with a default its default when the key is missing. `merge_into` keeps the value that the field has, and `null` resets the field to its default.

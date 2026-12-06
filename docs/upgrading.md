@@ -1,5 +1,23 @@
 [Documentation](README.md) › Upgrading
 
+# Upgrading from 2.3 to 2.4
+
+## Conversion error messages
+
+**What changed.** `bad_cast::message()` can now name a missing key, list required key groups, or give an integer bound. `what()` starts with the new message for each of these failures.
+
+| Failure | 2.3 example | 2.4 example |
+| --- | --- | --- |
+| Missing object key | `a required key is missing` | `the required key "expression" is missing` |
+| No group matches | `the value satisfies none of the subschemas of oneOf` | `the object has all the keys of none of ["sparse"], ["dense"]` |
+| Multiple groups match | `the value satisfies more than one subschema of oneOf` | `the object has all the keys of more than one of ["sparse"], ["dense"]` |
+| Integer below its bound | `the number is out of range` | `the number is less than the minimum 0` |
+| Integer above its bound | `the number is out of range` | `the number is greater than the maximum 4294967295` |
+
+**Who is affected.** Tests that compare `message()` or `what()` with exact text can fail after this update.
+
+**What to do.** Use `kind()` and `keyword()` for program logic and localization. Use `path()` and `position()` for the location. See [Conversion errors](validation.md#conversion-errors) for the message contract.
+
 # Upgrading from 2.2 to 2.3
 
 Version 2.3 adds a [C++ code generator](../tools/codegen) for JSON Schema and OpenAPI. It also checks more conversions in `yyjson::readable` and `yyjson::writable`. This section lists changes that can affect a program that compiled with 2.2.

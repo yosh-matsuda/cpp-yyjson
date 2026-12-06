@@ -1957,7 +1957,7 @@ template <>
 inline constexpr auto yyjson::annotations<Account> = yyjson::annotate(yyjson::field("id", yyjson::required));
 
 yyjson::read<Account>(R"({"name":"Ann"})");
-// throws yyjson::bad_cast: a required key is missing (line 1, column 1, pos 0); reading the key "id" of Account
+// throws yyjson::bad_cast: the required key "id" is missing (line 1, column 1, pos 0); reading the key "id" of Account
 
 struct Contact
 {
@@ -1970,7 +1970,7 @@ inline constexpr auto yyjson::annotations<Contact> =
     yyjson::annotate(yyjson::any_of(yyjson::required("email"), yyjson::required("phone")));
 
 yyjson::read<Contact>(R"({})");
-// throws yyjson::bad_cast: the value satisfies none of the subschemas of anyOf (line 1, column 1, pos 0); reading Contact without all the keys of one of ["email"], ["phone"]
+// throws yyjson::bad_cast: the object has all the keys of none of ["email"], ["phone"] (line 1, column 1, pos 0); reading Contact without all the keys of one of ["email"], ["phone"]
 ```
 
 ### `yyjson::default_`, `yyjson::default_from`
@@ -2228,7 +2228,7 @@ inline constexpr auto yyjson::annotations<Contact> =
     yyjson::annotate(yyjson::one_of(yyjson::required("email"), yyjson::required("phone")));
 
 yyjson::read<Contact>(R"({})");
-// throws yyjson::bad_cast: the value satisfies none of the subschemas of oneOf (line 1, column 1, pos 0); reading Contact without all the keys of one of ["email"], ["phone"]
+// throws yyjson::bad_cast: the object has all the keys of none of ["email"], ["phone"] (line 1, column 1, pos 0); reading Contact without all the keys of one of ["email"], ["phone"]
 ```
 
 ### `yyjson::dependent_required`
@@ -2614,8 +2614,12 @@ struct text_position
 };
 ```
 
-*   `message()` returns what the failure is, in the words of JSON, such as `expected an integer, got a string`. It names no C++ type and holds no text of the input, such as a string, a member name or a number. It holds no path and no position. The table below gives the message of each kind. For a `bad_cast` that a caster constructs with its own text, `message()` is `the value is not valid`. The two read-back failures of `yyjson::validate` in the row `other` give the same text.
-*   `what()` starts with the message. For `out_of_range`, it adds the number, as in `the number is out of range, got 3000`. The path follows after ` at `, and the position follows in parentheses. A note for the developer follows after `; `. The note names the C++ type, such as `reading int` or `reading the key "age" of User`. `what()` leaves out each part that is not known. A `bad_cast` that a caster constructs keeps its own text in place of the message.
+*   `message()` describes the failure in the words of JSON. Its wording can change between releases. It contains no C++ type, path, position, or text taken from the input. The table below gives examples. For a `bad_cast` that a caster constructs with its own text, `message()` gives a generic message. The two read-back failures of `yyjson::validate` in the row `other` give the same message.
+
+    A declaration can supply a renamed field's JSON name, a literal required key, a key in a required group, or a numeric bound. The message uses the declaration even when the input contains the same spelling. A key that `extra_keys` captures or `pattern_properties` matches at run time is input. The message does not quote it.
+
+    The message quotes declared key names as JSON strings and preserves UTF-8. For a struct's `one_of` or `any_of`, the message lists the groups only when each subschema requires keys and checks nothing else. If the escaped list exceeds 256 bytes, including brackets, quotes, and separators, the message omits the list.
+*   `what()` starts with the message. For `out_of_range`, it adds the number, as in `the number is greater than the maximum 255, got 3000`. The path follows after ` at `, and the position follows in parentheses. A note for the developer follows after `; `. The note names the C++ type, such as `reading int` or `reading the key "age" of User`. `what()` leaves out each part that is not known. A `bad_cast` that a caster constructs keeps its own text in place of the message.
 
     ```text
     expected an integer, got a string at /items/1/x (line 1, column 24, pos 23); reading int
@@ -2626,13 +2630,13 @@ struct text_position
 *   `kind()` returns the category of the failure. A program can select its response by the category, and need not parse `what()`.
 *   `keyword()` returns the JSON Schema keyword that the value does not satisfy, such as `maxLength`. It is empty when `kind()` is not `error_kind::keyword`.
 
-| `kind()` | The failure | `message()` |
+| `kind()` | The failure | Example `message()` |
 | --- | --- | --- |
 | `type` | The JSON value is of a kind that the C++ type does not read, such as a string for an `int`, or a number that is not an integer for an `int`. | `expected an integer, got a string`. The accepted kinds come from the C++ type. |
-| `out_of_range` | The number does not fit in the C++ type. | `the number is out of range` |
+| `out_of_range` | The number does not fit in the C++ type. | `the number is greater than the maximum 4294967295` |
 | `size` | The array has another number of elements than a `std::array`, a C array, a `std::tuple` or a `std::pair`, or more elements than a range of fixed capacity holds. A struct with `yyjson::as_array` holds at most its other fields and the capacity of such a range in its field of `yyjson::extra_items`. The object has another number of members than a `std::array`, a C array or a `std::tuple` of key-value pairs, or more members than a range of fixed capacity holds. | `expected an array of 2 elements`, or `of at most 2 elements` for a range of fixed capacity. `expected an object of 2 members`, or `of at most 2 members`, for an object. |
 | `unknown_key` | The object has a key that the struct does not take, under `yyjson::reject_unknown_keys` or in a [closed struct](validation.md#closed-structs). In a struct with `yyjson::as_array`, the array has an element after the fields. | `the object has a key that is not allowed`, or `the array has an element that is not allowed` |
-| `missing_key` | The object does not have a key that the struct requires: the key of a field with [`yyjson::required`](#yyjsonrequired) in every read, or the key of a field without a default under `yyjson::reject_missing_keys` or `yyjson::strict`. In a struct with `yyjson::as_array`, the array has no element for a required field. | `a required key is missing`, or `a required element is missing` |
+| `missing_key` | The object does not have a key that the struct requires: the key of a field with [`yyjson::required`](#yyjsonrequired) in every read, or the key of a field without a default under `yyjson::reject_missing_keys` or `yyjson::strict`. In a struct with `yyjson::as_array`, the array has no element for a required field. | `the required key "expression" is missing`, or `a required element is missing` |
 | `duplicate` | The object has a key two times, or a set reads an element two times, under `yyjson::reject_duplicates` or `yyjson::strict`. | `the object has a duplicate key`, or `the array has a duplicate element` |
 | `null` | The value is null for a `std::optional` field, which reads null as a missing key, under `yyjson::reject_null_as_missing` or `yyjson::strict`. The value is null at an element of a `std::optional` field of a struct with `yyjson::as_array`, in every read. `merge_into` under `yyjson::reject_missing_keys` gets null for a key that the struct requires. A null for a type that does not read null, such as `int`, gives `type`. | `the value must not be null` |
 | `unknown_enum` | The string names no enumerator. A number for an enumeration that reads only names gives `type`. | `the value is not one of the allowed values` |

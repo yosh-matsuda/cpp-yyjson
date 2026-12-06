@@ -311,7 +311,7 @@ struct Config
 
 auto c = yyjson::read<Config>(R"({"host":"a","port":80})", yyjson::strict, yyjson::reject_unknown_keys);
 yyjson::read<Config>(R"({"host":"a"})", yyjson::strict);
-// throws yyjson::bad_cast: a required key is missing (line 1, column 1, pos 0); reading the key "port" of Config
+// throws yyjson::bad_cast: the required key "port" is missing (line 1, column 1, pos 0); reading the key "port" of Config
 ```
 
 `yyjson::strict` rejects missing keys of fields without a [declared default](#give-a-field-a-default-value), `null` in a `std::optional` field whose value type does not read `null`, and repeated keys. It accepts unknown keys, so that a reader of an older version accepts the keys that a newer writer adds. To make every read of a struct use a policy, declare it in `yyjson::annotations<T>`:

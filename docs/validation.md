@@ -274,7 +274,7 @@ struct Point
 auto p = yyjson::read<Point>(R"({"x":1,"y":2})", yyjson::strict);
 auto q = yyjson::read<Point>(R"({"x":1,"y":2})", yyjson::ReadFlag::AllowComments, yyjson::strict, yyjson::reject_unknown_keys);
 yyjson::read<Point>(R"({"x":1})", yyjson::strict);
-// throws: a required key is missing (line 1, column 1, pos 0); reading the key "y" of Point
+// throws: the required key "y" is missing (line 1, column 1, pos 0); reading the key "y" of Point
 ```
 
 `read<T>`, `read_into`, `merge_into`, `cast<T>` and the member function `cast<T>` of a JSON value take the policies.
@@ -671,11 +671,11 @@ inline constexpr auto yyjson::annotations<Shipment> = yyjson::annotate(yyjson::i
     yyjson::then(yyjson::required("address"), yyjson::property("address", yyjson::min_length(1)))));
 
 yyjson::read<Contact>(R"({"email":"a@example.com"})");
-// throws: the value satisfies none of the subschemas of anyOf (line 1, column 1, pos 0); reading Contact without all the keys of one of ["name"], ["id"]
+// throws: the object has all the keys of none of ["name"], ["id"] (line 1, column 1, pos 0); reading Contact without all the keys of one of ["name"], ["id"]
 yyjson::read<Contact>(R"({"id":1,"email":"a","phone":"1"})");
-// throws: the value satisfies more than one subschema of oneOf (line 1, column 1, pos 0); reading Contact with all the keys of more than one of ["email"], ["phone"]
+// throws: the object has all the keys of more than one of ["email"], ["phone"] (line 1, column 1, pos 0); reading Contact with all the keys of more than one of ["email"], ["phone"]
 yyjson::read<Shipment>(R"({"method":"post"})");
-// throws: a required key is missing (line 1, column 1, pos 0); reading the key "address" of Shipment, which yyjson::if_then_else requires
+// throws: the required key "address" is missing (line 1, column 1, pos 0); reading the key "address" of Shipment, which yyjson::if_then_else requires
 yyjson::read<Shipment>(R"({"method":"post","address":""})");
 // throws: the value satisfies if and not then at /address (line 1, column 28, pos 27); reading the key "address" of Shipment
 ```
@@ -720,9 +720,9 @@ inline constexpr auto yyjson::annotations<Billing> =
     yyjson::annotate(yyjson::dependent_required("card", {"address", "postal"}));
 
 yyjson::read<Measure>(R"({"value":1})");
-// throws: the value satisfies none of the subschemas of oneOf (line 1, column 1, pos 0); reading Measure without all the keys of one of ["env"], ["value", "unit"]
+// throws: the object has all the keys of none of ["env"], ["value", "unit"] (line 1, column 1, pos 0); reading Measure without all the keys of one of ["env"], ["value", "unit"]
 yyjson::read<Measure>(R"({"env":"a","value":1,"unit":"m"})");
-// throws: the value satisfies more than one subschema of oneOf (line 1, column 1, pos 0); reading Measure with all the keys of more than one of ["env"], ["value", "unit"]
+// throws: the object has all the keys of more than one of ["env"], ["value", "unit"] (line 1, column 1, pos 0); reading Measure with all the keys of more than one of ["env"], ["value", "unit"]
 yyjson::read<Billing>(R"({"card":"c","postal":"1"})");
 // throws: the object does not have all the keys that dependentRequired requires (line 1, column 1, pos 0); reading the key "address" of Billing, which yyjson::dependent_required requires
 ```
@@ -1233,12 +1233,14 @@ catch (const yyjson::read_error& e)
 
 `what()` of a `yyjson::bad_cast` has four parts:
 
-1.  The message, in the words of JSON, such as `expected an integer, got a string`. `message()` returns this part alone. For a number out of range, `what()` adds the number, as in `the number is out of range, got 3000`.
+1.  The message, in the words of JSON, such as `expected an integer, got a string`. `message()` returns this part alone. For a number out of range, `what()` adds the number, as in `the number is greater than the maximum 255, got 3000`.
 2.  The path of the value from the value being cast, after ` at `.
 3.  The position in the text, in parentheses, when `read<T>`, `read_into` or `merge_into` read the text.
 4.  A note for the developer, after `; `. It names the C++ type, such as `reading int` or `reading the key "age" of User`. The compiler spells the type, such as `std::__cxx11::basic_string<char>`.
 
-`what()` leaves out each part that is not known. `message()` names no C++ type and holds no text of the input, so a program can show it to a user. A `bad_cast` that a [user-defined caster](conversions.md#user-defined-casters) constructs keeps its own text in `what()`, and `message()` is `the value is not valid`.
+For library conversion errors, `what()` starts with `message()` and omits unavailable details. `message()` contains no C++ type, path, position, or text taken from the input. It can name a declared key or bound, even when the input contains the same spelling. For example, a renamed field supplies its declared JSON name. A key that `extra_keys` captures or `pattern_properties` matches comes from the input.
+
+The wording can change between releases. Use `kind()`, `keyword()`, `path()`, and `position()` for program logic and localization. See the [reference](reference.md#yyjsonbad_cast) for examples and the size limit on required group lists. A `bad_cast` that a [user-defined caster](conversions.md#user-defined-casters) constructs keeps its own text in `what()` and gives a generic `message()`.
 
 ```cpp
 struct Item { int x; };
