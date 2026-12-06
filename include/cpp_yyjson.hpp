@@ -9363,7 +9363,7 @@ namespace yyjson
                     list->keys.push_back(static_cast<char>((size & 0x7FU) | (size > 0x7FU ? 0x80U : 0U)));
                     size >>= 7;
                 } while (size != 0);
-                list->keys.append(key);
+                for (const char c : key) list->keys.push_back(c);
                 return;
             }
             const auto member = b.nodes.size();
