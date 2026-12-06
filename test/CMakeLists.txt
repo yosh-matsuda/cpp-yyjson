@@ -37,21 +37,31 @@ endif()
 find_package(GTest REQUIRED)
 include_directories(${GTEST_INCLUDE_DIRS})
 
-# executables
-add_executable(
-  "${PROJECT_NAME}_test"
+include(GoogleTest)
+set(discovery_options DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60)
+
+set(backend_sources
   test_dom_write.cpp
   test_dom_read.cpp
-  test_readme.cpp
   test_dom_structs.cpp
   test_direct_writer.cpp
   test_direct_reader.cpp
   test_recorded_reader.cpp
   test_json_view.cpp
+  test_derived_ranges.cpp
+  test_error_path.cpp
+  test_constraints_equality.cpp
+  test_validate.cpp
+  test_validate_nested.cpp)
+
+set_source_files_properties(test_conformance.cpp PROPERTIES COMPILE_DEFINITIONS
+  "CPPYYJSON_TEST_DATA_DIR=\"${PROJECT_SOURCE_DIR}/external/yyjson_benchmark/data\"")
+
+set(full_suite_sources
+  test_readme.cpp
   test_conversions.cpp
   test_conversion_variants.cpp
   test_conversion_direct.cpp
-  test_derived_ranges.cpp
   test_casters.cpp
   test_read_graph.cpp
   test_read_into.cpp
@@ -60,7 +70,6 @@ add_executable(
   test_std_reflection.cpp
   test_differential.cpp
   test_tagged_variant.cpp
-  test_error_path.cpp
   test_declared_messages.cpp
   test_many_fields.cpp
   test_transparent.cpp
@@ -74,7 +83,6 @@ add_executable(
   test_constraints.cpp
   test_constraints_listed.cpp
   test_constraints_elements.cpp
-  test_constraints_equality.cpp
   test_constraints_items.cpp
   test_constraints_combinators.cpp
   test_constraints_conditions.cpp
@@ -92,15 +100,25 @@ add_executable(
   test_constraints_predicates.cpp
   test_constraints_caster_reads.cpp
   test_as_array.cpp
-  test_validate.cpp
-  test_validate_nested.cpp
   test_validate_objects.cpp
   test_validate_unions.cpp
   test_validate_casters.cpp)
-target_link_libraries("${PROJECT_NAME}_test"
+
+option(CPPYYJSON_TEST_BACKEND_ONLY "Build only yyjson backend compatibility tests" OFF)
+if(CPPYYJSON_TEST_BACKEND_ONLY)
+  if(CPPYYJSON_BUILD_BENCH)
+    message(FATAL_ERROR "CPPYYJSON_TEST_BACKEND_ONLY cannot be combined with CPPYYJSON_BUILD_BENCH")
+  endif()
+  set(main_test "${PROJECT_NAME}_test_backend")
+  add_executable("${main_test}" ${backend_sources} test_conformance.cpp)
+else()
+  set(main_test "${PROJECT_NAME}_test")
+  add_executable("${main_test}" ${backend_sources} ${full_suite_sources})
+endif()
+target_link_libraries("${main_test}"
                       PRIVATE ${PROJECT_NAME} GTest::gtest GTest::gtest_main)
 # a test file can exceed the sections of an object file that MSVC writes by default
-target_compile_options("${PROJECT_NAME}_test"
+target_compile_options("${main_test}"
                        PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
 # the limit of the operands of a fold expression of clang before 22, which the many fields reach
 set_source_files_properties(
@@ -115,15 +133,20 @@ set_property(SOURCE test_many_fields.cpp test_direct_reader.cpp test_as_array.cp
 set_property(SOURCE test_many_fields.cpp APPEND PROPERTY COMPILE_OPTIONS
              "$<$<AND:$<PLATFORM_ID:Darwin>,$<CXX_COMPILER_ID:Clang,AppleClang>>:-no-integrated-cpp>")
 
-# a caster of the user for a type that the library reads by itself applies to the whole program
-add_executable("${PROJECT_NAME}_test_user_casters" test_user_casters.cpp)
-target_link_libraries("${PROJECT_NAME}_test_user_casters"
-                      PRIVATE ${PROJECT_NAME} GTest::gtest GTest::gtest_main)
-
 # a replaced operator new applies to the whole program
 add_executable("${PROJECT_NAME}_test_allocation_failure"
                test_allocation_failure.cpp)
 target_link_libraries("${PROJECT_NAME}_test_allocation_failure"
+                      PRIVATE ${PROJECT_NAME} GTest::gtest GTest::gtest_main)
+gtest_discover_tests("${main_test}" ${discovery_options})
+gtest_discover_tests("${PROJECT_NAME}_test_allocation_failure" ${discovery_options})
+if(CPPYYJSON_TEST_BACKEND_ONLY)
+  return()
+endif()
+
+# a caster of the user for a type that the library reads by itself applies to the whole program
+add_executable("${PROJECT_NAME}_test_user_casters" test_user_casters.cpp)
+target_link_libraries("${PROJECT_NAME}_test_user_casters"
                       PRIVATE ${PROJECT_NAME} GTest::gtest GTest::gtest_main)
 
 # the schemas of cpp_yyjson_schema.hpp, checked with the JSON Schema validator of jsoncons
@@ -171,11 +194,6 @@ endforeach()
 add_executable("${PROJECT_NAME}_test_conformance" test_conformance.cpp)
 target_link_libraries("${PROJECT_NAME}_test_conformance"
                       PRIVATE ${PROJECT_NAME} GTest::gtest GTest::gtest_main)
-target_compile_definitions(
-  "${PROJECT_NAME}_test_conformance"
-  PRIVATE
-    CPPYYJSON_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/external/yyjson_benchmark/data"
-)
 
 # the matcher of the code generator, which checks a default value against a pattern
 add_executable("${PROJECT_NAME}_test_codegen_regex" test_codegen_regex.cpp)
@@ -205,11 +223,7 @@ if(CPPYYJSON_USE_BUNDLED_YYJSON)
 endif()
 
 # add google test
-include(GoogleTest)
-set(discovery_options DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60)
-gtest_discover_tests("${PROJECT_NAME}_test" ${discovery_options})
 gtest_discover_tests("${PROJECT_NAME}_test_user_casters" ${discovery_options})
-gtest_discover_tests("${PROJECT_NAME}_test_allocation_failure" ${discovery_options})
 gtest_discover_tests("${PROJECT_NAME}_test_schema" ${discovery_options})
 gtest_discover_tests("${PROJECT_NAME}_test_schema_units" ${discovery_options})
 gtest_discover_tests("${PROJECT_NAME}_test_schema_units_reversed" ${discovery_options})

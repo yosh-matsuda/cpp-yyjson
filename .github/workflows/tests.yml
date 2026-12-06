@@ -319,9 +319,12 @@ jobs:
 
     env:
       triplet: x64-linux
+      BACKEND_ONLY: ${{ matrix.yyjson != '0.6.0' && matrix.yyjson != '0.13.0' }}
 
     steps:
     - uses: actions/checkout@v5
+      with:
+        submodules: true
 
     - name: Install yyjson
       run: |
@@ -336,7 +339,7 @@ jobs:
       run: |
         export CC=${{ matrix.compiler.c }} CXX=${{ matrix.compiler.cxx }}
         rm -rf ${{ github.workspace }}/build
-        cmake -B ${{ github.workspace }}/build -DCMAKE_TOOLCHAIN_FILE=$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=${{ env.triplet }} -DCMAKE_C_COMPILER=${{ matrix.compiler.c }} -DCMAKE_CXX_COMPILER=${{ matrix.compiler.cxx }} -DCPPYYJSON_USE_BUNDLED_YYJSON=OFF -DCMAKE_PREFIX_PATH=${{ runner.temp }}/yyjson-install -G "Ninja Multi-Config"
+        cmake -B ${{ github.workspace }}/build -DCMAKE_TOOLCHAIN_FILE=$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=${{ env.triplet }} -DCMAKE_C_COMPILER=${{ matrix.compiler.c }} -DCMAKE_CXX_COMPILER=${{ matrix.compiler.cxx }} -DCPPYYJSON_USE_BUNDLED_YYJSON=OFF -DCPPYYJSON_TEST_BACKEND_ONLY="$BACKEND_ONLY" -DCMAKE_PREFIX_PATH=${{ runner.temp }}/yyjson-install -G "Ninja Multi-Config"
         # The jobs with the bundled yyjson test Debug with the same compilers.
         cmake --build ${{ github.workspace }}/build --config Release
         ctest --test-dir ${{ github.workspace }}/build -C Release --output-on-failure --timeout 900
