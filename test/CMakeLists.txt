@@ -46,6 +46,9 @@ set(backend_sources
   test_dom_structs.cpp
   test_direct_writer.cpp
   test_direct_reader.cpp
+  test_direct_reader_ranges.cpp
+  test_direct_reader_alternatives.cpp
+  test_direct_reader_records.cpp
   test_recorded_reader.cpp
   test_json_view.cpp
   test_derived_ranges.cpp
@@ -72,6 +75,9 @@ set(full_suite_sources
   test_tagged_variant.cpp
   test_declared_messages.cpp
   test_many_fields.cpp
+  test_many_fields_constraints.cpp
+  test_many_fields_array.cpp
+  test_many_fields_keywords.cpp
   test_transparent.cpp
   test_read_policies.cpp
   test_read_policies_closed.cpp
@@ -87,6 +93,8 @@ set(full_suite_sources
   test_constraints_combinators.cpp
   test_constraints_conditions.cpp
   test_constraints_object_conditions.cpp
+  test_constraints_object_conditions_merge.cpp
+  test_constraints_object_conditions_values.cpp
   test_constraints_patterns.cpp
   test_constraints_unions.cpp
   test_constraints_one_of.cpp
@@ -100,6 +108,9 @@ set(full_suite_sources
   test_constraints_predicates.cpp
   test_constraints_caster_reads.cpp
   test_as_array.cpp
+  test_as_array_elements.cpp
+  test_as_array_records.cpp
+  test_as_array_keywords.cpp
   test_validate_objects.cpp
   test_validate_unions.cpp
   test_validate_casters.cpp)
@@ -122,15 +133,18 @@ target_compile_options("${main_test}"
                        PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
 # the limit of the operands of a fold expression of clang before 22, which the many fields reach
 set_source_files_properties(
-  test_many_fields.cpp test_many_literals.cpp
+  test_many_fields.cpp test_many_fields_constraints.cpp test_many_fields_array.cpp
+  test_many_fields_keywords.cpp test_many_literals.cpp
   PROPERTIES COMPILE_OPTIONS
              "$<$<CXX_COMPILER_ID:Clang,AppleClang>:-fbracket-depth=256>")
 
 # Limit compiler memory for the largest test sources without changing optimization or debug information.
-set_property(SOURCE test_many_fields.cpp test_direct_reader.cpp test_as_array.cpp
+set_property(SOURCE test_many_fields.cpp test_many_fields_keywords.cpp test_as_array_records.cpp
              APPEND PROPERTY COMPILE_OPTIONS
              "$<$<CXX_COMPILER_ID:GNU>:-ftrack-macro-expansion=0;--param=ggc-min-expand=10;--param=ggc-min-heapsize=32768>")
-set_property(SOURCE test_many_fields.cpp APPEND PROPERTY COMPILE_OPTIONS
+set_property(SOURCE test_many_fields.cpp test_many_fields_constraints.cpp
+                    test_many_fields_array.cpp test_many_fields_keywords.cpp
+             APPEND PROPERTY COMPILE_OPTIONS
              "$<$<AND:$<PLATFORM_ID:Darwin>,$<CXX_COMPILER_ID:Clang,AppleClang>>:-no-integrated-cpp>")
 
 # a replaced operator new applies to the whole program
@@ -156,6 +170,8 @@ add_executable(
   test_schema.cpp
   test_schema_structs.cpp
   test_schema_keywords.cpp
+  test_schema_keywords_objects.cpp
+  test_schema_keywords_arrays.cpp
   test_schema_variants.cpp
   test_schema_tags.cpp
   test_schema_casters.cpp
