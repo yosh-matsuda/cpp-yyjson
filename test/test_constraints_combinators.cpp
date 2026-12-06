@@ -102,12 +102,15 @@ inline constexpr auto yyjson::annotations<Composed> = yyjson::annotate(
     yyjson::field("rows", yyjson::any_of(yyjson::max_items(1), yyjson::items(yyjson::min_items(2)))));
 
 // yyjson::matches at the positions of values of the DOM
-struct Point
+namespace
 {
-    int x = 0;
-    int y = 0;
-    bool operator==(const Point&) const = default;
-};
+    struct Point
+    {
+        int x = 0;
+        int y = 0;
+        bool operator==(const Point&) const = default;
+    };
+}  // namespace
 struct Typed
 {
     std::vector<yyjson::value> events = {};
