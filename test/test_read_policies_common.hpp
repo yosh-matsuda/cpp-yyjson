@@ -1005,12 +1005,16 @@ namespace
     {
         return error(std::format("the value must not be null; reading {} under yyjson::reject_null_as_missing", type));
     }
-    std::string dependent(std::string_view type, std::string_view key)
+    std::string dependent(std::string_view type, std::string_view key, std::string_view trigger,
+                          std::string_view required)
     {
         return error(
-            std::format("the object does not have all the keys that dependentRequired requires; reading the "
-                        "key \"{}\" of {}, which yyjson::dependent_required requires",
-                        key, type));
+            std::format(R"(the object has "{}" but does not have all required keys {}; reading the key "{}" of {}, which yyjson::dependent_required requires)",
+                        trigger, required, key, type));
+    }
+    std::string billing_dependency(std::string_view key)
+    {
+        return dependent("Billing", key, "card", R"(["address", "postal"])");
     }
     std::string none_of(std::string_view type, std::string_view groups)
     {

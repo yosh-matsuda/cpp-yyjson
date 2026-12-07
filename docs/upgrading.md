@@ -4,13 +4,14 @@
 
 ## Conversion error messages
 
-**What changed.** `bad_cast::message()` can now name a missing key, list required key groups, or give an integer bound. `what()` starts with the new message for each of these failures.
+**What changed.** `bad_cast::message()` can now name a missing key, list required key groups, or give an integer bound. For a struct's own `dependent_required`, it can name the trigger and list the keys that the failed rule requires. `what()` starts with the new message for each of these failures.
 
 | Failure | 2.3 example | 2.4 example |
 | --- | --- | --- |
 | Missing object key | `a required key is missing` | `the required key "expression" is missing` |
 | No group matches | `the value satisfies none of the subschemas of oneOf` | `the object has all the keys of none of ["sparse"], ["dense"]` |
 | Multiple groups match | `the value satisfies more than one subschema of oneOf` | `the object has all the keys of more than one of ["sparse"], ["dense"]` |
+| A dependency fails | `the object does not have all the keys that dependentRequired requires` | `the object has "card" but does not have all required keys ["address", "postal"]` |
 | Integer below its bound | `the number is out of range` | `the number is less than the minimum 0` |
 | Integer above its bound | `the number is out of range` | `the number is greater than the maximum 4294967295` |
 

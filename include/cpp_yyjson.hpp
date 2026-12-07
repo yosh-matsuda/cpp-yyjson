@@ -11732,6 +11732,7 @@ namespace yyjson
                     text = "does not satisfy properties";
                     break;
                 case constraint_kind::dependent_required:
+                    if (!f.text.empty()) return std::string(f.text);
                     subject = "the object";
                     text = "does not have all the keys that dependentRequired requires";
                     break;
@@ -13919,10 +13920,50 @@ namespace yyjson
         template <typename T, std::size_t R>
         inline constexpr auto required_groups_text = make_required_groups_text<T, R>();
 
+        template <typename T, std::size_t R>
+        consteval std::string dependency_message_string()
+        {
+            const auto& nodes = struct_tree<T>::tree.nodes;
+            const auto first = nodes[R].operands_first;
+            auto trigger = std::string{};
+            append_json_name(trigger, nodes[nodes[first].members].key.view());
+            auto required = std::string{"["};
+            for (auto m = nodes[first + 1].members; m != 0; m = nodes[m].next)
+            {
+                if (m != nodes[first + 1].members) required += ", ";
+                append_json_name(required, nodes[m].key.view());
+            }
+            required += ']';
+            if (trigger.size() + std::string_view(", ").size() + required.size() > 256) return {};
+            return "the object has " + trigger + " but does not have all required keys " + required;
+        }
+
+        template <typename T, std::size_t R>
+        consteval auto make_dependency_message()
+        {
+            auto result = std::array<char, dependency_message_string<T, R>().size()>{};
+            std::ranges::copy(dependency_message_string<T, R>(), result.begin());
+            return result;
+        }
+
+        template <typename T, std::size_t R>
+        inline constexpr auto dependency_message_storage = make_dependency_message<T, R>();
+
+        template <typename T, std::size_t R>
+        consteval std::string_view dependency_message()
+        {
+            if constexpr (struct_tree<T>::tree.nodes[R].combinator == combinator_kind::dependent_required)
+            {
+                constexpr auto& text = dependency_message_storage<T, R>;
+                if constexpr (!text.empty()) return {text.data(), text.size()};
+            }
+            return {};
+        }
+
         // Calls `f()`, and gives a `bad_cast` of a keyword that leaves it the keyword `kind` of the combinator, unless
         // the failure is a key that `yyjson::required` requires and `Required` is false.
         template <bool Required = false, typename F>
-        CPPYYJSON_COLD void as_combinator_failure(constraint_kind kind, F&& f)
+        CPPYYJSON_COLD void as_combinator_failure(constraint_kind kind, F&& f, std::string_view message = {})
         {
             try
             {
@@ -13936,6 +13977,7 @@ namespace yyjson
                 {
                     auto named = failure_facts<error_kind::keyword>();
                     named.keyword = static_cast<std::uint8_t>(kind);
+                    named.text = message;
                     named.got = facts.got;
                     named.value = facts.value;
                     named.owner = facts.owner;
@@ -13993,7 +14035,7 @@ namespace yyjson
                             throw_struct_node<T, first + 1>(t, seen, obj, name);
                         else
                             throw_struct_node<T, first + 2>(t, seen, obj, name);
-                    });
+                    }, dependency_message<T, R>());
                 }
                 else if constexpr (N::node.combinator == combinator_kind::all_of)
                 {
@@ -14026,6 +14068,7 @@ namespace yyjson
                                               ? constraint_kind::dependent_required
                                               : constraint_kind::one_of_none;
                 auto facts = constraint_facts<N>(rejected);
+                if constexpr (kind == combinator_kind::dependent_required) facts.text = dependency_message<T, R>();
                 facts.owner = type_name<T>();
                 throw_cast_failure(facts, target_of(obj), {}, "reading {} in yyjson::{}", type_name<T>(), name);
             }

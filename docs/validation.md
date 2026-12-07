@@ -724,7 +724,7 @@ yyjson::read<Measure>(R"({"value":1})");
 yyjson::read<Measure>(R"({"env":"a","value":1,"unit":"m"})");
 // throws: the object has all the keys of more than one of ["env"], ["value", "unit"] (line 1, column 1, pos 0); reading Measure with all the keys of more than one of ["env"], ["value", "unit"]
 yyjson::read<Billing>(R"({"card":"c","postal":"1"})");
-// throws: the object does not have all the keys that dependentRequired requires (line 1, column 1, pos 0); reading the key "address" of Billing, which yyjson::dependent_required requires
+// throws: the object has "card" but does not have all required keys ["address", "postal"] (line 1, column 1, pos 0); reading the key "address" of Billing, which yyjson::dependent_required requires
 ```
 
 *   The strings are the keys that the struct can write, as for [`yyjson::property`](#keywords-of-an-object-at-a-field). These are the JSON keys of the fields, after [`yyjson::rename`](conversions.md#json-keys), and the keys of the tags. A struct with a field of `yyjson::extra_keys` or `yyjson::pattern_properties` can write any key. Another string is a compile error. A [skipped field](conversions.md#skipped-fields) has no key.
@@ -1244,7 +1244,9 @@ catch (const yyjson::read_error& e)
 
 For library conversion errors, `what()` starts with `message()` and omits unavailable details. `message()` contains no C++ type, path, position, or text taken from the input. It can name a declared key or bound, even when the input contains the same spelling. For example, a renamed field supplies its declared JSON name. A key that `extra_keys` captures or `pattern_properties` matches comes from the input.
 
-The wording can change between releases. Use `kind()`, `keyword()`, `path()`, and `position()` for program logic and localization. See the [reference](reference.md#yyjsonbad_cast) for examples and the size limit on required group lists. A `bad_cast` that a [user-defined caster](conversions.md#user-defined-casters) constructs keeps its own text in `what()` and gives a generic `message()`.
+For a struct's own `dependent_required`, the message names the trigger and lists all keys that the failed rule requires, including any present keys. At other positions, the message does not name these keys. See the [reference](reference.md#yyjsonbad_cast) for examples and the size limit on dependency and required group lists.
+
+The wording can change between releases. Use `kind()`, `keyword()`, `path()`, and `position()` for program logic and localization. A `bad_cast` that a [user-defined caster](conversions.md#user-defined-casters) constructs keeps its own text in `what()` and gives a generic `message()`.
 
 ```cpp
 struct Item { int x; };

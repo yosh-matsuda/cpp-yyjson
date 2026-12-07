@@ -2625,7 +2625,9 @@ struct text_position
 
     A declaration can supply a renamed field's JSON name, a literal required key, a key in a required group, or a numeric bound. The message uses the declaration even when the input contains the same spelling. A key that `extra_keys` captures or `pattern_properties` matches at run time is input. The message does not quote it.
 
-    The message quotes declared key names as JSON strings and preserves UTF-8. For a struct's `one_of` or `any_of`, the message lists the groups only when each subschema requires keys and checks nothing else. If the escaped list exceeds 256 bytes, including brackets, quotes, and separators, the message omits the list.
+    The message quotes declared key names as JSON strings and preserves UTF-8. For a struct's `one_of` or `any_of`, the message lists the groups only when each subschema requires keys and checks nothing else. For a struct's own `dependent_required`, it names the trigger and lists every key that the failed rule requires. Some keys in that list can be present. At other positions, `dependent_required` gives a generic message.
+
+    If a group list or dependency exceeds 256 bytes after escaping, the message omits its names. The count includes quotes, brackets, and separators. For `dependent_required`, count the quoted trigger, a comma and space, and the bracketed list.
 *   `what()` starts with the message. For `out_of_range`, it adds the number, as in `the number is greater than the maximum 255, got 3000`. The path follows after ` at `, and the position follows in parentheses. A note for the developer follows after `; `. The note names the C++ type, such as `reading int` or `reading the key "age" of User`. `what()` leaves out each part that is not known. A `bad_cast` that a caster constructs keeps its own text in place of the message.
 
     ```text
@@ -2650,7 +2652,7 @@ struct text_position
 | `tag` | The tag of a tagged variant is not there or is not a string, or it names no alternative that the read can make. | `the tag "type" names no alternative`, `the tag "type" is not a string`, `the object has no tag "type"` or `the object has no value for the tag "type"`. `"type"` is the key of the tag, which the type gives. |
 | `no_alternative` | No alternative of a `std::variant`, a `yyjson::any_of_variant` or a `yyjson::one_of_variant` reads the value. | `no alternative accepts the value` |
 | `ambiguous_alternative` | Two or more alternatives of a `yyjson::one_of_variant` read the value. | `the value matches more than one alternative` |
-| `keyword` | The value does not satisfy a [constraint](validation.md#constraints). `keyword()` tells which. | the text of the [constraint](validation.md#constraints), such as `the string is longer than the maximum length 8`. The limit comes from the setting. |
+| `keyword` | The value does not satisfy a [constraint](validation.md#constraints). `keyword()` tells which. | `the string is longer than the maximum length 8` or `the object has "card" but does not have all required keys ["address", "postal"]` |
 | `recursion_limit` | The value is nested deeper than the [recursion limit](conversions.md#recursive-types). | `the value is nested too deeply` |
 | `other` | A caster constructed the `bad_cast` with its own text. Or `yyjson::validate` found a value that the read of the written JSON does not give back: an empty `std::optional` field that a read fills with its default, or a key of a map field that a read puts into another field or into no field. | `the value is not valid` |
 

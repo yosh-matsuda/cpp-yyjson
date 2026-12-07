@@ -26,6 +26,20 @@ namespace declared_messages
     {
         std::optional<int> field, other;
     };
+    struct Dependencies
+    {
+        std::optional<int> a, b, field, address, zip;
+        std::map<std::string, int> rest;
+    };
+    struct FieldDependency
+    {
+        Groups group;
+    };
+    template <int N>
+    struct LongDependency
+    {
+        std::optional<int> field, other;
+    };
     template <int N>
     struct LongGroups
     {
@@ -57,6 +71,19 @@ template <>
 inline constexpr auto yyjson::annotations<declared_messages::Groups> =
     yyjson::annotate(yyjson::field("field", yyjson::rename(declared_messages::special)),
                      yyjson::any_of(yyjson::required(declared_messages::special), yyjson::required("other")));
+template <>
+inline constexpr auto yyjson::annotations<declared_messages::Dependencies> = yyjson::annotate(
+    yyjson::field("field", yyjson::rename(declared_messages::special)), yyjson::field("zip", yyjson::rename("p\t")),
+    yyjson::field("rest", yyjson::extra_keys), yyjson::dependent_required("a", {"b"}),
+    yyjson::dependent_required(declared_messages::special, {"address", "p\t"}));
+template <>
+inline constexpr auto yyjson::annotations<declared_messages::FieldDependency> =
+    yyjson::annotate(yyjson::field("group", yyjson::dependent_required("other", {declared_messages::special})));
+template <int N>
+inline constexpr auto yyjson::annotations<declared_messages::LongDependency<N>> = yyjson::annotate(
+    yyjson::field("field", yyjson::rename(std::string_view(declared_messages::long_name<N>.data(), N))),
+    yyjson::field("other", yyjson::rename("\n")),
+    yyjson::dependent_required("\n", {std::string_view(declared_messages::long_name<N>.data(), N)}));
 template <int N>
 inline constexpr auto yyjson::annotations<declared_messages::LongGroups<N>> = yyjson::annotate(
     yyjson::field("field", yyjson::rename(std::string_view(declared_messages::long_name<N>.data(), N))),
@@ -147,5 +174,35 @@ namespace declared_messages
         reads<std::uint64_t>("1.8446744073709552e19", "the number is greater than the maximum 18446744073709551615",
                              out_of_range);
         reads<float>("1e39", "the number is out of range", out_of_range);
+    }
+
+    TEST(DeclaredMessages, StructDependencies)
+    {
+        constexpr auto kw = yyjson::error_kind::keyword;
+        constexpr auto msg = R"(the object has "q\"\\\n\u0001é" but does not have all required keys ["address", "p\t"])";
+        constexpr auto json = R"({"a":1,"b":2,"q\"\\\n\u0001é":3,"address":4,"private":5})";
+        reads<Dependencies>(json, msg, kw, "dependentRequired");
+        reads<Dependencies>(R"({"a":1,"q\"\\\n\u0001é":3})", R"(the object has "a" but does not have all required keys ["b"])",
+                            kw, "dependentRequired");
+        reads<std::vector<Dependencies>>(std::format("[{}]", json), msg, kw, "dependentRequired", "/0", 1);
+        auto value = Dependencies{};
+        check([&] { yyjson::read_into(json, value); }, msg, kw, "dependentRequired", "", yyjson::text_position{1, 1, 0});
+        value = {1, 2, 3, 4, 5, {{"private", 6}}};
+        check([&] { yyjson::merge_into(R"({"p\t":null})", value); }, msg, kw, "dependentRequired", "", {});
+        value.zip.reset();
+        check([&] { yyjson::validate(value); }, msg, kw, "dependentRequired", "", {});
+        check([&] { (void)yyjson::write(value, yyjson::with_validation); }, msg, kw, "dependentRequired", "", {});
+    }
+
+    TEST(DeclaredMessages, DependencyLimitsAndScope)
+    {
+        constexpr auto kw = yyjson::error_kind::keyword;
+        constexpr auto generic = "the object does not have all the keys that dependentRequired requires";
+        reads<LongDependency<246>>(R"({"\n":1})",
+                                   R"(the object has "\n" but does not have all required keys [")" +
+                                       std::string(246, 'x') + R"("])",
+                                   kw, "dependentRequired");
+        reads<LongDependency<247>>(R"({"\n":1})", generic, kw, "dependentRequired");
+        reads<FieldDependency>(R"({"group":{"other":1}})", generic, kw, "dependentRequired", "/group", 9);
     }
 }  // namespace declared_messages

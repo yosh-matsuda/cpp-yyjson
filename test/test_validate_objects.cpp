@@ -322,7 +322,7 @@ TEST(Validate, Conditions)
     expect_valid(VdPresence{});
     expect_invalid(
         VdPresence{1, std::nullopt, 0},
-        R"(the object does not have all the keys that dependentRequired requires; reading the key "b" of VdPresence, which yyjson::dependent_required requires)",
+        R"(the object has "a" but does not have all required keys ["b"]; reading the key "b" of VdPresence, which yyjson::dependent_required requires)",
         "");
     expect_invalid(VdPresence{std::nullopt, std::nullopt, -1},
                    R"(the number is less than the minimum 0 at /v; reading the key "v" of VdPresence)", "/v");
@@ -330,7 +330,7 @@ TEST(Validate, Conditions)
     expect_valid(VdDroppedDefault{1, 1});
     expect_invalid(
         VdDroppedDefault{0, 1},
-        R"(the object does not have all the keys that dependentRequired requires; reading the key "a" of VdDroppedDefault, which yyjson::dependent_required requires)",
+        R"(the object has "b" but does not have all required keys ["a"]; reading the key "a" of VdDroppedDefault, which yyjson::dependent_required requires)",
         "");
     EXPECT_NO_THROW(yyjson::validate(VdDroppedDefault{0, 1}, yyjson::emit_defaults));
 

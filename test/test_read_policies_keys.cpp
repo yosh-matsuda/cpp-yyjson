@@ -158,26 +158,26 @@ TEST(DependentRequired, Read)
          {std::pair{R"({"name":"a","card":"c"})", "address"}, std::pair{R"({"card":"c","address":"b"})", "postal"},
           std::pair{R"({"postal":1,"name":"a","card":"c"})", "address"}})
     {
-        EXPECT_EQ(read_with<Billing>(json), dependent("Billing", key)) << json;
+        EXPECT_EQ(read_with<Billing>(json), billing_dependency(key)) << json;
         EXPECT_EQ(error_path<Billing>(json), "") << json;
     }
     // the name of a renamed member is no key of it, and null in an optional field is a missing key
-    EXPECT_EQ(read_with<Billing>(R"({"card":"c","address":"b","zip":1})"), dependent("Billing", "postal"));
-    EXPECT_EQ(read_with<Billing>(R"({"card":"c","address":null,"postal":1})"), dependent("Billing", "address"));
+    EXPECT_EQ(read_with<Billing>(R"({"card":"c","address":"b","zip":1})"), billing_dependency("postal"));
+    EXPECT_EQ(read_with<Billing>(R"({"card":"c","address":null,"postal":1})"), billing_dependency("address"));
     EXPECT_EQ(read_with<Billing>(R"({"card":null,"name":"a"})"), R"({"name":"a"})");
     EXPECT_TRUE(direct_read);
     // the policies check the keys first
     EXPECT_EQ(read_with<Billing>(R"({"card":"c"})", yyjson::reject_missing_keys), missing("Billing", "name"));
     EXPECT_EQ(read_with<Billing>(R"({"card":"c","z":1})", yyjson::reject_unknown_keys), at(unknown("Billing"), "/z"));
-    EXPECT_EQ(read_with<Billing>(R"({"name":"a","card":"c"})", yyjson::strict), dependent("Billing", "address"));
+    EXPECT_EQ(read_with<Billing>(R"({"name":"a","card":"c"})", yyjson::strict), billing_dependency("address"));
     EXPECT_EQ(read_with<Billing>(R"({"name":"a","card":"c","address":"b","postal":1})", yyjson::strict),
               R"({"name":"a","card":"c","address":"b","postal":1})");
     // a struct in an element checks its own object
-    EXPECT_EQ(read_with<std::vector<Billing>>(R"([{},{"card":"c"}])"), at(dependent("Billing", "address"), "/1"));
+    EXPECT_EQ(read_with<std::vector<Billing>>(R"([{},{"card":"c"}])"), at(billing_dependency("address"), "/1"));
     EXPECT_EQ(error_path<std::vector<Billing>>(R"([{},{"card":"c"}])"), "/1");
 #if FIELD_RFL_ANNOTATIONS
     EXPECT_EQ(read_with<PresenceAnnotated>(R"({"a":1,"cc":2})"), R"({"a":1,"cc":2})");
-    EXPECT_EQ(read_with<PresenceAnnotated>(R"({"a":1})"), dependent("PresenceAnnotated", "cc"));
+    EXPECT_EQ(read_with<PresenceAnnotated>(R"({"a":1})"), dependent("PresenceAnnotated", "cc", "a", R"(["cc"])"));
 #endif
 }
 
@@ -253,10 +253,10 @@ TEST(DependentRequired, MergeInto)
     EXPECT_EQ(merge_with(t, R"({"card":"c"})"), all);
     EXPECT_TRUE(direct_read);
     EXPECT_EQ(merge_with(t, R"({"card":"c","address":"a","postal":1})"), all);
-    EXPECT_EQ(merge_with(t, R"({"card":"c","address":"a","postal":null})"), dependent("Billing", "postal"));
-    EXPECT_EQ(merge_with(t, R"({"address":null})"), dependent("Billing", "address"));
+    EXPECT_EQ(merge_with(t, R"({"card":"c","address":"a","postal":null})"), billing_dependency("postal"));
+    EXPECT_EQ(merge_with(t, R"({"address":null})"), billing_dependency("address"));
     EXPECT_EQ(merge_with(t, R"({"card":null})"), R"({"name":"n","address":"a","postal":1})");
-    EXPECT_EQ(merge_with(Billing{"n", {}, "a", {}}, R"({"card":"c"})"), dependent("Billing", "postal"));
+    EXPECT_EQ(merge_with(Billing{"n", {}, "a", {}}, R"({"card":"c"})"), billing_dependency("postal"));
 }
 
 TEST(RequiredGroups, MergeInto)

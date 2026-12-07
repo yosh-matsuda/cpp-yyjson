@@ -474,17 +474,17 @@ TEST(Constraints, MergedObject)
     EXPECT_EQ(expect_merge_rule(server, R"({"host":"b","cert":"x"})"), R"({"host":"b","port":8080,"cert":"x"})");
     rejected(
         expect_merge_rule(server, R"({"port":8080})"),
-        R"(the object does not have all the keys that dependentRequired requires; reading the key "cert" of MergedServer, which yyjson::dependent_required requires)");
+        R"(the object has "port" but does not have all required keys ["cert"]; reading the key "cert" of MergedServer, which yyjson::dependent_required requires)");
     const auto secure = yyjson::read<MergedServer>(R"({"host":"a","port":9000,"cert":"x"})");
     EXPECT_EQ(expect_merge_rule(secure, R"({"host":"b"})"), R"({"host":"b","port":9000,"cert":"x"})");
     rejected(
         expect_merge_rule(secure, R"({"cert":null})"),
-        R"(the object does not have all the keys that dependentRequired requires; reading the key "cert" of MergedServer, which yyjson::dependent_required requires)");
+        R"(the object has "port" but does not have all required keys ["cert"]; reading the key "cert" of MergedServer, which yyjson::dependent_required requires)");
     EXPECT_EQ(expect_merge_rule(secure, R"({"cert":null,"port":null})"), R"({"host":"a","port":8080})");
     EXPECT_EQ(expect_merge_rule(MergedServer{"a", 8080, "x"}, R"({"cert":null})"), R"({"host":"a","port":8080})");
     rejected(
         expect_merge_rule(MergedEmitted{"a", 8080, "x"}, R"({"cert":null})"),
-        R"(the object does not have all the keys that dependentRequired requires; reading the key "cert" of MergedEmitted, which yyjson::dependent_required requires)");
+        R"(the object has "port" but does not have all required keys ["cert"]; reading the key "cert" of MergedEmitted, which yyjson::dependent_required requires)");
 
     // the keys that the patch does not name stay in the object
     const auto choice = yyjson::read<MergedChoice>(R"({"a":1})");
@@ -610,7 +610,7 @@ TEST(Constraints, MergedAbsentField)
     };
     rejected(
         merge(outer, R"({"in":{"y":1}})"),
-        R"(the object does not have all the keys that dependentRequired requires at /in; reading the key "z" of OmittedInner, which yyjson::dependent_required requires)");
+        R"(the object has "y" but does not have all required keys ["z"] at /in; reading the key "z" of OmittedInner, which yyjson::dependent_required requires)");
     EXPECT_EQ(merge(outer, R"({"in":{"y":1,"z":2}})"), R"({"name":"a","in":{"y":1,"z":2}})");
     rejected(merge(outer, R"({"min":{"b":1}})"),
              "the object has fewer properties than the minimum 2 at /min; reading MergedMinimum");
