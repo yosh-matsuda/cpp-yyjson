@@ -2,9 +2,11 @@
 // allocation of the program.
 #include <gtest/gtest.h>
 #include <cstdlib>
+#include <limits>
 #include <new>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include "cpp_yyjson.hpp"
 
 // NOLINTBEGIN
@@ -66,5 +68,19 @@ TEST(AllocationFailure, CheckOfScalarRoot)
     passing = -1;
 #endif
     EXPECT_THROW((void)yyjson::read<ThrowingText>(json), std::logic_error);
+}
+TEST(AllocationFailure, OwningStringCopy)
+{
+    const auto text = std::string(200, 'a');
+    auto value = yyjson::read('"' + text + '"');
+    static_assert(noexcept(value.as_string()));
+    static_assert(!noexcept(std::move(value).as_string()));
+    ASSERT_EQ(value.as_string(), text);
+
+    failing_min = text.size();
+    failing_max = std::numeric_limits<std::size_t>::max();
+    passing = 0;
+    EXPECT_THROW((void)std::move(value).as_string(), std::bad_alloc);
+    passing = -1;
 }
 // NOLINTEND

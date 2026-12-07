@@ -19,6 +19,12 @@
 
 **What to do.** Use `kind()` and `keyword()` for program logic and localization. Use `path()` and `position()` for the location. See [Conversion errors](validation.md#conversion-errors) for the message contract.
 
+## Copying a string from a temporary reader value
+
+For a JSON string, `yyjson::reader::value::as_string() &&` copies the text into an owning string. If the copy runs out of memory, the caller now receives `std::bad_alloc`. The lvalue overload still returns a view and remains `noexcept`.
+
+For the rvalue overload, `noexcept(std::move(v).as_string())` now gives `false`. If you store a pointer to this overload, remove `noexcept` from the member pointer type.
+
 # Upgrading from 2.2 to 2.3
 
 Version 2.3 adds a [C++ code generator](../tools/codegen) for JSON Schema and OpenAPI. It also checks more conversions in `yyjson::readable` and `yyjson::writable`. This section lists changes that can affect a program that compiled with 2.2.

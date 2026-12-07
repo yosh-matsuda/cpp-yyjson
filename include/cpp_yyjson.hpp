@@ -20384,7 +20384,7 @@ namespace yyjson
             friend class array;
             friend class object;
 
-            std::optional<std::string> as_string() && noexcept
+            std::optional<std::string> as_string() &&
             {
                 if (is_string()) [[likely]]
                     return std::string(yyjson_get_str(val_), yyjson_get_len(val_));
