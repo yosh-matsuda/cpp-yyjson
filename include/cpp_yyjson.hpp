@@ -83,7 +83,8 @@
 #endif
 
 // A deleted function that tells why, where the compiler can (C++26)
-#if defined(__cpp_deleted_function) && __cpp_deleted_function >= 202403L
+#if defined(__cpp_deleted_function) && __cpp_deleted_function >= 202403L && \
+    (__cplusplus > 202302L || (defined(_MSVC_LANG) && _MSVC_LANG > 202302L))
 #define CPPYYJSON_DELETED_FUNCTION(message) delete (message)
 #else
 #define CPPYYJSON_DELETED_FUNCTION(message) delete
