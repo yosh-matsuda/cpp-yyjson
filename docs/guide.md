@@ -88,7 +88,10 @@ struct Config
 void save_config(const std::filesystem::path& path, const Config& config)
 {
     auto file = std::ofstream(path, std::ios::binary);
+    if (!file) throw std::runtime_error("cannot open " + path.string());
     file << yyjson::write(config, yyjson::WriteFlag::Pretty | yyjson::WriteFlag::NewlineAtEnd);
+    file.close();
+    if (!file) throw std::runtime_error("cannot write " + path.string());
 }
 ```
 
