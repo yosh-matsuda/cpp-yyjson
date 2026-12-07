@@ -182,6 +182,18 @@ jobs:
         cmake --build ${{ github.workspace }}/build --config Release
         ctest --test-dir ${{ github.workspace }}/build -C Release --output-on-failure --timeout 900
 
+    - name: Build benchmark executables
+      if: needs.select-tier.outputs.full == 'true' && matrix.compiler.name == 'GCC 15 (C++23)'
+      env:
+        CC: ${{ matrix.compiler.c }}
+        CXX: ${{ matrix.compiler.cxx }}
+      run: |
+        cmake -S . -B build -DCMAKE_CXX_STANDARD=20 -DCPPYYJSON_BUILD_BENCH=ON \
+          -DCPPYYJSON_ENABLE_AVX2=ON -DVCPKG_MANIFEST_FEATURES=bench
+        cmake --build build --config Release --target \
+          cpp_yyjson_bench_read cpp_yyjson_bench_write cpp_yyjson_bench_typed \
+          yyjson_bench_read yyjson_bench_write glaze_bench_typed reflectcpp_bench_typed
+
     - name: Upload compiler crash reports
       if: failure()
       uses: actions/upload-artifact@v6
