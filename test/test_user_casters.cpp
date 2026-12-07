@@ -163,3 +163,40 @@ TEST(UserCaster, WriteOnlyInput)
     ASSERT_EQ(yyjson::read(named).cast<V>().index(), 0U);
     EXPECT_EQ(yyjson::read<V>(named).index(), yyjson::read(named).cast<V>().index());
 }
+
+template <>
+struct yyjson::caster<short> final
+{
+    static void from_json(short& value, int i) { value = static_cast<short>(value + i); }
+};
+
+struct NumericPosition
+{
+    double x{};
+    int y{};
+    bool flag{};
+    short accumulated = 10;
+    bool operator==(const NumericPosition&) const = default;
+};
+template <>
+inline constexpr auto yyjson::annotations<NumericPosition> =
+    yyjson::annotate(yyjson::as_array, yyjson::field("x", yyjson::maximum(50)), yyjson::field("y", yyjson::minimum(0)));
+
+TEST(UserCaster, ArrayNumericPosition)
+{
+    for (const auto* json : {"[1.5,12,true,3]", "[-125.0,0,false,2]"})
+    {
+        const auto expected = yyjson::read(json).cast<NumericPosition>();
+        EXPECT_EQ(yyjson::read<NumericPosition>(json), expected);
+        EXPECT_GT(expected.accumulated, 10);
+        auto into = NumericPosition{0, 0, false, 42};
+        yyjson::read_into(json, into);
+        EXPECT_EQ(into, expected);
+        auto merged = NumericPosition{0, 0, false, 42};
+        yyjson::merge_into(json, merged);
+        EXPECT_EQ(merged, expected);
+    }
+    EXPECT_THROW((void)yyjson::read<NumericPosition>("[51,2,true,2]"), yyjson::bad_cast);
+    EXPECT_THROW((void)yyjson::read<NumericPosition>("[1,-1,true,2]"), yyjson::bad_cast);
+    EXPECT_THROW((void)yyjson::read<NumericPosition>("[1,12x,true,2]"), yyjson::read_error);
+}

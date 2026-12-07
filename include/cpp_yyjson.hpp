@@ -42126,6 +42126,10 @@ namespace yyjson
                             else
                                 read_recorded_into(f, std::get<K>(rec->positions));
                         }
+                        else if constexpr (std::is_arithmetic_v<F> && !std::same_as<F, bool> &&
+                                           !std::is_final_v<caster<F>> && !d::caster_names_from_json<F> &&
+                                           !d::caster_names_to_json<F>)
+                            f = read_value<F, true>();
                         else
                             read_field(f, d::array_field_replaceable<K>(result));
                     });
