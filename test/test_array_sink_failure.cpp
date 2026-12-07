@@ -10,6 +10,33 @@ namespace
         void push_back(int v) { delivered.push_back(v); }
     };
 
+    struct TupleScalar
+    {
+        int value;
+        static inline std::vector<int> calls;
+    };
+
+    using ShortTuple = std::tuple<TupleScalar, int>;
+    using LongTuple = std::tuple<int, int, int>;
+    using TupleElement = std::variant<ShortTuple, LongTuple>;
+
+    struct CountedObject
+    {
+        static inline int constructions;
+        int value = ++constructions;
+    };
+
+    struct TupleSink
+    {
+        using value_type = TupleElement;
+        static inline std::vector<std::pair<std::size_t, int>> delivered;
+        void push_back(const TupleElement& e)
+        {
+            const auto v = e.index() == 0 ? std::get<0>(std::get<0>(e)).value : std::get<2>(std::get<1>(e));
+            delivered.emplace_back(e.index(), v);
+        }
+    };
+
 #ifdef CPPYYJSON_TEST_PARSER_BYTES
     thread_local std::size_t parsed_bytes = 0;
 #endif
@@ -28,6 +55,17 @@ extern "C" yyjson_doc* __wrap_yyjson_read_opts(char* data, std::size_t size, yyj
 
 template <>
 inline constexpr bool yyjson::enable_array_sink<BoundedSink> = true;
+template <>
+inline constexpr bool yyjson::enable_array_sink<TupleSink> = true;
+template <>
+struct yyjson::caster<TupleScalar>
+{
+    static TupleScalar from_json(int i)
+    {
+        TupleScalar::calls.push_back(i);
+        return {i};
+    }
+};
 template <>
 inline constexpr auto yyjson::annotations<BoundedSink> =
     yyjson::annotate(yyjson::items(yyjson::minimum(0), yyjson::maximum(5)));
@@ -85,4 +123,91 @@ TEST(ArraySink, NumericItemsFailBeforeDelivery)
     EXPECT_TRUE(BoundedSink::delivered.empty());
     (void)yyjson::read<BoundedSink>("[1,2,3]");
     EXPECT_EQ(BoundedSink::delivered, (std::vector{1, 2, 3}));
+}
+
+TEST(ArraySink, ProbingAdjacentTuplesDoesNotDeliver)
+{
+    TupleScalar::calls.clear();
+    TupleSink::delivered.clear();
+    EXPECT_THROW((void)yyjson::read<TupleSink>("[[1,2,3],[4,5],[6,7,8],false,                    0]"),
+                 yyjson::bad_cast);
+    EXPECT_EQ(TupleScalar::calls, (std::vector{4}));
+    EXPECT_EQ(TupleSink::delivered, (decltype(TupleSink::delivered){{1, 3}, {0, 4}, {1, 8}}));
+}
+
+TEST(DirectReader, DoesNotConstructWrongSizeTuple)
+{
+    using Rows = std::vector<std::variant<std::monostate, std::tuple<CountedObject, int>, LongTuple>>;
+    CountedObject::constructions = 0;
+#ifdef CPPYYJSON_TEST_PARSER_BYTES
+    parsed_bytes = 0;
+#endif
+    const auto values = yyjson::read<Rows>("[[1,2,3],[4,5,6],[7,8,9],                                        [0,1,2]]");
+    EXPECT_EQ(values.size(), 4u);
+    ASSERT_FALSE(values.empty());
+    EXPECT_EQ(std::get<LongTuple>(values.front()), (LongTuple{1, 2, 3}));
+    EXPECT_EQ(CountedObject::constructions, 0);
+#if defined(CPPYYJSON_TEST_PARSER_BYTES) && YYJSON_VERSION_HEX >= 0x000C00
+    EXPECT_EQ(parsed_bytes, 0u);
+#endif
+}
+
+TEST(DirectReader, AdjacentTuplesRetainAlternativeOrder)
+{
+    using Ints = std::tuple<int, int>;
+    using Mixed = std::tuple<double, bool>;
+    using Strings = std::tuple<std::string, std::string>;
+    using Rows = std::vector<std::variant<Ints, std::tuple<long, long>, Mixed, Strings, LongTuple>>;
+    const auto pad = std::string(48, ' ');
+#ifdef CPPYYJSON_TEST_PARSER_BYTES
+    parsed_bytes = 0;
+#endif
+    const auto values = yyjson::read<Rows>(R"([[4,5],[2.5,true],["]","[{"],[1,2,3],)" + pad + "[8,9]]");
+    EXPECT_EQ(values, (Rows{Ints{4, 5}, Mixed{2.5, true}, Strings{"]", "[{"}, LongTuple{1, 2, 3}, Ints{8, 9}}));
+    for (std::size_t width = 21; width <= 33; ++width)
+    {
+        for (const auto* suffix : {"]", R"(\"])"})
+        {
+            const Strings strings{std::string(width, '[') + suffix, "[{"};
+            EXPECT_EQ(yyjson::read<Rows>("[" + std::string(yyjson::write(strings)) + ",[1,2,3]," + pad + "[4,5]]"),
+                      (Rows{strings, LongTuple{1, 2, 3}, Ints{4, 5}}));
+        }
+    }
+    using Nested = std::tuple<std::vector<int>, int>;
+    using NestedRows = std::vector<std::variant<Nested, std::vector<std::vector<int>>>>;
+    EXPECT_EQ(yyjson::read<NestedRows>("[[[1,2,3],4],                        [[5],6]]"),
+              (NestedRows{Nested{{1, 2, 3}, 4}, Nested{{5}, 6}}));
+#if defined(CPPYYJSON_TEST_PARSER_BYTES) && YYJSON_VERSION_HEX >= 0x000C00
+    EXPECT_EQ(parsed_bytes, 0u);
+#endif
+}
+
+TEST(DirectReader, AdjacentTupleFailures)
+{
+    using Rows = std::vector<std::variant<std::tuple<int, int>, LongTuple>>;
+    const auto pad = std::string(48, ' ');
+    const auto text = "[[1,2,3],[4,5],[null]," + pad + "[6,7]]";
+    try
+    {
+        (void)yyjson::detail::cast_text<Rows>(text, yyjson::ReadFlag::NoFlag);
+        FAIL();
+    }
+    catch (const yyjson::bad_cast& expected)
+    {
+        ASSERT_TRUE(expected.position());
+        try
+        {
+            (void)yyjson::read<Rows>(text);
+            FAIL();
+        }
+        catch (const yyjson::bad_cast& actual)
+        {
+            EXPECT_EQ(actual.kind(), expected.kind());
+            EXPECT_EQ(actual.keyword(), expected.keyword());
+            EXPECT_EQ(actual.message(), expected.message());
+            EXPECT_EQ(actual.path(), expected.path());
+            EXPECT_EQ(actual.position(), expected.position());
+        }
+    }
+    EXPECT_THROW((void)yyjson::read<Rows>("[[1,2,3],[4,]," + pad + "[6,7]]"), yyjson::read_error);
 }

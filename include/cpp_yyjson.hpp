@@ -42678,9 +42678,13 @@ namespace yyjson
                     if (quoted) inside = ~inside;
                     quoted = (inside >> 31) != 0;
                     const auto commas = mask(',') & ~inside;
-                    if (((mask('[') | mask('{')) & ~inside) != 0) return 0;
-                    if (const auto close = mask(']') & ~inside; close != 0)
-                        return n + static_cast<std::size_t>(std::popcount(commas & ((close & (0 - close)) - 1)));
+                    const auto close = mask(']') & ~inside;
+                    if (const auto delimiters = ((mask('[') | mask('{')) & ~inside) | close; delimiters != 0)
+                    {
+                        const auto first = delimiters & (0u - delimiters);
+                        if ((first & close) == 0) return 0;
+                        return n + static_cast<std::size_t>(std::popcount(commas & (first - 1)));
+                    }
                     n += static_cast<std::size_t>(std::popcount(commas));
                 }
 #endif
