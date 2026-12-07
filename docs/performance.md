@@ -52,7 +52,7 @@ Some forms of a [user-defined caster](conversions.md#user-defined-casters) take 
 *   `read<T>` reads each value that a [`from_json(const Json&)`](conversions.md#reading-a-json-value-in-a-caster) converts into a temporary document. When such values are the elements of a range or a map, or an alternative of a `std::variant`, it reads the whole string into a document.
 *   `write` builds a temporary document for the values that a `to_json` with `writer::object_ref&`, `writer::array_ref&` or `writer::value_ref&` [fills](conversions.md#writing-into-a-json-value-in-a-caster).
 
-The results are the same, but the data binding API loses most of its advantage. Write casters in the forms that convert C++ values instead, which both APIs use without a document:
+The following forms let the data binding API avoid a temporary document:
 
 *   a [translator](conversions.md#translator) `from_json(U)`, and a `to_json` that returns a value;
 *   the [in-place](conversions.md#reading-into-an-existing-field) `from_json(X&, U)`;
