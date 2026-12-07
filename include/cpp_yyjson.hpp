@@ -37355,23 +37355,30 @@ namespace yyjson
             template <typename T>
             struct sink_node : yyjson::detail::read_part_edges<sink_node, T, yyjson::detail::read_parts::candidates>
             {
-                using edges = decltype([] {
+                // MSVC substitutes into the discarded branches of a lambda that initializes a member, so the
+                // branches are in member functions.
+                static consteval auto sources()
+                {
                     namespace d = yyjson::detail;
-                    using base = typename d::read_part_edges<sink_node, T, d::read_parts::candidates>::edges;
                     if constexpr (!requires { sizeof(T); } || std::is_array_v<T>)
-                        return base{};
+                        return d::type_list<>{};
                     else if constexpr (!d::reads_by_default<T> && d::from_json_translator<T>::castable &&
                                        d::from_json_translator<T>::in_place)
-                        return d::concat_types(base{}, d::type_list<sink_node<d::from_json_source<T>>,
-                                                                    sink_node<d::from_json_in_place_source<T>>>{});
+                        return d::type_list<sink_node<d::from_json_source<T>>,
+                                            sink_node<d::from_json_in_place_source<T>>>{};
                     else if constexpr (!d::reads_by_default<T> && d::from_json_translator<T>::castable)
-                        return d::concat_types(base{}, d::type_list<sink_node<d::from_json_source<T>>>{});
+                        return d::type_list<sink_node<d::from_json_source<T>>>{};
                     else if constexpr (!d::reads_by_default<T> && d::from_json_translator<T>::in_place)
-                        return d::concat_types(base{}, d::type_list<sink_node<d::from_json_in_place_source<T>>>{});
+                        return d::type_list<sink_node<d::from_json_in_place_source<T>>>{};
                     else
-                        return base{};
-                }());
-                static constexpr bool marked = [] {
+                        return d::type_list<>{};
+                }
+                using edges = decltype(yyjson::detail::joined_types(
+                    typename yyjson::detail::read_part_edges<sink_node, T,
+                                                             yyjson::detail::read_parts::candidates>::edges{},
+                    sources()));
+                static consteval bool is_marked()
+                {
                     namespace d = yyjson::detail;
                     if constexpr (!std::is_class_v<T> || !requires { sizeof(T); })
                         return false;
@@ -37393,7 +37400,8 @@ namespace yyjson
                     }
                     else
                         return custom_range<T>;
-                }();
+                }
+                static constexpr bool marked = is_marked();
             };
             template <typename T>
             static constexpr bool contains_sink =
@@ -37404,7 +37412,8 @@ namespace yyjson
             struct deferred_keyword_node
                 : yyjson::detail::read_part_edges<deferred_keyword_node, T, yyjson::detail::read_parts::candidates>
             {
-                static constexpr bool marked = [] {
+                static consteval bool is_marked()
+                {
                     namespace d = yyjson::detail;
                     if constexpr (!requires { sizeof(T); })
                         return false;
@@ -37416,7 +37425,8 @@ namespace yyjson
                                d::has_adjacent_fields<T> || d::has_key_maps<T>;
                     else
                         return false;
-                }();
+                }
+                static constexpr bool marked = is_marked();
             };
 
             template <typename T>
