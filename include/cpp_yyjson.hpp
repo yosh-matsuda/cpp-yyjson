@@ -1728,6 +1728,11 @@ namespace yyjson
         };
 
         template <typename T>
+        concept json_range = !is_std_optional<std::remove_cvref_t<T>>::value && std::ranges::range<T>;
+        template <typename T>
+        concept json_input_range = json_range<T> && std::ranges::input_range<T>;
+
+        template <typename T>
         struct is_nullable : std::false_type
         {
         };
@@ -6315,7 +6320,7 @@ namespace yyjson
         {
             constexpr auto access = std::meta::access_context::unchecked();
             if constexpr (!std::same_as<decltype(annotations<T>), const annotation_list<>> ||
-                          !std::ranges::input_range<T> || std::meta::bases_of(^^T, access).size() != 1 ||
+                          !json_input_range<T> || std::meta::bases_of(^^T, access).size() != 1 ||
                           !std::meta::nonstatic_data_members_of(^^T, access).empty())
                 return false;
 #if FIELD_RFL_ANNOTATIONS
@@ -6326,7 +6331,7 @@ namespace yyjson
             else
             {
                 using base = typename[:std::meta::type_of(std::meta::bases_of(^^T, access).front()):];
-                return std::ranges::input_range<base>;
+                return json_input_range<base>;
             }
         }
 #endif
@@ -6970,7 +6975,7 @@ namespace yyjson
             using type = T;
         };
         template <typename T>
-        concept complete_class_range = std::is_class_v<T> && requires { sizeof(T); } && std::ranges::input_range<T&>;
+        concept complete_class_range = std::is_class_v<T> && requires { sizeof(T); } && json_input_range<T&>;
         // A node of the graph of `type_node` that also leads from a range to its elements, which `type_node` does
         // not see in a range that is not a template or that hides its container.
         template <typename T>
@@ -16492,7 +16497,7 @@ namespace yyjson
             // array of arrays without end, and the check of its elements would depend on itself.
             template <typename Range>
             concept create_value_range =
-                std::ranges::input_range<Range> &&
+                json_input_range<Range> &&
                 (!std::same_as<std::remove_cvref_t<std::ranges::range_value_t<Range>>, std::remove_cvref_t<Range>>) &&
                 range_element_callable<Range, std::ranges::range_value_t<Range>> &&
                 (!create_primitive_callable<Range>) && (!convertible_to_create_array_callable<Range>);
@@ -16506,17 +16511,17 @@ namespace yyjson
 
             template <typename Range>
             concept mutable_value_range =
-                std::ranges::input_range<Range> && base_of_value<std::ranges::range_value_t<Range>> &&
+                json_input_range<Range> && base_of_value<std::ranges::range_value_t<Range>> &&
                 (!base_of_value<Range>) && (!reader::detail::base_of_value_ref<Range>);
 
             template <typename Range>
-            concept reader_value_ref_range = std::ranges::input_range<Range> &&
+            concept reader_value_ref_range = json_input_range<Range> &&
                                              reader::detail::base_of_value_ref<std::ranges::range_value_t<Range>> &&
                                              (!reader::detail::base_of_value_ref<Range>);
 
             template <typename Range>
             concept create_value_key_value_range =
-                std::ranges::input_range<Range> &&
+                json_input_range<Range> &&
                 key_value_like_create_value_callable<std::ranges::range_value_t<Range>, Range> &&
                 (!convertible_to_create_object_callable<Range>);
 
@@ -16525,7 +16530,7 @@ namespace yyjson
 
             // The ranges whose arrays are built with all their elements allocated up front.
             template <typename Range>
-            concept sized_create_value_range = std::ranges::sized_range<Range> &&
+            concept sized_create_value_range = json_range<Range> && std::ranges::sized_range<Range> &&
                                                (directly_create_visitable_object<std::ranges::range_value_t<Range>> ||
                                                 directly_create_reflected_object<std::ranges::range_value_t<Range>> ||
                                                 new_value_in_place<std::ranges::range_reference_t<Range>>::value);
@@ -16559,13 +16564,13 @@ namespace yyjson
 
             template <typename Range>
             concept mutable_value_key_value_range =
-                std::ranges::input_range<Range> && key_value_like<std::ranges::range_value_t<Range>> &&
+                json_input_range<Range> && key_value_like<std::ranges::range_value_t<Range>> &&
                 base_of_value<std::tuple_element_t<1, std::ranges::range_value_t<Range>>> && (!base_of_value<Range>) &&
                 (!reader::detail::base_of_value_ref<Range>);
 
             template <typename Range>
             concept reader_value_ref_key_value_range =
-                std::ranges::input_range<Range> && key_value_like<std::ranges::range_value_t<Range>> &&
+                json_input_range<Range> && key_value_like<std::ranges::range_value_t<Range>> &&
                 reader::detail::base_of_value_ref<std::tuple_element_t<1, std::ranges::range_value_t<Range>>> &&
                 (!reader::detail::base_of_value_ref<Range>);
 
@@ -21763,7 +21768,7 @@ namespace yyjson
 
         template <typename T, typename Json>
         concept object_emplaceable_range =
-            std::default_initializable<T> && (!visitable<T>) && std::ranges::input_range<T> && requires {
+            std::default_initializable<T> && (!visitable<T>) && json_input_range<T> && requires {
                 typename std::ranges::range_value_t<T>;
                 requires key_value_like<std::ranges::range_value_t<T>>;
                 requires requires(T t, Json obj, key_value_mapped_t<T> value, std::ranges::range_value_t<T> kv) {
@@ -21911,7 +21916,7 @@ namespace yyjson
         // A range of a fixed size, such as `std::array`, whose elements are assigned up to its size rather than
         // inserted.
         template <typename T>
-        concept fixed_size_range = std::ranges::sized_range<T> &&
+        concept fixed_size_range = json_range<T> && std::ranges::sized_range<T> &&
                                    std::ranges::output_range<T, std::ranges::range_value_t<T>> &&
                                    (!back_insertable<T>) && (!insertable_set<T>) && (!pair_array_map<T>);
 
@@ -21995,8 +22000,9 @@ namespace yyjson
         concept user_written_value = user_caster_forms<V>::writes;
         template <typename V>
         concept object_written_range =
-            std::ranges::forward_range<const V> && (!user_written_value<V>) && (!reflected_range_aggregate<V>) &&
-            (!visitable<V>) && key_value_like<std::remove_cv_t<std::ranges::range_value_t<const V>>>;
+            json_range<const V> && std::ranges::forward_range<const V> && (!user_written_value<V>) &&
+            (!reflected_range_aggregate<V>) && (!visitable<V>) &&
+            key_value_like<std::remove_cv_t<std::ranges::range_value_t<const V>>>;
 
         template <typename V>
         consteval bool map_takes_merged_input()
@@ -22005,9 +22011,9 @@ namespace yyjson
         }
         template <typename V>
         concept array_written_range =
-            std::ranges::forward_range<const V> && (!constraint_string<V>) && (!user_written_value<V>) &&
-            (!reflected_range_aggregate<V>) && (!visitable<V>) && (!writer::detail::base_of_value<V>) &&
-            (!reader::detail::base_of_value_ref<V>) && (!object_written_range<V>);
+            json_range<const V> && std::ranges::forward_range<const V> && (!constraint_string<V>) &&
+            (!user_written_value<V>) && (!reflected_range_aggregate<V>) && (!visitable<V>) &&
+            (!writer::detail::base_of_value<V>) && (!reader::detail::base_of_value_ref<V>) && (!object_written_range<V>);
         template <typename V>
         concept array_written_tuple = tuple_like<V> && (!std::ranges::range<V>) && (!user_written_value<V>);
         // The ranges whose order is the order of the JSON array: not a set nor a map.
@@ -24505,7 +24511,7 @@ namespace yyjson
         // has a constructor from `bool`, and a number into a type other than these two.
         template <typename T, typename Arg>
         concept json_scalar_constructible =
-            (!std::ranges::range<T>) && (!json_aggregate<T>) && (!accepts_any_type<T>) &&
+            (!json_range<T>) && (!json_aggregate<T>) && (!accepts_any_type<T>) &&
             (std::same_as<Arg, bool>
                  ? std::same_as<T, bool> || (std::is_class_v<T> && scalar_constructible<T, bool_probe>)
                  : !std::same_as<T, bool> && !bool_only_class<T> && scalar_constructible<T, Arg>);
@@ -37387,10 +37393,7 @@ namespace yyjson
                 namespace d = yyjson::detail;
                 if constexpr (!std::is_class_v<T> || !requires { sizeof(T); })
                     return false;
-                else if constexpr (!std::ranges::range<T> || d::dom_value<T>)
-                    return false;
-                // std::optional is a range since C++26, and the reader reads it as a nullable value
-                else if constexpr (d::is_std_optional<std::remove_cv_t<T>>::value)
+                else if constexpr (!d::json_range<T> || d::dom_value<T>)
                     return false;
                 else if constexpr (requires { d::std_range_base(static_cast<const volatile T*>(nullptr)); })
                     return !std::same_as<T, typename decltype(d::range_base_of<T>())::type>;
@@ -42613,7 +42616,7 @@ namespace yyjson
             // read and then inserted.
             template <typename T>
             static constexpr bool array_readable_in_place =
-                !from_json_val_usr_defined<T> && from_json_def_arr_defined<T> && std::ranges::range<T> &&
+                !from_json_val_usr_defined<T> && from_json_def_arr_defined<T> && yyjson::detail::json_range<T> &&
                 std::constructible_from<T>;
 
             // Whether a field of type T, which `read_value` reads from an array with `read_array`, is cleared for an

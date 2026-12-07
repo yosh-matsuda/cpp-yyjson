@@ -37,6 +37,79 @@ struct NulThreeStates
     bool operator==(const NulThreeStates&) const = default;
 };
 
+struct OptionalRows
+{
+    std::deque<std::optional<std::tuple<std::string, float>>> rows;
+    std::vector<int> other;
+};
+template <>
+inline constexpr auto yyjson::annotations<OptionalRows> =
+    yyjson::annotate(yyjson::field("rows", yyjson::items(yyjson::prefix_items({}, yyjson::minimum(0)))));
+
+struct OptionalHiddenSink
+{
+    using value_type = int;
+    void push_back(int) {}
+    const int* begin() const { return nullptr; }
+    const int* end() const { return nullptr; }
+};
+template <>
+inline constexpr bool yyjson::enable_array_sink<OptionalHiddenSink> = true;
+using OptionalPayload = std::pair<int, OptionalHiddenSink>;
+template <>
+struct yyjson::caster<OptionalPayload>
+{
+    static OptionalPayload from_json(int n) { return {n, {}}; }
+};
+
+TEST(Nullable, OptionalRangeClassification)
+{
+    namespace d = yyjson::detail;
+    using KeyValue = std::optional<std::pair<std::string, int>>;
+    using Payload = std::optional<OptionalPayload>;
+    EXPECT_FALSE(d::fixed_size_range<std::optional<int>>);
+    EXPECT_FALSE(d::reads_class_range<KeyValue>);
+    EXPECT_FALSE(d::array_written_range<const std::optional<int>>);
+    EXPECT_FALSE(d::object_written_range<KeyValue>);
+    EXPECT_FALSE(d::reads_array_sink<Payload>);
+#if YYJSON_VERSION_HEX >= 0x000C00
+    using yyjson::reader::detail::direct_reader;
+    EXPECT_FALSE(direct_reader::contains_sink<Payload>);
+    EXPECT_FALSE(direct_reader::reads_documents<Payload>);
+#endif
+    using Array = std::optional<yyjson::value>;
+    using Object = std::optional<std::pair<std::string, yyjson::value>>;
+    using Ref = yyjson::reader::const_value_ref;
+    EXPECT_FALSE((std::is_constructible_v<yyjson::array, Array&>));
+    EXPECT_FALSE((std::is_assignable_v<yyjson::object&, Object&>));
+    EXPECT_FALSE((std::is_constructible_v<yyjson::array, std::optional<Ref>&>));
+    EXPECT_FALSE((std::is_constructible_v<yyjson::object, KeyValue&>));
+    EXPECT_FALSE((std::is_assignable_v<yyjson::object&, std::optional<std::pair<std::string, Ref>>&>));
+    using Choice = yyjson::one_of_variant<Payload, std::string>;
+    const auto choice = yyjson::read<Choice>("7");
+    ASSERT_EQ(choice.index(), 0u);
+    ASSERT_TRUE(std::get<0>(choice));
+    EXPECT_EQ(std::get<0>(choice)->first, 7);
+    EXPECT_EQ(yyjson::write(std::optional<std::vector<int>>{}), "null");
+    EXPECT_EQ(yyjson::write(std::optional{std::vector{1, 2}}), "[1,2]");
+}
+
+#if YYJSON_VERSION_HEX >= 0x000C00
+TEST(Nullable, OptionalTupleKeepsReadIntoStorage)
+{
+    OptionalRows dest;
+    dest.other.reserve(32);
+    const auto* storage = dest.other.data();
+    yyjson::read_into(R"({"rows":[["one",1],null],"other":[2]})", dest);
+    EXPECT_EQ(dest.other.data(), storage);
+    EXPECT_EQ(dest.other, std::vector{2});
+    ASSERT_EQ(dest.rows.size(), 2u);
+    ASSERT_TRUE(dest.rows[0]);
+    EXPECT_EQ(*dest.rows[0], (std::tuple<std::string, float>{"one", 1}));
+    EXPECT_FALSE(dest.rows[1]);
+}
+#endif
+
 namespace
 {
     template <typename T>
