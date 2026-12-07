@@ -566,6 +566,56 @@ TEST(WithCaster, Keywords)
 TEST(WithCaster, Annotations) { EXPECT_EQ(expect_with_caster<WcAnnotated>(R"({"t":"ff"})"), R"({"t":"ff"})"); }
 #endif
 
+TEST(WithCaster, DomConversions)
+{
+    struct Converted
+    {
+        static std::string_view to_json(const int&) { return "converted"; }
+        static std::string_view to_json(yyjson::empty_array_t) { return "converted"; }
+    };
+    auto w = yyjson::with_caster<int, Converted>(255);
+    yyjson::value direct(w);
+    EXPECT_EQ(direct.write(), R"("converted")");
+    yyjson::value copy = w;
+    EXPECT_EQ(copy.write(), R"("converted")");
+    yyjson::value assigned;
+    assigned = w;
+    EXPECT_EQ(assigned.write(), R"("converted")");
+
+    yyjson::array arr;
+    arr.emplace_back({w});
+    EXPECT_EQ(arr.write(), R"([["converted"]])");
+    yyjson::array tags;
+    tags.emplace_back(yyjson::empty_array);
+    EXPECT_EQ(tags.write(), "[[]]");
+    auto writable_tag = yyjson::with_caster<yyjson::empty_array_t, Converted>{};
+    tags.emplace_back(writable_tag);
+    EXPECT_EQ(tags.write(), R"([[],"converted"])");
+    auto unwritable_tag = yyjson::with_caster<yyjson::empty_array_t, Hex>{};
+    static_assert(!yyjson::writable<decltype(unwritable_tag)>);
+    tags.emplace_back(unwritable_tag);
+    EXPECT_EQ(tags.write(), R"([[],"converted",[]])");
+}
+
+TEST(WithCaster, WrappedDomValue)
+{
+    struct Converted
+    {
+        static std::string_view to_json(const yyjson::value&) { return "converted"; }
+    };
+    yyjson::with_caster<yyjson::value, Converted> w(42);
+    yyjson::value direct(w);
+    EXPECT_EQ(direct.write(), R"("converted")");
+    yyjson::value assigned;
+    assigned = w;
+    EXPECT_EQ(assigned.write(), R"("converted")");
+    yyjson::value copy = w;
+    EXPECT_EQ(copy.write(), "42");
+    yyjson::array arr;
+    arr.emplace_back({w});
+    EXPECT_EQ(arr.write(), "[[42]]");
+}
+
 TEST(WithCaster, Value)
 {
     auto w = HexInt(3);
