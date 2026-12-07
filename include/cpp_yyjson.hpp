@@ -16647,6 +16647,25 @@ namespace yyjson
                     if (ptrs != json_value.doc_.ptrs)
                         ptrs->children.emplace_back(std::forward<T>(json_value).doc_.ptrs);
                 }
+                template <typename T, typename Project>
+                void reserve_list_children(std::initializer_list<T> list, Project project)
+                {
+                    auto& children = ptrs->children;
+                    const auto spare = children.capacity() - children.size();
+                    if (list.size() <= spare) return;
+                    std::size_t count = 0;
+                    for (const auto& entry : list)
+                    {
+                        const auto& child = project(entry);
+                        if (!child.get_has_parent() && ptrs != child.doc_.ptrs) ++count;
+                    }
+                    if (count <= spare) return;
+                    const auto limit = children.max_size();
+                    if (count > limit - children.size()) throw std::length_error("too many child documents");
+                    const auto capacity = children.capacity();
+                    children.reserve(
+                        std::max(children.size() + count, capacity + std::min(capacity, limit - capacity)));
+                }
                 template <std::same_as<std::nullptr_t> T, typename... Ts>
                 requires copy_string_args<Ts...>
                 yyjson_mut_val* create_primitive(T, Ts...) noexcept
@@ -16780,13 +16799,14 @@ namespace yyjson
                 }
                 template <std::ranges::input_range Range>
                 requires mutable_value_range<Range>
-                yyjson_mut_val* create_array(Range&& range, copy_string_t = copy_string) noexcept
+                yyjson_mut_val* create_array(Range&& range, copy_string_t = copy_string)
                 {
                     // range<value> -> array<value>
                     using value_type = std::ranges::range_value_t<Range>;
                     auto& doc = ptrs->self;
                     auto* result = yyjson_mut_arr(doc);
-                    auto& children = ptrs->children;
+                    if constexpr (is_initializer_list<Range&&> && value_type::is_value_type)
+                        reserve_list_children(range, std::identity{});
                     for (auto&& v : range)
                     {
                         if constexpr (!std::is_assignable_v<decltype(v.get_has_parent()), bool>)
@@ -16802,10 +16822,10 @@ namespace yyjson
                                 }
                                 else
                                 {
+                                    add_child_document(v);
                                     [[maybe_unused]] auto success = yyjson_mut_arr_add_val(result, v.val_);
                                     assert(success);
                                     *v.has_parent_ = true;
-                                    if (ptrs != v.doc_.ptrs) children.emplace_back(v.doc_.ptrs);
                                 }
                             }
                             else
@@ -16819,10 +16839,9 @@ namespace yyjson
                                            value_type::is_value_type)
                         {
                             // no copy; move
+                            add_child_document(forward_element<Range&&>(std::forward<decltype(v)>(v)));
                             [[maybe_unused]] auto success = yyjson_mut_arr_add_val(result, v.val_);
                             assert(success);
-                            if (ptrs != v.doc_.ptrs)
-                                children.emplace_back(forward_element<Range&&>(std::forward<decltype(v)>(v)).doc_.ptrs);
                         }
                         else
                         {
@@ -16835,6 +16854,7 @@ namespace yyjson
                             else
                             {
                                 // no copy
+                                add_child_document(forward_element<Range&&>(std::forward<decltype(v)>(v)));
                                 [[maybe_unused]] auto success = yyjson_mut_arr_add_val(result, v.val_);
                                 assert(success);
                                 if constexpr (!std::is_rvalue_reference_v<forward_element_type<Range&&, decltype(v)>> &&
@@ -16842,9 +16862,6 @@ namespace yyjson
                                 {
                                     v.get_has_parent() = true;
                                 }
-                                if (ptrs != v.doc_.ptrs)
-                                    children.emplace_back(
-                                        forward_element<Range&&>(std::forward<decltype(v)>(v)).doc_.ptrs);
                             }
                         }
                     }
@@ -16903,11 +16920,14 @@ namespace yyjson
                     // range<pair<key, value>> -> object
                     using value_type = std::remove_cvref_t<std::tuple_element_t<1, std::ranges::range_value_t<Range>>>;
                     auto result = yyjson_mut_obj(ptrs->self);
-                    auto& children = ptrs->children;
+                    if constexpr (is_initializer_list<Range&&> && value_type::is_value_type)
+                        reserve_list_children(range,
+                                              [](const auto& pair) -> decltype(auto) { return std::get<1>(pair); });
                     for (auto&& v : range)
                     {
                         auto&& key = forward_key<Range&&>(std::get<0>(std::forward<decltype(v)>(v)));
                         auto&& value = forward_element<Range&&>(std::get<1>(std::forward<decltype(v)>(v)));
+                        auto* member_key = create_key(std::forward<decltype(key)>(key), ts...);
                         if constexpr (!std::is_assignable_v<decltype(value.get_has_parent()), bool>)
                         {
                             if constexpr (is_initializer_list<Range&&> && value_type::is_value_type)
@@ -16916,59 +16936,52 @@ namespace yyjson
                                 // named twice is linked once and copied after that.
                                 if (value.get_has_parent())
                                 {
-                                    [[maybe_unused]] auto success = yyjson_mut_obj_add(
-                                        result, create_key(std::forward<decltype(key)>(key), ts...),
-                                        copy_value(value));
+                                    [[maybe_unused]] auto success =
+                                        yyjson_mut_obj_add(result, member_key, copy_value(value));
                                     assert(success);
                                 }
                                 else
                                 {
-                                    [[maybe_unused]] auto success = yyjson_mut_obj_add(
-                                        result, create_key(std::forward<decltype(key)>(key), ts...), value.val_);
+                                    add_child_document(std::forward<decltype(value)>(value));
+                                    [[maybe_unused]] auto success = yyjson_mut_obj_add(result, member_key, value.val_);
                                     assert(success);
                                     *value.has_parent_ = true;
-                                    if (ptrs != value.doc_.ptrs)
-                                        children.emplace_back(std::forward<decltype(value)>(value).doc_.ptrs);
                                 }
                             }
                             else
                             {
                                 // force copy
-                                [[maybe_unused]] auto success = yyjson_mut_obj_add(
-                                    result, create_key(std::forward<decltype(key)>(key), ts...), copy_value(value));
+                                [[maybe_unused]] auto success =
+                                    yyjson_mut_obj_add(result, member_key, copy_value(value));
                                 assert(success);
                             }
                         }
                         else if constexpr (std::is_rvalue_reference_v<decltype(value)> && value_type::is_value_type)
                         {
                             // no copy; move
-                            [[maybe_unused]] auto success = yyjson_mut_obj_add(
-                                result, create_key(std::forward<decltype(key)>(key), ts...), value.val_);
+                            add_child_document(std::forward<decltype(value)>(value));
+                            [[maybe_unused]] auto success = yyjson_mut_obj_add(result, member_key, value.val_);
                             assert(success);
-                            if (ptrs != value.doc_.ptrs)
-                                children.emplace_back(std::forward<decltype(value)>(value).doc_.ptrs);
                         }
                         else
                         {
                             if (value.get_has_parent()) [[unlikely]]
                             {
                                 // copy
-                                [[maybe_unused]] auto success = yyjson_mut_obj_add(
-                                    result, create_key(std::forward<decltype(key)>(key), ts...), copy_value(value));
+                                [[maybe_unused]] auto success =
+                                    yyjson_mut_obj_add(result, member_key, copy_value(value));
                                 assert(success);
                             }
                             else
                             {
                                 // no copy
-                                [[maybe_unused]] auto success = yyjson_mut_obj_add(
-                                    result, create_key(std::forward<decltype(key)>(key), ts...), value.val_);
+                                add_child_document(std::forward<decltype(value)>(value));
+                                [[maybe_unused]] auto success = yyjson_mut_obj_add(result, member_key, value.val_);
                                 assert(success);
                                 if constexpr (!std::is_rvalue_reference_v<decltype(value)> && value_type::is_value_type)
                                 {
                                     value.get_has_parent() = true;
                                 }
-                                if (ptrs != value.doc_.ptrs)
-                                    children.emplace_back(std::forward<decltype(value)>(value).doc_.ptrs);
                             }
                         }
                     }
@@ -17101,8 +17114,8 @@ namespace yyjson
                     else if constexpr (std::is_rvalue_reference_v<T&&>)
                     {
                         // no copy; move
-                        assign_value(dst, json_value.val_);
                         add_child_document(std::forward<T>(json_value));
+                        assign_value(dst, json_value.val_);
                         return;
                     }
                     else
@@ -17115,9 +17128,9 @@ namespace yyjson
                         }
 
                         // no copy
+                        add_child_document(std::forward<T>(json_value));
                         assign_value(dst, json_value.val_);
                         if (set_has_parent) json_value.get_has_parent() = true;
-                        add_child_document(std::forward<T>(json_value));
                         return;
                     }
                 }
@@ -17743,16 +17756,16 @@ namespace yyjson
                 template <create_array_callable T, typename... Ts>
                 requires copy_string_args<Ts...> && is_value_type
                 explicit abstract_value(construct_array_type_t, T&& t, Ts... ts)
-                    : val_(doc_.create_array(std::forward<T>(t), ts...))
                 {
+                    val_ = doc_.create_array(std::forward<T>(t), ts...);
                     check_error();
                     set_root();
                 }
                 template <create_object_callable T, typename... Ts>
                 requires copy_string_args<Ts...> && is_value_type
                 explicit abstract_value(construct_object_type_t, T&& t, Ts... ts)
-                    : val_(doc_.create_object(std::forward<T>(t), ts...))
                 {
+                    val_ = doc_.create_object(std::forward<T>(t), ts...);
                     check_error();
                     set_root();
                 }
@@ -17760,29 +17773,31 @@ namespace yyjson
             public:
                 template <create_value_callable T, typename... Ts>
                 requires copy_string_args<Ts...> && is_value_type
-                abstract_value(T&& t, Ts... ts) : val_(doc_.create_value(std::forward<T>(t), ts...))  // NOLINT
+                abstract_value(T&& t, Ts... ts)  // NOLINT
                 {
+                    val_ = doc_.create_value(std::forward<T>(t), ts...);
                     check_error();
                     set_root();
                 }
                 template <typename T = void>  // penalize overload priority
                 requires is_value_type
-                abstract_value(std::initializer_list<value> list) : val_(doc_.create_value(list))
+                abstract_value(std::initializer_list<value> list)
                 {
+                    val_ = doc_.create_value(list);
                     check_error();
                     set_root();
                 }
                 abstract_value(std::initializer_list<key_value_pair> list)
                 requires is_value_type
-                    : val_(doc_.create_value(list))
                 {
+                    val_ = doc_.create_value(list);
                     check_error();
                     set_root();
                 }
                 abstract_value(std::initializer_list<key_value_pair> list, copy_string_t)
                 requires is_value_type
-                    : val_(doc_.create_value(list, copy_string))
                 {
+                    val_ = doc_.create_value(list, copy_string);
                     check_error();
                     set_root();
                 }
@@ -17803,20 +17818,26 @@ namespace yyjson
                 template <base_of_value T>
                 requires is_value_type && (std::remove_cvref_t<T>::is_const_reference ||
                                            (std::is_const_v<std::remove_reference_t<T &&>>))
-                abstract_value(T&& t) noexcept  // NOLINT
+                abstract_value(T&& t)  // NOLINT
                     : doc_(std::forward<T>(t).doc_),
                       val_(doc_.copy_value(std::forward<T>(t))),
                       has_parent_(convert_to_bool_type(false))
                 {
                 }
 
+            private:
+                template <base_of_value T>
+                abstract_value(T&& t, std::shared_ptr<bool> parent)
+                    : doc_(std::forward<T>(t).doc_), val_(t.val_), has_parent_(std::move(parent))
+                {
+                }
+
+            public:
                 template <base_of_value T>
                 requires is_value_type && (!std::remove_cvref_t<T>::is_const_reference &&
                                            !(std::is_const_v<std::remove_reference_t<T &&>>))
-                abstract_value(T&& t) noexcept  // NOLINT
-                    : doc_(std::forward<T>(t).doc_),
-                      val_(std::forward<T>(t).val_),
-                      has_parent_(convert_to_bool_type(t.get_has_parent()))
+                abstract_value(T&& t)  // NOLINT
+                    : abstract_value(std::forward<T>(t), std::make_shared<bool>(t.get_has_parent()))
                 {
                     if constexpr (std::remove_cvref_t<T>::is_mutable_reference)
                     {
@@ -17840,7 +17861,7 @@ namespace yyjson
                 // it counts them, is not a JSON value.
                 template <reader::detail::base_of_value_ref T>
                 requires is_value_type && std::derived_from<std::remove_cvref_t<T>, reader::abstract_value_ref>
-                abstract_value(T&& t) noexcept  // NOLINT
+                abstract_value(T&& t)  // NOLINT
                     : val_(doc_.copy_value(std::forward<T>(t)))
                 {
                 }
@@ -18104,7 +18125,7 @@ namespace yyjson
                     base::doc_.set_value(base::val_, t, base::get_has_parent());
                     return *this;
                 }
-                mutable_value_base& operator=(mutable_value_base&& t) noexcept
+                mutable_value_base& operator=(mutable_value_base&& t)
                 {
                     base::doc_.set_value(base::val_, std::move(t), base::get_has_parent());
                     return *this;
@@ -18165,9 +18186,9 @@ namespace yyjson
                 };
 
                 [[nodiscard]] std::optional<array_ref> as_array() & noexcept;
-                [[nodiscard]] std::optional<as_array_type> as_array() && noexcept;
+                [[nodiscard]] std::optional<as_array_type> as_array() && noexcept(!base::is_value_type);
                 [[nodiscard]] std::optional<object_ref> as_object() & noexcept;
-                [[nodiscard]] std::optional<as_object_type> as_object() && noexcept;
+                [[nodiscard]] std::optional<as_object_type> as_object() && noexcept(!base::is_value_type);
                 [[nodiscard]] auto as_array() const& noexcept { return base::as_array(); }
                 [[nodiscard]] auto as_object() const& noexcept { return base::as_object(); }
             };
@@ -18335,7 +18356,8 @@ namespace yyjson
 
                 template <base_of_array T>
                 requires requires(T&& t) { abstract_value<DocType>(std::forward<T>(t)); }
-                explicit const_array_base(T&& t) noexcept : abstract_value<DocType>(std::forward<T>(t))
+                explicit const_array_base(T&& t) noexcept(!base::is_value_type)
+                    : abstract_value<DocType>(std::forward<T>(t))
                 {
                 }
 
@@ -18452,7 +18474,7 @@ namespace yyjson
                     return appended_iter(prev_tail, array_append_no_iter(std::forward<T>(t), ts...), prev_size);
                 }
                 template <base_of_value T>
-                auto array_append_no_iter(T&& json_value) noexcept -> yyjson_mut_val*
+                auto array_append_no_iter(T&& json_value) -> yyjson_mut_val*
                 {
                     if constexpr (!std::is_assignable_v<decltype(json_value.get_has_parent()), bool>)
                     {
@@ -18465,11 +18487,10 @@ namespace yyjson
                     else if constexpr (std::is_rvalue_reference_v<T&&>)
                     {
                         // no copy; move
+                        base::doc_.add_child_document(std::forward<T>(json_value));
                         auto* new_val = json_value.val_;
                         [[maybe_unused]] auto success = yyjson_mut_arr_append(base::val_, new_val);
                         assert(success);
-                        if (base::doc_.ptrs != json_value.doc_.ptrs)
-                            base::doc_.ptrs->children.emplace_back(std::forward<T>(json_value).doc_.ptrs);
                         return new_val;
                     }
                     else
@@ -18485,18 +18506,17 @@ namespace yyjson
                         else
                         {
                             // no copy
+                            base::doc_.add_child_document(std::forward<T>(json_value));
                             auto* new_val = json_value.val_;
                             [[maybe_unused]] auto success = yyjson_mut_arr_append(base::val_, new_val);
                             assert(success);
                             json_value.get_has_parent() = true;
-                            if (base::doc_.ptrs != json_value.doc_.ptrs)
-                                base::doc_.ptrs->children.emplace_back(std::forward<T>(json_value).doc_.ptrs);
                             return new_val;
                         }
                     }
                 }
                 template <base_of_value T>
-                auto array_append(T&& json_value) noexcept
+                auto array_append(T&& json_value)
                 {
                     auto* const prev_tail = static_cast<yyjson_mut_val*>(base::val_->uni.ptr);
                     const auto prev_size = yyjson_mut_arr_size(base::val_);
@@ -18539,10 +18559,9 @@ namespace yyjson
                     else if constexpr (std::is_rvalue_reference_v<T&&>)
                     {
                         // no copy; move
+                        base::doc_.add_child_document(std::forward<T>(json_value));
                         [[maybe_unused]] auto success = yyjson_mut_arr_prepend(base::val_, json_value.val_);
                         assert(success);
-                        if (base::doc_.ptrs != json_value.doc_.ptrs)
-                            base::doc_.ptrs->children.emplace_back(std::forward<T>(json_value).doc_.ptrs);
                     }
                     else
                     {
@@ -18556,11 +18575,10 @@ namespace yyjson
                         else
                         {
                             // no copy
+                            base::doc_.add_child_document(std::forward<T>(json_value));
                             [[maybe_unused]] auto success = yyjson_mut_arr_prepend(base::val_, json_value.val_);
                             assert(success);
                             json_value.get_has_parent() = true;
-                            if (base::doc_.ptrs != json_value.doc_.ptrs)
-                                base::doc_.ptrs->children.emplace_back(std::forward<T>(json_value).doc_.ptrs);
                         }
                     }
                     return base::array_iter_begin();
@@ -18598,10 +18616,9 @@ namespace yyjson
                     else if constexpr (std::is_rvalue_reference_v<T&&>)
                     {
                         // no copy; move
+                        base::doc_.add_child_document(std::forward<T>(json_value));
                         [[maybe_unused]] auto success = yyjson_mut_arr_insert(base::val_, json_value.val_, idx);
                         assert(success);
-                        if (base::doc_.ptrs != json_value.doc_.ptrs)
-                            base::doc_.ptrs->children.emplace_back(std::forward<T>(json_value).doc_.ptrs);
                     }
                     else
                     {
@@ -18615,11 +18632,10 @@ namespace yyjson
                         else
                         {
                             // no copy
+                            base::doc_.add_child_document(std::forward<T>(json_value));
                             [[maybe_unused]] auto success = yyjson_mut_arr_insert(base::val_, json_value.val_, idx);
                             assert(success);
                             json_value.get_has_parent() = true;
-                            if (base::doc_.ptrs != json_value.doc_.ptrs)
-                                base::doc_.ptrs->children.emplace_back(std::forward<T>(json_value).doc_.ptrs);
                         }
                     }
 
@@ -18672,7 +18688,7 @@ namespace yyjson
                     base::doc_.set_value(base::val_, t, base::get_has_parent());
                     return *this;
                 }
-                mutable_array_base& operator=(mutable_array_base&& t) noexcept
+                mutable_array_base& operator=(mutable_array_base&& t)
                 {
                     base::doc_.set_value(base::val_, std::move(t), base::get_has_parent());
                     return *this;
@@ -18750,7 +18766,7 @@ namespace yyjson
                 }
                 template <base_of_value T, typename... Ts>
                 requires copy_string_args<Ts...>
-                auto emplace_back(T&& t, Ts...) noexcept -> array_iter<DocType>
+                auto emplace_back(T&& t, Ts...) -> array_iter<DocType>
                 {
                     return array_iter<DocType>(*this, array_append(std::forward<T>(t)));
                 }
@@ -18768,7 +18784,7 @@ namespace yyjson
                 }
                 template <base_of_value T, typename... Ts>
                 requires copy_string_args<Ts...>
-                void emplace_back_no_iter(T&& t, Ts...) noexcept
+                void emplace_back_no_iter(T&& t, Ts...)
                 {
                     array_append_no_iter(std::forward<T>(t));
                 }
@@ -18779,20 +18795,20 @@ namespace yyjson
                     array_append_no_iter(std::forward<T>(t));
                 }
                 template <typename T = void>  // penalize overload priority
-                auto emplace_back(std::initializer_list<value> list) noexcept
+                auto emplace_back(std::initializer_list<value> list)
                 {
                     return array_iter<DocType>(*this, array_append(list));
                 };
                 template <typename T = void>  // penalize overload priority
-                auto emplace_back(std::initializer_list<value> list, copy_string_t) noexcept
+                auto emplace_back(std::initializer_list<value> list, copy_string_t)
                 {
                     return array_iter<DocType>(*this, array_append(list, copy_string));
                 };
-                auto emplace_back(std::initializer_list<key_value_pair> list) noexcept
+                auto emplace_back(std::initializer_list<key_value_pair> list)
                 {
                     return array_iter<DocType>(*this, array_append(list));
                 };
-                auto emplace_back(std::initializer_list<key_value_pair> list, copy_string_t) noexcept
+                auto emplace_back(std::initializer_list<key_value_pair> list, copy_string_t)
                 {
                     return array_iter<DocType>(*this, array_append(list, copy_string));
                 };
@@ -18818,7 +18834,7 @@ namespace yyjson
                 }
                 template <base_of_value T, typename... Ts>
                 requires copy_string_args<Ts...>
-                auto emplace_front(T&& t, Ts...) noexcept
+                auto emplace_front(T&& t, Ts...)
                 {
                     return array_iter<DocType>(*this, array_prepend(std::forward<T>(t)));
                 }
@@ -18829,20 +18845,20 @@ namespace yyjson
                     return array_iter<DocType>(*this, array_prepend(std::forward<T>(t)));
                 }
                 template <typename T = void>  // penalize overload priority
-                auto emplace_front(std::initializer_list<value> list) noexcept
+                auto emplace_front(std::initializer_list<value> list)
                 {
                     return array_iter<DocType>(*this, array_prepend(list));
                 };
                 template <typename T = void>  // penalize overload priority
-                auto emplace_front(std::initializer_list<value> list, copy_string_t) noexcept
+                auto emplace_front(std::initializer_list<value> list, copy_string_t)
                 {
                     return array_iter<DocType>(*this, array_prepend(list, copy_string));
                 };
-                auto emplace_front(std::initializer_list<key_value_pair> list) noexcept
+                auto emplace_front(std::initializer_list<key_value_pair> list)
                 {
                     return array_iter<DocType>(*this, array_prepend(list));
                 };
-                auto emplace_front(std::initializer_list<key_value_pair> list, copy_string_t) noexcept
+                auto emplace_front(std::initializer_list<key_value_pair> list, copy_string_t)
                 {
                     return array_iter<DocType>(*this, array_prepend(list, copy_string));
                 };
@@ -18868,7 +18884,7 @@ namespace yyjson
                 }
                 template <base_of_value T, typename... Ts>
                 requires copy_string_args<Ts...>
-                auto emplace(const std::size_t idx, T&& t, Ts...) noexcept
+                auto emplace(const std::size_t idx, T&& t, Ts...)
                 {
                     return array_iter<DocType>(*this, array_insert(idx, std::forward<T>(t)));
                 }
@@ -18879,20 +18895,20 @@ namespace yyjson
                     return array_iter<DocType>(*this, array_insert(idx, std::forward<T>(t)));
                 }
                 template <typename T = void>  // penalize overload priority
-                auto emplace(const std::size_t idx, std::initializer_list<value> list) noexcept
+                auto emplace(const std::size_t idx, std::initializer_list<value> list)
                 {
                     return array_iter<DocType>(*this, array_insert(idx, list));
                 };
                 template <typename T = void>  // penalize overload priority
-                auto emplace(const std::size_t idx, std::initializer_list<value> list, copy_string_t) noexcept
+                auto emplace(const std::size_t idx, std::initializer_list<value> list, copy_string_t)
                 {
                     return array_iter<DocType>(*this, array_insert(idx, list, copy_string));
                 };
-                auto emplace(const std::size_t idx, std::initializer_list<key_value_pair> list) noexcept
+                auto emplace(const std::size_t idx, std::initializer_list<key_value_pair> list)
                 {
                     return array_iter<DocType>(*this, array_insert(idx, list));
                 };
-                auto emplace(const std::size_t idx, std::initializer_list<key_value_pair> list, copy_string_t) noexcept
+                auto emplace(const std::size_t idx, std::initializer_list<key_value_pair> list, copy_string_t)
                 {
                     return array_iter<DocType>(*this, array_insert(idx, list, copy_string));
                 };
@@ -18935,7 +18951,7 @@ namespace yyjson
             }
             template <typename DocType>
             std::optional<typename mutable_value_base<DocType>::as_array_type>
-            mutable_value_base<DocType>::as_array() && noexcept
+            mutable_value_base<DocType>::as_array() && noexcept(!base::is_value_type)
             {
                 if (base::is_array()) [[likely]]
                     return as_array_type(std::move(*this));
@@ -19125,7 +19141,8 @@ namespace yyjson
 
                 template <base_of_object T>
                 requires requires(T&& t) { abstract_value<DocType>(std::forward<T>(t)); }
-                explicit const_object_base(T&& t) noexcept : abstract_value<DocType>(std::forward<T>(t))
+                explicit const_object_base(T&& t) noexcept(!base::is_value_type)
+                    : abstract_value<DocType>(std::forward<T>(t))
                 {
                 }
 
@@ -19257,7 +19274,7 @@ namespace yyjson
                 }
                 template <typename Key, base_of_value T, typename... Ts>
                 requires copy_string_args<Ts...>
-                auto object_append_no_iter(Key&& key, T&& json_value, Ts... ts) noexcept
+                auto object_append_no_iter(Key&& key, T&& json_value, Ts... ts)
                 {
                     const auto add_key =
                         base::doc_.create_primitive(char_array_as_string(std::forward<Key>(key)), ts...);
@@ -19272,10 +19289,9 @@ namespace yyjson
                     else if constexpr (std::is_rvalue_reference_v<T&&>)
                     {
                         // no copy; move
+                        base::doc_.add_child_document(std::forward<T>(json_value));
                         [[maybe_unused]] auto success = yyjson_mut_obj_add(base::val_, add_key, json_value.val_);
                         assert(success);
-                        if (base::doc_.ptrs != json_value.doc_.ptrs)
-                            base::doc_.ptrs->children.emplace_back(std::forward<T>(json_value).doc_.ptrs);
                     }
                     else
                     {
@@ -19289,18 +19305,17 @@ namespace yyjson
                         else
                         {
                             // no copy
+                            base::doc_.add_child_document(std::forward<T>(json_value));
                             [[maybe_unused]] auto success = yyjson_mut_obj_add(base::val_, add_key, json_value.val_);
                             assert(success);
                             json_value.get_has_parent() = true;
-                            if (base::doc_.ptrs != json_value.doc_.ptrs)
-                                base::doc_.ptrs->children.emplace_back(std::forward<T>(json_value).doc_.ptrs);
                         }
                     }
                     return add_key;
                 }
                 template <typename Key, base_of_value T, typename... Ts>
                 requires copy_string_args<Ts...>
-                auto object_append(Key&& key, T&& json_value, Ts... ts) noexcept
+                auto object_append(Key&& key, T&& json_value, Ts... ts)
                 {
                     auto* const prev_tail = static_cast<yyjson_mut_val*>(base::val_->uni.ptr);
                     const auto prev_size = yyjson_mut_obj_size(base::val_);
@@ -19374,7 +19389,7 @@ namespace yyjson
                     base::doc_.set_value(base::val_, t, base::get_has_parent());
                     return *this;
                 }
-                mutable_object_base& operator=(mutable_object_base&& t) noexcept
+                mutable_object_base& operator=(mutable_object_base&& t)
                 {
                     base::doc_.set_value(base::val_, std::move(t), base::get_has_parent());
                     return *this;
@@ -19460,7 +19475,7 @@ namespace yyjson
                 }
                 template <key_type KeyType, base_of_value T, typename... Ts>
                 requires copy_string_args<Ts...>
-                auto emplace(KeyType&& key, T&& t, Ts... ts) noexcept -> object_iter<DocType>
+                auto emplace(KeyType&& key, T&& t, Ts... ts) -> object_iter<DocType>
                 {
                     return object_iter<DocType>(*this,
                                                 object_append(std::forward<KeyType>(key), std::forward<T>(t), ts...));
@@ -19480,7 +19495,7 @@ namespace yyjson
                 }
                 template <key_type KeyType, base_of_value T, typename... Ts>
                 requires copy_string_args<Ts...>
-                void emplace_no_iter(KeyType&& key, T&& t, Ts... ts) noexcept
+                void emplace_no_iter(KeyType&& key, T&& t, Ts... ts)
                 {
                     object_append_no_iter(std::forward<KeyType>(key), std::forward<T>(t), ts...);
                 }
@@ -19505,22 +19520,22 @@ namespace yyjson
                     assert(success);
                 }
                 template <key_type KeyType, typename T = void>  // penalize overload priority
-                auto emplace(KeyType&& key, std::initializer_list<value> list) noexcept
+                auto emplace(KeyType&& key, std::initializer_list<value> list)
                 {
                     return object_iter<DocType>(*this, object_append(std::forward<KeyType>(key), list));
                 }
                 template <key_type KeyType, typename T = void>  // penalize overload priority
-                auto emplace(KeyType&& key, std::initializer_list<value> list, copy_string_t) noexcept
+                auto emplace(KeyType&& key, std::initializer_list<value> list, copy_string_t)
                 {
                     return object_iter<DocType>(*this, object_append(std::forward<KeyType>(key), list, copy_string));
                 }
                 template <key_type KeyType>
-                auto emplace(KeyType&& key, std::initializer_list<key_value_pair> list) noexcept
+                auto emplace(KeyType&& key, std::initializer_list<key_value_pair> list)
                 {
                     return object_iter<DocType>(*this, object_append(std::forward<KeyType>(key), list));
                 }
                 template <key_type KeyType>
-                auto emplace(KeyType&& key, std::initializer_list<key_value_pair> list, copy_string_t) noexcept
+                auto emplace(KeyType&& key, std::initializer_list<key_value_pair> list, copy_string_t)
                 {
                     return object_iter<DocType>(*this, object_append(std::forward<KeyType>(key), list, copy_string));
                 }
@@ -19536,7 +19551,7 @@ namespace yyjson
                     return {std::move(it), false};
                 }
                 template <key_type KeyType, typename T = void>  // penalize overload priority
-                auto try_emplace(KeyType&& key, std::initializer_list<value> list) noexcept
+                auto try_emplace(KeyType&& key, std::initializer_list<value> list)
                     -> std::pair<object_iter<DocType>, bool>
                 {
                     auto it = find(key);
@@ -19547,7 +19562,7 @@ namespace yyjson
                     return {std::move(it), false};
                 }
                 template <key_type KeyType, typename T = void>  // penalize overload priority
-                auto try_emplace(KeyType&& key, std::initializer_list<value> list, copy_string_t) noexcept
+                auto try_emplace(KeyType&& key, std::initializer_list<value> list, copy_string_t)
                     -> std::pair<object_iter<DocType>, bool>
                 {
                     auto it = find(key);
@@ -19558,7 +19573,7 @@ namespace yyjson
                     return {std::move(it), false};
                 }
                 template <key_type KeyType>
-                auto try_emplace(KeyType&& key, std::initializer_list<key_value_pair> list) noexcept
+                auto try_emplace(KeyType&& key, std::initializer_list<key_value_pair> list)
                     -> std::pair<object_iter<DocType>, bool>
                 {
                     auto it = find(key);
@@ -19569,7 +19584,7 @@ namespace yyjson
                     return {std::move(it), false};
                 }
                 template <key_type KeyType>
-                auto try_emplace(KeyType&& key, std::initializer_list<key_value_pair> list, copy_string_t) noexcept
+                auto try_emplace(KeyType&& key, std::initializer_list<key_value_pair> list, copy_string_t)
                     -> std::pair<object_iter<DocType>, bool>
                 {
                     auto it = find(key);
@@ -19630,7 +19645,7 @@ namespace yyjson
             }
             template <typename DocType>
             std::optional<typename mutable_value_base<DocType>::as_object_type>
-            mutable_value_base<DocType>::as_object() && noexcept
+            mutable_value_base<DocType>::as_object() && noexcept(!base::is_value_type)
             {
                 if (base::is_object()) [[likely]]
                     return as_object_type(std::move(*this));

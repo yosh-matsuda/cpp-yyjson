@@ -83,4 +83,132 @@ TEST(AllocationFailure, OwningStringCopy)
     EXPECT_THROW((void)std::move(value).as_string(), std::bad_alloc);
     passing = -1;
 }
+namespace
+{
+    template <typename F>
+    void fail_next_new(F operation, int skip = 0)
+    {
+        struct reset
+        {
+            ~reset() { passing = -1; }
+        } guard;
+        failing_min = 0;
+        failing_max = std::numeric_limits<std::size_t>::max();
+        passing = skip;
+        operation();
+    }
+
+    template <typename T>
+    constexpr bool dom_move_traits = std::is_nothrow_move_constructible_v<T> && !std::is_nothrow_move_assignable_v<T>;
+    static_assert(dom_move_traits<yyjson::value> && dom_move_traits<yyjson::array> && dom_move_traits<yyjson::object>);
+    static_assert(dom_move_traits<yyjson::writer::value_ref> && dom_move_traits<yyjson::writer::array_ref> &&
+                  dom_move_traits<yyjson::writer::object_ref>);
+
+    template <typename Dest, typename F>
+    void check_foreign_link(Dest dst, F insert)
+    {
+        const std::string before(dst.write());
+        {
+            yyjson::value child(std::vector<int>{7});
+            EXPECT_THROW(fail_next_new([&] { insert(dst, child); }), std::bad_alloc);
+            EXPECT_EQ(child.write(), "[7]");
+            yyjson::array parent;
+            parent.emplace_back(child);
+            child = 9;
+            EXPECT_EQ(parent.write(), "[9]");
+        }
+        EXPECT_EQ(dst.write(), before);
+    }
+}  // namespace
+
+TEST(AllocationFailure, ForeignWriterLinks)
+{
+    check_foreign_link(yyjson::array{}, [](auto& dst, auto& v) { dst.emplace_back(v); });
+    check_foreign_link(yyjson::array{}, [](auto& dst, auto& v) { dst.emplace_back_no_iter(std::move(v)); });
+    check_foreign_link(yyjson::array{}, [](auto& dst, auto& v) { dst.emplace_front(v); });
+    check_foreign_link(yyjson::array{}, [](auto& dst, auto& v) { dst.emplace(0, v); });
+    check_foreign_link(yyjson::object{}, [](auto& dst, auto& v) { dst.emplace("k", v); });
+    check_foreign_link(yyjson::object{}, [](auto& dst, auto& v) { dst.emplace_no_iter("k", std::move(v)); });
+    check_foreign_link(yyjson::value(41), [](auto& dst, auto& v) { dst = v; });
+    check_foreign_link(yyjson::value(41), [](auto& dst, auto& v) { dst = std::move(v); });
+}
+
+TEST(AllocationFailure, ListRetainsAllChildrenBeforeLinking)
+{
+    yyjson::object dst;
+    for (auto key : {"a", "b", "c"}) dst.emplace(key, yyjson::value(0));
+    const std::string before(dst.write());
+    {
+        yyjson::value a(1), b(2);
+        std::initializer_list<yyjson::value> values{a, b, a};
+        std::initializer_list<yyjson::key_value_pair> pairs{{"a", a}, {"b", b}};
+        bool inserted = true;
+        EXPECT_NO_THROW(fail_next_new([&] { inserted = dst.try_emplace("a", values).second; }));
+        EXPECT_FALSE(inserted);
+        EXPECT_THROW(fail_next_new([&] { dst.try_emplace("new", values); }), std::bad_alloc);
+        EXPECT_THROW(fail_next_new([&] { dst.emplace("new", pairs, yyjson::copy_string); }), std::bad_alloc);
+        yyjson::array linked;
+        linked.emplace_back(values, yyjson::copy_string);
+        a = 3;
+        b = 4;
+        EXPECT_EQ(linked.write(), "[[3,4,1]]");
+    }
+    EXPECT_EQ(dst.write(), before);
+}
+
+TEST(AllocationFailure, NewOwnerFromTupleList)
+{
+    for (int skip = 0;; ++skip)
+    {
+        yyjson::value child(7);
+        std::initializer_list<std::tuple<std::string_view, yyjson::value>> members{{"k", child}};
+        try
+        {
+            fail_next_new([&] { (void)yyjson::object(members); }, skip);
+            break;
+        }
+        catch (const std::bad_alloc&)
+        {
+            yyjson::array parent;
+            parent.emplace_back(child);
+            child = 9;
+            EXPECT_EQ(parent.write(), "[9]");
+        }
+    }
+}
+
+TEST(AllocationFailure, MoveAssignForeignReferences)
+{
+    yyjson::array destination;
+    destination.emplace_back(1);
+    {
+        yyjson::array source;
+        source.emplace_back(std::vector<int>{7});
+        EXPECT_THROW(fail_next_new([&] { destination[0] = source[0]; }), std::bad_alloc);
+        EXPECT_EQ(source.write(), "[[7]]");
+    }
+    EXPECT_EQ(destination.write(), "[1]");
+}
+
+TEST(AllocationFailure, OwningWriterConversions)
+{
+    yyjson::value a(std::vector<int>{1}), o(std::map<std::string, int>{{"k", 2}});
+    auto borrowed = *a.as_array();
+    const auto ref = borrowed[0];
+    auto input = yyjson::read("3");
+    yyjson::array owner(std::vector<int>{4});
+    static_assert(!std::is_nothrow_constructible_v<yyjson::value, yyjson::array&&>);
+    static_assert(!noexcept(std::move(a).as_array()) && !noexcept(std::move(o).as_object()));
+    static_assert(noexcept(std::move(borrowed[0]).as_array()));
+    static_assert(!std::is_nothrow_constructible_v<yyjson::array, yyjson::writer::array_ref&>);
+    EXPECT_THROW(fail_next_new([&] { (void)yyjson::array(borrowed); }), std::bad_alloc);
+    EXPECT_THROW(fail_next_new([&] { (void)yyjson::value(ref); }), std::bad_alloc);
+    EXPECT_THROW(fail_next_new([&] { (void)yyjson::value(input); }), std::bad_alloc);
+    EXPECT_THROW(fail_next_new([&] { (void)yyjson::value(std::move(owner)); }), std::bad_alloc);
+    EXPECT_THROW(fail_next_new([&] { (void)std::move(a).as_array(); }), std::bad_alloc);
+    EXPECT_THROW(fail_next_new([&] { (void)std::move(o).as_object(); }), std::bad_alloc);
+    EXPECT_EQ(a.write(), "[1]");
+    EXPECT_EQ(o.write(), R"({"k":2})");
+    EXPECT_EQ(owner.write(), "[4]");
+}
 // NOLINTEND

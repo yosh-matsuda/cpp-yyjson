@@ -25,6 +25,14 @@ For a JSON string, `yyjson::reader::value::as_string() &&` copies the text into 
 
 For the rvalue overload, `noexcept(std::move(v).as_string())` now gives `false`. If you store a pointer to this overload, remove `noexcept` from the member pointer type.
 
+## Linking writer DOM values
+
+When a writer array or object retains a value from another document, the allocation can throw `std::bad_alloc`. This affects `emplace_back`, `emplace_back_no_iter`, `emplace_front`, indexed `emplace`, object `emplace` and `emplace_no_iter`, and `try_emplace` on a miss. It also applies to initializer lists, with or without `copy_string`.
+
+Move assignment of `yyjson::value`, `yyjson::array`, `yyjson::object`, or their mutable references can throw for the same reason. Their same-type move constructors remain `noexcept`.
+
+DOM conversions that construct an owning writer value can also throw `std::bad_alloc`. Examples include converting a reader value or writer reference to an owner and converting a writer array or object to `yyjson::value`. On an owning writer value, `as_array() &&` and `as_object() &&` can throw. Borrowing accessors remain `noexcept`.
+
 # Upgrading from 2.2 to 2.3
 
 Version 2.3 adds a [C++ code generator](../tools/codegen) for JSON Schema and OpenAPI. It also checks more conversions in `yyjson::readable` and `yyjson::writable`. This section lists changes that can affect a program that compiled with 2.2.

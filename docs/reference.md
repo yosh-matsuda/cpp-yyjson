@@ -997,7 +997,7 @@ std::optional<yyjson::writer::object> as_object() &&;
 
 // operator=
 yyjson::value& yyjson::value::operator=(const yyjson::value&);
-yyjson::value& yyjson::value::operator=(yyjson::value&&) noexcept;
+yyjson::value& yyjson::value::operator=(yyjson::value&&);
 template <value_constructible T>
 yyjson::value& yyjson::value::operator=(T&&);
 template <value_constructible T>
@@ -1132,7 +1132,7 @@ yyjson::writer::object_ref emplace(std::size_t, yyjson::empty_object_t);    // O
 
 // operator=
 yyjson::array& operator=(const yyjson::array&);
-yyjson::array& operator=(yyjson::array&&) noexcept;
+yyjson::array& operator=(yyjson::array&&);
 template <array_constructible T>
 yyjson::array& operator=(T&&);
 template <array_constructible T>
@@ -1269,7 +1269,7 @@ std::pair<object_iter, bool> try_emplace(KeyType&&, std::initializer_list<yyjson
 
 // operator=
 yyjson::object& operator=(const yyjson::object&);
-yyjson::object& operator=(yyjson::object&&) noexcept;
+yyjson::object& operator=(yyjson::object&&);
 template <object_constructible T>
 yyjson::object& operator=(T&&);
 template <object_constructible T>
