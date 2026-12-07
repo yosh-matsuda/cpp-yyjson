@@ -655,38 +655,20 @@ inline constexpr auto yyjson::annotations<bench_typed::gsoc_2018::project_t> = y
 
 namespace bench_typed
 {
-    // Whether `yyjson::annotations<T>` gives a field another key.
-    template <typename T>
-    inline constexpr bool renamed =
-        std::tuple_size_v<typename std::remove_cvref_t<decltype(yyjson::annotations<T>)>::types> != 0;
-
-    // The key that the annotation `field` gives the member `member`, if it is that member and renames it.
-    // A separate function: GCC 15 fails with an internal error when nested generic lambdas capture a pack element.
-    template <typename Field>
-    constexpr void renamed_field_key(const Field& field, const std::string_view member, std::string_view& key)
-    {
-        if (field.member != member) return;
-        const auto rename_to = [&](const auto& value) {
-            if constexpr (std::same_as<std::remove_cvref_t<decltype(value)>, yyjson::rename>) key = value.key();
-        };
-        std::apply([&](const auto&... values) { (rename_to(values), ...); }, field.values);
-    }
-
-    // The key that `yyjson::annotations<T>` gives the member `member`.
+    // Both adapters need constant keys. cpp-yyjson exposes its resolved member-to-key table only in detail.
     template <typename T>
     constexpr std::string_view renamed_key(const std::string_view member)
     {
-        auto key = member;
-        yyjson::detail::apply_annotations(
-            [&](const auto&... fields) { (renamed_field_key(fields, member, key), ...); },
-            yyjson::annotations<T>.values);
-        return key;
+        using keys = typename yyjson::detail::presence_keys<T>::type;
+        for (std::size_t i = 0; i < keys::source::members.size(); ++i)
+            if (keys::source::members[i] == member) return keys::value[i];
+        return member;
     }
 }  // namespace bench_typed
 
 #if defined(CPPYYJSON_GLAZE_BENCHMARKS)
 template <typename T>
-requires (bench_typed::renamed<T>)
+requires (yyjson::detail::annotated_fields<T>)
 struct glz::meta<T>
 {
     static constexpr std::string_view rename_key(const std::string_view member)
@@ -705,7 +687,7 @@ namespace bench_typed
         template <typename T>
         static auto process(const auto& named_tuple)
         {
-            if constexpr (renamed<T>)
+            if constexpr (yyjson::detail::annotated_fields<T>)
                 return named_tuple.transform([]<typename F>(const F& field) {
                     return rfl::Field<key_of<T, F::name_>(), typename F::Type>(field.value());
                 });
