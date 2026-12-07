@@ -2270,7 +2270,6 @@ namespace yyjson
         {
             namespace yd = yyjson::detail;
             constexpr auto r = yd::struct_declared_index<S, K>;
-            using F = yd::struct_field_type<S, K>;
             const auto [it, added] = names.defaults.try_emplace(&field_tag<S, K>);
             if (!added) return it->second;
             if constexpr (yd::presence_of<S, r>.required)
@@ -3798,10 +3797,9 @@ namespace yyjson
         else
             static_assert(yyjson::detail::read_castable<T>, "json_schema<T>: yyjson::cast does not give T");
         auto options = schema_options();
-        const auto take = [&]<typename A>(const A& a) {
+        ([&]<typename A>(const A& a) {
             if constexpr (std::same_as<A, schema_options>) options = a;
-        };
-        (take(args), ...);
+        }(args), ...);
         auto b = sd::builder(options.ref_prefix, {yyjson::detail::policies_of<Args...>, defaults, openapi});
         b.add<T>(writing);
         auto doc = value(object());

@@ -3227,3 +3227,5 @@ The `vcpkg.json` manifest of this repository installs only GoogleTest by default
 
 *   `-DVCPKG_MANIFEST_FEATURES=system-yyjson -DCPPYYJSON_USE_BUNDLED_YYJSON=OFF` for the external yyjson. The feature only installs yyjson, and the second option makes the build use it;
 *   `-DVCPKG_MANIFEST_FEATURES=bench` for the benchmark libraries.
+
+With GCC or Clang and the bundled backend, set `-DCPPYYJSON_CHECK_CONSUMER_WARNINGS=ON` to build the `consumer_warnings` target. It compiles a sample consumer with `-I` instead of `-isystem` for the library headers. Only this target adds `-Wall -Wextra -Wpedantic -Werror` to the compiler flags.

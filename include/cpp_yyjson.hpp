@@ -1145,7 +1145,7 @@ namespace yyjson
         {
         };
         template <>
-        struct independent_checks_if<false>
+        struct [[maybe_unused]] independent_checks_if<false>
         {
         };
         // `independent_checks` for a public function on T, which is empty if T cannot read that state.
@@ -27603,7 +27603,7 @@ namespace yyjson
                                return (key_value_like<std::tuple_element_t<I, T>> && ...);
                            }(std::make_index_sequence<std::tuple_size_v<T>>{})
                                                   ? json_kind_object
-                                                  : 0U);
+                                                  : json_kind{});
                 else
                     return json_kind_all;
             }
@@ -34761,7 +34761,6 @@ namespace yyjson
         typename M::mapped_type* merge_key_map_member(M& map, std::string_view key, const Json& value, bool& in_place)
         {
             namespace d = yyjson::detail;
-            using E = typename M::mapped_type;
             if (value.is_null())
             {
                 if (const auto it = map.find(typename M::key_type(key)); it != map.end()) map.erase(it);
@@ -34970,7 +34969,6 @@ namespace yyjson
         void merge_map_from(T& t, const const_object_ref& obj)
         {
             using key_type = typename T::key_type;
-            using mapped_type = typename T::mapped_type;
             yyjson::detail::check_object_keys_unique(writer::detail::json_value_access::get(obj),
                                                      yyjson::detail::type_name<T>());
             auto key = key_type();
@@ -35613,7 +35611,7 @@ namespace yyjson
             using source = merged_origin::source;
             if (later.from == source::kept) return earlier;
             // a value that the patch replaced binds no C++ value, whatever merges into it later
-            if (earlier.from == source::patch) return merged_origin{.from = source::patch};
+            if (earlier.from == source::patch) return merged_origin{.from = source::patch, .members = {}, .patch = {}};
             if (later.from == source::patch || earlier.from == source::kept) return later;
             for (auto& m : later.members)
                 if (const auto* e = earlier.find(m.key); e != nullptr) m.origin = composed_origin(m.origin, *e);
@@ -35770,8 +35768,10 @@ namespace yyjson
                 auto docs = std::optional<std::deque<reader::value>>();
                 auto value = old == nullptr ? std::optional<reader::const_value_ref>() : std::optional(*old);
                 auto patched = false;
-                auto from =
-                    merged_origin{.from = old == nullptr ? merged_origin::source::patch : merged_origin::source::kept};
+                auto from = merged_origin{
+                    .from = old == nullptr ? merged_origin::source::patch : merged_origin::source::kept,
+                    .members = {},
+                    .patch = {}};
                 text.clear();
                 for (auto&& [k, v] : *p_obj)
                 {

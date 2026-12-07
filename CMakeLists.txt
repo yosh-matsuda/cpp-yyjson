@@ -15,6 +15,7 @@ endif()
 option(CPPYYJSON_BUILD_TEST "Build ${PROJECT_NAME} tests"
        ${CPPYYJSON_IS_TOPLEVEL_PROJECT})
 option(CPPYYJSON_BUILD_BENCH "Build ${PROJECT_NAME} tests and benchmarks" OFF)
+option(CPPYYJSON_CHECK_CONSUMER_WARNINGS "Check warnings for a direct-include consumer of the bundled headers" OFF)
 option(CPPYYJSON_BUILD_CODEGEN "Build the JSON Schema to C++ generator" OFF)
 option(CPPYYJSON_USE_BUNDLED_YYJSON "Build with the bundled SIMD yyjson" ON)
 
@@ -287,6 +288,18 @@ if(NOT CPPYYJSON_USE_BUNDLED_YYJSON)
   target_include_directories(
     ${PROJECT_NAME}
     BEFORE INTERFACE "$<BUILD_INTERFACE:${YYJSON_INCLUDE_DIRECTORIES}>")
+endif()
+
+if(CPPYYJSON_CHECK_CONSUMER_WARNINGS)
+  if(MSVC OR NOT CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$" OR NOT CPPYYJSON_USE_BUNDLED_YYJSON)
+    message(FATAL_ERROR "CPPYYJSON_CHECK_CONSUMER_WARNINGS requires GCC or Clang with the bundled yyjson")
+  endif()
+  add_library(consumer_warnings OBJECT test/consumer_warnings.cpp)
+  target_include_directories(consumer_warnings PRIVATE include)
+  target_compile_definitions(consumer_warnings PRIVATE $<TARGET_PROPERTY:${PROJECT_NAME},INTERFACE_COMPILE_DEFINITIONS>)
+  target_compile_features(consumer_warnings PRIVATE cxx_std_20)
+  set_target_properties(consumer_warnings PROPERTIES CXX_EXTENSIONS OFF CXX_STANDARD_REQUIRED ON)
+  target_compile_options(consumer_warnings PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 
 # install
