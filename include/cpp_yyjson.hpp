@@ -41602,18 +41602,21 @@ namespace yyjson
 
             // Reads the value at `cur_` into the tuple T as its caster reads it from a document: the members of an
             // object or the values of an array into the elements in order, as many as T has.
-            template <typename T, bool Counted = false>
+            template <typename T>
             T read_tuple()
             {
-                if constexpr (!Counted)
-                {
-                    if ((*cur_ == '{' && tuple_from_object<T>) || (*cur_ == '[' && tuple_from_array<T>))
-                        return read_counted(
-                            cur_, [](std::size_t n) { return n == std::tuple_size_v<T>; },
-                            size_mismatch<T>(*cur_ == '{' ? mismatch::object_size : mismatch::array_size,
-                                             std::tuple_size_v<T>),
-                            [&] { return read_tuple<T, true>(); });
-                }
+                if ((*cur_ == '{' && tuple_from_object<T>) || (*cur_ == '[' && tuple_from_array<T>))
+                    return read_counted(
+                        cur_, [](std::size_t n) { return n == std::tuple_size_v<T>; },
+                        size_mismatch<T>(*cur_ == '{' ? mismatch::object_size : mismatch::array_size,
+                                         std::tuple_size_v<T>),
+                        [&] { return read_tuple_values<T>(); });
+                return read_tuple_values<T>();
+            }
+
+            template <typename T>
+            T read_tuple_values()
+            {
                 constexpr auto size = std::tuple_size_v<T>;
                 auto result = T();
                 // reads the element I if `i` is I
