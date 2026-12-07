@@ -37346,6 +37346,9 @@ namespace yyjson
                     return false;
                 else if constexpr (!std::ranges::range<T> || d::dom_value<T>)
                     return false;
+                // std::optional is a range since C++26, and the reader reads it as a nullable value
+                else if constexpr (d::is_std_optional<std::remove_cv_t<T>>::value)
+                    return false;
                 else if constexpr (requires { d::std_range_base(static_cast<const volatile T*>(nullptr)); })
                     return !std::same_as<T, typename decltype(d::range_base_of<T>())::type>;
                 else
@@ -37405,7 +37408,7 @@ namespace yyjson
             };
             template <typename T>
             static constexpr bool contains_sink =
-                yyjson::detail::graph_search(&yyjson::detail::graph_node<sink_node<T>>);
+                yyjson::detail::graph_search(&yyjson::detail::graph_node<sink_node<std::remove_cv_t<T>>>);
 
             // The document can reject a key or a variant before the direct reader checks a field.
             template <typename T>
