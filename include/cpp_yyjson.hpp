@@ -672,6 +672,12 @@ namespace yyjson
             {
                 return e.state_ != nullptr ? e.state_->text_value : nullptr;
             }
+            static const yyjson_val* immutable_target(const bad_cast& e) noexcept
+            {
+                return e.state_ != nullptr && !e.state_->mutable_value
+                           ? static_cast<const yyjson_val*>(e.state_->value)
+                           : nullptr;
+            }
 
             // Called by a cast of `v` that `e` leaves.  The path is left as it is if it cannot be extended.
             template <typename Val>
@@ -36220,6 +36226,11 @@ namespace yyjson
     }  // namespace reader::detail
 
 #if YYJSON_VERSION_HEX >= 0x000C00
+    namespace detail
+    {
+        template <typename = void>
+        void refine_direct_kind(bad_cast& e, std::string_view text, ReadFlag flag) noexcept;
+    }
     namespace reader::detail
     {
         // Thrown by the direct reader at text that is not valid JSON and at a value that the type cannot be cast
@@ -39163,10 +39174,31 @@ namespace yyjson
             template <typename S, typename T, typename F>
             decltype(auto) with_source(F&& f)
             {
+                if constexpr (caster_scalar_source<S>)
+                    return with_source_value<S, T>(std::forward<F>(f));
+                else
+                {
+                    const auto scope = view_scope(*this);
+                    const auto* const start = cur_;
+                    try
+                    {
+                        return with_source_value<S, T>(std::forward<F>(f));
+                    }
+                    catch (yyjson::bad_cast& e)
+                    {
+                        if constexpr (std::same_as<S, yyjson::json_view>)
+                            anchor_view_document(e, start);
+                        else
+                            anchor_view_document(e);
+                        throw;
+                    }
+                }
+            }
+
+            template <typename S, typename T, typename F>
+            decltype(auto) with_source_value(F&& f)
+            {
                 constexpr bool counted = caster_counted<T>;
-                // the views in a source, or in the values that its casters keep, are kept until the caster returns
-                [[maybe_unused]] const auto scope =
-                    std::conditional_t<caster_scalar_source<S>, no_view_scope, view_scope>(*this);
                 if constexpr (std::same_as<S, yyjson::json_view>)
                 {
                     // a view of the object of a tag would see its key, also after the caster catches what a cast of
@@ -39191,25 +39223,16 @@ namespace yyjson
                         view_close(start);
                     };
                     using R = decltype(f(std::declval<S>()));
-                    // the path of a `bad_cast` from the caster starts at the value of the view
-                    try
+                    if constexpr (std::is_void_v<R>)
                     {
-                        if constexpr (std::is_void_v<R>)
-                        {
-                            f(S(*this, start));
-                            close();
-                        }
-                        else
-                        {
-                            R result = f(S(*this, start));
-                            close();
-                            return result;
-                        }
+                        f(S(*this, start));
+                        close();
                     }
-                    catch (yyjson::bad_cast& e)
+                    else
                     {
-                        yyjson::detail::bad_cast_access::set_text_value(e, start);
-                        throw;
+                        R result = f(S(*this, start));
+                        close();
+                        return result;
                     }
                 }
                 // a source whose keywords compare JSON values reads from a document too
@@ -39753,10 +39776,6 @@ namespace yyjson
                     view_owner_ = owner_;
                 }
             };
-            struct no_view_scope
-            {
-                explicit no_view_scope(direct_reader&) noexcept {}
-            };
 
             const char* view_known_end(const char* p) const noexcept
             {
@@ -39962,6 +39981,67 @@ namespace yyjson
                 return view_document(p, end);
             }
 
+            // A lookup can return a DOM view into a retained document. Its nodes have no text cursor.
+            CPPYYJSON_COLD void anchor_view_document(yyjson::bad_cast& e, const char* fallback = nullptr) const noexcept
+            {
+                using access = yyjson::detail::bad_cast_access;
+                if (access::text_value(e) != nullptr) return;
+                const auto* const target = access::immutable_target(e);
+                const auto less = std::less<const yyjson_val*>();
+                if (target != nullptr)
+                    for (const auto& d : view_docs_)
+                    {
+                        auto* const root = yyjson_doc_get_root(d.doc.get());
+                        if (!less(target, root) && less(target, unsafe_yyjson_get_next(root)))
+                        {
+                            access::add_path(e, root);
+                            fallback = d.begin;
+                            break;
+                        }
+                    }
+                if (fallback != nullptr) access::set_text_value(e, fallback);
+            }
+
+            CPPYYJSON_COLD void anchor_view_cast(yyjson::bad_cast& e, const char* p, const char* at, bool at_end)
+            {
+                using access = yyjson::detail::bad_cast_access;
+                const char* end;
+                try
+                {
+                    view_close(p);
+                    end = cur_;
+                    view_add_end(p, end);
+                }
+                catch (const direct_read_unsupported&)
+                {
+                    (void)view_document(p, end);
+                }
+                anchor_view_document(e);
+                if (const auto* inner = access::text_value(e))
+                {
+                    if (inner == p || std::less{}(inner, p) || !std::less{}(inner, end)) return;
+                    at = inner;
+                    at_end = false;
+                }
+                const auto text = std::string_view(p, static_cast<std::size_t>(end - p));
+                const auto offset = p == at ? 0 : access::set_location(e, text, at, at_end, false);
+                access::set_text_value(e, p);
+                if (offset < text.size()) yyjson::detail::refine_direct_kind(e, text.substr(offset), flg_);
+            }
+
+            [[noreturn]] CPPYYJSON_COLD void throw_view_mismatch(const direct_read_failure& failure, const char* p)
+            {
+                try
+                {
+                    failure.throw_bad_cast();
+                }
+                catch (yyjson::bad_cast& e)
+                {
+                    anchor_view_cast(e, p, failure.at, false);
+                    throw;
+                }
+            }
+
             template <typename U>
             U view_cast(const char* p)
             {
@@ -39989,18 +40069,19 @@ namespace yyjson
                         view_add_end(p, cur_);
                         return result;
                     }
-                    catch (const direct_read_failure&)
+                    catch (const direct_read_failure& failure)
                     {
+                        if (failure.what != mismatch::unknown) throw_view_mismatch(failure, p);
                         return view_cast_document<U>(p);
                     }
                     catch (const direct_read_unsupported&)
                     {
                         return view_cast_document<U>(p);
                     }
-                    catch (const yyjson::bad_cast&)
+                    catch (yyjson::bad_cast& e)
                     {
-                        // the cast of a document gives the path within the value
-                        return view_cast_document<U>(p);
+                        anchor_view_cast(e, p, cur_, true);
+                        throw;
                     }
                 }
             }
@@ -40788,7 +40869,12 @@ namespace yyjson
                 const auto value = const_value_ref(root);
                 // the views in the field, or in an exception from its caster, see the document until the outermost
                 // caster that takes a view returns
-                if (keeps_views<V> || view_depth_ != 0) view_docs_.push_back({std::move(doc), nullptr, nullptr});
+                if (keeps_views<V> || view_depth_ != 0)
+                {
+                    const auto* const start = adjacent.at[I];
+                    const auto* const after = start + yyjson_doc_get_read_size(doc.get());
+                    view_docs_.push_back({std::move(doc), start, after});
+                }
                 try
                 {
                     if constexpr (Merge)
@@ -45435,23 +45521,15 @@ namespace yyjson
             return kind;
         }
 
-        // Gives `e`, thrown by the reader `r` of `json`, the path and the position of the value at `at`, or where
-        // `r` stopped.  As in `cast_text`, `AllowExtWhitespace` leaves the position out.
-        CPPYYJSON_COLD inline void locate_direct_failure(bad_cast& e, std::string_view json, ReadFlag read_flag,
-                                                         const reader::detail::direct_reader& r,
-                                                         const char* at) noexcept
+        template <typename>
+        CPPYYJSON_COLD void refine_direct_kind(bad_cast& e, std::string_view text, ReadFlag flag) noexcept
         {
-            if (at == nullptr) at = bad_cast_access::text_value(e);
-            const auto value = bad_cast_access::set_location(
-                e, json, r.stop(at), at == nullptr, (read_flag & ReadFlag::AllowExtWhitespace) == ReadFlag::NoFlag);
-            if (value >= json.size()) return;
             auto& facts = bad_cast_access::failure(e);
             if (facts.kind == error_kind::keyword) return;
             constexpr auto containers = json_kind_string | json_kind_array | json_kind_object;
             if ((facts.got & containers) != 0) return;
-            const auto kind =
-                reader::detail::direct_read_failure::kind_at(json.data() + value, json.data() + json.size());
-            const auto got = (kind & containers) != 0 ? kind : json_kind_of_text(json.substr(value), read_flag);
+            const auto kind = reader::detail::direct_read_failure::kind_at(text.data(), text.data() + text.size());
+            const auto got = (kind & containers) != 0 ? kind : json_kind_of_text(text, flag);
             if (got == facts.got) return;
             facts.got = got;
             try
@@ -45462,6 +45540,18 @@ namespace yyjson
             {
                 // without memory, the text keeps the kind that the exception had when it was thrown
             }
+        }
+
+        // Gives `e`, thrown by the reader `r` of `json`, the path and the position of the value at `at`, or where
+        // `r` stopped.  As in `cast_text`, `AllowExtWhitespace` leaves the position out.
+        CPPYYJSON_COLD inline void locate_direct_failure(bad_cast& e, std::string_view json, ReadFlag read_flag,
+                                                         const reader::detail::direct_reader& r,
+                                                         const char* at) noexcept
+        {
+            if (at == nullptr) at = bad_cast_access::text_value(e);
+            const auto value = bad_cast_access::set_location(
+                e, json, r.stop(at), at == nullptr, (read_flag & ReadFlag::AllowExtWhitespace) == ReadFlag::NoFlag);
+            if (value < json.size()) refine_direct_kind(e, json.substr(value), read_flag);
         }
 
         // Throws the `bad_cast` of `failure` with the path and the position of the value that does not match.

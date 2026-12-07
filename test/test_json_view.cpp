@@ -695,6 +695,140 @@ struct yyjson::caster<PairLater>
     static PairLater from_json(PairSource s) { return {s.a.text() + "|" + s.b.text()}; }
 };
 
+struct SelectedRecord
+{
+    int id;
+};
+struct SelectedPosition
+{
+    int id;
+};
+template <>
+inline constexpr auto yyjson::annotations<SelectedPosition> = yyjson::annotate(yyjson::as_array);
+
+struct SelectedSink
+{
+    using value_type = int;
+    static inline int deliveries = 0;
+    void push_back(int) { ++deliveries; }
+};
+template <>
+inline constexpr bool yyjson::enable_array_sink<SelectedSink> = true;
+
+struct SelectedMember
+{
+    int id;
+};
+template <>
+struct yyjson::caster<SelectedMember>
+{
+    static SelectedMember from_json(yyjson::json_view v)
+    {
+        const auto obj = *v.as_object();
+        for (const auto& [key, child] : obj)
+        {
+            if (key == "record") return {child.cast<SelectedRecord>().id};
+            if (key == "position") return {child.as_array()->cast<SelectedPosition>().id};
+            if (key == "list")
+            {
+                const auto list = *child.as_array();
+                for (auto item : list) (void)item.cast<std::string>();
+            }
+            if (key == "cached")
+            {
+                (void)obj.find("last");
+                return {(*obj.find(key)->second.as_array())[1].as_object()->find("a/b~")->second.cast<int>()};
+            }
+            if (key == "sink") (void)child.cast<SelectedSink>();
+            if (key == "child") return child.cast<SelectedMember>();
+            if (key == "id") return {obj[key].cast<int>()};
+        }
+        return {};
+    }
+};
+
+template <typename T>
+struct ViewedFailureReport
+{
+    static inline int catches = 0;
+    std::string report;
+};
+template <typename T>
+struct yyjson::caster<ViewedFailureReport<T>>
+{
+    static ViewedFailureReport<T> from_json(yyjson::json_view v)
+    {
+        try
+        {
+            (void)(*v.as_object())["item"].cast<T>();
+            return {};
+        }
+        catch (const yyjson::bad_cast& e)
+        {
+            ++ViewedFailureReport<T>::catches;
+            return {e.what()};
+        }
+    }
+};
+
+TEST(JsonView, CaughtSelectionFailure)
+{
+    const auto compare = []<typename T>(std::type_identity<T>, std::string_view input,
+                                        yyjson::ReadFlag flag = yyjson::ReadFlag::NoFlag) {
+        using R = ViewedFailureReport<T>;
+        const auto doc = yyjson::read(input, flag);
+        const auto expected = doc.template cast<R>().report;
+        EXPECT_EQ(yyjson::value(doc).template cast<R>().report, expected);
+        EXPECT_EQ(yyjson::read<R>(input, flag).report, expected);
+    };
+    compare(std::type_identity<SelectedMember>{}, R"({"item":{"child":{"id":false}}})");
+    compare(std::type_identity<std::tuple<int>>{}, R"({"item":18446744073709551616})");
+#if !YYJSON_DISABLE_NON_STANDARD
+    compare(std::type_identity<std::tuple<int>>{}, R"({"item":/* comment */[1]})", yyjson::ReadFlag::AllowComments);
+#endif
+    ViewedFailureReport<int>::catches = 0;
+    EXPECT_THROW((void)yyjson::read<ViewedFailureReport<int>>(R"({"item":{"x":tru}})"), yyjson::read_error);
+    EXPECT_EQ(ViewedFailureReport<int>::catches, 0);
+}
+
+TEST(JsonView, SelectedValueFailure)
+{
+    const auto check = [](std::string_view text, std::string_view path, std::string_view marker, int deliveries = 0) {
+        SCOPED_TRACE(text);
+        const auto pos = text.find(marker);
+        ASSERT_NE(pos, text.npos);
+        const auto doc = yyjson::read(text);
+        const auto writer = yyjson::value(doc);
+        for (int reader = 0; reader < 3; ++reader)
+        {
+            SelectedSink::deliveries = 0;
+            try
+            {
+                if (reader == 0) (void)yyjson::read<SelectedMember>(text);
+                if (reader == 1) (void)doc.cast<SelectedMember>();
+                if (reader == 2) (void)writer.cast<SelectedMember>();
+                FAIL() << "expected a conversion error";
+            }
+            catch (const yyjson::bad_cast& e)
+            {
+                EXPECT_EQ(e.path(), path);
+                if (reader == 0)
+                {
+                    EXPECT_EQ(e.position(), (yyjson::text_position{1, pos + 1, pos}));
+                }
+            }
+            EXPECT_EQ(SelectedSink::deliveries, deliveries);
+        }
+    };
+    check(R"({"id":"old"})", "/id", "\"old\"");
+    check(R"({"child":{"id":"x"}})", "/child/id", "\"x\"");
+    check(R"({"record":{"id":"x"}})", "/record/id", "\"x\"");
+    check(R"({"position":["x"]})", "/position/0", "\"x\"");
+    check(R"({"list":["ok",false]})", "/list/1", "false");
+    check(R"({"cached":[{},{"a/b~":false}],"last":0})", "/cached/1/a~1b~0", "false");
+    check(R"({"child":{"sink":[1,"bad"]}})", "/child/sink/1", "\"bad\"", 1);
+}
+
 TEST(JsonView, TextAndDocument)
 {
     using namespace yyjson;

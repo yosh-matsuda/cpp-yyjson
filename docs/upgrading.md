@@ -19,6 +19,8 @@
 
 **What to do.** Use `kind()` and `keyword()` for program logic and localization. Use `path()` and `position()` for the location. See [Conversion errors](validation.md#conversion-errors) for the message contract.
 
+If a caster selects a member or element through `json_view`, a failed text conversion now locates the failing value within that selection. For example, when a caster reads `{"id":"x"}` and casts `id` to `int`, `path()` returns `/id` and `position()->pos` gives byte 6.
+
 ## Copying a string from a temporary reader value
 
 For a JSON string, `yyjson::reader::value::as_string() &&` copies the text into an owning string. If the copy runs out of memory, the caller now receives `std::bad_alloc`. The lvalue overload still returns a view and remains `noexcept`.
