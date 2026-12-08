@@ -139,6 +139,7 @@ struct yyjson::caster<RecNest>
         return n.items;
     }
 };
+#if YYJSON_VERSION_HEX >= 0x000C00
 struct RecView
 {
     std::vector<RecView> items;
@@ -153,6 +154,7 @@ struct yyjson::caster<RecView>
         return {v.cast<std::vector<RecView>>()};
     }
 };
+#endif
 struct RecNestInPlace
 {
     std::vector<RecNestInPlace> items;
@@ -875,6 +877,7 @@ TEST(Reader, RecursionDepthLimit)
     EXPECT_EQ(std::string_view(yyjson::write(deep)), std::string_view(yyjson::value(deep).write()));
 }
 
+#if YYJSON_VERSION_HEX >= 0x000C00
 TEST(Reader, RecursiveViewDepthLimit)
 {
     expect_depth_limit<RecView>([](std::size_t depth) { return nested(depth - 1, "[", "[]", "]"); });
@@ -882,6 +885,7 @@ TEST(Reader, RecursiveViewDepthLimit)
     (void)yyjson::read<RecView>(nested(255, "[", "[]", "]"));
     EXPECT_EQ(yyjson::caster<RecView>::calls, 256);
 }
+#endif
 
 TEST(Reader, RecursiveVariantLimit)
 {
