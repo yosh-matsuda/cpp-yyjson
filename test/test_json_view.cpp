@@ -827,6 +827,7 @@ TEST(JsonView, SelectedValueFailure)
     check(R"({"list":["ok",false]})", "/list/1", "false");
     check(R"({"cached":[{},{"a/b~":false}],"last":0})", "/cached/1/a~1b~0", "false");
     check(R"({"child":{"sink":[1,"bad"]}})", "/child/sink/1", "\"bad\"", 1);
+    check(R"({"child":{"child":{"sink":[1,"bad"]}}})", "/child/child/sink/1", "\"bad\"", 1);
 }
 
 TEST(JsonView, TextAndDocument)
