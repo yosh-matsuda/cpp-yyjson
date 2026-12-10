@@ -23,49 +23,49 @@
 <text x="56" y="116.0" class="value" text-anchor="end">4</text>
 <text x="24" y="102" class="value">GB/s</text>
 <line x1="64" y1="392" x2="956" y2="392" class="axis"/>
-<rect x="82.8" y="308.9" width="15.4" height="83.1" fill="#2563eb"/>
-<rect x="98.2" y="325.0" width="15.4" height="67.0" fill="#93c5fd"/>
-<rect x="113.6" y="318.8" width="15.4" height="73.2" fill="#ca8a04"/>
-<rect x="128.9" y="344.6" width="15.4" height="47.4" fill="#16a34a"/>
+<rect x="82.8" y="309.1" width="15.4" height="82.9" fill="#2563eb"/>
+<rect x="98.2" y="327.9" width="15.4" height="64.1" fill="#93c5fd"/>
+<rect x="113.6" y="318.6" width="15.4" height="73.4" fill="#ca8a04"/>
+<rect x="128.9" y="344.9" width="15.4" height="47.1" fill="#16a34a"/>
 <text x="113.6" y="412" class="value" text-anchor="middle">canada</text>
-<rect x="181.9" y="157.6" width="15.4" height="234.4" fill="#2563eb"/>
-<rect x="197.3" y="217.9" width="15.4" height="174.1" fill="#93c5fd"/>
-<rect x="212.7" y="247.4" width="15.4" height="144.6" fill="#ca8a04"/>
-<rect x="228.0" y="318.3" width="15.4" height="73.7" fill="#16a34a"/>
+<rect x="181.9" y="160.7" width="15.4" height="231.3" fill="#2563eb"/>
+<rect x="197.3" y="217.2" width="15.4" height="174.8" fill="#93c5fd"/>
+<rect x="212.7" y="244.8" width="15.4" height="147.2" fill="#ca8a04"/>
+<rect x="228.0" y="318.1" width="15.4" height="73.9" fill="#16a34a"/>
 <text x="212.7" y="412" class="value" text-anchor="middle">citm_catalog</text>
-<rect x="281.1" y="257.5" width="15.4" height="134.5" fill="#2563eb"/>
-<rect x="296.4" y="280.1" width="15.4" height="111.9" fill="#93c5fd"/>
-<rect x="311.8" y="295.9" width="15.4" height="96.1" fill="#ca8a04"/>
-<rect x="327.1" y="363.3" width="15.4" height="28.7" fill="#16a34a"/>
+<rect x="281.1" y="257.3" width="15.4" height="134.7" fill="#2563eb"/>
+<rect x="296.4" y="281.8" width="15.4" height="110.2" fill="#93c5fd"/>
+<rect x="311.8" y="296.2" width="15.4" height="95.8" fill="#ca8a04"/>
+<rect x="327.1" y="363.6" width="15.4" height="28.4" fill="#16a34a"/>
 <text x="311.8" y="412" class="value" text-anchor="middle">twitter</text>
-<rect x="380.2" y="302.0" width="15.4" height="90.0" fill="#2563eb"/>
-<rect x="395.5" y="308.1" width="15.4" height="83.9" fill="#93c5fd"/>
-<rect x="410.9" y="330.3" width="15.4" height="61.7" fill="#ca8a04"/>
-<rect x="426.3" y="366.8" width="15.4" height="25.2" fill="#16a34a"/>
+<rect x="380.2" y="301.7" width="15.4" height="90.3" fill="#2563eb"/>
+<rect x="395.5" y="308.4" width="15.4" height="83.6" fill="#93c5fd"/>
+<rect x="410.9" y="330.1" width="15.4" height="61.9" fill="#ca8a04"/>
+<rect x="426.3" y="367.1" width="15.4" height="24.9" fill="#16a34a"/>
 <text x="410.9" y="412" class="value" text-anchor="middle">twitterescaped</text>
-<rect x="479.3" y="209.8" width="15.4" height="182.2" fill="#2563eb"/>
-<rect x="494.6" y="248.7" width="15.4" height="143.3" fill="#93c5fd"/>
-<rect x="510.0" y="266.6" width="15.4" height="125.4" fill="#ca8a04"/>
-<rect x="525.4" y="302.7" width="15.4" height="89.3" fill="#16a34a"/>
+<rect x="479.3" y="208.7" width="15.4" height="183.3" fill="#2563eb"/>
+<rect x="494.6" y="255.0" width="15.4" height="137.0" fill="#93c5fd"/>
+<rect x="510.0" y="265.7" width="15.4" height="126.3" fill="#ca8a04"/>
+<rect x="525.4" y="303.8" width="15.4" height="88.2" fill="#16a34a"/>
 <text x="510.0" y="412" class="value" text-anchor="middle">poet</text>
-<rect x="578.4" y="272.1" width="15.4" height="119.9" fill="#2563eb"/>
-<rect x="593.7" y="291.5" width="15.4" height="100.5" fill="#93c5fd"/>
-<rect x="609.1" y="317.0" width="15.4" height="75.0" fill="#ca8a04"/>
-<rect x="624.5" y="355.7" width="15.4" height="36.3" fill="#16a34a"/>
+<rect x="578.4" y="271.4" width="15.4" height="120.6" fill="#2563eb"/>
+<rect x="593.7" y="291.2" width="15.4" height="100.8" fill="#93c5fd"/>
+<rect x="609.1" y="316.0" width="15.4" height="76.0" fill="#ca8a04"/>
+<rect x="624.5" y="356.5" width="15.4" height="35.5" fill="#16a34a"/>
 <text x="609.1" y="412" class="value" text-anchor="middle">github_events</text>
-<rect x="677.5" y="227.4" width="15.4" height="164.6" fill="#2563eb"/>
-<rect x="692.9" y="257.7" width="15.4" height="134.3" fill="#93c5fd"/>
-<rect x="708.2" y="275.7" width="15.4" height="116.3" fill="#ca8a04"/>
-<rect x="723.6" y="322.2" width="15.4" height="69.8" fill="#16a34a"/>
+<rect x="677.5" y="227.3" width="15.4" height="164.7" fill="#2563eb"/>
+<rect x="692.9" y="264.0" width="15.4" height="128.0" fill="#93c5fd"/>
+<rect x="708.2" y="274.3" width="15.4" height="117.7" fill="#ca8a04"/>
+<rect x="723.6" y="323.4" width="15.4" height="68.6" fill="#16a34a"/>
 <text x="708.2" y="412" class="value" text-anchor="middle">gsoc-2018</text>
-<rect x="776.6" y="283.9" width="15.4" height="108.1" fill="#2563eb"/>
-<rect x="792.0" y="306.7" width="15.4" height="85.3" fill="#93c5fd"/>
-<rect x="807.3" y="313.0" width="15.4" height="79.0" fill="#ca8a04"/>
-<rect x="822.7" y="354.2" width="15.4" height="37.8" fill="#16a34a"/>
+<rect x="776.6" y="283.2" width="15.4" height="108.8" fill="#2563eb"/>
+<rect x="792.0" y="306.5" width="15.4" height="85.5" fill="#93c5fd"/>
+<rect x="807.3" y="310.9" width="15.4" height="81.1" fill="#ca8a04"/>
+<rect x="822.7" y="354.8" width="15.4" height="37.2" fill="#16a34a"/>
 <text x="807.3" y="412" class="value" text-anchor="middle">github_event</text>
-<rect x="875.7" y="252.1" width="15.4" height="139.9" fill="#2563eb"/>
-<rect x="891.1" y="292.8" width="15.4" height="99.2" fill="#93c5fd"/>
-<rect x="906.4" y="295.7" width="15.4" height="96.3" fill="#ca8a04"/>
+<rect x="875.7" y="252.5" width="15.4" height="139.5" fill="#2563eb"/>
+<rect x="891.1" y="293.6" width="15.4" height="98.4" fill="#93c5fd"/>
+<rect x="906.4" y="295.3" width="15.4" height="96.7" fill="#ca8a04"/>
 <rect x="921.8" y="368.6" width="15.4" height="23.4" fill="#16a34a"/>
 <text x="906.4" y="412" class="value" text-anchor="middle">twitter_status</text>
 </svg>
