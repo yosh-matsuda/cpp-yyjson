@@ -121,7 +121,7 @@ The member functions of the DOM classes often return *reference classes*, such a
 | [`yyjson::json_schema<T>`](#yyjsonjson_schema-yyjsonschema_options) | data binding | Writes the JSON Schema of the JSON that `read<T>` reads or that `write` writes |
 | [`yyjson::schema_collection`](#yyjsonschema_collection) | data binding | Collects the JSON Schemas of more than one type, such as for OpenAPI |
 
-The *data binding API* converts between JSON text and C++ types without building a JSON document in between. The *DOM API* reads JSON into a document of immutable values, and builds documents of mutable values with the [DOM classes](#dom-classes). Use the DOM API in these cases:
+The *data binding API* can convert between JSON text and C++ types without building a JSON document. The *DOM API* reads JSON into a document of immutable values, and builds documents of mutable values with the [DOM classes](#dom-classes). Use the DOM API in these cases:
 
 *   The shape of the JSON is not known in advance.
 *   The JSON that you build has no C++ type.
@@ -176,7 +176,9 @@ auto points = read<std::vector<Point>>(R"([{"x":1,"y":2},{"x":3,"y":4}])");
 *   a [translator `from_json`](conversions.md#translator), read as its parameter type and then converted;
 *   a `from_json` that takes a [`yyjson::json_view`](conversions.md#reading-a-json-value-in-a-caster), which is given a view of the string. The view is valid until that `from_json` returns.
 
-A user-defined `from_json` that takes a DOM value needs a document. So does a tuple of key-value pairs whose keys are not `std::string`. The reader uses a temporary document for that value alone. For such elements of a range or map, or alternatives of a `std::variant`, it parses the whole input into one document. The reader can read `yyjson::as_array` elements directly when their positions and trailing elements need no document.
+A user-defined `from_json` that takes a DOM value needs a document. So does a tuple of key-value pairs whose keys are not `std::string`. The reader can use a temporary document for that value alone. For such elements of a range or map, or alternatives of a `std::variant`, it can parse the whole input into one document. The reader can read `yyjson::as_array` elements directly when their positions and trailing elements need no document.
+
+For eligible custom ranges at the root, the direct reader checks syntax before the first `push_back`. It can cast an individual element through a document. A registered [read-only array sink](conversions.md#read-only-array-sinks) receives its elements from a document.
 
 If an alternative of a variant without a tag can call code of the program, the variant reads through a document. This holds for `std::variant`, `yyjson::any_of_variant` and `yyjson::one_of_variant`, and for the types that the alternative holds. The code of the program is one of these:
 
@@ -191,7 +193,11 @@ Some [constraints](validation.md#the-cost-of-constraints) need a document to com
 
 Whether `read<T>` reads directly also depends on `flag`; see [Flags of `yyjson::read<T>`](#flags-of-yyjsonreadt).
 
-If the string is valid JSON and a value does not convert to its type, `read<T>` throws a `yyjson::bad_cast` without a document. `cast<T>` rejects the same values. When a value has more than one error, `read<T>` and `cast<T>` can report different errors. `read<T>` and `read_into` report the first error in the order of the text. `cast<T>` and `merge_into` check the keywords of a whole object first, such as `yyjson::max_properties`, a missing key or an unknown key, and then the fields. If the string is not valid JSON, `read<T>` reads it into a document and throws the `yyjson::read_error` of the document. `read<T>` also reads the string into a document and casts it, more slowly, for the values that the direct read leaves to yyjson. Examples are a number whose exponent has 6 digits or more, and a field tagged by `adjacent_tag` that occurs twice in an object. A user-defined `from_json` may be called more than once for the same JSON value, so do not rely on the number of calls. Code of the program, such as a user-defined `from_json`, can throw an exception. That exception leaves `read<T>` after one call of the function that throws it. Other code that a read runs can throw on one path and not on the other. Examples are a constructor, a conversion, an operation of a container and an allocation. In a variant without a tag, the direct read can construct an alternative that the cast skips.
+For supported strict JSON, `read<T>` can report a conversion failure without building a document. For example, it can identify the element that violates a numeric `items` bound. It can still scan the text to check syntax.
+
+`cast<T>` rejects the same values. If valid JSON has multiple conversion errors, `read<T>` and `read_into` do not guarantee which one they report. A document cast can reject object keys or a property count before converting fields. `cast<T>` and `merge_into` can also check the whole object before its fields.
+
+If the string is not valid JSON, `read<T>` reads it into a document and throws the `yyjson::read_error` of the document. `read<T>` also reads the string into a document and casts it, more slowly, for the values that the direct read leaves to yyjson. Examples are a number whose exponent has 6 digits or more, and a field tagged by `adjacent_tag` that occurs twice in an object. A user-defined `from_json` may be called more than once for the same JSON value, so do not rely on the number of calls. Code of the program, such as a user-defined `from_json`, can throw an exception. That exception leaves `read<T>` after one call of the function that throws it. Other code that a read runs can throw on one path and not on the other. Examples are a constructor, a conversion, an operation of a container and an allocation. In a variant without a tag, the direct read can construct an alternative that the cast skips.
 
 ### `yyjson::read_into`, `yyjson::merge_into`
 
@@ -2374,7 +2380,7 @@ A caster converts a C++ type in a way that the [conversion rules](conversions.md
 
 The primary template is empty. Specialize it for a default-constructible, move-constructible sink in place of a custom caster. Define `value_type` and a static function `void append(T&, value_type)` in the specialization. The second parameter can also be `const value_type&` or `value_type&&`. The sink type itself needs no `value_type`, `push_back`, or iterators.
 
-`read<T>` and `cast<T>` check the sink's array constraints before the first `append`. If an element conversion fails, the reader does not send earlier elements again. `json_schema<T>()` gives the read schema. `yyjson::writable<T>` is false. See [Read-only array sinks](conversions.md#read-only-array-sinks) for array constraints, replacement and failure behavior.
+`read<T>` and `cast<T>` check the sink's array constraints before the first `append`. A DOM fallback does not repeat earlier calls. Separate variant trials or explicit casts can deliver the same input again. `json_schema<T>()` gives the read schema. `yyjson::writable<T>` is false. See [Read-only array sinks](conversions.md#read-only-array-sinks) for array constraints, replacement and failure behavior.
 
 ### `yyjson::caster<T>`
 
@@ -2634,8 +2640,8 @@ struct text_position
     expected an integer, got a string at /items/1/x (line 1, column 24, pos 23); reading int
     ```
 
-*   `path()` returns the JSON Pointer (RFC 6901) to the value, from the value that the cast started at, such as `/users/3/name`.
-*   `position()` returns the position of the value in the text that `read<T>`, `read_into` or `merge_into` read: `line` and `column` count characters from 1, and `pos` counts bytes from 0. A cast of a document gives no position.
+*   `path()` returns the JSON Pointer (RFC 6901) to the value, from the value that the cast started at, such as `/users/3/name`. The path and position identify the reported failure. Another failure can occur earlier in the text.
+*   When `read<T>`, `read_into` or `merge_into` can locate the failing value in the text, `position()` gives its location. This includes failures within a member or element that a `json_view` caster selects. `line` and `column` start at 1, and `pos` counts bytes from 0. A DOM cast gives no text position.
 *   `kind()` returns the category of the failure. A program can select its response by the category, and need not parse `what()`.
 *   `keyword()` returns the JSON Schema keyword that the value does not satisfy, such as `maxLength`. It is empty when `kind()` is not `error_kind::keyword`.
 
@@ -3228,4 +3234,4 @@ The `vcpkg.json` manifest of this repository installs only GoogleTest by default
 *   `-DVCPKG_MANIFEST_FEATURES=system-yyjson -DCPPYYJSON_USE_BUNDLED_YYJSON=OFF` for the external yyjson. The feature only installs yyjson, and the second option makes the build use it;
 *   `-DVCPKG_MANIFEST_FEATURES=bench` for the benchmark libraries.
 
-With GCC or Clang and the bundled backend, set `-DCPPYYJSON_CHECK_CONSUMER_WARNINGS=ON` to build the `consumer_warnings` target. It compiles a sample consumer with `-I` instead of `-isystem` for the library headers. Only this target adds `-Wall -Wextra -Wpedantic -Werror` to the compiler flags.
+With GCC or Clang and the bundled backend, set `-DCPPYYJSON_CHECK_CONSUMER_WARNINGS=ON` to build the `consumer_warnings` target. It compiles one sample consumer that includes the bundled headers directly, with `-I` instead of `-isystem`. The target checks that consumer with `-Wall -Wextra -Wpedantic -Werror`.

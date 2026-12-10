@@ -19,7 +19,13 @@
 
 **What to do.** Use `kind()` and `keyword()` for program logic and localization. Use `path()` and `position()` for the location. See [Conversion errors](validation.md#conversion-errors) for the message contract.
 
-If a caster selects a member or element through `json_view`, a failed text conversion now locates the failing value within that selection. For example, when a caster reads `{"id":"x"}` and casts `id` to `int`, `path()` returns `/id` and `position()->pos` gives byte 6.
+On a direct text read, a failed `json_view` cast now reports the path of the failing value within the selected member or element. When the read can locate that value in the text, `position()` identifies it. For example, with the default flags, casting `id` in `{"id":"x"}` to `int` gives `/id` at byte 6. A DOM cast gives the path but no text position.
+
+## Inputs with multiple conversion errors
+
+In 2.4, `read<T>` and `read_into` use a document for structs that contain a user-defined range or a read-only array sink. The document cast checks object keys and property counts before converting fields. It can report a duplicate, unknown or missing key, or a property count violation, before an earlier field conversion error.
+
+For example, suppose `r` is a user-defined range of `int` and `n` is an `int`. With `reject_duplicates`, both versions reject `{"r":[true],"n":1,"n":1}`. Version 2.3 reports `type` at `/r/0` (byte 6). Version 2.4 reports `duplicate` at `/n` (byte 22). To test a specific diagnostic, use an input with only that violation.
 
 ## Copying a string from a temporary reader value
 
@@ -34,6 +40,18 @@ When a writer array or object retains a value from another document, the allocat
 Move assignment of `yyjson::value`, `yyjson::array`, `yyjson::object`, or their mutable references can throw for the same reason. Their same-type move constructors remain `noexcept`.
 
 DOM conversions that construct an owning writer value can also throw `std::bad_alloc`. Examples include converting a reader value or writer reference to an owner and converting a writer array or object to `yyjson::value`. On an owning writer value, `as_array() &&` and `as_object() &&` can throw. Borrowing accessors remain `noexcept`.
+
+## Array delivery and read-only sinks
+
+If a read into an existing `push_back` range fails, the reader no longer repeats earlier calls through a DOM fallback. Those calls can still have external effects. Separate variant trials or explicit casts can deliver the same input again.
+
+Existing ranges need no adapter. To read a JSON array into a non-range type, specialize `yyjson::array_sink<T>` with `value_type` and a static `append` function. See [Read-only array sinks](conversions.md#read-only-array-sinks).
+
+## Compiler and standard library changes
+
+When a C++26 standard library gives `std::optional` iterators, cpp-yyjson still uses the optional conversion. Writer arrays and objects no longer accept an optional as a range for construction or assignment.
+
+Only in C++26 mode can a compiler with deleted-function message support show the library's deletion reason. With GCC and UBSan, required-key annotations can now use long keys from named static arrays in constant expressions.
 
 # Upgrading from 2.2 to 2.3
 

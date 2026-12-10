@@ -232,7 +232,7 @@ The [Guide](docs/guide.md) covers many more tasks, and lists [what cpp-yyjson do
 
 ## Data binding API
 
-The data binding API converts between JSON text and C++ types without building a document in between. With the types of the example at the top:
+The data binding API can convert between JSON text and C++ types without building a document. Some types and read flags [require a document](docs/reference.md#direct-reads-and-the-fallback-to-a-document). With the types of the example at the top:
 
 ```cpp
 using namespace yyjson;

@@ -52,14 +52,14 @@ Some forms of a [user-defined caster](conversions.md#user-defined-casters) take 
 *   `read<T>` reads each value that a [`from_json(const Json&)`](conversions.md#reading-a-json-value-in-a-caster) converts into a temporary document. When such values are the elements of a range or a map, or an alternative of a `std::variant`, it reads the whole string into a document.
 *   `write` builds a temporary document for the values that a `to_json` with `writer::object_ref&`, `writer::array_ref&` or `writer::value_ref&` [fills](conversions.md#writing-into-a-json-value-in-a-caster).
 
-The following forms let the data binding API avoid a temporary document:
+The following forms can avoid a temporary document:
 
 *   a [translator](conversions.md#translator) `from_json(U)`, and a `to_json` that returns a value;
 *   the [in-place](conversions.md#reading-into-an-existing-field) `from_json(X&, U)`;
 *   a `to_json` with an [emitter](conversions.md#writing-members-with-an-emitter), and [`should_omit`](conversions.md#omitting-a-field-with-no-value);
-*   a `from_json` that takes a [`yyjson::json_view`](conversions.md#reading-a-json-value-in-a-caster), which `read<T>` gives without a document.
+*   a `from_json` that takes a [`yyjson::json_view`](conversions.md#reading-a-json-value-in-a-caster).
 
-In a variant without a tag, every form of a user-defined caster makes `read<T>` read the variant through a document. [Direct reads and the fallback to a document](reference.md#direct-reads-and-the-fallback-to-a-document) gives the reason.
+Enclosing types and read flags can still require a document. For example, in a variant without a tag, every form of a user-defined caster makes `read<T>` read the variant through a document. [Direct reads and the fallback to a document](reference.md#direct-reads-and-the-fallback-to-a-document) gives the reason.
 
 Some cases need no caster at all:
 
@@ -122,7 +122,7 @@ nested.emplace("EUR", 140.35);
 
 ## Key lookup
 
-`yyjson::read<T>` reads a [`json_view`](conversions.md#reading-a-json-value-in-a-caster) and a [tagged variant](conversions.md#tagged-variants) directly from the string, with no document. In the string, the members and the elements of a value are found by reading the value from its start:
+On a supported direct read, `yyjson::read<T>` can read a [`json_view`](conversions.md#reading-a-json-value-in-a-caster) or a [tagged variant](conversions.md#tagged-variants) from the string. When the reader uses the string, it finds members and elements from the start of the value:
 
 *   Iterating over an object or an array once, in order, reads each member or element once.
 *   `find`, `contains` and `operator[]` of an object read the members before the one that they look for, and `size()` reads all of them. The members that they read are remembered for the last few objects looked into, so looking up another member of the same object goes on from where the last lookup stopped.

@@ -89,13 +89,13 @@ auto total = yyjson::read<Total>("[1,2]");  // total.sum == 3
 
 `read<T>` delivers elements from a document, including when a container or struct holds the sink. For a root sink, it can reject a numeric `items(...)` constraint before it builds that document. If element conversion or `append` throws, earlier calls can have external effects. The reader does not retry those calls through a DOM fallback.
 
-A user-defined caster can call `cast<T>` itself. Each call creates a new sink. The [rules for user-defined casters](reference.md#yyjsonreadt) still apply to that caster.
+Separate trials of `std::variant` or `yyjson::any_of_variant` alternatives can deliver the same input to different sink instances. Explicit calls to `cast<T>` can do the same. Those instances can affect the same external state.
 
 `one_of_variant` cannot read an alternative that contains a sink. It can read an alternative twice: first to count matches, then to construct the result under the policies of the call.
 
 Put array constraints in `yyjson::annotations<T>`. The reader checks `items(...)`, `min_items`, `max_items`, `unique_items` and `contains(...)` on the input array before the first `append`. These constraints see JSON values. They cannot inspect converted C++ elements or the sink. Put type-specific checks on the element type.
 
-A constraint on an enclosing field can fail after delivery. `json_schema<T>()` describes an array with the element schema and the constraints.
+A constraint on an enclosing field can fail after delivery. `json_schema<T>()` describes an array with the schema of `array_sink<T>::value_type` and the array constraints. Even if the input satisfies that schema, `append` can reject an element.
 
 For a move-assignable sink, `read_into` and `merge_into` replace the destination with a new sink. They do not append to the existing sink. `write`, `validate`, `write(..., with_validation)` and the write-direction schema do not accept a sink.
 
@@ -1195,7 +1195,7 @@ The forms of a caster are listed below in the order to choose them:
 | Decide how to read a value from its content, such as an object of keys known only at run time | [`from_json` that takes a `json_view`](#reading-a-json-value-in-a-caster) | read |
 | The same, with the DOM API | [`from_json` that takes a JSON value](#reading-a-json-value-in-a-caster) | read |
 
-Every form but the last converts C++ values or reads a [`yyjson::json_view`](#reading-a-json-value-in-a-caster), and both APIs use it without a document. The last form takes a JSON value of the DOM API; the data binding API accepts it too, but reads each such value into a temporary document. Every form gives the same result with both APIs, for JSON whose objects have no key twice and for an emitter that obeys its [rules](#writing-members-with-an-emitter).
+Every form but the last converts C++ values or reads a [`yyjson::json_view`](#reading-a-json-value-in-a-caster). These forms can avoid a temporary document. The last form takes a JSON value of the DOM API. The data binding API accepts it too, but reads such values through a document. Every form gives the same result with both APIs, for JSON whose objects have no key twice and for an emitter that obeys its [rules](#writing-members-with-an-emitter).
 
 Some rules apply to all forms:
 
@@ -1484,10 +1484,10 @@ A `json_view` is a read-only view of a JSON value:
 *   `operator[]` throws `std::out_of_range` for an index or a key that is not there.
 *   The view, and the strings that it gives, are valid until the caster returns. This also holds for a view that the caster of an inner type keeps in the value that it returns: the outer caster must not use that view. When the inner caster returns, the cast of a mutable document frees the copy of the inner value.
 
-Both APIs give the caster a view, and the results are the same, including the `yyjson::bad_cast` that `cast<U>()` of the view throws:
+Both APIs give the caster a view. If `cast<U>()` fails within a selected member or element, the error path identifies the failing value. Only a text read that can locate the value also gives a position.
 
 *   `cast` gives a view of the value in the document. The value of a mutable document, such as a `yyjson::value`, is first copied into an immutable document, which is freed when the caster returns. The path of a `yyjson::bad_cast` from the copy names the value in the mutable document.
-*   `yyjson::read<T>` gives a view of the value in the string, with no document, also when the values are the elements of a range or a map. The view reads only what the caster asks for, and the rest of the value is checked after the caster returns, so invalid JSON fails as it does with `cast`. A value that the caster casts with `cast<U>()` is read by the caster of `U`, directly from the string. The cost of looking up members in the string is described in [Key lookup](performance.md#key-lookup).
+*   On a supported direct read, `yyjson::read<T>` gives a view of the string, even for elements of a range or map. The view reads what the caster requests. After the caster returns, the reader checks the rest of the value for syntax errors. The caster can use `cast<U>()` to read a selected value as `U`. See [Key lookup](performance.md#key-lookup) for the cost.
 
 `from_json` can also take the JSON value of the DOM API, as a template parameter:
 
@@ -1496,7 +1496,7 @@ template <typename Json>
 static X from_json(const Json& json);
 ```
 
-The result is the same as with `cast`, but `yyjson::read<T>` builds a document for this form. A `json_view` or a [translator](#translator) avoids that document. [Write casters that convert C++ values](performance.md#write-casters-that-convert-c-values) lists the forms that need no document. A caster that keeps the JSON value can be a translator from [`yyjson::value`](#json-values-as-fields).
+The result is the same as with `cast`, but `yyjson::read<T>` builds a document for this form. A `json_view` or a [translator](#translator) can avoid that document on a supported direct read. Enclosing types and read flags can still require one. See [Write casters that convert C++ values](performance.md#write-casters-that-convert-c-values). A caster that keeps the JSON value can be a translator from [`yyjson::value`](#json-values-as-fields).
 
 The parameter can also be the value of one DOM API only, such as `const yyjson::reader::const_value_ref&` or `const yyjson::writer::const_value_ref&`. If the other API casts, the caster gets a copy of the value in a document of its own API. The copy is freed when the caster returns, so the result must not refer to it. The path of a `yyjson::bad_cast` from the copy names the value in the original document. `yyjson::read<T>` gives such a caster a value of the reader API.
 

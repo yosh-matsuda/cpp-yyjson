@@ -423,9 +423,11 @@ yyjson::json_schema<Account>(yyjson::write_direction, yyjson::emit_defaults);
 
 The two directions also differ where the conversion is not symmetric. A [translator](conversions.md#translator) reads one type and writes another. Its read schema gives the type that `from_json` takes. Its write schema gives the type that `to_json` returns.
 
+A [read-only array sink](conversions.md#read-only-array-sinks) has an array read schema. Its items have the schema of `array_sink<T>::value_type`. The sink has no write schema.
+
 ## What the schema guarantees
 
-The schema gives two guarantees:
+Subject to the [exceptions below](#exceptions), the schema gives two guarantees:
 
 *   JSON that is valid against the read schema is read by `yyjson::read<T>`. Give the same tags to `json_schema<T>` and to `read<T>`.
 *   For a value `t` that [`yyjson::validate`](validation.md#checking-a-value-before-writing) accepts, the JSON of `yyjson::write(t)` is valid against the write schema.
@@ -434,7 +436,7 @@ A plain `write` does not check the constraints. Thus it can write a value outsid
 
 The read schema does not describe all of the JSON that `read<T>` accepts. A read accepts these forms, and the read schema rejects them:
 
-*   A missing key of a field that has no declared default. For an `as_array` struct, the schema uses `minItems` to reject a [missing element](conversions.md#a-struct-as-a-json-array) of such a field. Without `yyjson::strict` or `yyjson::reject_missing_keys`, the read keeps the value of the field in `T()`.
+*   An absent object member or trailing position for a field with no declared default. If no annotation or active policy requires the field, the read keeps its value in `T()`. For an `as_array` struct, the schema can still require that [position](conversions.md#a-struct-as-a-json-array) through `minItems`.
 *   `null` in a `std::optional` field. The read reads it as a [missing key](validation.md#null-in-a-stdoptional).
 *   An element repeated in a `std::set`. The read schema has `uniqueItems`.
 *   An object read into a tuple or a `std::array` of key-value pairs whose value types differ. The read schema requires each value to satisfy every value type. For example, `std::tuple<std::pair<std::string, int>, std::pair<std::string, std::string>>` reads `{"a":1,"b":"x"}`, and its read schema rejects it.
@@ -447,6 +449,7 @@ In these cases, JSON that is valid against the read schema is not read, or a wri
 *   [`yyjson::satisfies<f>`](validation.md#constraints). The schema has no keyword for it. Inside `yyjson::not_`, the subschema becomes `{}`, so `"not": {}` rejects every value. The read applies `f` and can accept the value.
 *   A [format](#formats). The library checks only `yyjson::format_assertion`, and many validators check no format. Other validators check the formats of `yyjson::format` too. Then `yyjson::not_(yyjson::format("email"))` accepts `"abc"` in the validator, and the read rejects every string.
 *   A [caster](#casters) that rejects some values of the type that its `from_json` takes. The schema describes that type. For example, a `from_json(const std::string&)` that throws for `"abc"` gives `{"type":"string"}`, and the read rejects `"abc"`. Give the rest of the schema with [`yyjson::schema_extend`](#declared-schemas).
+*   A [read-only array sink](conversions.md#read-only-array-sinks) whose `append` rejects an element. The read can fail even when the input satisfies the array schema.
 *   A `pattern`. The program gives the [pattern matcher](validation.md#pattern-matcher) of the library. The validator matches the pattern with its own engine, and the two can disagree.
 *   A real that the read gives, with the bounds or `yyjson::multiple_of`. The read compares the JSON number, as the validator does. `write` writes the shortest text of the real, and that text can give another number. For example, `yyjson::maximum(0.099999999)` on a `float` accepts the JSON number `0.099999999`. The read rounds it to the `float` that `write` writes as `0.1`. Also, `yyjson::multiple_of(3)` on a `double` accepts `9007199254740993`. The read rounds it to the `double` that `write` writes as `9007199254740992.0`. The written value is not valid against the write schema. [`yyjson::validate`](validation.md#checking-a-value-before-writing) rejects the value.
 *   A JSON number that is not a 64-bit integer, and that is more precise than a `double`. The read compares the `double` of the number, and the validator can compare the number itself. For example, `yyjson::maximum(9007199254740992)` on a `double` accepts `9007199254740993.0`. Also, `yyjson::maximum(1e20)` on a `double` accepts `100000000000000000001`.

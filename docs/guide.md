@@ -796,7 +796,7 @@ for (const auto& p : points)
 | `operator<<` for JSON values | [`write()` or `std::format`](#print-a-json-value) |
 | JSON Pointer lookup | [a struct of the members needed](#read-only-a-few-members-of-a-large-document), or `operator[]` and `find` level by level |
 | A rule that renames every key | [rename each field](#map-every-key-to-another-naming-convention) |
-| Reporting every invalid value of one read | none. A read and `yyjson::validate` stop at the first value that fails. The error gives the [path](#find-the-value-that-failed) of that value. |
+| Reporting every invalid value of one read | None. A read or `yyjson::validate` reports one failure. Its [path](#find-the-value-that-failed) identifies the reported value. Another failure can occur earlier in the input. |
 | Reading a JSON Schema, or checking JSON against one | give the [constraints](#restrict-the-values-of-a-field) in `yyjson::annotations<T>`. The library writes the [JSON Schema](json-schema.md) of a type, but reads none. |
 | A regular expression engine for `yyjson::pattern` | give one, such as `std::regex`, as a [`yyjson::pattern_matcher<>`](validation.md#pattern-matcher) |
 | JSON Lines and streams of values | [read line by line](#read-json-lines) |
