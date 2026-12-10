@@ -24,7 +24,7 @@ When the JSON has a C++ type, `yyjson::read<T>` and `yyjson::write` are the fast
 
 These options apply to the bundled backend only:
 
-*   `-DCPPYYJSON_ENABLE_AVX2=ON` lets the backend scan and copy strings 32 bytes at a time instead of 16. The binary then requires a CPU with AVX2. The option does not reach `cpp_yyjson.hpp`, which uses AVX2 only when your own code is compiled with it, for example with `-march=x86-64-v3`. In the benchmark, which uses this option, the SIMD string paths of the backend are most of the reason why cpp-yyjson reads the string-heavy documents in 56% to 66% of the time of yyjson, and builds arrays of long strings 54% to 75% faster.
+*   `-DCPPYYJSON_ENABLE_AVX2=ON` lets the backend scan and copy strings 32 bytes at a time instead of 16. The binary then requires a CPU with AVX2. The option does not reach `cpp_yyjson.hpp`, which uses AVX2 only when your own code is compiled with it, for example with `-march=x86-64-v3`. In the benchmark, the SIMD string paths account for most of the gain on `gsoc-2018` and `github_events`. cpp-yyjson reads these documents in 55% and 66% of the time of yyjson. Building and writing an array of long strings takes 49% less time with copied strings and 75% less with referenced strings.
 *   `cpp_yyjson_enable_lto(<target>)` optimizes the backend together with your code. It gains a few percent on every document.
 *   On Linux with glibc, the backend asks for transparent huge pages for blocks of 32 MiB or more, which avoids most of the page faults of large documents. It needs no action; `-DCPPYYJSON_DISABLE_HUGE_PAGES=ON` turns it off.
 
@@ -32,7 +32,7 @@ See [Installation](../README.md#installation) and [Build configuration](referenc
 
 ## Reuse the result object and the output string
 
-A program that reads documents of the same shape over and over can read them into one object with `yyjson::read_into`. It reuses the capacity of the strings and vectors in the object and the nodes of its maps. In the benchmark, this saves 8% to 43% on the documents that have strings. `yyjson::merge_into` is as fast on those documents. Use it to keep the values of fields that the next document omits.
+A program that reads documents of the same shape over and over can read them into one object with `yyjson::read_into`. It reuses the capacity of the strings and vectors in the object and the nodes of its maps. In the benchmark, this saves 9% to 42% on the documents that have strings. `yyjson::merge_into` is as fast on those documents. Use it to keep the values of fields that the next document omits.
 
 ```cpp
 auto config = Config();
