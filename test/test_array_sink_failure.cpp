@@ -54,9 +54,17 @@ extern "C" yyjson_doc* __wrap_yyjson_read_opts(char* data, std::size_t size, yyj
 #endif
 
 template <>
-inline constexpr bool yyjson::enable_array_sink<BoundedSink> = true;
+struct yyjson::array_sink<BoundedSink>
+{
+    using value_type = int;
+    static void append(BoundedSink& out, value_type v) { out.push_back(v); }
+};
 template <>
-inline constexpr bool yyjson::enable_array_sink<TupleSink> = true;
+struct yyjson::array_sink<TupleSink>
+{
+    using value_type = TupleElement;
+    static void append(TupleSink& out, const value_type& v) { out.push_back(v); }
+};
 template <>
 struct yyjson::caster<TupleScalar>
 {

@@ -53,7 +53,7 @@ An oversized array reports `expected an array of at most N elements`. An oversiz
 
 **What changed.** The reader can now read `yyjson::as_array` elements without a document. Array constraints count input elements even when a trailing range discards values. A field constraint and the constraints of its caster type both apply.
 
-**Who is affected.** A positional struct with a trailing sink can now reject an array that exceeds its declared `max_items`. A caster field can now reject input that violates its type constraints.
+**Who is affected.** A positional struct with a trailing range can now reject an array that exceeds its declared `max_items`. A caster field can now reject input that violates its type constraints.
 
 **What to do.** Include discarded elements in test inputs. Check inputs against both field and type constraints. See [Validation](validation.md).
 

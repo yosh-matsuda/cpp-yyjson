@@ -713,7 +713,11 @@ struct SelectedSink
     void push_back(int) { ++deliveries; }
 };
 template <>
-inline constexpr bool yyjson::enable_array_sink<SelectedSink> = true;
+struct yyjson::array_sink<SelectedSink>
+{
+    using value_type = int;
+    static void append(SelectedSink& out, value_type v) { out.push_back(v); }
+};
 
 struct SelectedMember
 {

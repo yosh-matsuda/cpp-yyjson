@@ -65,7 +65,7 @@ This page lists the functions, classes and other entities of cpp-yyjson, grouped
     *   [`yyjson::pattern_matcher<>`, `yyjson::format_checker<>`](#yyjsonpattern_matcher-yyjsonformat_checker)
     *   [`VISITABLE_STRUCT`](#visitable_struct)
 *   [Casters](#casters)
-    *   [`yyjson::enable_array_sink<T>`](#yyjsonenable_array_sinkt)
+    *   [`yyjson::array_sink<T>`](#yyjsonarray_sinkt)
     *   [`yyjson::caster<T>`](#yyjsoncastert)
     *   [`yyjson::object_emitter`, `yyjson::array_emitter`](#yyjsonobject_emitter-yyjsonarray_emitter)
     *   [`yyjson::json_view`](#yyjsonjson_view)
@@ -2370,11 +2370,11 @@ A registered type converts only the fields that the macro lists, and the registr
 
 A caster converts a C++ type in a way that the [conversion rules](conversions.md#conversion-rules) do not give. Both APIs use the same casters.
 
-### `yyjson::enable_array_sink<T>`
+### `yyjson::array_sink<T>`
 
-The variable template defaults to `false`. Specialize it as `true` for a default-constructible, move-constructible sink that accepts `push_back` with an rvalue of `T::value_type`. The type needs no iterators. Use this specialization in place of a custom caster.
+The primary template is empty. Specialize it for a default-constructible, move-constructible sink in place of a custom caster. Define `value_type` and a static function `void append(T&, value_type)` in the specialization. The second parameter can also be `const value_type&` or `value_type&&`. The sink type itself needs no `value_type`, `push_back`, or iterators.
 
-`read<T>` and `cast<T>` check the sink's array constraints before the first `push_back`. If an element conversion fails, the reader does not send earlier elements again. `json_schema<T>()` gives the read schema. `yyjson::writable<T>` is false. See [Read-only array sinks](conversions.md#read-only-array-sinks) for array constraints, replacement and failure behavior.
+`read<T>` and `cast<T>` check the sink's array constraints before the first `append`. If an element conversion fails, the reader does not send earlier elements again. `json_schema<T>()` gives the read schema. `yyjson::writable<T>` is false. See [Read-only array sinks](conversions.md#read-only-array-sinks) for array constraints, replacement and failure behavior.
 
 ### `yyjson::caster<T>`
 

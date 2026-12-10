@@ -681,7 +681,8 @@ namespace yyjson
             using value = writer::value;
         };
         template <typename V>
-        requires std::ranges::range<V> && (!std::same_as<V, writer::value>) && (!std::same_as<V, writer::array>) &&
+        requires std::ranges::range<V> && (!yyjson::detail::registered_array_sink<V>) &&
+                 (!std::same_as<V, writer::value>) && (!std::same_as<V, writer::array>) &&
                  (!std::same_as<V, writer::object>) && (!std::same_as<V, json_view>)
         struct position_types<V>
         {
@@ -690,6 +691,14 @@ namespace yyjson
             using prefix = element;
             using key = typename element_or<element, 0, std::string>::type;
             using value = typename element_or<element, 1, writer::value>::type;
+        };
+        template <typename V>
+        requires yyjson::detail::registered_array_sink<V>
+        struct position_types<V> : position_types<void>
+        {
+            using element = std::remove_cvref_t<typename array_sink<V>::value_type>;
+            template <std::size_t>
+            using prefix = element;
         };
         template <typename V>
         requires yyjson::detail::tuple_like<V> && (!std::ranges::range<V>)
@@ -1786,8 +1795,11 @@ namespace yyjson
         {
             namespace yd = yyjson::detail;
             constexpr auto source = caster_source_of<T, Field>();
-            if constexpr (enable_array_sink<T>)
-                emit_array_form<T, typename T::value_type>(out);
+            if constexpr (yd::registered_array_sink<T>)
+            {
+                out.emplace("type", "array");
+                emit<typename position_types<T>::element>(out.emplace("items", empty_object));
+            }
             else if constexpr (source == caster_source::library)
                 emit<T, false>(out);
             else if constexpr (source == caster_source::in_place)

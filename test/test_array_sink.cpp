@@ -21,18 +21,40 @@ namespace
     {
     };
 
-    struct Borrowed
+    struct Builder
     {
-        using value_type = const std::string_view;
-        std::string_view last;
-        void push_back(value_type v) { last = v; }
+        std::vector<std::pair<double, std::vector<int>>> terms;
+        static inline int deliveries = 0;
+        void add(double coefficient, std::vector<int> indices)
+        {
+            ++deliveries;
+            terms.emplace_back(coefficient, std::move(indices));
+        }
+        void add(double coefficient) { add(coefficient, {}); }
+    };
+
+    struct Expression
+    {
+        Builder terms;
+    };
+
+    class Unregistered
+    {
+        int total = 0;
+
+    public:
+        using value_type = int;
+        void push_back(int v) { total += v; }
+    };
+
+    union Borrowed
+    {
+        std::string_view last{};
     };
 
 #if YYJSON_VERSION_HEX >= 0x000C00
     struct Views
     {
-        using value_type = yyjson::json_view;
-        void push_back(value_type) {}
     };
 
     struct FromView
@@ -56,9 +78,7 @@ namespace
     struct Node;
     struct Children
     {
-        using value_type = Node;
         int count = 0;
-        void push_back(const Node&) { ++count; }
     };
     struct Node
     {
@@ -75,8 +95,6 @@ namespace
     };
     struct BadSink
     {
-        using value_type = Unreadable;
-        void push_back(value_type) {}
     };
 
     template <typename T>
@@ -90,15 +108,43 @@ namespace
 }  // namespace
 
 template <>
-inline constexpr bool yyjson::enable_array_sink<Sum> = true;
+struct yyjson::array_sink<Builder>
+{
+    using value_type = std::pair<double, std::vector<int>>;
+    static void append(Builder& out, value_type term) { out.add(term.first, std::move(term.second)); }
+};
 template <>
-inline constexpr bool yyjson::enable_array_sink<Checked> = true;
+inline constexpr auto yyjson::annotations<Builder> = yyjson::annotate(yyjson::items(yyjson::min_items(2)));
 template <>
-inline constexpr bool yyjson::enable_array_sink<Children> = true;
+struct yyjson::array_sink<Sum>
+{
+    using value_type = int;
+    static void append(Sum& out, value_type v) { out.push_back(v); }
+};
 template <>
-inline constexpr bool yyjson::enable_array_sink<BadSink> = true;
+struct yyjson::array_sink<Checked>
+{
+    using value_type = int;
+    static void append(Checked& out, value_type&& v) { out.push_back(v); }
+};
 template <>
-inline constexpr bool yyjson::enable_array_sink<Borrowed> = true;
+struct yyjson::array_sink<Children>
+{
+    using value_type = Node;
+    static void append(Children& out, const value_type&) { ++out.count; }
+};
+template <>
+struct yyjson::array_sink<BadSink>
+{
+    using value_type = Unreadable;
+    static void append(BadSink&, value_type) {}
+};
+template <>
+struct yyjson::array_sink<Borrowed>
+{
+    using value_type = const std::string_view;
+    static void append(Borrowed& out, value_type v) { out.last = v; }
+};
 template <>
 inline constexpr auto yyjson::annotations<Checked> =
     yyjson::annotate(yyjson::items(yyjson::minimum(0)), yyjson::min_items(2), yyjson::max_items(3),
@@ -106,7 +152,11 @@ inline constexpr auto yyjson::annotations<Checked> =
 
 #if YYJSON_VERSION_HEX >= 0x000C00
 template <>
-inline constexpr bool yyjson::enable_array_sink<Views> = true;
+struct yyjson::array_sink<Views>
+{
+    using value_type = yyjson::json_view;
+    static void append(Views&, value_type) {}
+};
 template <>
 struct yyjson::caster<FromView>
 {
@@ -162,6 +212,32 @@ TEST(ArraySink, CheckInputBeforeDelivery)
         EXPECT_THROW((void)yyjson::read(input).cast<Checked>(), yyjson::bad_cast);
         EXPECT_TRUE(Sum::delivered.empty());
     }
+}
+
+TEST(ArraySink, AdaptOverloadedBuilder)
+{
+    static_assert(!std::ranges::range<Builder> && !writes<Builder>);
+    static_assert(!yyjson::readable<Unregistered>);
+    constexpr auto input = "[[2.5,[3]],[-1,[]]]";
+    const decltype(Builder::terms) expected{{2.5, {3}}, {-1, {}}};
+    EXPECT_EQ(yyjson::read<Builder>(input).terms, expected);
+    EXPECT_EQ(yyjson::read(input).cast<Builder>().terms, expected);
+    EXPECT_EQ(yyjson::read<Expression>(R"({"terms":[[2.5,[3]],[-1,[]]]})").terms.terms, expected);
+    Builder dest;
+    dest.add(9);
+    yyjson::read_into(input, dest);
+    EXPECT_EQ(dest.terms, expected);
+    yyjson::merge_into("[]", dest);
+    EXPECT_TRUE(dest.terms.empty());
+
+    using jsoncons::json;
+    const auto schema =
+        jsoncons::jsonschema::make_json_schema(json::parse(std::string(yyjson::json_schema<Builder>().write())));
+    EXPECT_TRUE(schema.is_valid(json::parse(input)));
+    EXPECT_FALSE(schema.is_valid(json::parse(R"([[2.5,["bad"]]])")));
+    Builder::deliveries = 0;
+    EXPECT_THROW((void)yyjson::read<Builder>("[[2.5,[3]],[]]"), yyjson::bad_cast);
+    EXPECT_EQ(Builder::deliveries, 0);
 }
 
 TEST(ArraySink, DoesNotReplayAcceptedElements)

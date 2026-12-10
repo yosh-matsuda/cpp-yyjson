@@ -54,7 +54,11 @@ struct OptionalHiddenSink
     const int* end() const { return nullptr; }
 };
 template <>
-inline constexpr bool yyjson::enable_array_sink<OptionalHiddenSink> = true;
+struct yyjson::array_sink<OptionalHiddenSink>
+{
+    using value_type = int;
+    static void append(OptionalHiddenSink& out, value_type v) { out.push_back(v); }
+};
 using OptionalPayload = std::pair<int, OptionalHiddenSink>;
 template <>
 struct yyjson::caster<OptionalPayload>

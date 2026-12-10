@@ -66,29 +66,36 @@ A conversion that fails throws `yyjson::bad_cast`, which [names the value](valid
 
 ### Read-only array sinks
 
-A sink takes array elements without storing them in a range. It needs no `begin()`, `end()` or `size()`. Specialize `yyjson::enable_array_sink<T>` before the first conversion of the type:
+A sink takes array elements without storing them in a range. Specialize `yyjson::array_sink<T>` before the first conversion of `T`. The specialization supplies the element type and tells the reader how to deliver each element:
 
 ```cpp
 struct Total
 {
-    using value_type = int;
     int sum = 0;
-    void push_back(int n) { sum += n; }
+    void add(int n) { sum += n; }
 };
 
 template <>
-inline constexpr bool yyjson::enable_array_sink<Total> = true;
+struct yyjson::array_sink<Total>
+{
+    using value_type = int;
+    static void append(Total& out, value_type n) { out.add(n); }
+};
 
 auto total = yyjson::read<Total>("[1,2]");  // total.sum == 3
 ```
 
-`read<T>` and a DOM `cast<T>` construct an empty sink with `T()`. They convert each element to `T::value_type` and call `push_back` in input order. `read<T>` delivers elements from a document, including when a container or struct holds the sink. For a root sink, it can reject a numeric `items(...)` constraint before it builds that document. If element conversion or `push_back` throws, earlier calls can have external effects. The reader does not retry those calls through a DOM fallback.
+`T` needs no `value_type`, `push_back`, or iterators. `read<T>` and a DOM `cast<T>` construct an empty sink with `T()`. They convert each element to `array_sink<T>::value_type` and call `append` in input order. The static function returns `void`. It can take the element by value, by const reference, or by rvalue reference.
+
+`read<T>` delivers elements from a document, including when a container or struct holds the sink. For a root sink, it can reject a numeric `items(...)` constraint before it builds that document. If element conversion or `append` throws, earlier calls can have external effects. The reader does not retry those calls through a DOM fallback.
 
 A user-defined caster can call `cast<T>` itself. Each call creates a new sink. The [rules for user-defined casters](reference.md#yyjsonreadt) still apply to that caster.
 
 `one_of_variant` cannot read an alternative that contains a sink. It can read an alternative twice: first to count matches, then to construct the result under the policies of the call.
 
-Put array constraints in `yyjson::annotations<T>`. The reader checks `items(...)`, `min_items`, `max_items`, `unique_items` and `contains(...)` on the input array before the first `push_back`. These constraints see JSON values. They cannot inspect converted C++ elements or the sink. Put type-specific checks on the element type. A constraint on an enclosing field can fail after delivery. `json_schema<T>()` describes an array with the element schema and the constraints.
+Put array constraints in `yyjson::annotations<T>`. The reader checks `items(...)`, `min_items`, `max_items`, `unique_items` and `contains(...)` on the input array before the first `append`. These constraints see JSON values. They cannot inspect converted C++ elements or the sink. Put type-specific checks on the element type.
+
+A constraint on an enclosing field can fail after delivery. `json_schema<T>()` describes an array with the element schema and the constraints.
 
 For a move-assignable sink, `read_into` and `merge_into` replace the destination with a new sink. They do not append to the existing sink. `write`, `validate`, `write(..., with_validation)` and the write-direction schema do not accept a sink.
 
