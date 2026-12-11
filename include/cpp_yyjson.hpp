@@ -24810,12 +24810,16 @@ namespace yyjson
                     else
                         return type_list<>{};
                 }();
-                if constexpr (Parts == read_parts::candidates && as_array_struct<T>)
+                if constexpr (as_array_struct<T>)
                 {
                     if constexpr (has_extra_items<T>)
-                        return concat_types(
-                            range,
-                            type_list<std::ranges::range_value_t<struct_field_type<T, array_position_count<T>>>>{});
+                    {
+                        using tail = struct_field_type<T, array_position_count<T>>;
+                        if constexpr (Parts == read_parts::candidates || registered_array_sink<tail>)
+                            return concat_types(range, type_list<std::ranges::range_value_t<tail>>{});
+                        else
+                            return range;
+                    }
                     else
                         return range;
                 }
@@ -37433,9 +37437,9 @@ namespace yyjson
             };
 
         public:
-            // A custom range can publish elements outside its storage, even if a later read discards the range.
             template <typename T>
-            static constexpr bool custom_range = [] {
+            static consteval bool is_custom_range()
+            {
                 namespace d = yyjson::detail;
                 if constexpr (!std::is_class_v<T> || !requires { sizeof(T); })
                     return false;
@@ -37445,62 +37449,7 @@ namespace yyjson
                     return !std::same_as<T, typename decltype(d::range_base_of<T>())::type>;
                 else
                     return true;
-            }();
-
-            template <typename T>
-            struct sink_node : yyjson::detail::read_part_edges<sink_node, T, yyjson::detail::read_parts::candidates>
-            {
-                // MSVC substitutes into the discarded branches of a lambda that initializes a member, so the
-                // branches are in member functions.
-                static consteval auto sources()
-                {
-                    namespace d = yyjson::detail;
-                    if constexpr (!requires { sizeof(T); } || std::is_array_v<T>)
-                        return d::type_list<>{};
-                    else if constexpr (!d::reads_by_default<T> && d::from_json_translator<T>::castable &&
-                                       d::from_json_translator<T>::in_place)
-                        return d::type_list<sink_node<d::from_json_source<T>>,
-                                            sink_node<d::from_json_in_place_source<T>>>{};
-                    else if constexpr (!d::reads_by_default<T> && d::from_json_translator<T>::castable)
-                        return d::type_list<sink_node<d::from_json_source<T>>>{};
-                    else if constexpr (!d::reads_by_default<T> && d::from_json_translator<T>::in_place)
-                        return d::type_list<sink_node<d::from_json_in_place_source<T>>>{};
-                    else
-                        return d::type_list<>{};
-                }
-                using edges = decltype(yyjson::detail::joined_types(
-                    typename yyjson::detail::read_part_edges<sink_node, T,
-                                                             yyjson::detail::read_parts::candidates>::edges{},
-                    sources()));
-                static consteval bool is_marked()
-                {
-                    namespace d = yyjson::detail;
-                    if constexpr (!std::is_class_v<T> || !requires { sizeof(T); })
-                        return false;
-                    else if constexpr (d::as_array_struct<T> && d::reads_value_by_default<T> &&
-                                       (d::reflectable<T> || d::visitable<T>))
-                    {
-                        if constexpr (d::has_extra_items<T>)
-                            return custom_range<d::extra_items_type<T>>;
-                        else
-                            return false;
-                    }
-                    else if constexpr (d::reflectable<T> && d::reads_value_by_default<T> && d::has_key_maps<T>)
-                    {
-                        if constexpr (d::has_extra_keys<T>)
-                            if constexpr (custom_range<d::extra_keys_type<T>>) return true;
-                        return []<std::size_t... Ps>(std::index_sequence<Ps...>) {
-                            return (custom_range<d::pattern_type<T, Ps>> || ...);
-                        }(std::make_index_sequence<d::pattern_count<T>>{});
-                    }
-                    else
-                        return custom_range<T>;
-                }
-                static constexpr bool marked = is_marked();
-            };
-            template <typename T>
-            static constexpr bool contains_sink =
-                yyjson::detail::graph_search(&yyjson::detail::graph_node<sink_node<std::remove_cv_t<T>>>);
+            }
 
             // The document can reject a key or a variant before the direct reader checks a field.
             template <typename T>
@@ -37529,9 +37478,10 @@ namespace yyjson
                 !yyjson::detail::graph_search(&yyjson::detail::graph_node<deferred_keyword_node<T>>);
 
             template <typename T>
-            static constexpr bool streams_root = [] {
+            static consteval bool streams_range_root()
+            {
                 namespace d = yyjson::detail;
-                if constexpr (!custom_range<T> || !d::reads_class_range<T> || !d::back_insertable<T>)
+                if constexpr (!is_custom_range<T>() || !d::reads_class_range<T> || !d::back_insertable<T>)
                     return false;
                 else if constexpr (builtin_variant<T> || builtin_tuple<T> || transparent_readable<T> ||
                                    d::from_json_translator<T>::castable || from_json_val_usr_defined<T> ||
@@ -37540,8 +37490,10 @@ namespace yyjson
                                    !reports_field_keywords<T>)
                     return false;
                 else
-                    return !contains_sink<std::ranges::range_value_t<T>> && !d::reads_array_sink<T>;
-            }();
+                    return !d::reads_array_sink<T>;
+            }
+            template <typename T>
+            static constexpr bool streams_root = streams_range_root<T>();
 
             bool valid_for_failure(const bad_cast& e, std::string_view json, root_kind root, const char* first,
                                    const char* last, ReadFlag flag) const
@@ -37561,7 +37513,7 @@ namespace yyjson
             template <typename T>
             static constexpr bool reads_documents =
                 reads_documents_in_loop<T> || yyjson::detail::compares_json_values<T> || single_document_field<T>() ||
-                yyjson::detail::reads_array_sink<T> || (contains_sink<T> && !streams_root<T>);
+                yyjson::detail::reads_array_sink<T>;
 
             template <typename T>
             static void check_sink_items(std::string_view json, ReadFlag flag)
@@ -37621,7 +37573,7 @@ namespace yyjson
             {
                 report_keywords_ = reports_field_keywords<T>;
                 if constexpr (streams_root<T>)
-                    return read_sink_root<T>();
+                    return read_range_root<T>();
                 else if constexpr (yyjson::detail::compares_json_values<T>)
                     unsupported();
                 else
@@ -37654,7 +37606,7 @@ namespace yyjson
             {
                 report_keywords_ = reports_field_keywords<T>;
                 if constexpr (streams_root<T>)
-                    t = read_sink_root<T>();
+                    t = read_range_root<T>();
                 else if constexpr (yyjson::detail::compares_json_values<T>)
                     unsupported();
                 else
@@ -37678,7 +37630,7 @@ namespace yyjson
             {
                 report_keywords_ = reports_field_keywords<T>;
                 if constexpr (streams_root<T>)
-                    t = read_sink_root<T>();
+                    t = read_range_root<T>();
                 else if constexpr (yyjson::detail::compares_json_values<T>)
                     unsupported();
                 else
@@ -37692,7 +37644,7 @@ namespace yyjson
 
         private:
             template <typename T>
-            T read_sink_root()
+            T read_range_root()
             {
                 // A syntax fallback must precede the first push. A conversion fallback belongs to one element.
                 if (*cur_ != '[' || !is_valid_root(root_kind::container, first_, last_, flg_)) unsupported();
@@ -37702,7 +37654,7 @@ namespace yyjson
                 skip_ws();
                 while (*cur_ != ']')
                 {
-                    result.push_back(read_sink_element<std::ranges::range_value_t<T>>());
+                    result.push_back(read_range_element<std::ranges::range_value_t<T>>());
                     skip_ws();
                     if (*cur_ != ',') break;
                     ++cur_;
@@ -37713,7 +37665,7 @@ namespace yyjson
             }
 
             template <typename E>
-            E read_sink_element()
+            E read_range_element()
             {
                 const char* const at = cur_;
                 try
@@ -40078,7 +40030,7 @@ namespace yyjson
             template <typename U>
             U view_cast(const char* p)
             {
-                if constexpr (contains_sink<U>) return view_cast_document<U>(p);
+                if constexpr (yyjson::detail::reads_array_sink<U>) return view_cast_document<U>(p);
                 // a view of the text would see the keys of the tags, which a view of the cast does not see
                 if constexpr (yyjson::detail::holds_json_view<U>)
                     for (auto* tags = tags_; tags != nullptr; tags = tags->outer)
@@ -40089,8 +40041,7 @@ namespace yyjson
                     if (*p == '"') return view_string(p);
                     return cast_tagged<U>(view_document(p), p, tags_);
                 }
-                else if constexpr (std::same_as<U, const char*> || yyjson::detail::borrows_strings<U> ||
-                                   yyjson::detail::reads_array_sink<U>)
+                else if constexpr (std::same_as<U, const char*> || yyjson::detail::borrows_strings<U>)
                     return cast_tagged<U>(view_document(p), p, tags_);
                 else if constexpr (caster_scalar_source<U>)
                     return view_cast_text<U>(p);
@@ -42700,6 +42651,15 @@ namespace yyjson
             }
 
             template <typename T>
+            static auto size_if_available(T& range)
+            {
+                if constexpr (std::ranges::sized_range<T>)
+                    return std::ranges::size(range);
+                else
+                    return std::size_t{0};
+            }
+
+            template <typename T>
             T read_object()
             {
                 using json_object = const_object_ref;
@@ -42724,12 +42684,12 @@ namespace yyjson
                         // the key is kept in `key_buf` while the value is read if it has escapes
                         const auto key = read_key<T>(key_buf);
                         read_colon();
-                        const auto size = std::ranges::size(result);
+                        const auto size = size_if_available(result);
                         yyjson::detail::emplace_key_value<!yyjson::detail::object_emplaceable_range<T, json_object>>(
                             result, position, key, read_value<value_type>());
-                        return std::ranges::size(result) != size;
+                        return size_if_available(result) != size;
                     };
-                    if constexpr (yyjson::detail::unique_set<T>)
+                    if constexpr (yyjson::detail::unique_set<T> && std::ranges::sized_range<T>)
                         read_unique_members(member);
                     else
                     {
@@ -43005,8 +42965,9 @@ namespace yyjson
                             else
                                 result.push_back(read_value<value_type>());
                         }
-                        else if constexpr (yyjson::detail::default_string<value_type> && requires {
+                        else if constexpr (yyjson::detail::default_string<value_type> && requires(const char* p) {
                                                { result.emplace_back() } -> std::same_as<value_type&>;
+                                               result.emplace_back(p, p);
                                            })
                         {
                             if (*cur_ == '"')
@@ -43031,6 +42992,7 @@ namespace yyjson
                         }
                         else if constexpr (builtin_variant<value_type> && requires {
                                                { result.emplace_back() } -> std::same_as<value_type&>;
+                                               { result.back() } -> std::same_as<value_type&>;
                                            })
                         {
                             // the variant is constructed in place, as moving it costs as much as reading it
@@ -43043,8 +43005,18 @@ namespace yyjson
                                 if constexpr (emplaced_variant<value_type>)
                                     return emplace_alternative(result.emplace_back(), index,
                                                                std::forward<decltype(args)>(args)...);
-                                else
+                                else if constexpr (requires {
+                                                       {
+                                                           result.emplace_back(index,
+                                                                               std::forward<decltype(args)>(args)...)
+                                                       } -> std::same_as<value_type&>;
+                                                   })
                                     return result.emplace_back(index, std::forward<decltype(args)>(args)...);
+                                else
+                                {
+                                    result.push_back(value_type(index, std::forward<decltype(args)>(args)...));
+                                    return result.back();
+                                }
                             });
                         }
                         else if constexpr (constructs_from_reader<value_type> && requires {
@@ -43109,9 +43081,10 @@ namespace yyjson
             static constexpr bool array_reusable =
                 !builtin_variant<T> && !builtin_tuple<T> && !yyjson::detail::from_json_translator<T>::castable &&
                 !from_json_val_usr_defined<T> && from_json_def_arr_defined<T> && yyjson::detail::back_insertable<T> &&
-                std::ranges::random_access_range<T> && requires(T& t) {
+                std::ranges::random_access_range<T> && std::ranges::sized_range<T> && requires(T& t, std::size_t i) {
                     requires std::is_move_assignable_v<std::ranges::range_value_t<T>>;
-                    t.erase(t.begin(), t.end());
+                    t.erase(t.begin() + static_cast<std::ptrdiff_t>(i), t.end());
+                    { t[i] } -> std::same_as<std::ranges::range_value_t<T>&>;
                     { t.emplace_back() } -> std::same_as<std::ranges::range_value_t<T>&>;
                 };
 
@@ -43134,6 +43107,7 @@ namespace yyjson
                     requires yyjson::detail::standard_key_comparison<T>;
                     requires std::is_move_assignable_v<typename T::mapped_type>;
                     typename T::insert_return_type;
+                    { t.size() } -> std::convertible_to<std::size_t>;
                     t.extract(t.begin());
                     t.insert(std::move(node));
                 };

@@ -70,13 +70,25 @@ public:
     static inline int calls = 0;
 };
 
-struct CheckedTermHolder
+struct RegisteredTerms : CheckedTermSink
 {
-    CheckedTermSink sink;
-    int number;
+    static inline std::vector<double> delivered;
 };
 template <>
-inline constexpr auto yyjson::annotations<CheckedTermHolder> =
+struct yyjson::array_sink<RegisteredTerms>
+{
+    using value_type = CheckedTerm;
+    static void append(RegisteredTerms&, CheckedTerm term) { RegisteredTerms::delivered.push_back(term.coefficient); }
+};
+
+template <typename Range>
+struct CheckedTermHolder
+{
+    Range sink;
+    int number;
+};
+template <typename Range>
+inline constexpr auto yyjson::annotations<CheckedTermHolder<Range>> =
     yyjson::annotate(yyjson::field("number", yyjson::minimum(0)));
 
 enum class CheckedSinkTag
@@ -107,29 +119,68 @@ template <>
 inline constexpr auto yyjson::annotations<CheckedExtraRow> =
     yyjson::annotate(yyjson::as_array, yyjson::field("tail", yyjson::extra_items));
 
-#if !YYJSON_DISABLE_NON_STANDARD
-TEST(RecordedReader, RelaxedSyntaxDoesNotReplayHiddenSink)
+#if !YYJSON_DISABLE_NON_STANDARD && YYJSON_VERSION_HEX >= 0x000C00
+TEST(RecordedReader, RelaxedSyntaxCanReplayUnregisteredRange)
 {
     constexpr auto flag = yyjson::ReadFlag::AllowTrailingCommas;
     CheckedTermSink::calls = 0;
     EXPECT_EQ(yyjson::read<CheckedSinkTag>("[[1,2],[3,4],]", flag), CheckedSinkTag::done);
-    EXPECT_EQ(CheckedTermSink::calls, 2);
+    EXPECT_EQ(CheckedTermSink::calls, 4);
     CheckedExtraSink::calls = 0;
     EXPECT_EQ(yyjson::read<CheckedExtraRow>("[0,1,2,]", flag).head, 0);
-    EXPECT_EQ(CheckedExtraSink::calls, 2);
+    EXPECT_EQ(CheckedExtraSink::calls, 4);
+    constexpr auto object = R"({"sink":[[1,2],[3,4]],})";
+    CheckedTermSink::calls = 0;
+    (void)yyjson::read<CheckedTermHolder<CheckedTermSink>>(object, flag);
+    EXPECT_EQ(CheckedTermSink::calls, 4);
+    RegisteredTerms::delivered.clear();
+    (void)yyjson::read<CheckedTermHolder<RegisteredTerms>>(object, flag);
+    EXPECT_EQ(RegisteredTerms::delivered, (std::vector{1., 3.}));
 }
 #endif
+
+TEST(RecordedReader, RegisteredRangeUsesAppend)
+{
+    constexpr auto values = "[[1,2],[3,4]]";
+    const auto check = [](auto read) {
+        RegisteredTerms::delivered.clear();
+        CheckedTermSink::calls = 0;
+        read();
+        EXPECT_EQ(RegisteredTerms::delivered, (std::vector{1., 3.}));
+        EXPECT_EQ(CheckedTermSink::calls, 0);
+    };
+    check([&] { (void)yyjson::read<RegisteredTerms>(values); });
+    check([&] { (void)yyjson::read(values).cast<RegisteredTerms>(); });
+    RegisteredTerms terms;
+    check([&] { yyjson::read_into(values, terms); });
+    check([&] { yyjson::merge_into(values, terms); });
+    using Holder = CheckedTermHolder<RegisteredTerms>;
+    constexpr auto object = R"({"sink":[[1,2],[3,4]]})";
+    check([&] { (void)yyjson::read<Holder>(object); });
+    Holder dest{};
+    check([&] { yyjson::read_into(object, dest); });
+    check([&] { yyjson::merge_into(object, dest); });
+#if YYJSON_VERSION_HEX >= 0x000C00
+    EXPECT_TRUE(yyjson::reader::detail::direct_reader::reads_documents<std::vector<RegisteredTerms>>);
+#endif
+#if !YYJSON_DISABLE_NON_STANDARD
+    check([] {
+        (void)yyjson::read<std::vector<RegisteredTerms>>("[[[1,2],[3,4]],]", yyjson::ReadFlag::AllowTrailingCommas);
+    });
+#endif
+}
 
 TEST(RecordedReader, DoesNotReplaySinkWhenAnotherFieldFails)
 {
     constexpr std::string_view j = R"({"sink":[[1,2],[3,4]],"number":-1})";
-    CheckedTermSink::calls = 0;
-    EXPECT_THROW((void)yyjson::read<CheckedTermHolder>(j), yyjson::bad_cast);
-    EXPECT_LE(CheckedTermSink::calls, 2);
-    CheckedTermSink::calls = 0;
-    CheckedTermHolder dest{};
+    using Holder = CheckedTermHolder<RegisteredTerms>;
+    RegisteredTerms::delivered.clear();
+    EXPECT_THROW((void)yyjson::read<Holder>(j), yyjson::bad_cast);
+    EXPECT_EQ(RegisteredTerms::delivered, (std::vector{1., 3.}));
+    RegisteredTerms::delivered.clear();
+    Holder dest{};
     EXPECT_THROW(yyjson::read_into(j, dest), yyjson::bad_cast);
-    EXPECT_LE(CheckedTermSink::calls, 2);
+    EXPECT_EQ(RegisteredTerms::delivered, (std::vector{1., 3.}));
 }
 
 TEST(RecordedReader, NumericItemFailureDoesNotReplaySink)

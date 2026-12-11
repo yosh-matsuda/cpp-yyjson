@@ -297,13 +297,10 @@ TEST(AsArray, ElementsWithoutDocument)
     EXPECT_FALSE(direct_reader::reads_documents<std::vector<Term>>);
     EXPECT_FALSE(direct_reader::reads_documents<std::vector<std::vector<Term>>>);
     EXPECT_FALSE(direct_reader::reads_documents<Polynomial>);
-    EXPECT_TRUE(direct_reader::reads_documents<std::vector<BoundedTerm>>);
+    EXPECT_FALSE(direct_reader::reads_documents<std::vector<BoundedTerm>>);
     EXPECT_FALSE(direct_reader::reads_documents<TermSum>);
-    EXPECT_TRUE(direct_reader::reads_documents<TermSumHolder>);
-    // a sink behind a const std::optional is still a sink, and std::optional itself is not one
-    EXPECT_TRUE(direct_reader::contains_sink<TermSum>);
-    EXPECT_TRUE(direct_reader::contains_sink<const std::optional<TermSum>>);
-    EXPECT_FALSE(direct_reader::contains_sink<const std::optional<std::vector<Term>>>);
+    EXPECT_FALSE(direct_reader::reads_documents<TermSumHolder>);
+    EXPECT_FALSE(direct_reader::reads_documents<const std::optional<TermSum>>);
     EXPECT_FALSE(direct_reader::reads_documents<std::vector<Rule>>);
     EXPECT_FALSE(direct_reader::reads_documents<std::vector<Closed>>);
     EXPECT_FALSE(direct_reader::reads_documents<std::vector<Setting>>);

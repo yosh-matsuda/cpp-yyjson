@@ -78,7 +78,6 @@ TEST(Nullable, OptionalRangeClassification)
     EXPECT_FALSE(d::reads_array_sink<Payload>);
 #if YYJSON_VERSION_HEX >= 0x000C00
     using yyjson::reader::detail::direct_reader;
-    EXPECT_FALSE(direct_reader::contains_sink<Payload>);
     EXPECT_FALSE(direct_reader::reads_documents<Payload>);
 #endif
     using Array = std::optional<yyjson::value>;
