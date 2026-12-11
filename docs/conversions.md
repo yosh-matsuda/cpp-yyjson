@@ -87,11 +87,32 @@ auto total = yyjson::read<Total>("[1,2]");  // total.sum == 3
 
 `T` needs no `value_type`, `push_back`, or iterators. `read<T>` and a DOM `cast<T>` construct an empty sink with `T()`. They convert each element to `array_sink<T>::value_type` and call `append` in input order. The static function returns `void`. It can take the element by value, by const reference, or by rvalue reference.
 
-`read<T>` delivers elements from a document, including when a container or struct holds the sink. For a root sink, it can reject a numeric `items(...)` constraint before it builds that document. If element conversion or `append` throws, earlier calls can have external effects. The reader does not retry those calls through a DOM fallback.
+`read<T>` parses the whole input into a document before it delivers elements to a registered sink. This also applies when a container or struct holds the sink. Parsing costs time and the document takes memory in addition to the destination. For a root sink, the reader can reject a numeric `items(...)` constraint before it builds that document.
+
+If element conversion or `append` throws, earlier calls can have external effects. The reader does not retry those calls through a DOM fallback.
 
 Separate trials of `std::variant` or `yyjson::any_of_variant` alternatives can deliver the same input to different sink instances. Explicit calls to `cast<T>` can do the same. Those instances can affect the same external state.
 
-For a range with `begin`, `end` and `push_back`, registration selects `append` instead of ordinary range insertion. Without registration, a fallback can repeat `push_back` even when the read succeeds. An `extra_items` tail uses `clear` and `push_back` on its range, even after registration.
+For ordinary range insertion, use a non-aggregate range such as `std::vector<int>`. The reader can fill it directly. A fallback can repeat `push_back` even when the read succeeds. Registration also adapts types without a range interface, as `Total` shows.
+
+A [reflected aggregate](#reflection) with `begin()` and `end()` normally reads as an object. An unannotated aggregate that only wraps one input range base can use range conversion. An `extra_items` tail uses `clear` and `push_back` on its range, even after registration.
+
+For example, `Samples` has a private data member, so it is not an aggregate. It needs no sink registration:
+
+```cpp
+class Samples
+{
+    std::vector<int> values_;
+
+public:
+    using value_type = int;
+    auto begin() const { return values_.begin(); }
+    auto end() const { return values_.end(); }
+    void push_back(int value) { values_.push_back(value); }
+};
+
+auto samples = yyjson::read<Samples>("[1,2]");
+```
 
 If a tail keeps strings or views, its insertion function must own the data it keeps after a text read. The [ownership check](reference.md#limits-of-the-ownership-check) cannot inspect a range's private storage.
 

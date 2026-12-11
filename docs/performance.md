@@ -45,6 +45,8 @@ for (const auto& message : messages)
 
 Writing many objects into one `std::string` with `yyjson::write(t, out)` stops allocating once the string is large enough.
 
+With yyjson 0.12 or later, the direct writer uses `out` as its buffer. If you know the required size, reserve that capacity before writing. Each time `out` runs out of capacity, the string copies its existing bytes to a larger buffer. `write(t)` grows its own buffer with `realloc`, which can extend the allocation in place. For one large output into a fresh buffer, `write(t)` can be faster.
+
 ## Write casters that convert C++ values
 
 Some forms of a [user-defined caster](conversions.md#user-defined-casters) take or fill a JSON value of the DOM API, and so need a document:

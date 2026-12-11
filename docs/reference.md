@@ -178,7 +178,7 @@ auto points = read<std::vector<Point>>(R"([{"x":1,"y":2},{"x":3,"y":4}])");
 
 A user-defined `from_json` that takes a DOM value needs a document. So does a tuple of key-value pairs whose keys are not `std::string`. The reader can use a temporary document for that value alone. For such elements of a range or map, or alternatives of a `std::variant`, it can parse the whole input into one document. The reader can read `yyjson::as_array` elements directly when their positions and trailing elements need no document.
 
-For eligible custom ranges at the root, the direct reader checks syntax before the first `push_back`. It can cast an individual element through a document. A registered [read-only array sink](conversions.md#read-only-array-sinks) receives its elements from a document.
+For eligible custom ranges at the root, the direct reader checks syntax before the first `push_back`. It can cast an individual element through a document. A registered [read-only array sink](conversions.md#read-only-array-sinks) receives its elements from a document for the whole input.
 
 A non-standard range alone does not require a document. A fallback can repeat calls to `push_back`, even when the read succeeds. For a range with external effects, register `array_sink<T>` to use `append` without replay during fallback.
 
@@ -304,6 +304,8 @@ void write(const T& t, std::string& out, WriteFlag flag, emit_defaults_t);
 
 *   The first form returns the string in a new [`yyjson::json_string`](#yyjsonjson_string-yyjsonkey_string), as `value::write` does.
 *   The second form overwrites `out` and keeps its capacity. A loop that writes many objects into the same `std::string` stops allocating once the string is large enough. `t` must not refer to `out`, neither as `out` itself nor through a `std::string_view` or a pointer into it.
+
+When the direct writer needs more capacity in `out`, the string copies its existing bytes to a larger buffer. For one large output into a fresh buffer, `write(t)` can be faster. Reuse `out` for repeated writes. If you know the required size, call `out.reserve(size)` before writing.
 
 Throws `yyjson::write_error` in the same cases as `value::write`. The second form leaves `out` empty when it throws.
 
@@ -2382,7 +2384,9 @@ A caster converts a C++ type in a way that the [conversion rules](conversions.md
 
 The primary template is empty. Specialize it for a default-constructible, move-constructible sink in place of a custom caster. Define `value_type` and a static function `void append(T&, value_type)` in the specialization. The second parameter can also be `const value_type&` or `value_type&&`. The sink type itself needs no `value_type`, `push_back`, or iterators.
 
-`read<T>` and `cast<T>` check the sink's array constraints before the first `append`. A DOM fallback does not repeat earlier calls. Separate variant trials or explicit casts can deliver the same input again. `json_schema<T>()` gives the read schema. `yyjson::writable<T>` is false. See [Read-only array sinks](conversions.md#read-only-array-sinks) for array constraints, replacement and failure behavior.
+`read<T>` delivers elements from a document for the whole input. Building the document takes time and memory. `read<T>` and `cast<T>` check the sink's array constraints before the first `append`. A DOM fallback does not repeat earlier calls. Separate variant trials or explicit casts can deliver the same input again.
+
+`json_schema<T>()` gives the read schema. `yyjson::writable<T>` is false. See [Read-only array sinks](conversions.md#read-only-array-sinks) for array constraints, replacement and failure behavior.
 
 ### `yyjson::caster<T>`
 
