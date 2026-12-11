@@ -102,7 +102,7 @@ jobs:
       matrix:
         os: [ windows-2022, windows-2025 ]
         compiler: [ clang-cl, cl ]
-        exclude: ${{ fromJSON(needs.select-tier.outputs.full == 'true' && '[]' || '[{"os":"windows-2022"},{"compiler":"clang-cl"}]') }}
+        exclude: ${{ fromJSON(needs.select-tier.outputs.full == 'true' && '[]' || '[{"os":"windows-2025","compiler":"cl"},{"os":"windows-2022","compiler":"clang-cl"}]') }}
     name: Windows - ${{ matrix.os }} - ${{ matrix.compiler }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
@@ -117,6 +117,9 @@ jobs:
 
     - name: Configure VS Toolchain
       uses: ilammy/msvc-dev-cmd@v1
+
+    - uses: ./.github/actions/compiler-cache
+      if: (matrix.os == 'windows-2022') == (matrix.compiler == 'cl')
 
     - name: Install LLVM 22 for the Visual Studio 2026 STL
       if: matrix.os == 'windows-2025' && matrix.compiler == 'clang-cl'
@@ -149,6 +152,7 @@ jobs:
     env:
       triplet: x64-linux
       FULL: ${{ needs.select-tier.outputs.full }}
+      DEBUG: ${{ matrix.compiler.gate || matrix.compiler.debug || false }}
       CONSUMER_WARNINGS: ${{ (matrix.compiler.gate || matrix.compiler.std == '23') && 'ON' || 'OFF' }}
       # Clang writes the preprocessed source and the command of a crash into this directory.
       CCC_OVERRIDE_OPTIONS: "# +-fcrash-diagnostics-dir=${{ github.workspace }}/crash"
@@ -169,6 +173,9 @@ jobs:
           sudo apt-get install -y ninja-build ${{ matrix.compiler.packages }}
         fi
 
+    - uses: ./.github/actions/compiler-cache
+      if: needs.select-tier.outputs.full != 'true'
+
     - name: Build and test
       run: |
         if [[ "${{ matrix.compiler.install }}" == "brew" ]]; then
@@ -177,8 +184,10 @@ jobs:
         export CC=${{ matrix.compiler.c }} CXX=${{ matrix.compiler.cxx }}
         rm -rf ${{ github.workspace }}/build
         cmake -B ${{ github.workspace }}/build -DCMAKE_TOOLCHAIN_FILE=$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=${{ env.triplet }} -DCMAKE_C_COMPILER=${{ matrix.compiler.c }} -DCMAKE_CXX_COMPILER=${{ matrix.compiler.cxx }} -DCMAKE_CXX_STANDARD=${{ matrix.compiler.std || 20 }} "-DCMAKE_CXX_FLAGS=${{ matrix.compiler.flags }}" -DCPPYYJSON_CHECK_CONSUMER_WARNINGS=$CONSUMER_WARNINGS -G "Ninja Multi-Config"
-        cmake --build ${{ github.workspace }}/build --config Debug
-        ctest --test-dir ${{ github.workspace }}/build -C Debug --output-on-failure --timeout 900
+        if [[ "$DEBUG" == true ]]; then
+          cmake --build ${{ github.workspace }}/build --config Debug
+          ctest --test-dir ${{ github.workspace }}/build -C Debug --output-on-failure --timeout 900
+        fi
         if [[ "$FULL" != true ]]; then exit 0; fi
         cmake --build ${{ github.workspace }}/build --config Release
         ctest --test-dir ${{ github.workspace }}/build -C Release --output-on-failure --timeout 900
@@ -392,6 +401,7 @@ jobs:
       CMAKE_BUILD_PARALLEL_LEVEL: 1
       triplet: arm64-osx
       FULL: ${{ needs.select-tier.outputs.full }}
+      DEBUG: ${{ matrix.compiler.gate || matrix.compiler.debug || false }}
       # Clang writes the preprocessed source and the command of a crash into this directory.
       CCC_OVERRIDE_OPTIONS: "# +-fcrash-diagnostics-dir=${{ github.workspace }}/crash"
 
@@ -406,6 +416,9 @@ jobs:
         sudo xcode-select --switch "${{ matrix.compiler.xcode }}/Contents/Developer"
         xcodebuild -version
         clang --version
+
+    - uses: ./.github/actions/compiler-cache
+      if: needs.select-tier.outputs.full != 'true' || startsWith(matrix.compiler.c, 'gcc-')
 
     - name: Install compiler
       run: |
@@ -425,8 +438,7 @@ jobs:
         export CC=${{ matrix.compiler.c }} CXX=${{ matrix.compiler.cxx }}
         rm -rf ${{ github.workspace }}/build
         cmake -B ${{ github.workspace }}/build -DCMAKE_TOOLCHAIN_FILE=./external/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=${{ env.triplet }} -DCMAKE_C_COMPILER=${{ matrix.compiler.c }} -DCMAKE_CXX_COMPILER=${{ matrix.compiler.cxx }} -DCMAKE_CXX_STANDARD=${{ matrix.compiler.std || 20 }} "-DCMAKE_CXX_FLAGS=${{ matrix.compiler.flags }}" -G "Ninja Multi-Config"
-        # GCC on macOS cannot build both configurations within the time limit of the job
-        if [[ "$CC" != gcc-* ]]; then
+        if [[ "$DEBUG" == true ]]; then
           cmake --build ${{ github.workspace }}/build --config Debug
           ctest --test-dir ${{ github.workspace }}/build -C Debug --output-on-failure --timeout 900
           if [[ "$FULL" != true ]]; then exit 0; fi
