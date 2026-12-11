@@ -1,5 +1,13 @@
 [Documentation](README.md) › Upgrading
 
+# Upgrading from 2.4.0 to 2.4.1
+
+The reader again reads ordinary ranges directly, including Boost containers and classes derived from standard containers. A field of such a type no longer makes the reader build a document for the whole input.
+
+If `push_back` has effects outside the range, a fallback to a document can repeat those effects. This can happen even when the read succeeds. To prevent repeated delivery during fallback, specialize [`yyjson::array_sink<T>`](conversions.md#read-only-array-sinks) and put the operation in `append`.
+
+Registration makes `T` read-only. A readable `one_of_variant` cannot contain a registered sink in an alternative. An `extra_items` tail still uses `clear` and `push_back`, not `append`.
+
 # Upgrading from 2.3 to 2.4
 
 ## Conversion error messages
@@ -23,9 +31,9 @@ On a direct text read, a failed `json_view` cast now reports the path of the fai
 
 ## Inputs with multiple conversion errors
 
-In 2.4, `read<T>` and `read_into` use a document for structs that contain a user-defined range or a read-only array sink. The document cast checks object keys and property counts before converting fields. It can report a duplicate, unknown or missing key, or a property count violation, before an earlier field conversion error.
+In 2.4.0, `read<T>` and `read_into` use a document for structs that contain a user-defined range or a read-only array sink. The document cast checks object keys and property counts before converting fields. It can report a duplicate, unknown or missing key, or a property count violation, before an earlier field conversion error.
 
-For example, suppose `r` is a user-defined range of `int` and `n` is an `int`. With `reject_duplicates`, both versions reject `{"r":[true],"n":1,"n":1}`. Version 2.3 reports `type` at `/r/0` (byte 6). Version 2.4 reports `duplicate` at `/n` (byte 22). To test a specific diagnostic, use an input with only that violation.
+For example, suppose `r` is a user-defined range of `int` and `n` is an `int`. With `reject_duplicates`, both versions reject `{"r":[true],"n":1,"n":1}`. Versions 2.3 and 2.4.1 report `type` at `/r/0` (byte 6). Version 2.4.0 reports `duplicate` at `/n` (byte 22). To test a specific diagnostic, use an input with only that violation.
 
 ## Copying a string from a temporary reader value
 
@@ -43,7 +51,7 @@ DOM conversions that construct an owning writer value can also throw `std::bad_a
 
 ## Array delivery and read-only sinks
 
-If a read into an existing `push_back` range fails, the reader no longer repeats earlier calls through a DOM fallback. Those calls can still have external effects. Separate variant trials or explicit casts can deliver the same input again.
+In 2.4.0, the reader avoids repeated calls to `push_back` through a DOM fallback. Those calls can still have external effects. Separate variant trials or explicit casts can deliver the same input again.
 
 Existing ranges need no adapter. To read a JSON array into a non-range type, specialize `yyjson::array_sink<T>` with `value_type` and a static `append` function. See [Read-only array sinks](conversions.md#read-only-array-sinks).
 

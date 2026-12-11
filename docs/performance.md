@@ -52,6 +52,8 @@ Some forms of a [user-defined caster](conversions.md#user-defined-casters) take 
 *   `read<T>` reads each value that a [`from_json(const Json&)`](conversions.md#reading-a-json-value-in-a-caster) converts into a temporary document. When such values are the elements of a range or a map, or an alternative of a `std::variant`, it reads the whole string into a document.
 *   `write` builds a temporary document for the values that a `to_json` with `writer::object_ref&`, `writer::array_ref&` or `writer::value_ref&` [fills](conversions.md#writing-into-a-json-value-in-a-caster).
 
+A [registered array sink](conversions.md#read-only-array-sinks) receives elements from a document, including when a field or range holds the sink. The reader handles ordinary ranges from other libraries directly, under the same conditions as standard containers.
+
 The following forms can avoid a temporary document:
 
 *   a [translator](conversions.md#translator) `from_json(U)`, and a `to_json` that returns a value;

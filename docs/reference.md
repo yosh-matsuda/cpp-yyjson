@@ -180,6 +180,8 @@ A user-defined `from_json` that takes a DOM value needs a document. So does a tu
 
 For eligible custom ranges at the root, the direct reader checks syntax before the first `push_back`. It can cast an individual element through a document. A registered [read-only array sink](conversions.md#read-only-array-sinks) receives its elements from a document.
 
+A non-standard range alone does not require a document. A fallback can repeat calls to `push_back`, even when the read succeeds. For a range with external effects, register `array_sink<T>` to use `append` without replay during fallback.
+
 If an alternative of a variant without a tag can call code of the program, the variant reads through a document. This holds for `std::variant`, `yyjson::any_of_variant` and `yyjson::one_of_variant`, and for the types that the alternative holds. The code of the program is one of these:
 
 *   a user-defined `from_json`, or a `yyjson::with_caster`;

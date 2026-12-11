@@ -66,7 +66,7 @@ A conversion that fails throws `yyjson::bad_cast`, which [names the value](valid
 
 ### Read-only array sinks
 
-A sink takes array elements without storing them in a range. Specialize `yyjson::array_sink<T>` before the first conversion of `T`. The specialization supplies the element type and tells the reader how to deliver each element:
+A sink receives array elements through `append`. It can store them or act on them as they arrive. Specialize `yyjson::array_sink<T>` before the first conversion of `T`. The specialization supplies the element type and tells the reader how to deliver each element:
 
 ```cpp
 struct Total
@@ -90,6 +90,10 @@ auto total = yyjson::read<Total>("[1,2]");  // total.sum == 3
 `read<T>` delivers elements from a document, including when a container or struct holds the sink. For a root sink, it can reject a numeric `items(...)` constraint before it builds that document. If element conversion or `append` throws, earlier calls can have external effects. The reader does not retry those calls through a DOM fallback.
 
 Separate trials of `std::variant` or `yyjson::any_of_variant` alternatives can deliver the same input to different sink instances. Explicit calls to `cast<T>` can do the same. Those instances can affect the same external state.
+
+For a range with `begin`, `end` and `push_back`, registration selects `append` instead of ordinary range insertion. Without registration, a fallback can repeat `push_back` even when the read succeeds. An `extra_items` tail uses `clear` and `push_back` on its range, even after registration.
+
+If a tail keeps strings or views, its insertion function must own the data it keeps after a text read. The [ownership check](reference.md#limits-of-the-ownership-check) cannot inspect a range's private storage.
 
 `one_of_variant` cannot read an alternative that contains a sink. It can read an alternative twice: first to count matches, then to construct the result under the policies of the call.
 
