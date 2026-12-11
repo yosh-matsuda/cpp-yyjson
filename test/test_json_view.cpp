@@ -775,6 +775,31 @@ struct yyjson::caster<ViewedFailureReport<T>>
     }
 };
 
+struct NestedEmpty
+{
+    static inline int observed = 0;
+    static bool from_json(yyjson::json_view v)
+    {
+        const auto empty = v.is_array() ? (*v.as_array()->begin()).as_array()->empty()
+                                        : v.as_object()->begin()->second.as_object()->empty();
+        ++observed;
+        return empty;
+    }
+};
+
+TEST(JsonView, EmptyContainerBoundaries)
+{
+    using Empty = yyjson::with_caster<bool, NestedEmpty>;
+    for (const auto* json : {"[[]]", R"({"a":{}})"})
+    {
+        const auto text = std::string_view(json);
+        EXPECT_TRUE(*yyjson::read<Empty>(text));
+        NestedEmpty::observed = 0;
+        EXPECT_THROW((void)yyjson::read<Empty>(text.substr(0, text.size() - 1)), yyjson::read_error);
+        EXPECT_EQ(NestedEmpty::observed, 0);
+    }
+}
+
 TEST(JsonView, CaughtSelectionFailure)
 {
     const auto compare = []<typename T>(std::type_identity<T>, std::string_view input,

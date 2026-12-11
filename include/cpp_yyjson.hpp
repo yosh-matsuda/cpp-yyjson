@@ -40374,16 +40374,15 @@ namespace yyjson
             // The first member or element of the container at `p`, or null if it is empty.
             const char* view_first(const char* p)
             {
-                const auto guard = cursor_guard{*this, cur_};
-                cur_ = p + 1;
-                skip_ws();
-                if (*cur_ == (*p == '{' ? '}' : ']'))
+                const auto next = skip_ws_at(p + 1);
+                if (*next == (*p == '{' ? '}' : ']'))
                 {
-                    view_add_end(p, cur_ + 1);
+                    if (next == last_ && p != first_) fail();
+                    view_add_end(p, next + 1);
                     return nullptr;
                 }
-                if (*p == '{' && *cur_ != '"') fail();
-                return cur_;
+                if (*p == '{' && *next != '"') fail();
+                return next;
             }
             // The next member or element after the value at `value` in the container at `open`, or null after the
             // last.
