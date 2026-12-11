@@ -775,6 +775,76 @@ struct yyjson::caster<ViewedFailureReport<T>>
     }
 };
 
+template <typename T>
+struct ViewInteger
+{
+    static T from_json(yyjson::json_view v) { return v.cast<T>(); }
+};
+
+TEST(JsonView, IntegerTokenBoundaries)
+{
+    const auto compare = []<typename T>(std::type_identity<T>, std::string_view json) {
+        using Value = yyjson::with_caster<T, ViewInteger<T>>;
+        const auto doc = yyjson::read(json);
+        const auto expected = doc.cast<T>();
+        EXPECT_EQ(*yyjson::read<Value>(json), expected) << json;
+        const auto array = std::format("[0,{},1,0,1,0]", json);
+        const auto values = yyjson::read<std::vector<Value>>(array);
+        ASSERT_EQ(values.size(), 6u);
+        EXPECT_EQ(*values[1], expected) << array;
+    };
+    for (const auto* json : {"0", "1 \r\n\t", "-0", "10", "1e2", "1.0", "127", "-128"})
+        compare(std::type_identity<std::int8_t>{}, json);
+    compare(std::type_identity<std::int16_t>{}, "1e3");
+    compare(std::type_identity<std::uint8_t>{}, "255");
+    for (const auto* json : {"12345", "123456", "12345678", "123456789", "12345.0", "12345e2"})
+        compare(std::type_identity<int>{}, json);
+
+    const auto overflow = []<typename T>(std::type_identity<T>, std::string_view json) {
+        using Value = yyjson::with_caster<T, ViewInteger<T>>;
+        EXPECT_THROW((void)yyjson::read<Value>(json), yyjson::bad_cast) << json;
+    };
+    overflow(std::type_identity<std::int8_t>{}, "128");
+    overflow(std::type_identity<std::int8_t>{}, "-129");
+    overflow(std::type_identity<std::uint8_t>{}, "256");
+    overflow(std::type_identity<std::int16_t>{}, "32768");
+    overflow(std::type_identity<std::uint16_t>{}, "65536");
+    overflow(std::type_identity<std::int32_t>{}, "2147483648");
+    overflow(std::type_identity<std::uint32_t>{}, "4294967296");
+    overflow(std::type_identity<std::int64_t>{}, "9223372036854775808");
+    overflow(std::type_identity<std::uint64_t>{}, "-1");
+    overflow(std::type_identity<std::int8_t>{}, "1e3");
+    using I = yyjson::with_caster<int, ViewInteger<int>>;
+    EXPECT_THROW((void)yyjson::read<I>("1.5"), yyjson::bad_cast);
+    for (const auto* json : {"[01]", "[1x]", "[1,0", "[0 [1]]", "[1e]", "[1.]"})
+        EXPECT_THROW((void)yyjson::read<std::vector<I>>(json), yyjson::read_error) << json;
+}
+
+struct ViewFirstPair
+{
+    static std::array<int, 4> from_json(yyjson::json_view v)
+    {
+        const auto array = v.as_array().value();
+        auto first = array.begin();
+        const auto saved = *first;
+        auto second = first;
+        ++second;
+        const auto a = saved.cast<int>();
+        const auto b = (*second).cast<yyjson::with_caster<int, ViewInteger<int>>>();
+        ++first;
+        return {a, *b, saved.cast<int>(), (*first).cast<int>()};
+    }
+};
+
+TEST(JsonView, IndependentIntegerIterators)
+{
+    using Pair = yyjson::with_caster<std::array<int, 4>, ViewFirstPair>;
+    const auto json = R"([1,0,{"tail":[true,false,null]}])";
+    EXPECT_EQ(*yyjson::read<Pair>(json), (std::array{1, 0, 1, 0}));
+    EXPECT_EQ(*yyjson::read<Pair>("[0,1]"), (std::array{0, 1, 0, 1}));
+    EXPECT_THROW((void)yyjson::read<Pair>(R"([1,0,{"tail":[tru]}])"), yyjson::read_error);
+}
+
 struct NestedEmpty
 {
     static inline int observed = 0;

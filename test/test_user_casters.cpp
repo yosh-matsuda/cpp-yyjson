@@ -63,6 +63,24 @@ struct yyjson::caster<float>
     static float from_json(double d) { return static_cast<float>(d * 2); }
 };
 
+template <>
+struct yyjson::caster<std::int8_t>
+{
+    static std::int8_t from_json(int n) { return static_cast<std::int8_t>(n + 10); }
+};
+
+struct ReadByteView
+{
+    static std::int8_t from_json(yyjson::json_view view) { return view.cast<std::int8_t>(); }
+};
+
+TEST(UserCaster, IntegerFromView)
+{
+    using Byte = yyjson::with_caster<std::int8_t, ReadByteView>;
+    EXPECT_EQ(*yyjson::read<Byte>("0"), 10);
+    EXPECT_EQ(*yyjson::read<Byte>("1"), 11);
+}
+
 // the floats of a map whose members a keyword counts
 struct CountedFloats
 {

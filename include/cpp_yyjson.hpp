@@ -40322,8 +40322,37 @@ namespace yyjson
             template <typename U>
             CPPYYJSON_NOINLINE U view_cast_text(const char* p)
             {
+                if constexpr (caster_scalar_source<U> && std::integral<U> && std::same_as<U, std::remove_cv_t<U>> &&
+                              !std::same_as<U, bool> && !from_json_val_usr_defined<U>)
+                {
+                    if (is_digit(*p) && p < last_)
+                    {
+                        const auto* after = p + 1;
+                        auto value = static_cast<std::uint64_t>(*p - '0');
+                        if constexpr (std::endian::native == std::endian::little)
+                        {
+                            if (value != 0 && is_digit(*after) && last_ - p >= 8)
+                            {
+                                after = p;
+                                read_digits8(after, value);
+                            }
+                        }
+                        if ((*after == ',' || *after == ']' || *after == '}' || is_ws(*after)) &&
+                            value <= static_cast<std::uint64_t>(std::numeric_limits<U>::max()))
+                        {
+                            view_add_end(p, after);
+                            return static_cast<U>(value);
+                        }
+                    }
+                }
                 const auto guard = cursor_guard{*this, cur_};
                 cur_ = p;
+#if defined(_WIN32)
+                // Windows runs exception handlers above the throwing frames. Leave the handler before rethrowing.
+                constexpr bool leaf = false;
+#else
+                constexpr bool leaf = caster_scalar_source<U> && !from_json_val_usr_defined<U>;
+#endif
                 auto error = std::exception_ptr();
                 try
                 {
@@ -40342,9 +40371,13 @@ namespace yyjson
                 {
                     if (e.kind() != error_kind::recursion_limit)
                         anchor_view_cast(e, p, cur_, view_failure_start() == nullptr);
-                    error = std::current_exception();
+                    if constexpr (leaf)
+                        throw;
+                    else
+                        error = std::current_exception();
                 }
-                if (error) std::rethrow_exception(error);
+                if constexpr (!leaf)
+                    if (error) std::rethrow_exception(error);
                 return view_cast_document<U>(p);
             }
 
