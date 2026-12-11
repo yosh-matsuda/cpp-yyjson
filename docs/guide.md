@@ -8,6 +8,7 @@ Each example assumes `#include "cpp_yyjson.hpp"` and the standard headers that i
 
 ## Contents
 
+*   [Generate a struct from open object schemas](json-schema.md#open-object-products-in-json-schema)
 *   [Files, output and errors](#files-output-and-errors)
     *   [Read a JSON file](#read-a-json-file)
     *   [Write JSON to a file](#write-json-to-a-file)

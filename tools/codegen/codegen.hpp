@@ -17,6 +17,7 @@
 #include <vector>
 #include "draft7.hpp"
 #include "ecma_regex.hpp"
+#include "object_product.hpp"
 
 namespace cpp_yyjson_codegen
 {
@@ -312,6 +313,7 @@ namespace cpp_yyjson_codegen
                 } state = fresh;
                 std::optional<std::string> default_member_init{};
                 unsigned height = 0;
+                std::optional<value> pending_product{};
             };
             std::map<location, target> targets;
             // Each oneOf with two or more alternatives, which check_unions reads after the generation.
@@ -337,8 +339,8 @@ namespace cpp_yyjson_codegen
             // Draft-07 copies a definition into each use, so the same diagnostic can arise more than once.
             void warn(const location& path, std::string category, std::string operation, std::string message)
             {
-                if (!warned.emplace(path, category, operation, message).second) return;
-                warnings.push_back({path, std::move(category), std::move(operation), std::move(message)});
+                if (!warned.emplace(path.source(), category, operation, message).second) return;
+                warnings.push_back({path.source(), std::move(category), std::move(operation), std::move(message)});
             }
 
             static constexpr auto any_type = "::yyjson::value";
@@ -423,7 +425,16 @@ namespace cpp_yyjson_codegen
             target& resolve(const object& s)
             {
                 const auto path = sources.resolve(s);
-                if (const auto it = targets.find(path); it != targets.end()) return it->second;
+                if (const auto it = targets.find(path); it != targets.end())
+                {
+                    auto& t = it->second;
+                    if (t.pending_product)
+                    {
+                        t.schema = object(*t.pending_product, path, shape::schema);
+                        t.pending_product.reset();
+                    }
+                    return it->second;
+                }
                 if (path.document == sources.entry().document)
                     throw schema_error(s.at("$ref"), opts.openapi ? "expected a local components/schemas reference"
                                                                   : "expected # or a local $defs object reference");
@@ -555,7 +566,7 @@ namespace cpp_yyjson_codegen
                 if (p.kind == pattern_kind::universal)
                 {
                     if (ap && ap->schema.is_object())
-                        check_unused_schema(object(ap->schema, ap->at, shape::schema), depth);
+                        check_unused_schema(object(ap->schema, ap->at, shape::deferred_schema), depth);
                     if (ap && annotated(ap->schema, ap->at, depth))
                         for (const auto op : {"schema-read", "schema-write"})
                             warn(ap->at, "metadata-loss", op,
@@ -567,13 +578,13 @@ namespace cpp_yyjson_codegen
                     const auto message = "--no-pattern drops this pattern and the schema of its values";
                     warn(e.at, "accepts-invalid", "read", message);
                     warn(e.at, "output-unchecked", "write", message);
-                    if (e.schema.is_object()) check_unused_schema(object(e.schema, e.at, shape::schema), depth);
+                    if (e.schema.is_object()) check_unused_schema(object(e.schema, e.at, shape::deferred_schema), depth);
                 }
                 if (!ap) return;
                 bool checked = ap->schema.is_false();
                 if (ap->schema.is_object())
                 {
-                    const object w(ap->schema, ap->at, shape::schema);
+                    const object w(ap->schema, ap->at, shape::deferred_schema);
                     check_unused_schema(w, depth);
                     checked = !only_comment(w);
                 }
@@ -3079,8 +3090,11 @@ namespace cpp_yyjson_codegen
                         for (const auto& item : *list) stack.emplace_back(item, site + ("/" + std::to_string(i++)));
                     }
                     else if (const auto table = v.as_object(); table && maps.contains(key))
-                        for (const auto& [name, item] : *table)
-                            stack.emplace_back(item, site + ("/" + pointer_token(std::string_view(name))));
+                    {
+                        const object entries(v, site, shape::raw);
+                        for (const auto& [name, item] : entries.members)
+                            stack.emplace_back(item, entries.at(name));
+                    }
                 };
                 for (const auto& [key, v] : root.members)
                     if (!universal_value(root, key)) inspect(key, v, root.at(key));
@@ -3110,7 +3124,7 @@ namespace cpp_yyjson_codegen
             {
                 if (depth > 100) throw schema_error(schema.path, "schema nesting exceeds 100 levels");
                 auto child = [&](value v, const location& path) {
-                    if (!v.is_bool()) check_unused_schema(object(v, path, shape::schema), depth + 1);
+                    if (!v.is_bool()) check_unused_schema(object(v, path, shape::deferred_schema), depth + 1);
                 };
                 for (const auto& d : schema.dropped)
                     if (d.key == "patternProperties")
@@ -3308,7 +3322,9 @@ namespace cpp_yyjson_codegen
                     {
                         if (val.is_bool()) continue;
                         const auto path = definitions.at(key);
-                        targets.emplace(path, target{object(val, path, shape::schema), unique_name(key, names, opts.ns.empty())});
+                        auto& t = targets.emplace(path, target{object(val, path, shape::deferred_schema),
+                                                               unique_name(key, names, opts.ns.empty())}).first->second;
+                        if (t.schema.get("allOf")) t.pending_product.emplace(val);
                     }
                     root.members.erase("$defs");
                 }
@@ -3530,6 +3546,7 @@ namespace cpp_yyjson_codegen
                 std::set<location> ignored;
                 const ignored_keyword_scope scope(ignored);
                 const drop_patterns_scope patterns(opts.no_pattern);
+                object_products products(schema, sources.entry(), !opts.openapi);
                 if (opts.openapi)
                     openapi(object(schema, sources.entry(), shape::raw));
                 else
@@ -3576,6 +3593,9 @@ namespace cpp_yyjson_codegen
                 for (const auto& [path, t] : targets)
                     if (t.state == target::fresh) check_unused_schema(t.schema, 0);
                 check_unions();
+                for (const auto& site : products.omitted)
+                    for (const auto op : {"schema-read", "schema-write"})
+                        warn(site, "metadata-loss", op, "the regenerated schema omits this allOf annotation");
                 for (const auto& site : ignored)
                     warn(site, "unknown-keyword", "schema",
                          "no dialect defines this keyword, so the generator ignores it");

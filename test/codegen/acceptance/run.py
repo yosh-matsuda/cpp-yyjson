@@ -1,4 +1,5 @@
 import argparse
+from dataclasses import replace
 import hashlib
 import json
 import os
@@ -228,7 +229,8 @@ def exercise(case, model, exe, report):
                 if regenerated.is_valid(sample_value(data)) != outcome(case, data, valid, why) and not legacy:
                     errors.append(f"{op} {sample_text(data)}")
             if not legacy:
-                lost, mismatches = compare_schema(case, schema, model, op,
+                structural = replace(case, oracle=case.normalized_schema) if case.normalized_schema else case
+                lost, mismatches = compare_schema(structural, schema, model, op,
                                                   lambda s, formats=False: validator(s, formats, common.cls))
                 warnings.update(lost)
                 errors.extend(f"{op}: {msg}" for msg in mismatches)
@@ -401,6 +403,16 @@ def run_case(args, case, model, directory):
         return report, ["compile"]
 
     warnings, errors = exercise(case, model, directory / "probe", report)
+    if case.normalized_schema and not legacy:
+        for op in ("schema-read", "schema-write"):
+            result = report["operations"][op]
+            if result["status"] != "accept":
+                continue
+            emitted = directory / (op + ".json")
+            emitted.write_text(dump(result["value"]), encoding="utf-8")
+            regenerated = command([args.generator, emitted, "--model=" + model], directory)
+            if regenerated.returncode or not regenerated.stdout.strip():
+                errors.append(f"{op}: cannot regenerate header: {regenerated.stderr}")
     if case.neutral and not legacy:
         neutral = directory / "neutral"
         neutral.mkdir()

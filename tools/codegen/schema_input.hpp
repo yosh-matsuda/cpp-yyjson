@@ -15,9 +15,15 @@ namespace cpp_yyjson_codegen
     struct location
     {
         std::string document, pointer;
+        std::optional<std::string> source_pointer{};
         auto operator<=>(const location&) const = default;
-        location operator+(const std::string& suffix) const { return {document, pointer + suffix}; }
-        std::string text() const { return document + "#" + pointer; }
+        location operator+(const std::string& suffix) const
+        {
+            return {document, pointer + suffix,
+                    source_pointer ? std::optional(*source_pointer + suffix) : std::nullopt};
+        }
+        location source() const { return {document, source_pointer ? *source_pointer : pointer}; }
+        std::string text() const { return document + "#" + (source_pointer ? *source_pointer : pointer); }
     };
 
     struct schema_error : std::runtime_error
@@ -89,7 +95,8 @@ namespace cpp_yyjson_codegen
         enum class shape
         {
             raw,
-            schema
+            schema,
+            deferred_schema
         };
 
         struct key_rule
@@ -137,6 +144,15 @@ namespace cpp_yyjson_codegen
             std::optional<std::pair<location, std::string>> error;
         };
 
+        struct object;
+
+        struct composition_context
+        {
+            std::map<location, std::map<std::string, location, std::less<>>> field_origins;
+            virtual void compose(object&) = 0;
+            static inline thread_local composition_context* active = nullptr;
+        };
+
         struct object
         {
             location path;
@@ -169,8 +185,10 @@ namespace cpp_yyjson_codegen
                     std::string name{std::string_view(key)};
                     if (!members.emplace(name, val).second) throw schema_error(at(name), "duplicate key");
                 }
-                if (form == shape::schema)
+                if (form != shape::raw)
                 {
+                    if (form == shape::schema && composition_context::active && get("allOf"))
+                        composition_context::active->compose(*this);
                     for (auto it = members.begin(); it != members.end();)
                     {
                         if (known_keyword(it->first))
@@ -186,6 +204,11 @@ namespace cpp_yyjson_codegen
                     lower_key_pattern();
                     classify_patterns();
                     lower_const_union();
+                }
+                else if (const auto* c = composition_context::active)
+                {
+                    const auto it = c->field_origins.find(path);
+                    if (it != c->field_origins.end()) origins = it->second;
                 }
             }
 

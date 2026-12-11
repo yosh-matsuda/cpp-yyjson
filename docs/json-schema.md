@@ -122,7 +122,7 @@ An element or map value `$ref` to an object that the CLI is still generating bec
 
 `yyjson::items` cannot hold a title, a description, examples or a default. If a scalar element or an inner array has one of these keywords, the CLI drops it and reports `metadata-loss` for both schema directions. The struct of an inline object element keeps its title, description and examples.
 
-The CLI rejects `contains`, `prefixItems` and tuple `items`. Draft-07 `additionalItems` also stops generation, even without `items`. The CLI also rejects an inline `anyOf`, `oneOf` or `allOf` element, except unions with `null`, unions of distinct JSON types and tagged object unions. An element `$ref` can name a union type. The root of a JSON Schema 2020-12 document and its `$defs` entries must still be objects. An OpenAPI component and a definition in another file can be an array.
+The CLI rejects `contains`, `prefixItems` and tuple `items`. Draft-07 `additionalItems` also stops generation, even without `items`. An inline union element can be a union with `null`, a union of distinct JSON types or a tagged object union. For JSON Schema input, `allOf` also accepts [open object products and annotation wrappers](#open-object-products-in-json-schema). An element `$ref` can name a union type. The root of a JSON Schema 2020-12 document and its `$defs` entries must still be objects. An OpenAPI component and a definition in another file can be an array.
 
 An object without declared properties, `dependentRequired` entries and `patternProperties` becomes a map. This rule applies to OpenAPI, JSON Schema 2020-12 and draft-07 input. The object can have `properties: {}` and `required: []`. In JSON Schema 2020-12 and OpenAPI 3.1, it can also have `dependentRequired: {}`. Its `additionalProperties` must not be `false`. By default, a map property becomes `std::map<std::string, V>`. The `additionalProperties` schema gives `V` in the same way as `items` gives an element type. If `additionalProperties` is absent, `true` or `{}`, `V` is `yyjson::value`. An inline object value becomes a struct, such as `Root_labels_value` for the values of the property `labels` of `Root`. The CLI puts the constraints of a scalar value in `yyjson::additional_properties`.
 
@@ -145,6 +145,14 @@ A struct with `minProperties` writes each field that has a value, also a field e
 The generated types can nest at most 100 levels below each component. Deeper input stops generation with `schema nesting exceeds 100 levels`. JSON Schema 2020-12 input has the same limit below its root. Each property, each `items` schema, each `additionalProperties` object and each value of `patternProperties` adds one level. So does each `anyOf` or `oneOf` alternative and each `$ref`. The CLI counts each use of a shared component or `$defs` entry at the depth of that use. A union of string constants becomes an `enum`, so its alternatives add no level.
 
 A `$ref` that becomes `yyjson::indirect` adds no levels. In a cycle, the generation order decides which reference becomes `yyjson::indirect`. For OpenAPI, the CLI starts at each component that it did not reach yet, in the order of the component names. For JSON Schema 2020-12, the CLI starts at the root. Property names and the order of `anyOf` and `oneOf` alternatives also set the generation order. Thus a rename can change the result for a cycle.
+
+### Open object products in JSON Schema
+
+For JSON Schema 2020-12 and draft-07, `allOf` can combine open objects into one struct. Give each operand `"type": "object"`, either inline or through a reference to a named definition in the same document. Each property name can have only one schema across the operands and the outer object. Each required key must have a property schema. Omit `additionalProperties` or set it to `true`. The generated struct keeps unknown keys in one `yyjson::extra_keys` field. Both schema directions describe the flat object.
+
+An annotation-only operand can accompany a typed schema or a single local reference. Supported annotations are `title`, `description`, `$comment` and `examples`. The CLI reports `metadata-loss` at each annotation it omits from the generated schemas. A reference does not change the original definition.
+
+Generation stops for a closed operand, an `additionalProperties` schema, overlapping properties, `patternProperties`, `unevaluatedProperties`, a nested resource, or a composition cycle. This subset excludes conditionals and OpenAPI documents.
 
 ### YAML input
 

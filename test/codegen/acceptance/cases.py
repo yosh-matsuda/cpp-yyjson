@@ -30,6 +30,7 @@ class Case:
     ecma_writes: list = field(default_factory=list)  # (C++ setup, expected JSON or REJECT)
     # The (schema operation, source pointer) of each pattern value that the write schema wraps in [written, read].
     pattern_wrappers: frozenset = frozenset()
+    normalized_schema: dict | None = None
 
 
 REJECT = object()
@@ -124,6 +125,18 @@ def cases(*, legacy=False):
 
 
 def generator_cases():
+    integer = {"type": "integer", "minimum": 0, "maximum": 10}
+    base = {"type": "object", "properties": {"n": integer}, "required": ["n"]}
+    fields = {"patch": {**integer, "type": ["integer", "null"]}, "quota": integer}
+    for dialect, defs in ((DIALECT, "$defs"), (DRAFT7, "definitions")):
+        product = {"$schema": dialect, defs: {"Base": base},
+                   "allOf": [{"$ref": f"#/{defs}/Base"}, {"type": "object", "properties": fields}]}
+        yield Case("open-product-" + defs.lstrip("$"), product, product,
+                   [({}, False), ({"n": None}, False), ({"n": 5}, True), ({"n": 5, "patch": None}, True),
+                    ({"n": 5, "quota": None}, False), ({"n": 5, "other": ["x"]}, True)],
+                   writes=[("", {"n": 5}), ("null", {"n": 5, "patch": None}), ("zero", {"n": 5, "quota": 0})],
+                   probe="PRESENCE", preserve=True,
+                   normalized_schema={"$schema": dialect, **base, "properties": {**fields, **base["properties"]}})
     for version, constraint in (("3.0.3", lambda tag: {"enum": [tag]}), ("3.1.0", lambda tag: {"const": tag})):
         members = {f"f{i}": {"type": "integer"} for i in range(16)}
         schemas = {tag: obj({**members, "tag": {"type": "string", **constraint(tag)}}, *members, "tag")

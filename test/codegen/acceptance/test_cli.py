@@ -109,6 +109,61 @@ class GeneratorCLI(unittest.TestCase):
             self.assertIn("#/$defs/JustInternal/properties/shape/oneOf/1: expected alternatives of distinct JSON types",
                           internal.stderr)
 
+    def test_open_product(self):
+        x = {"type": "object", "properties": {"x": {"type": "string"}}}
+        for dialect, defs in ((DIALECT, "$defs"), (DRAFT7, "definitions")):
+            ref = {"$ref": f"#/{defs}/B"}
+            for other in (x, {"type": "object", "required": ["missing"]},
+                          {**x, "additionalProperties": False}, {**x, "additionalProperties": {}},
+                          {**x, "patternProperties": {".*": {}}}, {**x, "unevaluatedProperties": True},
+                          {"properties": {}}, {**x, "$id": "urn:nested"}, {"if": {}, "then": {}}):
+                result = self.invoke({"$schema": dialect, defs: {"B": x}, "allOf": [ref, other]})
+                self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
+                self.assertIn("<stdin>#/allOf/1", result.stderr)
+            cyc = self.invoke({"$schema": dialect, defs: {"B": ref}, "allOf": [ref, x]})
+            self.assertEqual((cyc.returncode, cyc.stdout), (1, ""))
+            bad = {**x, "properties": {"bad/key": {"type": "bogus"}}}
+            result = self.invoke({"$schema": dialect, defs: {"B": bad}, "allOf": [ref, x]})
+            self.assertIn(f"#/{defs}/B/properties/bad~1key", result.stderr)
+            wrapper = {"allOf": [ref, {"description": "at this site"}]}
+            result = self.invoke({"$schema": dialect, defs: {"B": x}, **obj({"site": wrapper, "plain": ref})})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for op in ("schema-read", "schema-write"):
+                self.assertTrue(has_diagnostic(result.stderr, "<stdin>", "/properties/site/allOf/1/description",
+                                               "metadata-loss", op))
+            names = {"type": "object", "properties": {"a-b": {"type": "integer", "default": 3}}}
+            result = self.invoke({"$schema": dialect, defs: {"B": names}, "allOf": [ref, {
+                "type": "object", "properties": {"a_b": {"type": "boolean"}}}]})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("a_b_2", result.stdout)
+            self.assertIn('rename("a-b")', result.stdout)
+            path = "#/allOf/1/properties/deep"
+            for depth, success in ((99, True), (100, False)):
+                nested = {"type": "object", "properties": {"deep": wrap(depth, {"type": "integer"})}}
+                result = self.invoke({"$schema": dialect, defs: {"B": x}, "allOf": [ref, nested]})
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+                if not success:
+                    self.assertIn(path, result.stderr)
+        api = openapi("3.0.3", {"Root": {"allOf": [x]}})
+        self.assertEqual(self.invoke(api, "--input=openapi").returncode, 1)
+
+    def test_product_keeps_reference_defaults_local(self):
+        base = {"type": "object", "properties": {"cfg": obj({"x": {"type": "integer", "default": 1}})}}
+        for dialect, defs in ((DIALECT, "$defs"), (DRAFT7, "definitions")):
+            ref = {"$ref": f"#/{defs}/B"}
+            item = {"allOf": [ref, {"type": "object", "properties": {"y": {"type": "boolean"}}}]}
+            result = self.invoke({"$schema": dialect, defs: {"B": base}, **obj({
+                "plain": ref, "uniq": {"type": "array", "uniqueItems": True, "items": item}})})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertRegex(result.stdout, r"struct B_cfg\s*\{\s*::std::int64_t x\{1")
+
+    def test_unused_product(self):
+        for unused in ({"allOf": [{"$ref": "missing.json"}]},
+                       {"type": "object", "allOf": [{"description": "unused"}]}):
+            result = self.invoke({"$defs": {"Unused": unused}, **obj({"x": {"type": "boolean"}})},
+                                 "--warnings-as-errors")
+            self.assertEqual((result.returncode, result.stderr), (0, ""))
+
     def test_unsupported_schema_stops_generation(self):
         for schema, pointer in [
             (obj({"node": {"$ref": "other.json"}}), "/properties/node/$ref"),
