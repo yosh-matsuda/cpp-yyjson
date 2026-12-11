@@ -387,7 +387,7 @@ class UnionOverlap:
             return False
         seen.add(id(target))
         children = [*s.get("properties", {}).values(), *pattern_values(s)]
-        if s.get("type") != "object":
+        if s.get("type") not in ("object", "string"):
             children.extend([*s.get("oneOf", []), *s.get("anyOf", [])])
         # No key reaches the fallback of a covered pattern object.
         children += [s[key] for key in ("items", "additionalProperties") if (isinstance(s.get(key), dict)
@@ -1021,6 +1021,14 @@ def compare_schema(case, generated, model, operation, validator):
             if keyword not in a and keyword not in b:
                 continue
             alts, others = a.pop(keyword, []), b.pop(keyword, [])
+            if a.get("type") == b.get("type") == "string":
+                def predicate(branch):
+                    if branch.get("type") == "string":
+                        return {k: v for k, v in branch.items() if k != "type"}
+                    return branch
+                if list(map(predicate, alts)) != list(map(predicate, others)):
+                    errors.append(path + "/" + keyword + ": different string predicates")
+                continue
             if keyword == "oneOf" and len(alts) > 1 and overlap(alts):
                 warnings.update({(path + "/oneOf", "accepts-invalid", "read"),
                                  (path + "/oneOf", "output-unchecked", "write")})

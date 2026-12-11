@@ -422,7 +422,9 @@ int main(int argc, char** argv)
         else if (op == "write")
         {
             auto value = T();
-#if defined(GROUP_PRESENCE)
+#if defined(STRING_GROUP)
+            if (!arg.empty()) value.text = std::string(arg);
+#elif defined(GROUP_PRESENCE)
             if (arg == "a") value.a.emplace(std::string("v"));
             if (arg == "both" || arg == "null") value.a.emplace();
             if (arg == "both")

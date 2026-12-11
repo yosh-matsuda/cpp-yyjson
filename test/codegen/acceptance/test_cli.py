@@ -163,7 +163,6 @@ class GeneratorCLI(unittest.TestCase):
                                [{**branch, "properties": {"unknown": True}}]):
                     result = self.invoke({**doc, keyword: groups})
                     self.assertEqual((result.returncode, result.stdout), (1, ""))
-
                 too_long = name + "a"
                 result = self.invoke({**doc, "properties": {too_long: {"type": "boolean"}},
                                       keyword: [{"required": [too_long]}]})
@@ -179,6 +178,37 @@ class GeneratorCLI(unittest.TestCase):
             self.assertIn("/properties/v/anyOf/0/oneOf/0/properties/key/x-ui: warning [unknown-keyword]", result.stderr)
             mixed = self.invoke({"$schema": dialect, **obj({"v": {**body, "type": ["object", "null"]}})})
             self.assertEqual((mixed.returncode, mixed.stdout), (1, ""))
+
+    def test_string_group_limits(self):
+        def result(group, *opts):
+            return self.invoke(obj({"x": group}), *opts)
+        for keyword in ("oneOf", "anyOf"):
+            base = {"type": "string", keyword: [{"minLength": 1}, {"pattern": "^x"}]}
+            self.assertEqual(result(base).returncode, 0)
+            self.assertEqual(result(base, "--no-pattern").returncode, 1)
+            self.assertEqual(result({keyword: base[keyword]}).returncode, 1)
+            for n, ok in ((16, True), (17, False)):
+                self.assertEqual(result({**base, keyword: [{"minLength": i} for i in range(n)]}).returncode == 0, ok)
+                self.assertEqual(result({**base, keyword: [{"enum": list(map(str, range(n)))}, {}]}).returncode == 0, ok)
+            for n, ok in ((128, True), (129, False)):
+                self.assertEqual(result({**base, keyword: [{"const": "é" * n}, {}]}).returncode == 0, ok)
+            for branches in ([{"const": "x"}, {"const": "x"}], [{"enum": ["x"]}, {"type": "string"}]):
+                duplicate = result({**base, keyword: branches})
+                self.assertEqual(duplicate.returncode, 0, duplicate.stderr)
+                self.assertIn("::yyjson::" + keyword[:3] + "_of(", duplicate.stdout)
+            bad = result({**base, keyword: [{"minLength": 3, "maxLength": 1}, {}]})
+            self.assertEqual((bad.returncode, bad.stdout), (1, ""))
+
+    def test_constant_group_annotation_shared_with_nullable_field(self):
+        choice = {"oneOf": [{"const": "a", "description": "First"}, {"const": "b"}]}
+        ref = {"$ref": "#/definitions/Choice"}
+        result = self.invoke({"$schema": DRAFT7, "definitions": {"Choice": choice},
+                              **obj({"plain": ref, "nullable": {"anyOf": [ref, {"type": "null"}]}})})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for op in ("schema-read", "schema-write"):
+            self.assertEqual(result.stderr.count("/definitions/Choice/oneOf/0/description: warning "
+                                                 f"[metadata-loss] [{op}]"), 1, result.stderr)
+
     def test_product_keeps_reference_defaults_local(self):
         base = {"type": "object", "properties": {"cfg": obj({"x": {"type": "integer", "default": 1}})}}
         for dialect, defs in ((DIALECT, "$defs"), (DRAFT7, "definitions")):
@@ -384,7 +414,6 @@ class GeneratorCLI(unittest.TestCase):
     def test_const_union(self):
         c = lambda value, **more: {"const": value, **more}
         rejected = [
-            ("duplicate", {"oneOf": [c("a"), c("\u0061")]}, "/properties/x/oneOf/1/const: duplicate constant"),
             ("pattern", {"pattern": "^a", "oneOf": [c("a")]},
              "/properties/x/pattern: a union of constants with pattern is not supported"),
             ("format", {"format": "date", "anyOf": [c("a")]},
@@ -453,8 +482,8 @@ class GeneratorCLI(unittest.TestCase):
                          {"$schema": DIALECT, **union}):
             with self.subTest(document=document):
                 result = self.invoke(document)
-                self.assertEqual(result.returncode, 1)
-                self.assertIn("expected an object schema", result.stderr)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("::yyjson::one_of(", result.stdout)
         uses = {f"p{i}": {"$ref": "#/definitions/U"} for i in range(3)}
         result = self.invoke({"$schema": DRAFT7, "definitions": {"U": union, "Unused": union}, **obj(uses)})
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -467,7 +496,8 @@ class GeneratorCLI(unittest.TestCase):
         self.assertIn("/properties/x/default: warning [schema-quality]", result.stderr)
         anyof = self.invoke(obj({"x": {"anyOf": [c("a"), c("a")]}}))
         self.assertEqual(anyof.returncode, 0, anyof.stderr)
-        self.assertEqual(anyof.stdout, self.invoke(obj({"x": {"type": "string", "enum": ["a"]}})).stdout)
+        self.assertIn("::yyjson::any_of(", anyof.stdout)
+        self.assertEqual(anyof.stdout.count('::yyjson::const_("a")'), 2)
 
     def test_unknown_keyword(self):
         warning = lambda pointer: f"<stdin>#{pointer}: warning [unknown-keyword] [schema]: "
@@ -2717,7 +2747,6 @@ class GeneratorCLI(unittest.TestCase):
         recursive = {"anyOf": [string, {"type": "array", "items": {"$ref": "#/definitions/U"}}]}
         root = "/components/schemas/Root/properties/x"
         for schema, pointer, message in [
-                (doc({"anyOf": [string, {**string, "minLength": 1}]}), x1, distinct),
                 # Integer and number are one kind.
                 (doc({"anyOf": [integer, {"type": "number"}]}), x1, distinct),
                 (doc({"anyOf": [string, null, null]}), "/properties/x/anyOf/2", distinct),
@@ -2739,7 +2768,6 @@ class GeneratorCLI(unittest.TestCase):
                  "/properties/x/anyOf/0", "expected an alternative that rejects null"),
                 ({"$schema": DIALECT, "$defs": {"D": {"anyOf": [string, integer]}},
                   **obj({"x": {"$ref": "#/$defs/D"}})}, "/$defs/D", "expected an object schema"),
-                (draft7({"anyOf": [string, {**string, "maxLength": 2}]}, {}), x1, distinct),
                 (draft7({"anyOf": [string, {}]}, {}), x1, known),
                 (draft7({"anyOf": [string, {"type": "array", "items": integer}], "default": [1]}, {}),
                  "/properties/x/default", "nonempty array defaults are not supported"),

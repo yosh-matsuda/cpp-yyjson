@@ -345,6 +345,8 @@ namespace cpp_yyjson_codegen
 
             static constexpr auto any_type = "::yyjson::value";
             static constexpr auto element_loss = "the settings of an array element or a map value cannot hold this";
+            static constexpr auto constant_loss =
+                "the regenerated schema omits the annotations of a constant alternative";
             static constexpr auto omitted = "the regenerated schema omits this comment";
 
             void lost(const object& schema, std::string_view key, const char* message = element_loss)
@@ -1122,6 +1124,7 @@ namespace cpp_yyjson_codegen
             // A struct alternative keeps its own metadata, so only the outer default goes into the copy.
             object nullable_copy(const null_union& u, object x, bool composite)
             {
+                x.lower_nullable_constants();
                 check_constants(x);
                 // The copy drops these keys, so they get the checks that they would get in place.
                 for (const auto key : {"title", "description"})
@@ -1382,6 +1385,78 @@ namespace cpp_yyjson_codegen
                 return member + "]";
             }
 
+            void string_group(const object& s, const std::string& hint, bool element, unsigned depth, field& f,
+                              std::optional<std::string>& init, bool& valid, bool& flawed)
+            {
+                const bool exclusive = s.get("oneOf") != nullptr;
+                const auto key = exclusive ? "oneOf" : "anyOf";
+                const auto where = s.at(key);
+                if (s.nullable || s.null_branch)
+                    throw schema_error(where, "nullable string predicates are not supported");
+                const auto list = *s.get(key)->as_array();
+                if (list.size() > 16) throw schema_error(where, "more than 16 string alternatives");
+                auto outer = s;
+                outer.string_predicates = false;
+                outer.members.erase(key);
+                value_type(outer, hint, element, depth, f, init, valid, flawed);
+                settings operands;
+                unsigned hits = 0, unknown_hits = 0;
+                for (std::size_t i = 0; i < list.size(); ++i)
+                {
+                    object op(list[i], where + ("/" + std::to_string(i)), shape::deferred_schema);
+                    note(depth + 1, op.path);
+                    for (const auto name : {"title", "description", "examples", "$comment"})
+                        if (const auto* v = op.get(name))
+                        {
+                            if (name == std::string_view("examples") ? !v->is_array() : !v->is_string())
+                                throw schema_error(op.at(name), "invalid branch annotation");
+                            lost(op, name,
+                                 op.get("const") ? constant_loss
+                                                 : "the regenerated schema omits this branch annotation");
+                            op.members.erase(name);
+                        }
+                    op.members.emplace("type", *s.get("type"));
+                    std::size_t bytes = 0;
+                    const auto store = [&](const value& v, std::string_view keyword) {
+                        const auto str = v.as_string();
+                        if (!str) throw schema_error(op.at(keyword), "expected a string");
+                        if (str->size() > 256 - bytes)
+                            throw schema_error(op.at(keyword), "string operand exceeds the character capacity");
+                        bytes += str->size();
+                    };
+                    if (const auto* c = op.get("const")) store(*c, "const");
+                    if (const auto* e = op.get("enum"))
+                    {
+                        const auto choices = e->as_array();
+                        if (choices->size() > 16)
+                            throw schema_error(op.at("enum"), "more than 16 operand literals");
+                        for (const auto v : *choices) store(v, "enum");
+                    }
+                    if (const auto* p = op.get("pattern"))
+                    {
+                        if (opts.no_pattern)
+                            throw schema_error(op.at("pattern"), "cannot drop a string alternative's pattern");
+                        store(*p, "pattern");
+                    }
+                    if (const auto* d = s.get("default")) op.members.emplace("default", *d);
+                    field branch;
+                    std::optional<std::string> ignored_init;
+                    bool matched = true, dropped = false, unknown = false;
+                    value_type(op, hint, false, depth + 1, branch, ignored_init, matched, dropped, &unknown);
+                    operands.push_back("{" + join(branch.annotations) + "}");
+                    hits += matched && !unknown;
+                    unknown_hits += matched && unknown;
+                }
+                f.annotations.push_back(std::string("::yyjson::") + (exclusive ? "one_of(" : "any_of(") +
+                                        join(operands) + ")");
+                if (s.get("default"))
+                {
+                    if (unknown_hits && (exclusive ? hits <= 1 : hits == 0))
+                        throw schema_error(s.at("default"), "cannot check the default against the string predicates");
+                    valid &= exclusive ? hits == 1 : hits != 0;
+                }
+            }
+
             // Sets the type and the value settings of f. An element loses its metadata instead. valid tells whether
             // the default satisfies the settings of f, and flawed tells whether it breaks a pattern that f drops.
             void value_type(const object& s, const std::string& hint, bool element, unsigned depth, field& f,
@@ -1389,13 +1464,13 @@ namespace cpp_yyjson_codegen
                             bool* unknown_pattern = nullptr)
             {
                 check_constants(s);
+                if (s.string_predicates) return string_group(s, hint, element, depth, f, init, valid, flawed);
                 if (s.constants)
                 {
                     for (const auto& at : s.constants->annotations)
                         if (dropped_constant_notes.insert(at).second)
                             for (const auto op : {"schema-read", "schema-write"})
-                                warn(at, "metadata-loss", op,
-                                     "the regenerated schema omits the annotations of a constant alternative");
+                                warn(at, "metadata-loss", op, constant_loss);
                 }
                 const auto* type = s.get("type");
                 // The null alternative beside a union makes a nullable copy, which keeps the old rejection.
@@ -1953,7 +2028,9 @@ namespace cpp_yyjson_codegen
                 t.state = target::active;
                 const auto outer = std::exchange(reached, depth);
                 ++generating;
-                if (dictionary(t.schema))
+                if (t.schema.string_predicates)
+                    transparent(t.schema, t.name, depth, &t.default_member_init);
+                else if (dictionary(t.schema))
                 {
                     if (plain_object(t.schema)) forwards += "struct " + t.name + ";\n";
                     transparent(t.schema, t.name, depth, &t.default_member_init);
@@ -2153,7 +2230,8 @@ namespace cpp_yyjson_codegen
                 std::vector<object> children;
                 for (auto& [key, v] : properties_of(s)) children.push_back(std::move(v));
                 for (const auto key : {"oneOf", "anyOf"})
-                    if (const auto* list = s.get(key); list && (opts.openapi || !plain_object(s)))
+                    if (const auto* list = s.get(key);
+                        list && (opts.openapi || (!plain_object(s) && !s.string_predicates)))
                     {
                         std::size_t i = 0;
                         for (const auto& v : *list->as_array())
@@ -2294,6 +2372,24 @@ namespace cpp_yyjson_codegen
             std::optional<value_domain> domain(const object& node, std::set<location>& seen)
             {
                 const auto& s = follow(node);
+                if (s.string_predicates)
+                {
+                    value_domain d{{}, std::set<std::string>{}, {}};
+                    const auto key = s.get("oneOf") ? "oneOf" : "anyOf";
+                    std::size_t i = 0;
+                    for (const auto branches = s.get(key)->as_array(); const auto raw : *branches)
+                    {
+                        const object branch(raw, s.at(key) + ("/" + std::to_string(i++)), shape::raw);
+                        if (const auto* c = branch.get("const"))
+                            d.strings->emplace(*c->as_string());
+                        else if (const auto* e = branch.get("enum"))
+                            for (const auto choices = e->as_array(); const auto v : *choices)
+                                d.strings->emplace(*v.as_string());
+                        else
+                            return value_domain{{}, std::nullopt, {}};
+                    }
+                    return d;
+                }
                 if (const auto shape = null_union_shape(s))
                 {
                     const auto x = (*s.get(shape->keyword)->as_array())[shape->index];
@@ -3327,6 +3423,7 @@ namespace cpp_yyjson_codegen
                 const auto site = root.at("$ref");
                 const auto target = draft7.follow(root, draft7.root());
                 draft7_discover(draft7, root, draft7.root());
+                if (target.schema.string_predicates) return transparent(target.schema, name, 0);
                 if (!plain_object(target.schema))
                     throw schema_error(target.schema.get("type") ? target.schema.at("type") : target.schema.path,
                                        "expected a draft-07 object schema");
@@ -3339,6 +3436,15 @@ namespace cpp_yyjson_codegen
             void draft7_structure(object& root, const std::string& name)
             {
                 if (root.get("$ref")) return draft7_root_reference(root, name);
+                if (root.string_predicates)
+                {
+                    if (const auto* defs = root.get("$defs"); defs && !defs->is_object())
+                        throw schema_error(root.at("$defs"), "expected an object");
+                    const draft7_registry registry(root, sources, opts.resources);
+                    if (root.get("$id")) lost(root, "$id", "the regenerated schema omits the draft-07 URI");
+                    for (const auto key : {"$id", "definitions", "$defs"}) root.members.erase(key);
+                    return transparent(root, name, 0);
+                }
                 root.allow({"$id", "definitions", "$defs", "type", "properties", "required", "additionalProperties",
                             "patternProperties", "title", "description", "$comment", "examples", "default",
                             "minProperties", "maxProperties", "oneOf", "anyOf"});
@@ -3443,14 +3549,14 @@ namespace cpp_yyjson_codegen
                     const auto& s = next.schema ? *next.schema : *parsed;
                     bool keep = next.keep;
                     const bool typed_object = !opts.openapi && plain_object(s);
-                    if (const auto* one = s.get("oneOf"); !typed_object && one && one->as_array() &&
-                                                          one->as_array()->size() > 1 && !null_union_shape(s) &&
-                                                          !distinct_one_of(s))
+                    if (const auto* one = s.get("oneOf"); !typed_object && !s.string_predicates && one &&
+                                                          one->as_array() && one->as_array()->size() > 1 &&
+                                                          !null_union_shape(s) && !distinct_one_of(s))
                         keep = true;
                     if (!(keep ? presence_objects : visited).insert(s.path).second) continue;
                     if (next.depth > 100) throw schema_error(s.path, "schema nesting exceeds 100 levels");
                     for (const auto key : {"anyOf", "oneOf"})
-                        if (const auto* v = s.get(key); !typed_object && v)
+                        if (const auto* v = s.get(key); !typed_object && !s.string_predicates && v)
                             stack.push_back({*v, s.at(key), nullptr, keep, next.depth, key});
                     if (s.get("$ref"))
                     {
@@ -3562,7 +3668,7 @@ namespace cpp_yyjson_codegen
                         if (v.is_object()) stack.push_back({object(v, path, shape::schema), r->owner, keep, depth + 1});
                     };
                     for (const auto key : {"anyOf", "oneOf"})
-                        if (const auto* v = s.get(key); !plain_object(s) && v && v->as_array())
+                        if (const auto* v = s.get(key); !plain_object(s) && !s.string_predicates && v && v->as_array())
                         {
                             std::size_t i = 0;
                             for (const auto& entry : *v->as_array())

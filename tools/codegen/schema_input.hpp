@@ -160,6 +160,7 @@ namespace cpp_yyjson_codegen
             bool nullable = false;
             bool untyped_nullable = false;  // an OpenAPI 3.0 nullable without a type
             bool null_branch = false;       // the alternative of a union with null, whose enum also takes null
+            bool string_predicates = false;
             // The source of each key that a copy took from another schema.
             std::map<std::string, location, std::less<>> origins;
             // The pattern that each key of a map must match.
@@ -203,7 +204,8 @@ namespace cpp_yyjson_codegen
                     drop_string_names();
                     lower_key_pattern();
                     classify_patterns();
-                    lower_const_union();
+                    string_predicates = composition_context::active && classify_string_predicates();
+                    if (!string_predicates) lower_const_union();
                 }
                 else if (const auto* c = composition_context::active)
                 {
@@ -222,6 +224,12 @@ namespace cpp_yyjson_codegen
                 const auto it = members.find(key);
                 return it == members.end() ? nullptr : &it->second;
             }
+            void lower_nullable_constants()
+            {
+                if (!string_predicates) return;
+                lower_const_union();
+                if (constants) string_predicates = false;
+            }
             void allow(std::initializer_list<std::string_view> keys) const
             {
                 for (const auto& [k, v] : members)
@@ -229,6 +237,58 @@ namespace cpp_yyjson_codegen
             }
 
         private:
+            bool classify_string_predicates()
+            {
+                const auto* one = get("oneOf");
+                const auto* any = get("anyOf");
+                if (!one == !any || get("$ref")) return false;
+                const auto* type = get("type");
+                if (type && type->as_string() != "string") return false;
+                for (const auto& [key, val] : members)
+                    if (key != "type" && key != "oneOf" && key != "anyOf" && key != "title" && key != "description" &&
+                        key != "default" && key != "$comment" && key != "examples" &&
+                        !(key == "deprecated" && !path.pointer.empty()) &&
+                        !(path.pointer.empty() &&
+                          (key == "$schema" || key == "$id" || key == "$defs" || key == "definitions")))
+                        return false;
+                const auto list = (one ? one : any)->as_array();
+                if (!list || list->size() < 2) return false;
+                for (const auto v : *list)
+                {
+                    if (!v.is_object()) return false;
+                    bool string = type != nullptr;
+                    for (const auto branch = v.as_object(); const auto& [key, val] : *branch)
+                    {
+                        const std::string_view k(key);
+                        if (k == "type" || k == "const")
+                        {
+                            if (!val.is_string() || (k == "type" && val.as_string() != "string")) return false;
+                            string = true;
+                        }
+                        else if (k == "enum")
+                        {
+                            const auto choices = val.as_array();
+                            if (!choices || choices->empty() ||
+                                !std::ranges::all_of(*choices, [](value c) { return c.is_string(); }))
+                                return false;
+                            string = true;
+                        }
+                        else if (k != "minLength" && k != "maxLength" && k != "pattern" && k != "title" &&
+                                 k != "description" && k != "examples" && k != "$comment" && known_keyword(k) &&
+                                 !(k == "propertyNames" && string_key_rule(val)))
+                            return false;
+                    }
+                    if (!string) return false;
+                }
+                static const auto carrier = yyjson::read("\"string\"");
+                if (!type)
+                {
+                    members.emplace("type", carrier);
+                    origins.emplace("type", at(one ? "oneOf" : "anyOf"));
+                }
+                return true;
+            }
+
             bool empty_or_absent(std::string_view key, bool array) const
             {
                 const auto* v = get(key);

@@ -127,6 +127,19 @@ def cases(*, legacy=False):
 def generator_cases():
     for dialect in (DIALECT, DRAFT7):
         for keyword in ("anyOf", "oneOf"):
+            second = {"minLength": 4, "pattern": "^[a-z]"}
+            branches = [{"enum": ["red", "rose"]}, {"type": "string", **second}]
+            body = {keyword: branches, "default": "red"}
+            normalized = {"type": "string", keyword: [branches[0], second], "default": "red"}
+            schema = {"$schema": dialect, **obj({"text": body})}
+            yield Case(("draft7-" if dialect == DRAFT7 else "") + "strings-" + keyword, schema, schema,
+                       [({}, True), ({"text": None}, False), ({"text": "red"}, True), ({"text": "blue"}, True),
+                        ({"text": "rose"}, keyword == "anyOf"), ({"text": "x"}, False), ({"text": "1234"}, False)],
+                       writes=[("", {}), ("red", {"text": "red"}), ("blue", {"text": "blue"}), ("x", REJECT),
+                               ("rose", {"text": "rose"} if keyword == "anyOf" else REJECT)],
+                       probe="STRING_GROUP", normalized_schema={"$schema": dialect, **obj({"text": normalized})})
+    for dialect in (DIALECT, DRAFT7):
+        for keyword in ("anyOf", "oneOf"):
             groups = [{"required": ["a"]}, {"required": ["b", "unit"]}]
             both = keyword == "anyOf"
             schema = {"$schema": dialect, **obj({"a": {"type": ["string", "null"], "default": "v"},
@@ -2793,9 +2806,9 @@ def root_id_cases():
 
 
 def const_union_cases():
-    # A oneOf or an anyOf of string constants becomes an enum. The alternatives lose their annotations.
     c = lambda value, **more: {"const": value, **more}
     enum = lambda *values, **more: {"type": "string", "enum": list(values), **more}
+    group = lambda key, *values, **more: {"type": "string", key: [c(v) for v in values], **more}
     null = {"type": "null"}
     level = {"description": "Log level", "default": "info",
              "oneOf": [c("debug", description="Debug logs."), c("info", title="Info"),
@@ -2808,10 +2821,11 @@ def const_union_cases():
         "maybe": {"anyOf": [{"anyOf": [c("on"), c("off")]}, null]},
         "pick": {"oneOf": [{"type": "integer"}, {"oneOf": [c("x"), c("y")]}]}}
     oracle = {
-        "level": enum("debug", "info", "warn", description="Log level", default="info"), "mode": enum("a", "b"),
-        "typed": enum("abc", "x", maxLength=3), "tags": {"type": "array", "items": enum("p", "q")},
+        "level": group("oneOf", "debug", "info", "warn", description="Log level", default="info"),
+        "mode": group("anyOf", "a", "b", "a"),
+        "typed": enum("abc", "x", maxLength=3), "tags": {"type": "array", "items": group("oneOf", "p", "q")},
         "labels": dictionary(enum("v")), "maybe": {"anyOf": [enum("on", "off"), null]},
-        "pick": {"oneOf": [{"type": "integer"}, enum("x", "y")]}}
+        "pick": {"oneOf": [{"type": "integer"}, group("oneOf", "x", "y")]}}
     m = {"mode": "a"}
     document = {"$schema": DIALECT, **obj(properties, "mode")}
     yield Case("const-union", document, {"$schema": DIALECT, **obj(oracle, "mode")},
@@ -2836,7 +2850,7 @@ def const_union_cases():
     properties = {"a": ref, "b": ref, "list": {"type": "array", "items": ref}}
     definition = {"oneOf": [c("lo", description="Low."), c("hi")]}
     yield Case("draft7-const-union", {"$schema": DRAFT7, "definitions": {"Level": definition}, **obj(properties)},
-               {"$schema": DRAFT7, "definitions": {"Level": enum("lo", "hi")}, **obj(properties)},
+               {"$schema": DRAFT7, "definitions": {"Level": group("oneOf", "lo", "hi")}, **obj(properties)},
                [({}, True), ({"a": "lo", "b": "hi"}, True), ({"a": "mid"}, False), ({"list": ["hi"]}, True),
                 ({"list": ["x"]}, False)],
                probe="DRAFT7_CONST_UNION", preserve=True, warnings=lost_metadata("/definitions/Level/oneOf/0/description"),
@@ -2880,7 +2894,8 @@ def unknown_keyword_cases():
         "x-name": {"type": "string"}, "markdownDescription": {"type": "boolean"}, "any": {},
         "keys": {"type": "object", "propertyNames": {"pattern": "^k"}, "additionalProperties": code},
         "codes": {"type": "object", "patternProperties": {key: small}, "additionalProperties": False},
-        "level": {"type": "string", "enum": ["lo", "hi"]}, "odd": {"type": "string"}, "inner": obj({"k": code})}
+        "level": {"type": "string", "oneOf": [{"const": "lo"}, {"const": "hi"}]},
+        "odd": {"type": "string"}, "inner": obj({"k": code})}
     box = obj({"v": {"type": "integer"}})
     document = {"$schema": DIALECT, "markdownDescription": "root", "x-defs": {"A": hidden}, **obj(properties),
                 "$defs": {"Box": {**box, "x-taplo": {"links": hidden}, "defaultSnippets": [{"body": {}}]},
