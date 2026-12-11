@@ -189,6 +189,8 @@ namespace yyjson
             };
         };
 
+        struct field_constraints;
+
         // The facts of a failure that the library throws.  The views refer to static storage, or to the text that
         // the shared state of the exception holds.
         struct cast_failure
@@ -211,6 +213,7 @@ namespace yyjson
             failure_number value;        // the number of the input that is out of range
             failure_number limit;        // the number or the count that the schema gives
             const void* list_data = nullptr;
+            const field_constraints* overflow_bounds = nullptr;
             std::size_t list_size = 0;
             std::string_view text;   // a format name, a pattern, the type of `matches`, or the key of a tag
             std::string_view type;   // the C++ type that was read
@@ -228,6 +231,12 @@ namespace yyjson
     {
         friend struct detail::bad_cast_access;
 
+        struct ordinal
+        {
+            std::size_t index;
+            bool array;
+        };
+
         // Shared by the copies of an exception, and created only when a cast adds the path, so that throwing
         // costs no more than it did without one.
         struct state
@@ -235,7 +244,7 @@ namespace yyjson
             std::string what;
             std::string path;
             // the ordinal of the member or the element that each segment of the path names
-            std::vector<std::size_t> ordinals;
+            std::vector<ordinal> ordinals;
             // the value that the path starts at, `yyjson_val` or `yyjson_mut_val` as `mutable_value` tells
             const void* value = nullptr;
             bool mutable_value = false;
@@ -338,7 +347,7 @@ namespace yyjson
             struct segment
             {
                 std::string token;
-                std::size_t ordinal;
+                bad_cast::ordinal ordinal;
             };
 
             static std::string escape(std::string_view key)
@@ -372,14 +381,14 @@ namespace yyjson
                     {
                         auto* e = cur + 1;
                         for (; !less(p, unsafe_yyjson_get_next(e)); ++i) e = unsafe_yyjson_get_next(e);
-                        out.push_back({std::to_string(i), i});
+                        out.push_back({std::to_string(i), {i, true}});
                         cur = e;
                     }
                     else if (unsafe_yyjson_is_obj(cur))
                     {
                         auto* k = cur + 1;
                         for (; !less(p, unsafe_yyjson_get_next(k + 1)); ++i) k = unsafe_yyjson_get_next(k + 1);
-                        out.push_back({escape({unsafe_yyjson_get_str(k), unsafe_yyjson_get_len(k)}), i});
+                        out.push_back({escape({unsafe_yyjson_get_str(k), unsafe_yyjson_get_len(k)}), {i, false}});
                         // the path to a key names its member
                         if (k == p) break;
                         cur = k + 1;
@@ -439,7 +448,7 @@ namespace yyjson
                     {
                         out.push_back({key != nullptr ? escape({yyjson_mut_get_str(key), yyjson_mut_get_len(key)})
                                                       : std::to_string(i),
-                                       i});
+                                       {i, !f.object}});
                         if (found) return true;
                         frames.push_back(open(child));
                     }
@@ -549,6 +558,39 @@ namespace yyjson
             static cast_failure& failure(bad_cast& e) noexcept { return e.failure_; }
             static const cast_failure& failure(const bad_cast& e) noexcept { return e.failure_; }
 
+            using ordinal = bad_cast::ordinal;
+            static std::span<const ordinal> path_steps(const bad_cast& e) noexcept
+            {
+                return e.state_ ? std::span<const ordinal>(e.state_->ordinals) : std::span<const ordinal>();
+            }
+
+            template <typename F>
+            static void with_prefixed_path(const bad_cast& e, std::string path, std::vector<ordinal> steps, F&& f)
+            {
+                path += e.path();
+                const auto inner = path_steps(e);
+                steps.insert(steps.end(), inner.begin(), inner.end());
+                f(path, steps);
+            }
+
+            template <typename Val, typename F>
+            static void with_relative_path(const bad_cast& e, const Val* root, F&& f)
+            {
+                if (!e.state_ || e.state_->mutable_value != std::same_as<Val, yyjson_mut_val>) return;
+                const auto* target = static_cast<const Val*>(e.state_->value);
+                if (root == target) return f(e.path(), path_steps(e));
+                std::vector<segment> segments;
+                if (!target || !find_path(root, target, segments)) return;
+                std::string path;
+                std::vector<ordinal> steps;
+                for (const auto& s : segments)
+                {
+                    path += '/' + s.token;
+                    steps.push_back(s.ordinal);
+                }
+                with_prefixed_path(e, std::move(path), std::move(steps), f);
+            }
+
             // A copy of `text` of the input in the state of `e`, which outlives the document; empty without memory.
             CPPYYJSON_COLD static std::string_view keep_input(bad_cast& e, std::string_view text) noexcept
             {
@@ -606,8 +648,9 @@ namespace yyjson
                 const auto key_of = [](yyjson_val* key) {
                     return std::string_view(yyjson_get_str(key), yyjson_get_len(key));
                 };
-                for (auto& n : e.state_->ordinals)
+                for (auto& step : e.state_->ordinals)
                 {
+                    auto& n = step.index;
                     if (yyjson_is_arr(copy))
                     {
                         original = yyjson_arr_get(original, n);
@@ -695,7 +738,7 @@ namespace yyjson
                     if (s.value == v && s.mutable_value == is_mutable) return;
                     auto segments = std::vector<segment>();
                     auto path = std::string();
-                    auto ordinals = std::vector<std::size_t>();
+                    auto ordinals = std::vector<bad_cast::ordinal>();
                     if (s.mutable_value == is_mutable && find_path(v, static_cast<const Val*>(s.value), segments))
                     {
                         for (auto& segment : segments)
@@ -934,10 +977,10 @@ namespace yyjson
 
             // The offset in `json` of the value that the ordinals lead to from the root, unless the text on the way
             // is not strict JSON.
-            static std::optional<std::size_t> locate(std::string_view json, std::span<const std::size_t> ordinals)
+            static std::optional<std::size_t> locate(std::string_view json, std::span<const bad_cast::ordinal> ordinals)
             {
                 auto s = text_scan(json);
-                for (const auto n : ordinals)
+                for (const auto step : ordinals)
                 {
                     const auto open = s.at();
                     if (open != '[' && open != '{') return std::nullopt;
@@ -953,7 +996,7 @@ namespace yyjson
                             ++s.i;
                             s.skip_space();
                         }
-                        if (k == n) break;
+                        if (k == step.index) break;
                         if (!s.skip_value()) return std::nullopt;
                         s.skip_space();
                         if (s.at() != ',') return std::nullopt;
@@ -1014,7 +1057,7 @@ namespace yyjson
                     const auto offset = static_cast<std::size_t>(at - json.data());
                     auto s = text_scan(json);
                     auto path = std::string();
-                    auto ordinals = std::vector<std::size_t>();
+                    auto ordinals = std::vector<bad_cast::ordinal>();
                     auto start = s.i;
                     for (auto found = true; found;)
                     {
@@ -1040,7 +1083,7 @@ namespace yyjson
                             {
                                 path += '/';
                                 path += open == '{' ? token : std::to_string(k);
-                                ordinals.push_back(k);
+                                ordinals.push_back({k, open == '['});
                                 start = value;
                                 break;
                             }
@@ -1049,7 +1092,7 @@ namespace yyjson
                             {
                                 path += '/';
                                 path += open == '{' ? token : std::to_string(k);
-                                ordinals.push_back(k);
+                                ordinals.push_back({k, open == '['});
                                 start = s.i = value;
                                 found = true;
                                 break;
@@ -11829,8 +11872,7 @@ namespace yyjson
                 }
                 case error_kind::out_of_range:
                 {
-                    auto text = f.limit.form == failure_number::form_t::none ? std::string("the number is out of range")
-                                                                             : keyword_failure_text(f);
+                    auto text = f.keyword == 0 ? std::string("the number is out of range") : keyword_failure_text(f);
                     if (with_value && f.value.form != failure_number::form_t::none)
                         text += ", got " + failure_number_text(f.value);
                     return text;
@@ -14243,6 +14285,165 @@ namespace yyjson
             }
         }
 
+        inline bound_number overflow_number(const failure_number& n) noexcept
+        {
+            bound_number b;
+            if (n.form == failure_number::form_t::sint)
+                b.sint = n.sint;
+            else if (n.form == failure_number::form_t::uint)
+            {
+                b.kind = bound_number::kind_t::uint;
+                b.uint = n.uint;
+            }
+            else
+            {
+                b.kind = bound_number::kind_t::real;
+                b.real = n.real;
+            }
+            return b;
+        }
+
+        CPPYYJSON_COLD inline bool refine_overflow(cast_failure& f, const field_constraints& c)
+        {
+            if (f.limit.form == failure_number::form_t::none) return false;
+            auto limit = overflow_number(f.limit);
+            const bool upper = overflow_number(f.value).positive();
+            bool changed = false;
+            const auto consider = [&](const bound_number& b, constraint_kind kind, bool exclusive) {
+                const auto order = compare_bounds(b, limit);
+                if ((upper ? std::is_lt(order) : std::is_gt(order)) || (exclusive && std::is_eq(order)))
+                {
+                    f.keyword = static_cast<std::uint8_t>(kind);
+                    f.limit = bound_failure_number(b);
+                    limit = b;
+                    changed = true;
+                }
+            };
+            if (upper)
+            {
+                if (c.has<maximum>()) consider(c.maximum, constraint_kind::maximum, false);
+                if (c.has<exclusive_maximum>()) consider(c.exclusive_maximum, constraint_kind::exclusive_maximum, true);
+            }
+            else
+            {
+                if (c.has<minimum>()) consider(c.minimum, constraint_kind::minimum, false);
+                if (c.has<exclusive_minimum>()) consider(c.exclusive_minimum, constraint_kind::exclusive_minimum, true);
+            }
+            return changed;
+        }
+
+        inline std::size_t item_node(const schema_node& n, std::size_t i) noexcept
+        {
+            return i < n.prefix_count ? n.prefix_first + i : n.items;
+        }
+
+        CPPYYJSON_COLD inline void refine_overflow_path(bad_cast& e, std::span<const schema_node> nodes, std::size_t i,
+                                                        std::string_view path,
+                                                        std::span<const bad_cast_access::ordinal> steps)
+        {
+            for (;;)
+            {
+                const auto& n = nodes[i];
+                for (auto r = n.combinators; r; r = nodes[r].next)
+                    if (nodes[r].combinator == combinator_kind::all_of)
+                        for (std::size_t j = 0; j < nodes[r].operands_count; ++j)
+                            refine_overflow_path(e, nodes, nodes[r].operands_first + j, path, steps);
+                if (path.empty()) break;
+                path.remove_prefix(1);
+                const auto token = path.substr(0, path.find('/'));
+                path.remove_prefix(token.size());
+                if (steps.front().array)
+                    i = item_node(n, steps.front().index);
+                else
+                {
+                    i = n.properties;
+                    for (auto m = n.members; m; m = nodes[m].next)
+                        if (nodes[m].named && bad_cast_access::escape(nodes[m].key.view()) == token)
+                        {
+                            i = m;
+                            break;
+                        }
+                }
+                if (!i) return;
+                steps = steps.subspan(1);
+            }
+            auto f = failure_of(e);
+            if (f.overflow_bounds) refine_overflow(f, *f.overflow_bounds);
+            if (refine_overflow(f, nodes[i].constraints)) failure_of(e).overflow_bounds = &nodes[i].constraints;
+        }
+
+        enum class bound_position
+        {
+            field,
+            item,
+            mapped
+        };
+
+        template <typename S, std::size_t K, bound_position Position = bound_position::field, typename Read,
+                  typename Locate>
+        decltype(auto) with_field_bounds(Read&& read, Locate&& locate, std::size_t index = 0)
+        {
+            if constexpr (has_constraints<S>)
+            {
+                constexpr auto r = [] {
+                    if constexpr (Position == bound_position::mapped)
+                        return K;
+                    else
+                        return struct_declared_index<S, K>;
+                }();
+                using schema = field_schema<S, r>;
+                if constexpr (std::ranges::any_of(schema::tree.nodes, [](const schema_node& n) {
+                                  return (n.constraints.bits & (numeric_constraints & ~constraint_bit<multiple_of>)) !=
+                                         0;
+                              }))
+                {
+                    try
+                    {
+                        return read();
+                    }
+                    catch (bad_cast& e)
+                    {
+                        if (e.kind() == error_kind::out_of_range)
+                        {
+                            const auto i = Position == bound_position::item     ? item_node(schema::node, index)
+                                           : Position == bound_position::mapped ? schema::node.properties
+                                                                                : 0;
+                            if (Position == bound_position::field || i != 0)
+                            {
+                                try
+                                {
+                                    locate(e,
+                                           [&](std::string_view path, std::span<const bad_cast_access::ordinal> steps) {
+                                               if (std::ssize(steps) == std::ranges::count(path, '/'))
+                                                   refine_overflow_path(e, schema::tree.nodes, i, path, steps);
+                                           });
+                                }
+                                catch (const std::bad_alloc&)
+                                {
+                                    // Keep the conversion error if its diagnostic path cannot be allocated.
+                                }
+                            }
+                        }
+                        throw;
+                    }
+                }
+            }
+            return read();
+        }
+
+        template <typename S, std::size_t K, bound_position Position = bound_position::field, typename Json,
+                  typename Read>
+        decltype(auto) with_dom_field_bounds(const Json& json, Read&& read, std::size_t index = 0)
+        {
+            return with_field_bounds<S, K, Position>(
+                read,
+                [&](const bad_cast& e, const auto& refine) {
+                    bad_cast_access::with_relative_path(
+                        e, dependent_t<writer::detail::json_value_access, Json>::get(json), refine);
+                },
+                index);
+        }
+
         // `replaceable` tells whether a new object may be constructed in the place of the field.
         template <typename Field, typename Json>
         void assign_reflected_field_impl(Field& field, const Json& value, bool replaceable)
@@ -14342,6 +14543,12 @@ namespace yyjson
                 assign_reflected_field_impl(field, value, replaceable);
         }
 
+        template <typename S, std::size_t K, typename Field, typename Json>
+        void assign_declared_field(Field& field, const Json& value, bool replaceable)
+        {
+            with_dom_field_bounds<S, K>(value, [&] { assign_reflected_field(field, value, replaceable); });
+        }
+
         // Whether read assigns a field of F in place, over the value that its struct gives it without its key.
         template <typename F, typename Json>
         consteval bool reads_field_in_place()
@@ -14367,11 +14574,11 @@ namespace yyjson
             {
                 auto s = S();
                 auto& field = struct_field<K>(s);
-                assign_reflected_field(field, json, false);
+                assign_declared_field<S, K>(field, json, false);
                 return fn(std::as_const(field));
             }
             else
-                return fn(cast_nested<F>(json));
+                return fn(with_dom_field_bounds<S, K>(json, [&] { return cast_nested<F>(json); }));
         }
 
         // Casts `json` to the alternative `index` of the variant V.
@@ -15089,7 +15296,7 @@ namespace yyjson
                 replaceable = false;
             else
                 replaceable = replaceable && reflected_field_replaceable<reflected_field_index<T, 0>>(t);
-            assign_reflected_field_impl(field, json, replaceable);
+            with_dom_field_bounds<T, 0>(json, [&] { assign_reflected_field_impl(field, json, replaceable); });
             if constexpr (constrained_field<T, 0>) check_field_constraints<T, 0>(field, json);
         }
 
@@ -15402,13 +15609,13 @@ namespace yyjson
                             field = default_field_value<T, i>();
                         else
                         {
-                            assign_reflected_field(field, value, reflected_field_replaceable<i>(t));
+                            assign_declared_field<T, K>(field, value, reflected_field_replaceable<i>(t));
                             if constexpr (constrained_field<T, K>) check_field_constraints<T, K>(field, value);
                         }
                     }
                     else
                     {
-                        assign_reflected_field(field, value, reflected_field_replaceable<i>(t));
+                        assign_declared_field<T, K>(field, value, reflected_field_replaceable<i>(t));
                         if constexpr (constrained_field<T, K>) check_field_constraints<T, K>(field, value);
                     }
                 });
@@ -15450,13 +15657,13 @@ namespace yyjson
                             field = default_field_value<T, I>();
                         else
                         {
-                            assign_reflected_field(field, value, visitable_field_replaceable<I>(t));
+                            assign_declared_field<T, I>(field, value, visitable_field_replaceable<I>(t));
                             if constexpr (constrained_field<T, I>) check_field_constraints<T, I>(field, value);
                         }
                     }
                     else
                     {
-                        assign_reflected_field(field, value, visitable_field_replaceable<I>(t));
+                        assign_declared_field<T, I>(field, value, visitable_field_replaceable<I>(t));
                         if constexpr (constrained_field<T, I>) check_field_constraints<T, I>(field, value);
                     }
                 });
@@ -15698,6 +15905,9 @@ namespace yyjson
                 bound.template operator()<integer_of_t<T>>();
             else if constexpr (integer_count<T>)
                 bound.template operator()<typename T::rep>();
+            else if constexpr (narrower_than_double<T>)
+                facts.limit =
+                    failure_number_of(value < 0 ? std::numeric_limits<T>::lowest() : std::numeric_limits<T>::max());
             throw_cast_failure(facts, at, {}, "");
         }
 
@@ -16019,7 +16229,13 @@ namespace yyjson
         }
     }  // namespace detail
 
-    inline std::string bad_cast::message() const { return detail::failure_head(failure_, false); }
+    inline std::string bad_cast::message() const
+    {
+        if (!failure_.overflow_bounds) return detail::failure_head(failure_, false);
+        auto facts = failure_;
+        detail::refine_overflow(facts, *facts.overflow_bounds);
+        return detail::failure_head(facts, false);
+    }
 
     inline std::string_view bad_cast::keyword() const noexcept
     {
@@ -24019,6 +24235,13 @@ namespace yyjson
         template <typename S, std::size_t R>
         using key_map_type = std::remove_cvref_t<decltype(field_reflection::get_field<R>(std::declval<S&>()))>;
 
+        template <typename S, std::size_t R, typename Json>
+        auto cast_key_map_value(const Json& json)
+        {
+            using E = typename key_map_type<S, R>::mapped_type;
+            return with_dom_field_bounds<S, R, bound_position::mapped>(json, [&] { return cast_nested<E>(json); });
+        }
+
         // The keyword of `yyjson::property_names` of the field R of S that the key `key` does not satisfy, read as a
         // key of the map.
         template <typename S, std::size_t R = extra_keys_index<S>>
@@ -24236,7 +24459,7 @@ namespace yyjson
                 const auto e = [&] {
                     // no field keeps the value, so a missing key or a null has nothing to leave unset
                     const auto scope = read_policy_scope(missing_keys_policy | null_as_missing_policy);
-                    return cast_nested<E>(json);
+                    return cast_key_map_value<S, r>(json);
                 }();
                 check_extra_value<S, r>(e, key, json);
             }
@@ -24261,7 +24484,7 @@ namespace yyjson
             constexpr auto r = pattern_field_indices<S>[P];
             using M = pattern_type<S, P>;
             check_extra_key<S, r>(key, json);
-            auto e = cast_nested<typename M::mapped_type>(json);
+            auto e = cast_key_map_value<S, r>(json);
             check_extra_value<S, r>(e, key, json);
             if (auto [it, inserted] = pattern_field<P>(s).try_emplace(typename M::key_type(key), std::move(e));
                 !inserted)
@@ -24344,7 +24567,7 @@ namespace yyjson
                 {
                     using M = extra_keys_type<T>;
                     check_extra_key<T>(key, value);
-                    auto e = cast_nested<typename M::mapped_type>(value);
+                    auto e = cast_key_map_value<T, extra_keys_index<T>>(value);
                     check_extra_value<T>(e, key, value);
                     if (auto [it, inserted] = extra_keys_field(t).try_emplace(typename M::key_type(key), std::move(e));
                         !inserted)
@@ -27338,7 +27561,7 @@ namespace yyjson
                 if (e.is_null()) [[unlikely]]
                     throw_null_position<F>(target_of(e));
             }
-            assign_reflected_field(field, e, array_field_replaceable<K>(t));
+            assign_declared_field<T, K>(field, e, array_field_replaceable<K>(t));
             if constexpr (constrained_field<T, K>) check_field_constraints<T, K>(field, e);
         }
 
@@ -27387,7 +27610,8 @@ namespace yyjson
                     if constexpr (bounded_range<X>)
                         if (count == bounded_capacity<X>) [[unlikely]]
                             throw_size_mismatch<T, true>(target_of(json), array_struct_capacity<T>, "");
-                    extra.push_back(cast_nested<E>(*it));
+                    extra.push_back(with_dom_field_bounds<T, n, bound_position::item>(
+                        *it, [&] { return cast_nested<E>(*it); }, count));
                 }
                 if constexpr (constrained_field<T, n>)
                     if (const auto kind =
@@ -34795,13 +35019,17 @@ namespace yyjson
             in_place = it != map.end() && !was_absent(it->second);
             if (in_place)
             {
-                merge_from(it->second, value);
+                d::with_dom_field_bounds<S, R, d::bound_position::mapped>(value,
+                                                                          [&] { merge_from(it->second, value); });
                 return &it->second;
             }
             // a new key is absent in the object that the patch merges into
             if (it != map.end()) map.erase(it);
             it = map.try_emplace(typename M::key_type(key)).first;
-            read_absent(value, [&added = it->second](const const_value_ref& json) { assign_new_element(added, json); });
+            read_absent(value, [&added = it->second](const const_value_ref& json) {
+                d::with_dom_field_bounds<S, R, d::bound_position::mapped>(json,
+                                                                          [&] { assign_new_element(added, json); });
+            });
             check_merged_value<S, R>(it->second, key, value, true);
             return &it->second;
         }
@@ -34815,7 +35043,7 @@ namespace yyjson
                 try
                 {
                     const auto scope = d::read_policy_scope(d::missing_keys_policy | d::null_as_missing_policy);
-                    return d::cast_nested<E>(json);
+                    return d::cast_key_map_value<S, R>(json);
                 }
                 catch (const bad_cast& x)
                 {
@@ -34970,17 +35198,17 @@ namespace yyjson
                             {
                                 make_absent(field);
                                 read_absent(value, [&](const const_value_ref& json) {
-                                    yyjson::detail::assign_reflected_field(field, json, false);
+                                    yyjson::detail::assign_declared_field<T, I>(field, json, false);
                                     if constexpr (yyjson::detail::constrained_field<T, I>)
                                         yyjson::detail::check_field_constraints<T, I>(field, json);
                                 });
                                 return;
                             }
-                            merge_from(field, value);
+                            yyjson::detail::with_dom_field_bounds<T, I>(value, [&] { merge_from(field, value); });
                             return;
                         }
                     }
-                    yyjson::detail::assign_reflected_field(field, value, false);
+                    yyjson::detail::assign_declared_field<T, I>(field, value, false);
                     if constexpr (yyjson::detail::constrained_field<T, I>)
                         yyjson::detail::check_field_constraints<T, I>(field, value);
                 });
@@ -35042,7 +35270,7 @@ namespace yyjson
                     else if constexpr (transparent_mergeable<T>)
                     {
                         [[maybe_unused]] const auto guard = yyjson::detail::recursion_guard<T>();
-                        merge_from(struct_field<0>(t), v);
+                        yyjson::detail::with_dom_field_bounds<T, 0>(v, [&] { merge_from(struct_field<0>(t), v); });
                     }
                     else if (const bool before = was_absent(t); absent_value(t) || before) [[unlikely]]
                     {
@@ -39611,11 +39839,46 @@ namespace yyjson
                     field = T::convert(std::move(source));
             }
 
+            template <typename S, std::size_t K,
+                      yyjson::detail::bound_position Position = yyjson::detail::bound_position::field, typename Read>
+            decltype(auto) with_text_field_bounds(Read&& read, std::size_t index = 0)
+            {
+                namespace d = yyjson::detail;
+                const auto* start = cur_;
+                return d::with_field_bounds<S, K, Position>(
+                    read,
+                    [&](const bad_cast& e, const auto& refine) {
+                        using access = d::bad_cast_access;
+                        const auto* inner = access::text_value(e);
+                        const auto* at = stop(inner);
+                        const auto* first = text_at(start);
+                        const auto* end = text_at(end_);
+                        if (std::less{}(at, first) || std::less{}(end, at)) return;
+                        if (at == first || (*first != '[' && *first != '{'))
+                            return refine(e.path(), access::path_steps(e));
+                        auto relative = bad_cast("");
+                        if (access::set_location(relative, {first, static_cast<std::size_t>(end - first)}, at, !inner,
+                                                 false) != std::string_view::npos)
+                        {
+                            const auto steps = access::path_steps(relative);
+                            access::with_prefixed_path(e, std::string(relative.path()), {steps.begin(), steps.end()},
+                                                       refine);
+                        }
+                    },
+                    index);
+            }
+
             // Calls `read` with `field`, the field K of S.  Fails if its keywords reject what a caster of the user
             // reads, and leaves the read to the document if `field` holds a value that no caster of the user checked.
             // `ByField` tells that `read` is `read_field`, which a translator from a scalar does without `read`.
             template <typename S, std::size_t K, bool ByField = false, typename F, typename Read>
             CPPYYJSON_ALWAYS_INLINE void read_caster_field(F& field, Read&& read)
+            {
+                with_text_field_bounds<S, K>([&] { read_caster_field_impl<S, K, ByField>(field, read); });
+            }
+
+            template <typename S, std::size_t K, bool ByField, typename F, typename Read>
+            CPPYYJSON_ALWAYS_INLINE void read_caster_field_impl(F& field, Read&& read)
             {
                 namespace d = yyjson::detail;
                 if constexpr (d::constrained_field<S, K>)
@@ -42351,7 +42614,8 @@ namespace yyjson
                         for (; more; more = next(), ++size)
                         {
                             check_capacity();
-                            auto e = read_kept_element<E, E>(rec->extras.elements);
+                            auto e = with_text_field_bounds<T, n, d::bound_position::item>(
+                                [&] { return read_kept_element<E, E>(rec->extras.elements); }, size - n);
                             ++rec->extras.size;
                             extra.push_back(std::move(e));
                         }
@@ -42360,7 +42624,8 @@ namespace yyjson
                         for (; more; more = next(), ++size)
                         {
                             check_capacity();
-                            extra.push_back(read_element<E>());
+                            extra.push_back(with_text_field_bounds<T, n, d::bound_position::item>(
+                                [&] { return read_element<E>(); }, size - n));
                         }
                     if constexpr (d::constrained_field<T, n> && recording)
                     {
@@ -43331,7 +43596,7 @@ namespace yyjson
                         else if constexpr (transparent_mergeable<T>)
                         {
                             [[maybe_unused]] const auto guard = yyjson::detail::recursion_guard<T>();
-                            merge_value(struct_field<0>(t));
+                            with_text_field_bounds<T, 0>([&] { merge_value(struct_field<0>(t)); });
                         }
                         else if (absent_value(t)) [[unlikely]]
                             read_absent(t);
@@ -43499,7 +43764,7 @@ namespace yyjson
                         if constexpr (may_be_absent<field_type> && yyjson::detail::constrained_field<T, I>)
                             if (absent_value(field)) [[unlikely]]
                                 fail();
-                        merge_value(field);
+                        with_text_field_bounds<T, I>([&] { merge_value(field); });
                         return;
                     }
                 }
@@ -44632,6 +44897,13 @@ namespace yyjson
             // field.  The patterns of T from `from` on that match the key check its value.
             template <typename T, std::size_t R, bool Merge, typename M>
             void read_key_map_member(M& map, const std::string& key, std::size_t from)
+            {
+                with_text_field_bounds<T, R, yyjson::detail::bound_position::mapped>(
+                    [&] { read_key_map_member_impl<T, R, Merge>(map, key, from); });
+            }
+
+            template <typename T, std::size_t R, bool Merge, typename M>
+            void read_key_map_member_impl(M& map, const std::string& key, std::size_t from)
             {
                 namespace d = yyjson::detail;
                 using E = typename M::mapped_type;
@@ -48885,7 +49157,7 @@ namespace yyjson
                                           (checks_merged_json<E> || extra_keys_schema<S, R>::node.properties != 0))
                                 if (sub != nullptr && sub->from == merged_origin::source::patch)
                                 {
-                                    const auto e = cast_nested<E>(value);
+                                    const auto e = cast_key_map_value<S, R>(value);
                                     check_extra_value<S, R>(e, key, value);
                                 }
                         },

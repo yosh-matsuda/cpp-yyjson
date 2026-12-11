@@ -1,5 +1,11 @@
 [Documentation](README.md) › Upgrading
 
+# Upgrading from 2.4 to 2.5
+
+When a number exceeds the range of its C++ type, `bad_cast::message()` now reports a tighter declared bound on that side. For example, a `std::uint32_t` field with `maximum(4294967294u)` reports `the number is greater than the maximum 4294967294` for `4294967296`.
+
+Only the message changes. `kind()` remains `out_of_range`, and `keyword()` remains empty. `what()`, `path()` and `position()` keep their previous behavior.
+
 # Upgrading from 2.4.0 to 2.4.1
 
 The reader again reads ordinary ranges directly, including Boost containers and classes derived from standard containers. A field of such a type no longer makes the reader build a document for the whole input.

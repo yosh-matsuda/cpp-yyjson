@@ -55,6 +55,46 @@ namespace declared_messages
     {
         int x;
     };
+    struct Bounds
+    {
+        std::uint32_t count;
+        std::vector<std::int8_t> items;
+        std::map<std::string, float> values;
+        std::uint8_t wide;
+        std::map<std::string, std::uint8_t> extra;
+    };
+    struct BoundedPositions
+    {
+        std::int8_t first;
+        std::vector<std::uint8_t> tail;
+    };
+    using Mixed = std::variant<std::vector<std::uint8_t>, std::map<std::string, std::uint8_t>>;
+    struct MixedCaster
+    {
+        static Mixed from_json(yyjson::json_view value)
+        {
+            if (value.is_array()) return value.cast<std::variant_alternative_t<0, Mixed>>();
+            return value.cast<std::variant_alternative_t<1, Mixed>>();
+        }
+        static const Mixed& to_json(const Mixed& v) { return v; }
+    };
+    struct MixedBounds
+    {
+        yyjson::with_caster<Mixed, MixedCaster> data;
+    };
+    struct ReadOnly
+    {
+        static int from_json(int n) { return n; }
+    };
+    struct MergeMap
+    {
+        yyjson::with_caster<int, ReadOnly> marker;
+        std::map<std::string, std::uint8_t> values;
+    };
+    struct TransparentMap
+    {
+        std::map<std::string, float> values;
+    };
     struct Dynamic
     {
         std::map<std::string, Escaped> patterns, rest;
@@ -90,6 +130,26 @@ inline constexpr auto yyjson::annotations<declared_messages::LongGroups<N>> = yy
     yyjson::any_of(yyjson::required(std::string_view(declared_messages::long_name<N>.data(), N)),
                    yyjson::required("other")));
 template <>
+inline constexpr auto yyjson::annotations<declared_messages::Bounds> =
+    yyjson::annotate(yyjson::field("count", yyjson::maximum(4294967294u)),
+                     yyjson::field("items", yyjson::items(yyjson::all_of(yyjson::minimum(-100)))),
+                     yyjson::field("values", yyjson::additional_properties(yyjson::exclusive_maximum(2.5))),
+                     yyjson::field("wide", yyjson::maximum(300)),
+                     yyjson::field("extra", yyjson::extra_keys, yyjson::additional_properties(yyjson::maximum(12))));
+template <>
+inline constexpr auto yyjson::annotations<declared_messages::MergeMap> =
+    yyjson::annotate(yyjson::field("values", yyjson::additional_properties(yyjson::maximum(10))));
+template <>
+inline constexpr auto yyjson::annotations<declared_messages::TransparentMap> = yyjson::annotate(
+    yyjson::transparent, yyjson::field("values", yyjson::additional_properties(yyjson::exclusive_maximum(2.5))));
+template <>
+inline constexpr auto yyjson::annotations<declared_messages::MixedBounds> = yyjson::annotate(
+    yyjson::field("data", yyjson::items(yyjson::maximum(10)), yyjson::additional_properties(yyjson::maximum(20))));
+template <>
+inline constexpr auto yyjson::annotations<declared_messages::BoundedPositions> =
+    yyjson::annotate(yyjson::as_array, yyjson::field("first", yyjson::exclusive_minimum(-128)),
+                     yyjson::field("tail", yyjson::extra_items, yyjson::items(yyjson::maximum(250))));
+template <>
 inline constexpr auto yyjson::annotations<declared_messages::Position> =
     yyjson::annotate(yyjson::as_array, yyjson::field("x", yyjson::required));
 template <>
@@ -99,7 +159,7 @@ inline constexpr auto yyjson::annotations<declared_messages::Dynamic> = yyjson::
 namespace declared_messages
 {
     void check(auto operation, std::string_view message, yyjson::error_kind kind, std::string_view keyword,
-               std::string_view path, std::optional<yyjson::text_position> pos)
+               std::string_view path, std::optional<yyjson::text_position> pos, std::string_view developer_head = {})
     {
         try
         {
@@ -109,7 +169,7 @@ namespace declared_messages
         catch (const yyjson::bad_cast& e)
         {
             EXPECT_EQ(e.message(), message);
-            EXPECT_TRUE(std::string_view(e.what()).starts_with(e.message()));
+            EXPECT_TRUE(std::string_view(e.what()).starts_with(developer_head.empty() ? message : developer_head));
             EXPECT_EQ(e.kind(), kind);
             EXPECT_EQ(e.keyword(), keyword);
             EXPECT_EQ(e.path(), path);
@@ -119,11 +179,11 @@ namespace declared_messages
 
     template <typename T>
     void reads(std::string_view json, std::string_view message, yyjson::error_kind kind, std::string_view keyword = {},
-               std::string_view path = {}, std::size_t offset = 0)
+               std::string_view path = {}, std::size_t offset = 0, std::string_view developer_head = {})
     {
         check([&] { (void)yyjson::read<T>(json); }, message, kind, keyword, path,
-              yyjson::text_position{1, offset + 1, offset});
-        check([&] { (void)yyjson::read(json).template cast<T>(); }, message, kind, keyword, path, {});
+              yyjson::text_position{1, offset + 1, offset}, developer_head);
+        check([&] { (void)yyjson::read(json).template cast<T>(); }, message, kind, keyword, path, {}, developer_head);
     }
 
     TEST(DeclaredMessages, ObjectConditions)
@@ -174,6 +234,42 @@ namespace declared_messages
         reads<std::uint64_t>("1.8446744073709552e19", "the number is greater than the maximum 18446744073709551615",
                              out_of_range);
         reads<float>("1e39", "the number is out of range", out_of_range);
+    }
+
+    TEST(DeclaredMessages, DeclaredOverflowBounds)
+    {
+        using enum yyjson::error_kind;
+        constexpr auto max = "the number is greater than the maximum 4294967294";
+        constexpr auto type_max = "the number is greater than the maximum 4294967295";
+        constexpr auto json = R"({"count":4294967296})";
+        reads<Bounds>(R"({"count":4294967295})", max, keyword, "maximum", "/count", 9);
+        reads<Bounds>(json, max, out_of_range, "", "/count", 9, type_max);
+        reads<Bounds>(R"({"count":1e300})", max, out_of_range, "", "/count", 9, type_max);
+        reads<Bounds>(R"({"items":[0,-130]})", "the number is less than the minimum -100", out_of_range, "", "/items/1",
+                      12, "the number is less than the minimum -128");
+        reads<Bounds>(R"({"values":{"x":1e39}})", "the number is not less than the exclusive maximum 2.5", out_of_range,
+                      "", "/values/x", 15, "the number is out of range");
+        reads<Bounds>(R"({"wide":999})", "the number is greater than the maximum 255", out_of_range, "", "/wide", 8);
+        reads<Bounds>(R"({"unexpected":300})", "the number is greater than the maximum 12", out_of_range, "",
+                      "/unexpected", 14, "the number is greater than the maximum 255");
+        reads<BoundedPositions>("[-129]", "the number is not greater than the exclusive minimum -128", out_of_range, "",
+                                "/0", 1, "the number is less than the minimum -128");
+        reads<BoundedPositions>("[1,256]", "the number is greater than the maximum 250", out_of_range, "", "/1", 3,
+                                "the number is greater than the maximum 255");
+        auto value = Bounds{};
+        check([&] { yyjson::read_into(json, value); }, max, out_of_range, "", "/count", yyjson::text_position{1, 10, 9},
+              type_max);
+        check([&] { yyjson::merge_into(json, value); }, max, out_of_range, "", "/count", {}, type_max);
+        reads<MixedBounds>(R"({"data":{"0":300}})", "the number is greater than the maximum 20", out_of_range, "",
+                           "/data/0", 13, "the number is greater than the maximum 255");
+        auto map = MergeMap{};
+        check([&] { yyjson::merge_into(R"({"values":{"x":300}})", map); },
+              "the object has a value that does not satisfy additionalProperties", keyword, "additionalProperties",
+              "/values", {});
+        auto transparent = TransparentMap{{{"nan", std::numeric_limits<float>::quiet_NaN()}}};
+        check([&] { yyjson::merge_into(R"({"x":1e39})", transparent); },
+              "the number is not less than the exclusive maximum 2.5", out_of_range, "", "/x",
+              yyjson::text_position{1, 6, 5}, "the number is out of range");
     }
 
     TEST(DeclaredMessages, StructDependencies)

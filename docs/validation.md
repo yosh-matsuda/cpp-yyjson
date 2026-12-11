@@ -1237,12 +1237,14 @@ catch (const yyjson::read_error& e)
 
 `what()` of a `yyjson::bad_cast` has four parts:
 
-1.  The message, in the words of JSON, such as `expected an integer, got a string`. `message()` returns this part alone. For a number out of range, `what()` adds the number, as in `the number is greater than the maximum 255, got 3000`.
+1.  A description in the words of JSON, such as `expected an integer, got a string`. For a number out of range, `what()` gives the conversion error and the input number, as in `the number is greater than the maximum 255, got 3000`.
 2.  The path of the value from the value being cast, after ` at `.
 3.  The position in the text, in parentheses, when `read<T>`, `read_into` or `merge_into` read the text.
 4.  A note for the developer, after `; `. It names the C++ type, such as `reading int` or `reading the key "age" of User`. The compiler spells the type, such as `std::__cxx11::basic_string<char>`.
 
-For library conversion errors, `what()` starts with `message()` and omits unavailable details. `message()` contains no C++ type, path, position, or text taken from the input. It can name a declared key or bound, even when the input contains the same spelling. For example, a renamed field supplies its declared JSON name. A key that `extra_keys` captures or `pattern_properties` matches comes from the input.
+When a number exceeds the C++ type's range, `message()` reports a tighter declared bound on that side, including an exclusive bound. `what()` keeps the conversion error for the type. For other library conversion errors, `what()` starts with `message()`.
+
+`message()` contains no C++ type, path, position, or text taken from the input. It can name a declared key or bound, even when the input contains the same spelling. For example, a renamed field supplies its declared JSON name. A key that `extra_keys` captures or `pattern_properties` matches comes from the input.
 
 For a struct's own `dependent_required`, the message names the trigger and lists all keys that the failed rule requires, including any present keys. At other positions, the message does not name these keys. See the [reference](reference.md#yyjsonbad_cast) for examples and the size limit on dependency and required group lists.
 
