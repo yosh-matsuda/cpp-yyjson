@@ -154,6 +154,12 @@ An annotation-only operand can accompany a typed schema or a single local refere
 
 Generation stops for a closed operand, an `additionalProperties` schema, overlapping properties, `patternProperties`, `unevaluatedProperties`, a nested resource, or a composition cycle. This subset excludes conditionals and OpenAPI documents.
 
+### Alternatives of required keys
+
+A JSON Schema object with declared properties can have one `oneOf` or `anyOf` with one to 16 branches. Each branch must list distinct declared keys in a nonempty `required` array. Its `properties` entries can only give `{}` or `true` for declared keys. The CLI reports branch annotations that it cannot keep. It rejects other branch constraints.
+
+Each branch matches when the object contains all its keys. An explicit `null` counts as present if the property schema accepts it. The generator keeps a missing optional key absent, even when the schema gives a default. `oneOf` counts identical branches separately. `anyOf` accepts one or more matches. Both generated schemas keep the operator and its required lists.
+
 ### YAML input
 
 The CLI accepts JSON only. For YAML, use a separate YAML 1.2 parser, such as Python's `ruamel.yaml`. For example, save this document as `api.yaml`:

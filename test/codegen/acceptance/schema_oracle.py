@@ -386,8 +386,9 @@ class UnionOverlap:
         if id(target) in seen:
             return False
         seen.add(id(target))
-        children = [*s.get("properties", {}).values(), *s.get("oneOf", []), *s.get("anyOf", []),
-                    *pattern_values(s)]
+        children = [*s.get("properties", {}).values(), *pattern_values(s)]
+        if s.get("type") != "object":
+            children.extend([*s.get("oneOf", []), *s.get("anyOf", [])])
         # No key reaches the fallback of a covered pattern object.
         children += [s[key] for key in ("items", "additionalProperties") if (isinstance(s.get(key), dict)
                      or s.get(key) is True) and not (key == "additionalProperties" and covered(s))]

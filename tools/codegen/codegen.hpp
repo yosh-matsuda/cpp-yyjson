@@ -2153,7 +2153,7 @@ namespace cpp_yyjson_codegen
                 std::vector<object> children;
                 for (auto& [key, v] : properties_of(s)) children.push_back(std::move(v));
                 for (const auto key : {"oneOf", "anyOf"})
-                    if (const auto* list = s.get(key))
+                    if (const auto* list = s.get(key); list && (opts.openapi || !plain_object(s)))
                     {
                         std::size_t i = 0;
                         for (const auto& v : *list->as_array())
@@ -2843,6 +2843,81 @@ namespace cpp_yyjson_codegen
                 return flag;
             }
 
+            std::set<std::string> required_groups(const object& s, settings& annotations, unsigned depth)
+            {
+                std::set<std::string> participating;
+                for (const auto keyword : {"oneOf", "anyOf"})
+                {
+                    const auto* v = s.get(keyword);
+                    if (!v) continue;
+                    const auto at = s.at(keyword);
+                    if (opts.openapi ||
+                        (!plain_object(s) &&
+                         !(s.null_branch && s.get("type") && s.get("type")->as_string() == "object")) ||
+                        !s.get("properties"))
+                        throw schema_error(at,
+                                           "expected required groups on a JSON Schema object with declared properties");
+                    if (s.get("oneOf") && s.get("anyOf"))
+                        throw schema_error(at, "expected one required-group combinator");
+                    const object fields(*s.get("properties"), s.at("properties"), shape::raw);
+                    const auto list = v->as_array();
+                    if (!list || list->empty() || list->size() > 16)
+                        throw schema_error(at, "expected one to 16 required groups");
+                    settings groups;
+                    for (std::size_t i = 0; i < list->size(); ++i)
+                    {
+                        const object group((*list)[i], at + ("/" + std::to_string(i)), shape::deferred_schema);
+                        note(depth + 1, group.path);
+                        if (group.patterns || group.key_pattern || !group.dropped.empty())
+                            throw schema_error(group.path, "unexpected constraint in a required group");
+                        group.allow({"required", "properties", "title", "description", "examples", "$comment"});
+                        for (const auto name : {"title", "description", "examples", "$comment"})
+                            if (const auto* meta = group.get(name))
+                            {
+                                if (name == std::string_view("examples") ? !meta->is_array() : !meta->is_string())
+                                    throw schema_error(group.at(name), "invalid branch annotation");
+                                lost(group, name, "the regenerated schema omits this branch annotation");
+                            }
+                        if (const auto* props = group.get("properties"))
+                        {
+                            const object table(*props, group.at("properties"), shape::raw);
+                            for (const auto& [key, schema] : table.members)
+                            {
+                                note(depth + 2, table.at(key));
+                                if (!fields.get(key))
+                                    throw schema_error(table.at(key), "expected an unconstrained declared property");
+                                if (schema.is_true()) continue;
+                                const object entry(schema, table.at(key), shape::deferred_schema);
+                                if (!entry.members.empty() || entry.patterns || entry.key_pattern ||
+                                    !entry.dropped.empty())
+                                    throw schema_error(entry.path, "expected an unconstrained declared property");
+                            }
+                        }
+                        const auto* r = group.get("required");
+                        if (!r || !r->is_array() || r->as_array()->empty())
+                            throw schema_error(group.path, "expected a nonempty required list");
+                        std::set<std::string_view> unique;
+                        settings keys;
+                        std::size_t bytes = 0;
+                        for (const auto required = r->as_array(); const auto item : *required)
+                        {
+                            const auto key = item.as_string();
+                            if (!key || !fields.get(*key) || !unique.insert(*key).second)
+                                throw schema_error(group.at("required"), "expected distinct declared property names");
+                            if (key->size() > 254 || (bytes += key->size() + (key->size() < 128 ? 1 : 2)) > 256)
+                                throw schema_error(group.at("required"), "required keys exceed the operand capacity");
+                            participating.emplace(*key);
+                            keys.push_back(literal(*key));
+                        }
+                        groups.push_back("::yyjson::required(" + join(keys) + ")");
+                    }
+                    annotations.push_back(std::string("::yyjson::") +
+                                          (keyword == std::string_view("oneOf") ? "one_of(" : "any_of(") +
+                                          join(groups) + ")");
+                }
+                return participating;
+            }
+
             // Returns the number of property levels below a draft-07 struct.
             unsigned structure(const object& s, const std::string& name, unsigned depth,
                                const draft7_registry* draft7 = nullptr,
@@ -2854,11 +2929,12 @@ namespace cpp_yyjson_codegen
                     throw schema_error(s.at("patternProperties"), "unsupported keyword");
                 if (draft7)
                     s.allow({"type", "properties", "required", "additionalProperties", "patternProperties", "title",
-                             "description", "$comment", "examples", "minProperties", "maxProperties"});
+                             "description", "$comment", "examples", "minProperties", "maxProperties", "oneOf",
+                             "anyOf"});
                 else
                     s.allow({"type", "properties", "required", "additionalProperties", "patternProperties", "title",
                              "description", "$comment", "examples", "dependentRequired", "minProperties",
-                             "maxProperties"});
+                             "maxProperties", "oneOf", "anyOf"});
                 if (s.patterns && s.get("patternProperties") && s.patterns->entries.size() > 64)
                     throw schema_error(s.patterns->keyword,
                                        "more than 64 patterns need more than the 64 fields of "
@@ -2872,6 +2948,7 @@ namespace cpp_yyjson_codegen
                 if (!open) annotations.emplace_back("::yyjson::additional_properties(false)");
                 metadata(s, annotations);
                 property_count(s, annotations);
+                const auto group_keys = required_groups(s, annotations, depth);
                 // A struct with min_properties writes every default, so an absent key must stay absent.
                 const bool counted = s.get("minProperties") != nullptr;
                 std::set<std::string> required;
@@ -2928,7 +3005,8 @@ namespace cpp_yyjson_codegen
                         };
                         if (draft7)
                         {
-                            const bool keep = draft7_presence.contains({owner, s.path}) || counted || overlaps(s, key);
+                            const bool keep = group_keys.contains(key) || draft7_presence.contains({owner, s.path}) ||
+                                              counted || overlaps(s, key);
                             if (depth >= 100) throw schema_error(prop.path, "schema nesting exceeds 100 levels");
                             const auto site = prop.get("$ref") ? prop.at("$ref") : prop.path;
                             const auto outer = draft7->follow(prop, owner);
@@ -2976,7 +3054,8 @@ namespace cpp_yyjson_codegen
                             continue;
                         }
                         bool keep =
-                            presence.erase(key) > 0 || presence_objects.contains(s.path) || counted || overlaps(s, key);
+                            presence.erase(key) > 0 || group_keys.contains(key) || presence_objects.contains(s.path) ||
+                            counted || overlaps(s, key);
                         settings access;
                         if (opts.openapi)
                             for (const auto k : {std::string_view("readOnly"), std::string_view("writeOnly")})
@@ -3262,7 +3341,7 @@ namespace cpp_yyjson_codegen
                 if (root.get("$ref")) return draft7_root_reference(root, name);
                 root.allow({"$id", "definitions", "$defs", "type", "properties", "required", "additionalProperties",
                             "patternProperties", "title", "description", "$comment", "examples", "default",
-                            "minProperties", "maxProperties"});
+                            "minProperties", "maxProperties", "oneOf", "anyOf"});
                 if (!plain_object(root))
                     throw schema_error(root.get("type") ? root.at("type") : root.path,
                                        "expected a draft-07 object schema");
@@ -3363,13 +3442,15 @@ namespace cpp_yyjson_codegen
                     if (!next.schema) parsed.emplace(schema_at(*next.raw, next.path, language));
                     const auto& s = next.schema ? *next.schema : *parsed;
                     bool keep = next.keep;
-                    if (const auto* one = s.get("oneOf"); one && one->as_array() && one->as_array()->size() > 1 &&
-                                                          !null_union_shape(s) && !distinct_one_of(s))
+                    const bool typed_object = !opts.openapi && plain_object(s);
+                    if (const auto* one = s.get("oneOf"); !typed_object && one && one->as_array() &&
+                                                          one->as_array()->size() > 1 && !null_union_shape(s) &&
+                                                          !distinct_one_of(s))
                         keep = true;
                     if (!(keep ? presence_objects : visited).insert(s.path).second) continue;
                     if (next.depth > 100) throw schema_error(s.path, "schema nesting exceeds 100 levels");
                     for (const auto key : {"anyOf", "oneOf"})
-                        if (const auto* v = s.get(key))
+                        if (const auto* v = s.get(key); !typed_object && v)
                             stack.push_back({*v, s.at(key), nullptr, keep, next.depth, key});
                     if (s.get("$ref"))
                     {
@@ -3481,7 +3562,7 @@ namespace cpp_yyjson_codegen
                         if (v.is_object()) stack.push_back({object(v, path, shape::schema), r->owner, keep, depth + 1});
                     };
                     for (const auto key : {"anyOf", "oneOf"})
-                        if (const auto* v = s.get(key); v && v->as_array())
+                        if (const auto* v = s.get(key); !plain_object(s) && v && v->as_array())
                         {
                             std::size_t i = 0;
                             for (const auto& entry : *v->as_array())

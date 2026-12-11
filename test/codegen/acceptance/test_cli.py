@@ -147,6 +147,38 @@ class GeneratorCLI(unittest.TestCase):
         api = openapi("3.0.3", {"Root": {"allOf": [x]}})
         self.assertEqual(self.invoke(api, "--input=openapi").returncode, 1)
 
+    def test_required_group_limits(self):
+        for dialect in (DIALECT, DRAFT7):
+            for keyword in ("oneOf", "anyOf"):
+                name = "a" * 254
+                branch = {"required": [name]}
+                doc = {"$schema": dialect, **obj({name: {"type": "boolean"}}), keyword: [branch] * 16}
+                result = self.invoke(doc)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("::yyjson::" + keyword[:3] + "_of(", result.stdout)
+                self.assertEqual(result.stdout.count("::yyjson::required("), 16)
+                for groups in ([branch] * 17, [], [{"required": []}], [{"required": [name, name]}],
+                               [{"required": ["unknown"]}], [{**branch, "additionalProperties": False}],
+                               [{**branch, "properties": {name: {"type": "string"}}}],
+                               [{**branch, "properties": {"unknown": True}}]):
+                    result = self.invoke({**doc, keyword: groups})
+                    self.assertEqual((result.returncode, result.stdout), (1, ""))
+
+                too_long = name + "a"
+                result = self.invoke({**doc, "properties": {too_long: {"type": "boolean"}},
+                                      keyword: [{"required": [too_long]}]})
+                self.assertEqual((result.returncode, result.stdout), (1, ""))
+
+    def test_nullable_object_group(self):
+        group = {"required": ["key"], "properties": {"key": {"x-ui": True}}}
+        body = {**obj({"key": {"type": "boolean"}}), "oneOf": [group]}
+        for dialect in (DIALECT, DRAFT7):
+            result = self.invoke({"$schema": dialect, **obj({"v": {"anyOf": [body, {"type": "null"}]}})})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('::yyjson::one_of(::yyjson::required("key"))', result.stdout)
+            self.assertIn("/properties/v/anyOf/0/oneOf/0/properties/key/x-ui: warning [unknown-keyword]", result.stderr)
+            mixed = self.invoke({"$schema": dialect, **obj({"v": {**body, "type": ["object", "null"]}})})
+            self.assertEqual((mixed.returncode, mixed.stdout), (1, ""))
     def test_product_keeps_reference_defaults_local(self):
         base = {"type": "object", "properties": {"cfg": obj({"x": {"type": "integer", "default": 1}})}}
         for dialect, defs in ((DIALECT, "$defs"), (DRAFT7, "definitions")):

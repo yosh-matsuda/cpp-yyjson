@@ -125,6 +125,28 @@ def cases(*, legacy=False):
 
 
 def generator_cases():
+    for dialect in (DIALECT, DRAFT7):
+        for keyword in ("anyOf", "oneOf"):
+            groups = [{"required": ["a"]}, {"required": ["b", "unit"]}]
+            both = keyword == "anyOf"
+            schema = {"$schema": dialect, **obj({"a": {"type": ["string", "null"], "default": "v"},
+                                                  "b": {"type": "boolean"}, "unit": {"type": "string"}}),
+                      keyword: groups}
+            document = {**schema, keyword: [{**groups[0], "properties": {"a": {}}}, groups[1]]}
+            yield Case(("draft7-" if dialect == DRAFT7 else "") + "presence-" + keyword, document, document,
+                       [({}, False), ({"b": False}, False), ({"a": None}, True), ({"a": "v"}, True),
+                        ({"b": False, "unit": "kg"}, True), ({"a": None, "unit": "kg", "b": False}, both)],
+                       writes=[("", REJECT), ("a", {"a": "v"}), ("null", {"a": None}),
+                               ("both", {"a": None, "b": False, "unit": "kg"} if both else REJECT)],
+                       probe="GROUP_PRESENCE", preserve=True, normalized_schema=schema,
+                       presence_defaults=("/properties/a/default",))
+            repeated = {**schema, keyword: [groups[0], groups[0]]}
+            yield Case(("draft7-" if dialect == DRAFT7 else "") + "duplicate-groups-" + keyword,
+                       repeated, repeated, [({}, False), ({"a": None}, both), ({"a": "v"}, both)],
+                       writes=[("", REJECT), ("a", {"a": "v"} if both else REJECT),
+                               ("null", {"a": None} if both else REJECT)],
+                       probe="GROUP_PRESENCE", preserve=True, normalized_schema=repeated,
+                       presence_defaults=("/properties/a/default",))
     integer = {"type": "integer", "minimum": 0, "maximum": 10}
     base = {"type": "object", "properties": {"n": integer}, "required": ["n"]}
     fields = {"patch": {**integer, "type": ["integer", "null"]}, "quota": integer}

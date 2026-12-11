@@ -422,7 +422,15 @@ int main(int argc, char** argv)
         else if (op == "write")
         {
             auto value = T();
-#if defined(SCALAR_ARRAY_DEFAULT)
+#if defined(GROUP_PRESENCE)
+            if (arg == "a") value.a.emplace(std::string("v"));
+            if (arg == "both" || arg == "null") value.a.emplace();
+            if (arg == "both")
+            {
+                value.b = false;
+                value.unit = "kg";
+            }
+#elif defined(SCALAR_ARRAY_DEFAULT)
             if (arg == "same") value.tags = std::vector<std::string>{"a", "b"};
             if (arg == "reversed") value.tags = std::vector<std::string>{"b", "a"};
             if (arg == "bad-pattern") value.tags = std::vector<std::string>{".js"};
