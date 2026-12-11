@@ -41580,6 +41580,13 @@ namespace yyjson
                     std::is_trivially_default_constructible_v<std::variant_alternative_t<0, T>>&&
                         std::is_trivially_destructible_v<std::variant_alternative_t<0, T>>;
 
+            // Whether `emplace_back` of the range R constructs the alternative in place and returns it.  Named, as
+            // Clang 18 crashes on this requirement inside the generic lambda that uses it.
+            template <typename R, typename I, typename... Args>
+            static constexpr bool emplaces_back_alternative = requires(R& r, I index, Args&&... args) {
+                { r.emplace_back(index, std::forward<Args>(args)...) } -> std::same_as<std::ranges::range_value_t<R>&>;
+            };
+
             // Emplaces the alternative I into `v`.
             template <typename T, std::size_t I, typename... Args>
             CPPYYJSON_ALWAYS_INLINE static T& emplace_alternative(T& v, std::in_place_index_t<I>, Args&&... args)
@@ -43006,12 +43013,7 @@ namespace yyjson
                                 if constexpr (emplaced_variant<value_type>)
                                     return emplace_alternative(result.emplace_back(), index,
                                                                std::forward<decltype(args)>(args)...);
-                                else if constexpr (requires {
-                                                       {
-                                                           result.emplace_back(index,
-                                                                               std::forward<decltype(args)>(args)...)
-                                                       } -> std::same_as<value_type&>;
-                                                   })
+                                else if constexpr (emplaces_back_alternative<T, decltype(index), decltype(args)...>)
                                     return result.emplace_back(index, std::forward<decltype(args)>(args)...);
                                 else
                                 {
