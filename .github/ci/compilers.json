@@ -1,25 +1,25 @@
 {
   "ubuntu": [
-    { "name": "GCC 13", "os": "ubuntu-24.04", "install": "apt", "c": "gcc-13", "cxx": "g++-13", "packages": "gcc-13 g++-13" },
+    { "name": "GCC 13", "debug": true, "os": "ubuntu-24.04", "install": "apt", "c": "gcc-13", "cxx": "g++-13", "packages": "gcc-13 g++-13" },
     { "name": "GCC 14", "os": "ubuntu-24.04", "install": "apt", "c": "gcc-14", "cxx": "g++-14", "packages": "gcc-14 g++-14" },
     { "name": "GCC 15", "os": "ubuntu-26.04", "install": "apt", "c": "gcc-15", "cxx": "g++-15", "packages": "gcc-15 g++-15" },
     { "name": "GCC 15 (C++23)", "os": "ubuntu-26.04", "install": "apt", "c": "gcc-15", "cxx": "g++-15", "packages": "gcc-15 g++-15", "std": "23" },
     { "name": "GCC 16", "gate": true, "os": "ubuntu-26.04", "install": "apt", "c": "gcc-16", "cxx": "g++-16", "packages": "gcc-16 g++-16" },
-    { "name": "GCC 16 (C++26 reflection)", "os": "ubuntu-26.04", "install": "apt", "c": "gcc-16", "cxx": "g++-16", "packages": "gcc-16 g++-16", "std": "26", "flags": "-freflection -DCPPYYJSON_TEST_REQUIRE_STD_REFLECTION" },
+    { "name": "GCC 16 (C++26 reflection)", "debug": true, "os": "ubuntu-26.04", "install": "apt", "c": "gcc-16", "cxx": "g++-16", "packages": "gcc-16 g++-16", "std": "26", "flags": "-freflection -DCPPYYJSON_TEST_REQUIRE_STD_REFLECTION" },
     { "name": "LLVM 17", "os": "ubuntu-24.04", "install": "brew", "c": "$(brew --prefix llvm@17)/bin/clang", "cxx": "$(brew --prefix llvm@17)/bin/clang++", "brewpkg": "llvm@17" },
-    { "name": "LLVM 18", "os": "ubuntu-24.04", "install": "brew", "c": "$(brew --prefix llvm@18)/bin/clang", "cxx": "$(brew --prefix llvm@18)/bin/clang++", "brewpkg": "llvm@18" },
+    { "name": "LLVM 18", "gate": true, "os": "ubuntu-24.04", "install": "apt", "c": "clang-18", "cxx": "clang++-18", "packages": "clang-18" },
     { "name": "LLVM 19", "os": "ubuntu-24.04", "install": "brew", "c": "$(brew --prefix llvm@19)/bin/clang", "cxx": "$(brew --prefix llvm@19)/bin/clang++", "brewpkg": "llvm@19" },
     { "name": "LLVM 20", "os": "ubuntu-24.04", "install": "brew", "c": "$(brew --prefix llvm@20)/bin/clang", "cxx": "$(brew --prefix llvm@20)/bin/clang++", "brewpkg": "llvm@20" },
     { "name": "LLVM 21", "os": "ubuntu-24.04", "install": "brew", "c": "$(brew --prefix llvm@21)/bin/clang", "cxx": "$(brew --prefix llvm@21)/bin/clang++", "brewpkg": "llvm@21" },
     { "name": "LLVM 22", "gate": true, "os": "ubuntu-24.04", "install": "brew", "c": "$(brew --prefix llvm@22)/bin/clang", "cxx": "$(brew --prefix llvm@22)/bin/clang++", "brewpkg": "llvm@22" },
-    { "name": "LLVM 22 (C++23)", "os": "ubuntu-24.04", "install": "brew", "c": "$(brew --prefix llvm@22)/bin/clang", "cxx": "$(brew --prefix llvm@22)/bin/clang++", "brewpkg": "llvm@22", "std": "23" },
+    { "name": "LLVM 22 (C++23)", "debug": true, "os": "ubuntu-24.04", "install": "brew", "c": "$(brew --prefix llvm@22)/bin/clang", "cxx": "$(brew --prefix llvm@22)/bin/clang++", "brewpkg": "llvm@22", "std": "23" },
     { "name": "LLVM 22 (C++26)", "os": "ubuntu-24.04", "install": "brew", "c": "$(brew --prefix llvm@22)/bin/clang", "cxx": "$(brew --prefix llvm@22)/bin/clang++", "brewpkg": "llvm@22", "std": "26" }
   ],
   "macos": [
-    { "name": "GCC 15", "os": "macos-latest", "c": "gcc-15", "cxx": "g++-15", "brewpkg": "gcc@15" },
-    { "name": "GCC 16 (C++26 reflection)", "os": "macos-latest", "c": "gcc-16", "cxx": "g++-16", "brewpkg": "gcc@16", "std": "26", "flags": "-freflection -DCPPYYJSON_TEST_REQUIRE_STD_REFLECTION" },
+    { "name": "GCC 15", "os": "macos-15", "c": "gcc-15", "cxx": "g++-15", "brewpkg": "gcc@15" },
+    { "name": "GCC 16 (C++26 reflection)", "os": "macos-15", "c": "gcc-16", "cxx": "g++-16", "brewpkg": "gcc@16", "std": "26", "flags": "-freflection -DCPPYYJSON_TEST_REQUIRE_STD_REFLECTION" },
     { "name": "Clang 20", "os": "macos-latest", "c": "$(brew --prefix llvm@20)/bin/clang", "cxx": "$(brew --prefix llvm@20)/bin/clang++", "brewpkg": "llvm@20" },
-    { "name": "AppleClang16", "os": "macos-15", "c": "/usr/bin/clang", "cxx": "/usr/bin/clang++", "xcode": "/Applications/Xcode_16.2.app" },
+    { "name": "AppleClang16", "debug": true, "os": "macos-15", "c": "/usr/bin/clang", "cxx": "/usr/bin/clang++", "xcode": "/Applications/Xcode_16.2.app" },
     { "name": "AppleClang17", "gate": true, "os": "macos-15", "c": "/usr/bin/clang", "cxx": "/usr/bin/clang++", "xcode": "/Applications/Xcode_26.3.app" },
     { "name": "AppleClang21", "os": "macos-26", "c": "/usr/bin/clang", "cxx": "/usr/bin/clang++", "xcode": "/Applications/Xcode_26.6.app", "allow_failure": true }
   ]
