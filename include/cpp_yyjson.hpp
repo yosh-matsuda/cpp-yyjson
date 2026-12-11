@@ -42826,6 +42826,7 @@ namespace yyjson
                 !yyjson::detail::bounded_range<T> && requires(T& t, std::size_t n) {
                     t.reserve(n);
                     { t.capacity() } -> std::convertible_to<std::size_t>;
+                    { t.size() } -> std::convertible_to<std::size_t>;
                 };
 
             // Whether `read_array_into` counts the rest of the elements of an array of T once it has read 512, or the

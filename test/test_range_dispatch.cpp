@@ -71,6 +71,25 @@ namespace
         EXPECT_THROW((void)yyjson::read<Members>(R"({"a":1,"a":2})", yyjson::reject_duplicates), yyjson::bad_cast);
     }
 
+    class Strings
+    {
+        std::vector<std::string> values;
+
+    public:
+        using value_type = std::string;
+        auto begin() const { return values.begin(); }
+        auto end() const { return values.end(); }
+        void push_back(std::string s) { values.push_back(std::move(s)); }
+        void reserve(std::size_t n) { values.reserve(n); }
+        auto capacity() const { return values.capacity(); }
+    };
+
+    TEST(RangeDispatch, ReadsReservableStringsWithoutMemberSize)
+    {
+        const auto result = yyjson::read<Strings>(R"(["one","two"])");
+        EXPECT_TRUE(std::ranges::equal(result, std::array{"one", "two"}));
+    }
+
     template <typename F>
     struct Result
     {
