@@ -296,10 +296,10 @@ cpp-yyjson, [Glaze](https://github.com/stephenberry/glaze) and [reflect-cpp](htt
 
 | Operation | vs. Glaze | vs. reflect-cpp |
 | --- | --- | --- |
-| Read into a new object: `read<T>` | 1.13 - 1.59x | 1.76 - 5.96x |
+| Read into a new object: `read<T>` | 1.13 - 1.59x | 1.76 - 5.94x |
 | Read into a reused object: `merge_into` | 1.12 - 1.60x | - |
-| Write into a new string: `write(t)` | 1.16 - 2.50x | 1.72 - 5.77x |
-| Write into a reused string: `write(t, out)` | 1.06 - 1.52x | - |
+| Write into a new string: `write(t)` | 1.16 - 2.51x | 1.72 - 5.80x |
+| Write into a reused string: `write(t, out)` | 1.05 - 1.52x | - |
 
 ![Read throughput into C++ types](docs/benchmark/images/typed_read_throughput.svg)
 
@@ -314,7 +314,7 @@ cpp-yyjson is compared with [yyjson](https://github.com/ibireme/yyjson), [simdjs
 |       | vs. yyjson 0.12.0 | vs. simdjson | vs. RapidJSON | vs. nlohmann-json |
 | ----- | ----------------- | ------------ | ------------- | ----------------- |
 | Read  | 1.1 - 1.8x | 1.1 - 1.6x   | 1.4 - 4.7x    | 8.7 - 24x         |
-| Write | 1.2 - 2.5x | 2.5 - 6.0x   | 3.2 - 9.8x    | 3.8 - 34x         |
+| Write | 1.2 - 2.5x | 2.4 - 6.0x   | 3.2 - 9.6x    | 3.8 - 34x         |
 
 ![Read throughput per document](docs/benchmark/images/read_throughput.svg)
 
