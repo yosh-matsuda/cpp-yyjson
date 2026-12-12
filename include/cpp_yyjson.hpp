@@ -39066,6 +39066,36 @@ namespace yyjson
                 return skip_ws_run(p, last_);
             }
 
+            CPPYYJSON_NOINLINE void skip_unknown_value()
+            {
+                if constexpr (std::endian::native == std::endian::little)
+                {
+                    if (*cur_ == '[')
+                    {
+                        const char* const first = cur_ + 1;
+                        const char* p = first;
+                        while (last_ - p >= 18 && is_digit(*p))
+                        {
+                            const char* q = p;
+                            std::uint64_t unused = 0;
+                            if (*q == '0')
+                                ++q;
+                            else
+                                read_digits8(q, unused);
+                            if (*q == '.')
+                            {
+                                ++q;
+                                if (!read_digits8(q, unused)) break;
+                            }
+                            if (*q != ',') break;
+                            p = q + 1;
+                        }
+                        if (p != first) return skip_rest(cur_, p - 1);
+                    }
+                }
+                skip_value();
+            }
+
             // Skips the value at `cur_`, checking it as yyjson would.  Containers nested deeper than the stack
             // here are left to yyjson.  The position is kept in a local variable, which the member would make
             // wait for a store and a load on every token.  A caller that inlined it, as GCC does for one that is
@@ -44922,7 +44952,7 @@ namespace yyjson
                                                                           d::pattern_count<T>);
                 }
                 else
-                    skip_value();
+                    skip_unknown_value();
             }
 
             // Reads the member at `cur_` of the key `key` into `map`, the field R of T that receives the keys of no
@@ -45113,7 +45143,7 @@ namespace yyjson
                     else if constexpr (yyjson::detail::has_key_maps<T>)
                         read_extra_member<T, Merge>(key_at, open, tally...);
                     else
-                        skip_value();
+                        skip_unknown_value();
                 });
                 (note_other_keys<T, Merge>(tally, open), ...);
                 constexpr bool closed = yyjson::detail::struct_closed<T>;
@@ -45152,7 +45182,7 @@ namespace yyjson
                         hint = index + 1;
                     }
                     else
-                        skip_value();
+                        skip_unknown_value();
                     skip_ws();
                     if (*cur_ == ',')
                     {

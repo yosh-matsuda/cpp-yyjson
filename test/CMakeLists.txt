@@ -52,6 +52,7 @@ set(backend_sources
   test_recorded_reader.cpp
   test_range_dispatch.cpp
   test_json_view.cpp
+  test_skipped_numbers.cpp
   test_derived_ranges.cpp
   test_error_path.cpp
   test_constraints_equality.cpp
