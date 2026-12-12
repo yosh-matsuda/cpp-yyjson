@@ -117,6 +117,12 @@ set(full_suite_sources
   test_validate_casters.cpp)
 
 option(CPPYYJSON_TEST_BACKEND_ONLY "Build only yyjson backend compatibility tests" OFF)
+if(CPPYYJSON_USE_BUNDLED_YYJSON)
+  add_executable("${PROJECT_NAME}_test_utf8_write" test_utf8_write.c utf8_scalar_writer.c)
+  target_link_libraries("${PROJECT_NAME}_test_utf8_write" PRIVATE ${PROJECT_NAME})
+  add_test(NAME utf8_write_parity COMMAND "${PROJECT_NAME}_test_utf8_write")
+  set_tests_properties(utf8_write_parity PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 if(CPPYYJSON_TEST_BACKEND_ONLY)
   if(CPPYYJSON_BUILD_BENCH)
     message(FATAL_ERROR "CPPYYJSON_TEST_BACKEND_ONLY cannot be combined with CPPYYJSON_BUILD_BENCH")

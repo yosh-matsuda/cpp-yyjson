@@ -10777,6 +10777,10 @@ enc_copy_chunks_linkage enc_pos_pair enc_copy_chunks(const u8 *src, u8 *dst,
 static_noinline bool enc_copy_two_chunks(u8 *dst, const u8 *src, usize len,
                                          bool esc_slash);
 
+#if !YYJSON_DISABLE_UTF8_VALIDATION
+static_noinline usize enc_copy_triples(u8 *dst, const u8 *src, usize len);
+#endif
+
 #endif
 
 /**
@@ -10930,6 +10934,13 @@ copy_utf8:
 #endif
             cur += 3;
             src += 3;
+#if YYJSON_HAS_SIMD_SSE2 && !YYJSON_DISABLE_UTF8_VALIDATION
+            if (two_chunks && end - src >= 16) {
+                usize n = enc_copy_triples(cur, src, (usize)(end - src));
+                cur += n;
+                src += n;
+            }
+#endif
             goto copy_utf8;
         }
         case CHAR_ENC_CPY_4: {
@@ -12184,6 +12195,28 @@ static_noinline bool enc_copy_two_chunks(u8 *dst, const u8 *src, usize len,
 #endif
     return true;
 }
+
+#if !YYJSON_DISABLE_UTF8_VALIDATION
+static_noinline usize enc_copy_triples(u8 *dst, const u8 *src, usize len) {
+    const __m128i mask = _mm_setr_epi8(-16,-64,-64, -16,-64,-64, -16,-64,-64,
+                                       -16,-64,-64, -16,-64,-64, 0);
+    const __m128i shape = _mm_setr_epi8(-32,-128,-128, -32,-128,-128, -32,-128,-128,
+                                        -32,-128,-128, -32,-128,-128, 0);
+    usize n = 0;
+    while (len - n >= 16) {
+        const __m128i in = _mm_loadu_si128((const __m128i *)(const void *)(src + n));
+        const __m128i good = _mm_cmpeq_epi8(_mm_and_si128(in, mask), shape);
+        /* E0 and ED need a narrower range for their second byte. */
+        const __m128i special = _mm_or_si128(_mm_cmpeq_epi8(in, _mm_set1_epi8(-32)),
+                                             _mm_cmpeq_epi8(in, _mm_set1_epi8(-19)));
+        if ((_mm_movemask_epi8(_mm_andnot_si128(special, good)) & 0x7fff) != 0x7fff) break;
+        /* The caller or the next iteration checks and overwrites the last lane. */
+        _mm_storeu_si128((__m128i *)(void *)(dst + n), in);
+        n += 15;
+    }
+    return n;
+}
+#endif
 
 #endif
 
