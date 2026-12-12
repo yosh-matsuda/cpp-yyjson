@@ -68,6 +68,7 @@ namespace declared_messages
         std::int8_t first;
         std::vector<std::uint8_t> tail;
     };
+#if YYJSON_VERSION_HEX >= 0x000C00
     using Mixed = std::variant<std::vector<std::uint8_t>, std::map<std::string, std::uint8_t>>;
     struct MixedCaster
     {
@@ -82,6 +83,7 @@ namespace declared_messages
     {
         yyjson::with_caster<Mixed, MixedCaster> data;
     };
+#endif
     struct ReadOnly
     {
         static int from_json(int n) { return n; }
@@ -142,9 +144,11 @@ inline constexpr auto yyjson::annotations<declared_messages::MergeMap> =
 template <>
 inline constexpr auto yyjson::annotations<declared_messages::TransparentMap> = yyjson::annotate(
     yyjson::transparent, yyjson::field("values", yyjson::additional_properties(yyjson::exclusive_maximum(2.5))));
+#if YYJSON_VERSION_HEX >= 0x000C00
 template <>
 inline constexpr auto yyjson::annotations<declared_messages::MixedBounds> = yyjson::annotate(
     yyjson::field("data", yyjson::items(yyjson::maximum(10)), yyjson::additional_properties(yyjson::maximum(20))));
+#endif
 template <>
 inline constexpr auto yyjson::annotations<declared_messages::BoundedPositions> =
     yyjson::annotate(yyjson::as_array, yyjson::field("first", yyjson::exclusive_minimum(-128)),
@@ -260,8 +264,10 @@ namespace declared_messages
         check([&] { yyjson::read_into(json, value); }, max, out_of_range, "", "/count", yyjson::text_position{1, 10, 9},
               type_max);
         check([&] { yyjson::merge_into(json, value); }, max, out_of_range, "", "/count", {}, type_max);
+#if YYJSON_VERSION_HEX >= 0x000C00
         reads<MixedBounds>(R"({"data":{"0":300}})", "the number is greater than the maximum 20", out_of_range, "",
                            "/data/0", 13, "the number is greater than the maximum 255");
+#endif
         auto map = MergeMap{};
         check([&] { yyjson::merge_into(R"({"values":{"x":300}})", map); },
               "the object has a value that does not satisfy additionalProperties", keyword, "additionalProperties",

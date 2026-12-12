@@ -69,6 +69,7 @@ struct yyjson::caster<std::int8_t>
     static std::int8_t from_json(int n) { return static_cast<std::int8_t>(n + 10); }
 };
 
+#if YYJSON_VERSION_HEX >= 0x000C00
 struct ReadByteView
 {
     static std::int8_t from_json(yyjson::json_view view) { return view.cast<std::int8_t>(); }
@@ -80,6 +81,7 @@ TEST(UserCaster, IntegerFromView)
     EXPECT_EQ(*yyjson::read<Byte>("0"), 10);
     EXPECT_EQ(*yyjson::read<Byte>("1"), 11);
 }
+#endif
 
 // the floats of a map whose members a keyword counts
 struct CountedFloats
