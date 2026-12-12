@@ -6,6 +6,12 @@ When a number exceeds the range of its C++ type, `bad_cast::message()` now repor
 
 Only the message changes. `kind()` remains `out_of_range`, and `keyword()` remains empty. `what()`, `path()` and `position()` keep their previous behavior.
 
+For JSON Schema 2020-12 and draft-07, the CLI now keeps `oneOf` and `anyOf` for [supported string alternatives](json-schema.md#alternatives-on-one-string). Generated headers and regenerated schemas can now contain the operator instead of an `enum`. Each occurrence counts separately. For example, `oneOf` with `"red"`, `"red"` and `"blue"` as constants now generates code that rejects `"red"` and accepts `"blue"`.
+
+**Some schemas that worked in 2.4 now stop generation for both models.** The CLI accepts at most 16 branches in this form and 256 UTF-8 bytes of literal and pattern text per branch. Each branch adds one level toward the nesting limit of 100. These limits apply even when every branch contains only a string `const`. OpenAPI input keeps its previous behavior.
+
+If you only need a list of distinct string values, use an explicit `enum` in the input schema. For example, replace `{"oneOf":[{"const":"red"},{"const":"blue"}]}` with `{"type":"string","enum":["red","blue"]}`. Do not make this substitution for a `oneOf` with duplicate constants or for branches with other constraints. It can change which values the schema accepts.
+
 # Upgrading from 2.4.0 to 2.4.1
 
 The reader again reads ordinary ranges directly, including Boost containers and classes derived from standard containers. A field of such a type no longer makes the reader build a document for the whole input.
