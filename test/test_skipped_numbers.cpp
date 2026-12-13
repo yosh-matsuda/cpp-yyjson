@@ -150,22 +150,31 @@ TEST(Differential, SkippedNumberArrayPrefix)
                 compare<ViewProjection<false>>(lookup, flag);
                 compare<ViewProjection<true>>(lookup, flag);
             }
-    const std::string full = R"({"ignored":[123456,0,1,12345678,1.23456789,0]})";
+    for (const auto token : {"-0", "-12345678.12345678", "-01", "--1", "- 1", "-", "-1.", "-.1", "1e", "-1E+99",
+                             "-1e999", "\f1", "[1,-2]", "[3e1,\x01]"})
+    {
+        const auto json = std::format(R"({{"ignored":[0,1,9,123456,-2, {},-12345678.12345678,0],"id":7}})", token);
+        SCOPED_TRACE(json);
+        compare<Projection>(json, NoFlag);
+    }
+    const std::string full = R"({"ignored":[0,1,9,123456,-0, -12345678.12345678,0]})";
     for (std::size_t n = 1; n <= full.size(); ++n)
     {
         auto bytes = std::make_unique_for_overwrite<char[]>(n);
         std::memcpy(bytes.get(), full.data(), n);
         compare<Projection>({bytes.get(), n}, NoFlag);
     }
-    for (int spaces = 0; spaces < 32; ++spaces)
-    {
-        const auto json = std::format(R"({{"ignored":[12345678.12345678,0]{} }})", std::string(spaces, ' '));
-        auto bytes = std::make_unique_for_overwrite<char[]>(json.size());
-        std::memcpy(bytes.get(), json.data(), json.size());
-        const auto result = read_root_directly({bytes.get(), json.size()}, NoFlag, [](auto& r) {
-            return std::to_string(r.template read_root<Projection>().id);
-        });
-        EXPECT_EQ(result, "0") << spaces;
-    }
+    for (const auto prefix : {"", "0,1,9,-", "0,1,123456,\n  -"})
+        for (int spaces = 0; spaces < 32; ++spaces)
+        {
+            const auto json =
+                std::format(R"({{"ignored":[{}12345678.12345678,0]{} }})", prefix, std::string(spaces, ' '));
+            auto bytes = std::make_unique_for_overwrite<char[]>(json.size());
+            std::memcpy(bytes.get(), json.data(), json.size());
+            const auto result = read_root_directly({bytes.get(), json.size()}, NoFlag, [](auto& r) {
+                return std::to_string(r.template read_root<Projection>().id);
+            });
+            EXPECT_EQ(result, "0") << json;
+        }
 }
 #endif

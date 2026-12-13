@@ -39201,6 +39201,37 @@ namespace yyjson
                 return skip_ws_run(p, last_);
             }
 
+            // Leave the last element and any longer number to the full parser.
+            // Two blocks of eight digits, a point and a comma need 18 bytes, or 19 with a sign.
+            template <bool Extended>
+            CPPYYJSON_ALWAYS_INLINE const char* skip_number_prefix(const char* p)
+            {
+                while (last_ - p >= (Extended ? 19 : 18))
+                {
+                    const char* q = p;
+                    if constexpr (Extended)
+                    {
+                        q = skip_ws_at(q);
+                        if (last_ - q < 19) break;
+                        q += *q == '-';
+                    }
+                    if (!is_digit(*q)) break;
+                    std::uint64_t unused = 0;
+                    if (*q == '0')
+                        ++q;
+                    else
+                        read_digits8(q, unused);
+                    if (*q == '.')
+                    {
+                        ++q;
+                        if (!read_digits8(q, unused)) break;
+                    }
+                    if (*q != ',') break;
+                    p = q + 1;
+                }
+                return p;
+            }
+
             CPPYYJSON_NOINLINE void skip_unknown_value()
             {
                 if constexpr (std::endian::native == std::endian::little)
@@ -39209,22 +39240,9 @@ namespace yyjson
                     {
                         const char* const first = cur_ + 1;
                         const char* p = first;
-                        while (last_ - p >= 18 && is_digit(*p))
-                        {
-                            const char* q = p;
-                            std::uint64_t unused = 0;
-                            if (*q == '0')
-                                ++q;
-                            else
-                                read_digits8(q, unused);
-                            if (*q == '.')
-                            {
-                                ++q;
-                                if (!read_digits8(q, unused)) break;
-                            }
-                            if (*q != ',') break;
-                            p = q + 1;
-                        }
+                        while (last_ - p >= 2 && is_digit(*p) && p[1] == ',') p += 2;
+                        if (is_digit(*p)) p = skip_number_prefix<false>(p);
+                        if (*p == '-' || is_ws(*p)) p = skip_number_prefix<true>(p);
                         if (p != first) return skip_rest(cur_, p - 1);
                     }
                 }
