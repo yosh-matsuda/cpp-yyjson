@@ -15,7 +15,7 @@
 <text x="852.0" y="586" class="value" text-anchor="middle">1148 ms</text>
 <text x="24" y="76" class="heading">New parser / allocator per parse</text>
 <text x="24" y="100" class="label">cpp-yyjson</text>
-<rect x="300" y="89" width="58.6" height="14" rx="2" fill="#2563eb"/>
+<rect x="300" y="89" width="58.7" height="14" rx="2" fill="#2563eb"/>
 <text x="864" y="100" class="value">122 ms</text>
 <text x="24" y="124" class="label">cpp-yyjson (copy + in-situ)</text>
 <rect x="300" y="113" width="68.4" height="14" rx="2" fill="#2563eb"/>
@@ -46,11 +46,11 @@
 <text x="864" y="316" class="value">1063 ms</text>
 <text x="24" y="342" class="heading">Reused parser / allocator</text>
 <text x="24" y="366" class="label">cpp-yyjson</text>
-<rect x="300" y="355" width="48.3" height="14" rx="2" fill="#2563eb"/>
-<text x="864" y="366" class="value">101 ms</text>
+<rect x="300" y="355" width="48.1" height="14" rx="2" fill="#2563eb"/>
+<text x="864" y="366" class="value">100 ms</text>
 <text x="24" y="390" class="label">cpp-yyjson (copy + in-situ)</text>
-<rect x="300" y="379" width="48.4" height="14" rx="2" fill="#2563eb"/>
-<text x="864" y="390" class="value">101 ms</text>
+<rect x="300" y="379" width="48.1" height="14" rx="2" fill="#2563eb"/>
+<text x="864" y="390" class="value">100 ms</text>
 <text x="24" y="414" class="label">yyjson</text>
 <rect x="300" y="403" width="49.9" height="14" rx="2" fill="#16a34a"/>
 <text x="864" y="414" class="value">104 ms</text>
