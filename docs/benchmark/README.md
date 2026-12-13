@@ -3,6 +3,7 @@
 Full results for the benchmarks summarised in the [README](../../README.md#performance). They cover the two APIs of cpp-yyjson separately: the [DOM API](#dom-api), which reads JSON into a document and writes documents, against other JSON libraries on ten documents, and the [data binding API](#data-binding-api), which reads JSON into C++ types and writes them, against [Glaze](https://github.com/stephenberry/glaze) and [reflect-cpp](https://github.com/getml/reflect-cpp) on seven of them and on two small messages cut out of them.
 
 1.  [Method](#method)
+    1.  [Read path diagnostics](#read-path-diagnostics)
     1.  [What is compared](#what-is-compared)
 2.  [DOM API](#dom-api)
     1.  [Read performance](#read-performance)
@@ -22,6 +23,35 @@ Full results for the benchmarks summarised in the [README](../../README.md#perfo
 <a id="allocator"></a>**Allocator.** glibc's allocator is left at its defaults, except that each process frees one 16 MiB block before measuring. That raises glibc's dynamic `mmap` and trim thresholds as in any long-running program; without it, whether a fresh allocator returned its memory to the kernel after every parse depended on what the process had freed before, and some rows doubled. Blocks above 32 MiB are still mapped afresh on every allocation. For those blocks the bundled backend, and only it, calls `madvise(MADV_HUGEPAGE)` (Linux with glibc; disabled by `YYJSON_DISABLE_HUGE_PAGES`), which in Ubuntu's default `madvise` mode cuts their page faults by up to 512 times. The rows of `fgo` and `otfcc` with a fresh allocator therefore reflect this platform; elsewhere, and for the other libraries, reusing the allocator is what avoids the faults.
 
 The benchmark programs are in [`test`](../../test), and [`run_benchmarks.sh`](run_benchmarks.sh) reproduces the results and the charts. The raw logs are [cpp_yyjson_bench_read.log](../../test/cpp_yyjson_bench_read.log), [yyjson_bench_read.log](../../test/yyjson_bench_read.log), [cpp_yyjson_bench_write.log](../../test/cpp_yyjson_bench_write.log), [yyjson_bench_write.log](../../test/yyjson_bench_write.log), [cpp_yyjson_bench_typed.log](../../test/cpp_yyjson_bench_typed.log), [glaze_bench_typed.log](../../test/glaze_bench_typed.log) and [reflectcpp_bench_typed.log](../../test/reflectcpp_bench_typed.log). All times are in `ms`, except those of the data binding API, which are in `µs`.
+
+### Read path diagnostics
+
+On 64-bit x86 or Arm Linux, a test build with the bundled backend provides two optional targets. Use a build without LTO. These diagnostics do not contribute to the charts. The following commands assume Ninja Multi-Config:
+
+```sh
+cmake --build build --config Release --target count_read_paths bench_read_paths
+build/test/Release/count_read_paths translated 100000 last
+build/test/Release/bench_read_paths translated 100000 last
+```
+
+For a single-configuration generator such as Ninja or Unix Makefiles, configure with `-DCMAKE_BUILD_TYPE=Release`. Omit `--config Release` from the build command. Run both programs from `build/test/` instead of `build/test/Release/`.
+
+Run one case per process. Give the case name and a positive count. The input contains an array under `values` and a trailing `id`. The programs check the result or the expected diagnostic.
+
+| Case | Count | What the reader does |
+| --- | --- | --- |
+| `partial`, `local` | Spins | Skip the array and read `id` directly or through a DOM caster |
+| `spins`, `variant`, `caster` | Spins | Read alternating 1 and -1 into bytes, variants or elements with a DOM caster |
+| `sparse`, `translated`, `sink` | Terms | Read `[1.5,0,1]` terms into a vector, through a translator or into a registered sink |
+| `dense`, `nested` | Rows | Read 100 integers per row without constraints or with nested `items` |
+
+For `sparse`, `translated`, `sink` and `nested`, append `first`, `middle` or `last` to violate `maximum` in that row. Omit the argument for valid input.
+
+`bench_read_paths` reports the time for one read in nanoseconds, excluding input construction, result checks and result destruction. Repeat the process on an idle machine before comparing times. Both programs report the process peak RSS from `VmHWM` in KiB, including input construction.
+
+`count_read_paths` uses linker probes instead of timing. `initial_dom` reports whether the type selects a whole document before reading. `attempts` counts calls to `yyjson_read_opts`, including retries and diagnostic reads. `requested_bytes` sums the input lengths, which can overlap. `failed_offsets` sums the reported offsets of failed attempts. `documents` counts successful parses and `largest_dom_bytes` gives the largest input span that one parse consumed.
+
+For these compact inputs, compare `largest_dom_bytes` with `input_bytes` to distinguish a field document from a whole document. A whole document with `initial_dom=0` can indicate a retry. `allocations` and `allocation_bytes` count requests to `malloc`, `calloc`, `realloc` and ordinary throwing `new` and `new[]` during the read. They exclude calls inside shared libraries and count the full requested size of each reallocation, not the change in live memory.
 
 ### What is compared
 

@@ -192,8 +192,18 @@ target_link_libraries(
   "${PROJECT_NAME}_test_schema" PRIVATE ${PROJECT_NAME} jsoncons::jsoncons
                                         GTest::gtest GTest::gtest_main)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CPPYYJSON_USE_BUNDLED_YYJSON)
+  target_sources("${PROJECT_NAME}_test_schema" PRIVATE read_probe.cpp)
   target_link_options("${PROJECT_NAME}_test_schema" PRIVATE "LINKER:--wrap=yyjson_read_opts")
   set_source_files_properties(test_array_sink_failure.cpp PROPERTIES COMPILE_DEFINITIONS CPPYYJSON_TEST_PARSER_BYTES)
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|aarch64)$" AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    add_executable(bench_read_paths EXCLUDE_FROM_ALL bench_read_paths.cpp)
+    add_executable(count_read_paths EXCLUDE_FROM_ALL bench_read_paths.cpp read_probe.cpp)
+    target_link_libraries(bench_read_paths PRIVATE ${PROJECT_NAME})
+    target_link_libraries(count_read_paths PRIVATE ${PROJECT_NAME})
+    target_compile_definitions(count_read_paths PRIVATE CPPYYJSON_TEST_PARSER_BYTES)
+    target_link_options(count_read_paths PRIVATE
+      "LINKER:--wrap=yyjson_read_opts,--wrap=malloc,--wrap=realloc,--wrap=calloc,--wrap=_Znwm,--wrap=_Znam")
+  endif()
 endif()
 target_compile_options("${PROJECT_NAME}_test_schema"
                        PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)

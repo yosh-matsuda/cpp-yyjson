@@ -1,5 +1,9 @@
 #include <gtest/gtest.h>
 #include "cpp_yyjson.hpp"
+#ifdef CPPYYJSON_TEST_PARSER_BYTES
+#include "read_probe.hpp"
+using read_probe::parses;
+#endif
 
 namespace
 {
@@ -38,19 +42,30 @@ namespace
     };
 
 #ifdef CPPYYJSON_TEST_PARSER_BYTES
-    thread_local std::size_t parsed_bytes = 0;
+    struct DocumentString
+    {
+        std::string value;
+    };
+
+    template <typename T>
+    struct PartialRecord
+    {
+        T field;
+        int id;
+    };
+
+    struct StorageRange : std::vector<int>
+    {
+    };
 #endif
 }  // namespace
 
 #ifdef CPPYYJSON_TEST_PARSER_BYTES
-extern "C" yyjson_doc* __real_yyjson_read_opts(char*, std::size_t, yyjson_read_flag, const yyjson_alc*,
-                                               yyjson_read_err*);
-extern "C" yyjson_doc* __wrap_yyjson_read_opts(char* data, std::size_t size, yyjson_read_flag flag,
-                                               const yyjson_alc* allocator, yyjson_read_err* error)
+template <>
+struct yyjson::caster<DocumentString>
 {
-    parsed_bytes += size;
-    return __real_yyjson_read_opts(data, size, flag, allocator, error);
-}
+    static DocumentString from_json(const yyjson::reader::const_value_ref& v) { return {v.cast<std::string>()}; }
+};
 #endif
 
 template <>
@@ -78,13 +93,63 @@ template <>
 inline constexpr auto yyjson::annotations<BoundedSink> =
     yyjson::annotate(yyjson::items(yyjson::minimum(0), yyjson::maximum(5)));
 
+#ifdef CPPYYJSON_TEST_PARSER_BYTES
+TEST(DirectReader, DistinguishesFieldDocumentsFromWholeInput)
+{
+    constexpr std::string_view input = R"({"field":[1,2],"id":3})";
+    parses = {};
+    (void)yyjson::read(input);
+    ASSERT_EQ(parses.documents, 1u);
+    ASSERT_EQ(parses.largest, input.size());
+
+    parses = {};
+    const auto record = yyjson::read<PartialRecord<StorageRange>>(input);
+    EXPECT_EQ(record.field.size(), 2u);
+    EXPECT_EQ(record.id, 3);
+    EXPECT_EQ(parses.attempts, 0u);
+
+    for (const auto length : {3u, 8192u})
+    {
+        const auto value = std::string(length, 'a');
+        const auto json = R"({"field":")" + value + R"(","id":3})";
+        parses = {};
+        const auto result = yyjson::read<PartialRecord<DocumentString>>(json);
+        EXPECT_EQ(result.field.value, value);
+        EXPECT_EQ(result.id, 3);
+        EXPECT_EQ(parses.largest, value.size() + 2);
+        EXPECT_EQ(parses.documents, 1u);
+    }
+
+    BoundedSink::delivered.clear();
+    parses = {};
+    EXPECT_EQ(yyjson::read<PartialRecord<BoundedSink>>(input).id, 3);
+    EXPECT_EQ(BoundedSink::delivered, (std::vector{1, 2}));
+    EXPECT_EQ(parses.largest, input.size());
+}
+
+#if !YYJSON_DISABLE_NON_STANDARD
+TEST(DirectReader, RetriesOnlyWhenTheInputUsesRelaxedSyntax)
+{
+    using Record = PartialRecord<StorageRange>;
+    constexpr auto flag = yyjson::ReadFlag::AllowTrailingCommas;
+    parses = {};
+    EXPECT_EQ(yyjson::read<Record>(R"({"field":[1,2],"id":3})", flag).id, 3);
+    EXPECT_EQ(parses.attempts, 0u);
+    constexpr std::string_view relaxed = R"({"field":[1,2],"id":3,})";
+    parses = {};
+    EXPECT_EQ(yyjson::read<Record>(relaxed, flag).id, 3);
+    EXPECT_EQ(parses.largest, relaxed.size());
+}
+#endif
+#endif
+
 TEST(ArraySink, NumericItemsFailBeforeDelivery)
 {
     for (const std::string_view input : {" \n [1,2,-1]", " \n [1,2,6]"})
     {
         BoundedSink::delivered.clear();
 #ifdef CPPYYJSON_TEST_PARSER_BYTES
-        parsed_bytes = 0;
+        parses = {};
 #endif
         try
         {
@@ -96,8 +161,8 @@ TEST(ArraySink, NumericItemsFailBeforeDelivery)
             ASSERT_TRUE(BoundedSink::delivered.empty());
             ASSERT_TRUE(expected.position());
 #ifdef CPPYYJSON_TEST_PARSER_BYTES
-            ASSERT_GE(parsed_bytes, input.size());
-            parsed_bytes = 0;
+            ASSERT_GE(parses.requested, input.size());
+            parses = {};
 #endif
             for (const auto op : {0, 1, 2})
             {
@@ -123,7 +188,7 @@ TEST(ArraySink, NumericItemsFailBeforeDelivery)
                 EXPECT_TRUE(BoundedSink::delivered.empty());
             }
 #if defined(CPPYYJSON_TEST_PARSER_BYTES) && YYJSON_VERSION_HEX >= 0x000C00
-            EXPECT_EQ(parsed_bytes, 0u);
+            EXPECT_EQ(parses.attempts, 0u);
 #endif
         }
     }
@@ -148,7 +213,7 @@ TEST(DirectReader, DoesNotConstructWrongSizeTuple)
     using Rows = std::vector<std::variant<std::monostate, std::tuple<CountedObject, int>, LongTuple>>;
     CountedObject::constructions = 0;
 #ifdef CPPYYJSON_TEST_PARSER_BYTES
-    parsed_bytes = 0;
+    parses = {};
 #endif
     const auto values = yyjson::read<Rows>("[[1,2,3],[4,5,6],[7,8,9],                                        [0,1,2]]");
     EXPECT_EQ(values.size(), 4u);
@@ -156,7 +221,7 @@ TEST(DirectReader, DoesNotConstructWrongSizeTuple)
     EXPECT_EQ(std::get<LongTuple>(values.front()), (LongTuple{1, 2, 3}));
     EXPECT_EQ(CountedObject::constructions, 0);
 #if defined(CPPYYJSON_TEST_PARSER_BYTES) && YYJSON_VERSION_HEX >= 0x000C00
-    EXPECT_EQ(parsed_bytes, 0u);
+    EXPECT_EQ(parses.attempts, 0u);
 #endif
 }
 
@@ -168,7 +233,7 @@ TEST(DirectReader, AdjacentTuplesRetainAlternativeOrder)
     using Rows = std::vector<std::variant<Ints, std::tuple<long, long>, Mixed, Strings, LongTuple>>;
     const auto pad = std::string(48, ' ');
 #ifdef CPPYYJSON_TEST_PARSER_BYTES
-    parsed_bytes = 0;
+    parses = {};
 #endif
     const auto values = yyjson::read<Rows>(R"([[4,5],[2.5,true],["]","[{"],[1,2,3],)" + pad + "[8,9]]");
     EXPECT_EQ(values, (Rows{Ints{4, 5}, Mixed{2.5, true}, Strings{"]", "[{"}, LongTuple{1, 2, 3}, Ints{8, 9}}));
@@ -186,7 +251,7 @@ TEST(DirectReader, AdjacentTuplesRetainAlternativeOrder)
     EXPECT_EQ(yyjson::read<NestedRows>("[[[1,2,3],4],                        [[5],6]]"),
               (NestedRows{Nested{{1, 2, 3}, 4}, Nested{{5}, 6}}));
 #if defined(CPPYYJSON_TEST_PARSER_BYTES) && YYJSON_VERSION_HEX >= 0x000C00
-    EXPECT_EQ(parsed_bytes, 0u);
+    EXPECT_EQ(parses.attempts, 0u);
 #endif
 }
 
