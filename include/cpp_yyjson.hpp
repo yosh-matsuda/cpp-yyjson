@@ -43386,6 +43386,75 @@ namespace yyjson
             static constexpr bool constructs_from_reader =
                 std::is_class_v<T> && !std::is_constructible_v<T, std::type_identity<direct_reader>>;
 
+            template <typename T>
+            static consteval bool compact_integers()
+            {
+                using E = yyjson::detail::array_element_t<T>;
+                if constexpr (!std::integral<E> || std::same_as<E, bool>)
+                    return false;
+                else
+                    return std::same_as<T, std::vector<E>> && yyjson::detail::reads_by_default<T> &&
+                           yyjson::detail::reads_by_default<E> && !yyjson::detail::registered_array_sink<T>;
+            }
+
+            // Width zero reads blocks of digits up to the decimal width that always fits in E.
+            // Leave the final element and any incomplete token to the ordinary reader.
+            template <bool Root, int Width, typename E>
+            CPPYYJSON_NOINLINE void read_compact_integers(std::vector<E>& result, const char* open)
+            {
+                auto p = cur_;
+                const bool spaced = Width != 0 && last_ - p >= Width + 2 && p[Width + 1 + (*p == '-')] == ' ';
+                while (last_ - p >= (Width == 0 ? 9 : Width + 2))
+                {
+                    const bool negative = std::is_signed_v<E> && *p == '-';
+                    const auto* q = p + negative;
+                    std::int64_t value;
+                    if constexpr (Width == 0)
+                    {
+                        std::uint64_t digits = 0;
+                        const auto* first = q;
+                        auto n = read_digits8(q, digits);
+                        if constexpr (std::numeric_limits<E>::digits10 > 8)
+                        {
+                            if (n == 8 && is_digit(*q) && last_ - q >= 8)
+                            {
+                                std::uint64_t more = 0;
+                                const auto count = read_digits8(q, more);
+                                digits = digits * pow10_u32[count] + more;
+                                n += count;
+                            }
+                        }
+                        if (n == 0 || n > std::numeric_limits<E>::digits10 || *q != ',' || (n > 1 && *first == '0'))
+                            break;
+                        value = static_cast<std::int64_t>(digits);
+                    }
+                    else
+                    {
+                        if (!is_digit(*q) || q[Width] != ',' || (spaced && q[Width + 1] != ' ')) break;
+                        value = *q - '0';
+                        if constexpr (Width == 2)
+                        {
+                            if (!value || !is_digit(q[1])) break;
+                            value = value * 10 + (q[1] - '0');
+                        }
+                        q += Width;
+                    }
+                    result.push_back(static_cast<E>(negative ? -value : value));
+                    p = q + 1 + spaced;
+                    if constexpr (Root)
+                    {
+                        if (result.size() == 512) [[unlikely]]
+                        {
+                            cur_ = p;
+                            skip_ws();
+                            reserve_rest(result, open);
+                        }
+                    }
+                }
+                cur_ = p;
+                skip_ws();
+            }
+
             // Reads the elements of the array at `cur_` into the empty or default-constructed range `result`.  The
             // root array of trivially copyable elements is read with `Root`, which estimates the rest of them once
             // the range is full at 512 or more.
@@ -43443,6 +43512,19 @@ namespace yyjson
                 {
                     if (result.capacity() == 0) result.reserve(std::max<std::size_t>(1, 24 / sizeof(value_type)));
                 }
+                if constexpr (compact_integers<T>())
+                    if (last_ - cur_ >= 3)
+                    {
+                        const auto* digits = cur_ + (*cur_ == '-');
+                        if (digits[1] == ',')
+                            read_compact_integers<Root, 1>(result, open);
+                        else if (digits[2] == ',')
+                            read_compact_integers<Root, 2>(result, open);
+                        else if constexpr (std::endian::native == std::endian::little &&
+                                           std::numeric_limits<value_type>::digits10 > 2)
+                            read_compact_integers<Root, 0>(result, open);
+                        if constexpr (Root) estimated = result.size() >= 512;
+                    }
                 for (;;)
                 {
                     if constexpr (yyjson::detail::back_insertable<T>)

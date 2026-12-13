@@ -3,6 +3,72 @@
 // NOLINTBEGIN
 
 #if YYJSON_VERSION_HEX >= 0x000C00
+TEST(DirectReader, CompactIntegerRuns)
+{
+    const auto check = []<typename E>(std::type_identity<E>, const std::string& json) {
+        using V = std::vector<E>;
+        const auto expected = yyjson::read(json).cast<V>();
+        const auto text = std::make_unique_for_overwrite<char[]>(json.size());
+        std::memcpy(text.get(), json.data(), json.size());
+        using Reader = yyjson::reader::detail::direct_reader;
+        EXPECT_EQ(Reader(text.get(), text.get() + json.size() - 1, yyjson::ReadFlag::NoFlag).read_root<V>(), expected);
+        EXPECT_EQ(yyjson::read<std::vector<V>>("[" + json + ",[]]"), (std::vector<V>{expected, {}}));
+    };
+    for (const auto count : {1, 2, 3, 15, 16, 17, 511, 512, 513, 1024})
+    {
+        SCOPED_TRACE(count);
+        std::string ones = "[", pairs = "[", positive = "[";
+        for (int i = 0; i < count; ++i)
+        {
+            ones += i % 2 ? "-1," : "0,";
+            pairs += i % 2 ? "-99," : "10,";
+            positive += i % 2 ? "1," : "0,";
+        }
+        check(std::type_identity<std::int8_t>{}, ones + " -0,12,1.0,-128]");
+        check(std::type_identity<int>{}, pairs + "\n1e2,-3,2147483647]");
+        check(std::type_identity<std::uint8_t>{}, positive + "255]");
+    }
+    check(std::type_identity<std::uint64_t>{}, "[10,99,11,18446744073709551615]");
+    check(std::type_identity<std::int8_t>{}, "[-9, 0, 7, -1,  2,3]");
+    check(std::type_identity<std::int16_t>{}, "[-99, 12, -34, -56,\n78]");
+    check(std::type_identity<std::int16_t>{}, "[123,-9999,10000,-32768,32767]");
+    check(std::type_identity<std::uint16_t>{}, "[9999,1000,65535,1]");
+    check(std::type_identity<std::int32_t>{}, "[123456,0,-1,999999999,-2147483648,2147483647]");
+    check(std::type_identity<std::uint32_t>{}, "[100000000,4294967295,0]");
+    check(std::type_identity<std::int64_t>{}, "[-9999999999999999,123456789,-9223372036854775808]");
+    check(std::type_identity<std::uint64_t>{}, "[1234567890123456,18446744073709551615]");
+    for (int n = 0; n <= 18; ++n)
+        check(std::type_identity<std::int64_t>{}, "[12345678,-123456789,0" + std::string(n, ' ') + "]");
+    for (const auto* invalid : {"[1,2,]", "[1,2,,3]", "[10,20,01]", "[-1,-2,-]", "[0,1,1e]", "[123456,001,123456789]",
+                                "[123456,-01,123456789]", "[12345678,-,123456789]", "[1, 2,x3]", "[11, 22,-, 33]",
+                                "[12345678,1234567890123456,]"})
+        EXPECT_THROW((void)yyjson::read<std::vector<int>>(invalid), yyjson::read_error) << invalid;
+    const auto overflow = []<typename E>(std::type_identity<E>, std::string_view text) {
+        try
+        {
+            (void)yyjson::read<std::vector<E>>(text);
+            FAIL();
+        }
+        catch (const yyjson::bad_cast& e)
+        {
+            EXPECT_EQ(e.kind(), yyjson::error_kind::out_of_range);
+            EXPECT_EQ(e.path(), "/2");
+            ASSERT_TRUE(e.position());
+            EXPECT_EQ(e.position()->pos, text.rfind(',') + 1);
+        }
+    };
+    overflow(std::type_identity<std::uint8_t>{}, "[0,1,-1]");
+    overflow(std::type_identity<std::uint8_t>{}, "[10,99,256]");
+    overflow(std::type_identity<std::uint16_t>{}, "[1000,2000,70000]");
+    overflow(std::type_identity<std::int16_t>{}, "[123,9999,-32769]");
+    overflow(std::type_identity<std::int32_t>{}, "[123456789,123456,2147483648]");
+    overflow(std::type_identity<std::uint32_t>{}, "[123456789,123456,-1]");
+    overflow(std::type_identity<std::uint64_t>{}, "[1234567890123456,123456789,18446744073709551616]");
+#if !YYJSON_DISABLE_NON_STANDARD
+    EXPECT_EQ(yyjson::read<std::vector<int>>("[10,20,]", yyjson::ReadFlag::AllowTrailingCommas), (std::vector{10, 20}));
+#endif
+}
+
 TEST(DirectReader, LocalDocuments)
 {
     using namespace yyjson;

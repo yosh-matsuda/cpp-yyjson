@@ -69,6 +69,11 @@ struct yyjson::caster<std::int8_t>
     static std::int8_t from_json(int n) { return static_cast<std::int8_t>(n + 10); }
 };
 
+TEST(UserCaster, CompactIntegerArray)
+{
+    EXPECT_EQ(yyjson::read<std::vector<std::int8_t>>("[1,0,-1,4]"), (std::vector<std::int8_t>{11, 10, 9, 14}));
+}
+
 #if YYJSON_VERSION_HEX >= 0x000C00
 struct ReadByteView
 {
