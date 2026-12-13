@@ -15,25 +15,25 @@
 <text x="852.0" y="298" class="value" text-anchor="middle">675 µs</text>
 <text x="24" y="76" class="heading">New output buffer per write</text>
 <text x="24" y="100" class="label">cpp-yyjson write(t)</text>
-<rect x="300" y="89" width="101.6" height="14" rx="2" fill="#2563eb"/>
+<rect x="300" y="89" width="101.1" height="14" rx="2" fill="#2563eb"/>
 <text x="864" y="100" class="value">124 µs</text>
 <text x="24" y="124" class="label">Glaze glz::write</text>
 <rect x="300" y="113" width="136.3" height="14" rx="2" fill="#ca8a04"/>
 <text x="864" y="124" class="value">167 µs</text>
 <text x="24" y="148" class="label">cpp-yyjson DOM: value(t).write()</text>
-<rect x="300" y="137" width="277.1" height="14" rx="2" fill="#93c5fd"/>
-<text x="864" y="148" class="value">339 µs</text>
+<rect x="300" y="137" width="277.9" height="14" rx="2" fill="#93c5fd"/>
+<text x="864" y="148" class="value">340 µs</text>
 <text x="24" y="172" class="label">reflect-cpp rfl::json::write</text>
 <rect x="300" y="161" width="511.1" height="14" rx="2" fill="#16a34a"/>
 <text x="864" y="172" class="value">625 µs</text>
 <text x="24" y="198" class="heading">Reused output buffer</text>
 <text x="24" y="222" class="label">cpp-yyjson write(t, out)</text>
-<rect x="300" y="211" width="97.4" height="14" rx="2" fill="#2563eb"/>
-<text x="864" y="222" class="value">119 µs</text>
+<rect x="300" y="211" width="98.4" height="14" rx="2" fill="#2563eb"/>
+<text x="864" y="222" class="value">120 µs</text>
 <text x="24" y="246" class="label">Glaze glz::write</text>
 <rect x="300" y="235" width="107.4" height="14" rx="2" fill="#ca8a04"/>
 <text x="864" y="246" class="value">131 µs</text>
 <text x="24" y="270" class="label">cpp-yyjson DOM: value(t).write(alc)</text>
-<rect x="300" y="259" width="277.1" height="14" rx="2" fill="#93c5fd"/>
+<rect x="300" y="259" width="277.7" height="14" rx="2" fill="#93c5fd"/>
 <text x="864" y="270" class="value">339 µs</text>
 </svg>
