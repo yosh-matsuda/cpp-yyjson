@@ -36953,6 +36953,7 @@ namespace yyjson
             bool into_ = false;
             bool report_keywords_ = false;
             bool report_source_items_ = false;
+            bool root_object_ = false;
             bool checked_root_ = false;
             // the values that a merge read as absent, for the document to read anew if the merge fails
             std::vector<absent_key>* absent_ = nullptr;
@@ -37761,6 +37762,8 @@ namespace yyjson
             template <typename T>
             static constexpr bool streams_root = streams_range_root<T>();
 
+            bool checked_root() const noexcept { return checked_root_; }
+
             bool valid_for_failure(const bad_cast& e, std::string_view json, root_kind root, const char* first,
                                    const char* last, ReadFlag flag) const
             {
@@ -37890,6 +37893,7 @@ namespace yyjson
             T read_root()
             {
                 set_keyword_reporting<T>();
+                root_object_ = yyjson::detail::reads_by_default<T> && yyjson::detail::object_struct_value<T>();
                 if constexpr (streams_root<T>)
                     return read_range_root<T>();
                 else if constexpr (yyjson::detail::compares_json_values<T>)
@@ -37923,6 +37927,7 @@ namespace yyjson
             void read_root_into(T& t)
             {
                 set_keyword_reporting<T>();
+                root_object_ = yyjson::detail::reads_by_default<T> && yyjson::detail::object_struct_value<T>();
                 if constexpr (streams_root<T>)
                     t = read_range_root<T>();
                 else if constexpr (yyjson::detail::compares_json_values<T>)
@@ -41030,15 +41035,50 @@ namespace yyjson
                 return read_own_document();
             }
 
+            template <typename T, typename F>
+            static consteval bool variant_field_document()
+            {
+                namespace d = yyjson::detail;
+                if constexpr (!builtin_variant<F>)
+                    return false;
+                else if constexpr (d::is_one_of_variant<F> ||
+                                   d::variant_tags<F>::tagging != d::variant_tagging::untagged ||
+                                   !std::is_move_assignable_v<F> || !d::reads_program_code_of<F>)
+                    return false;
+                else
+                    return d::struct_field_count<T> > 1 && !deferred_keyword_node<T>::marked &&
+                           !d::has_constraints<T> && !d::has_struct_conditions<T> && !has_skipped_fields<T> &&
+                           !d::has_default_from_fields<T> && !d::reads_array_sink<F> && !keeps_views<F>;
+            }
+
+            // A transparent wrapper shares the opening brace but can still reject the completed object.
+            // No later check may force a retry after the variant has called a user caster.
+            yyjson_doc* final_variant_document(const char* open)
+            {
+                if (!root_object_ || open != first_ || policies_ || documents_left_ || view_scope_active_ || tags_)
+                    unsupported();
+                const char* const at = cur_;
+                skip_value();
+                if (cur_ > last_ || skip_ws_at(cur_) != last_ || *last_ != '}') unsupported();
+                auto* const doc = copy_document(at, cur_);
+                checked_root_ = true;
+                return doc;
+            }
+
             template <typename F>
-            CPPYYJSON_NOINLINE void read_container_document(F& field)
+            CPPYYJSON_NOINLINE void read_field_document(F& field, const char* open = nullptr)
             {
                 const char* const at = cur_;
-                const auto doc = std::unique_ptr<yyjson_doc, free_doc>(container_document_at_cursor());
+                const auto doc = std::unique_ptr<yyjson_doc, free_doc>(
+                    builtin_variant<F> ? final_variant_document(open) : container_document_at_cursor());
                 auto* const root = yyjson_doc_get_root(doc.get());
                 try
                 {
                     yyjson::detail::assign_reflected_field(field, const_value_ref(root), false);
+                }
+                catch (const yyjson::detail::recursion_limit_error&)
+                {
+                    throw;
                 }
                 catch (bad_cast& e)
                 {
@@ -41052,7 +41092,7 @@ namespace yyjson
             // field of a tag, as `read(field)` reads any other field.  `ByField` tells that `read` is `read_field`.
             template <typename T, std::size_t I, bool Merge = false, bool ByField = false, typename Keys, typename Read>
             CPPYYJSON_ALWAYS_INLINE void read_struct_field(T& t, adjacent_fields_of<T>& adjacent, Keys& keys,
-                                                           Read&& read)
+                                                           Read&& read, const char* open = nullptr)
             {
                 if constexpr (yyjson::detail::adjacent_field<T, I>)
                 {
@@ -41134,12 +41174,14 @@ namespace yyjson
                         if (null && yyjson::detail::null_reads_as_missing<field_type>) return;
                         check_field_keywords<T, I>(struct_field<I>(t), at);
                     }
+                    else if constexpr (!Merge && variant_field_document<T, field_type>())
+                        read_field_document(struct_field<I>(t), open);
                     else if constexpr (!Merge && container_document<field_type>() && split_documents<T>())
                     {
                         if (view_scope_active_ || tagged_at(cur_))
                             std::forward<Read>(read)(struct_field<I>(t));
                         else
-                            read_container_document(struct_field<I>(t));
+                            read_field_document(struct_field<I>(t));
                     }
                     else
                         std::forward<Read>(read)(struct_field<I>(t));
@@ -43660,7 +43702,7 @@ namespace yyjson
             void read_struct_over(T& t)
             {
                 [[maybe_unused]] const auto guard = yyjson::detail::recursion_guard<T>();
-                [[maybe_unused]] const char* const open = yyjson::detail::struct_conditions_values<T> ? cur_ : nullptr;
+                const char* const open = cur_;
                 constexpr auto n = struct_field_count<T>;
                 auto seen = std::bitset<n>();
                 auto adjacent = adjacent_fields_of<T>{cur_};
@@ -43670,19 +43712,17 @@ namespace yyjson
                     auto defaults = T();
                     yyjson::detail::key_maps_of(t) = std::move(yyjson::detail::key_maps_of(defaults));
                 }
-                auto assign =
-                    [&](std::size_t index) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
-                        const auto first = !seen[index];
-                        seen.set(index);
-                        with_struct_field<T>(index, [&]<std::size_t I>(std::integral_constant<std::size_t, I>)
-                                                        CPPYYJSON_LAMBDA_ALWAYS_INLINE {
-                                                            if constexpr (yyjson::detail::has_struct_conditions<T>)
-                                                                keys.template note<I>(cur_);
-                                                            read_struct_field<T, I>(t, adjacent, keys, [&](auto&) {
-                                                                read_field_over<I>(t, first);
-                                                            });
-                                                        });
-                    };
+                auto assign = [&](std::size_t index) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
+                    const auto first = !seen[index];
+                    seen.set(index);
+                    with_struct_field<T>(
+                        index,
+                        [&]<std::size_t I>(std::integral_constant<std::size_t, I>) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
+                            if constexpr (yyjson::detail::has_struct_conditions<T>) keys.template note<I>(cur_);
+                            read_struct_field<T, I>(
+                                t, adjacent, keys, [&](auto&) { read_field_over<I>(t, first); }, open);
+                        });
+                };
                 if constexpr (yyjson::detail::has_key_maps<T>)
                 {
                     auto extra = extra_members<T>{&t};
@@ -45484,7 +45524,7 @@ namespace yyjson
             void read_reflected_fields(T& t)
             {
                 [[maybe_unused]] const auto guard = yyjson::detail::recursion_guard<T>();
-                [[maybe_unused]] const char* const open = yyjson::detail::struct_conditions_values<T> ? cur_ : nullptr;
+                const char* const open = cur_;
                 auto adjacent = struct_reading<T>{adjacent_fields_of<T>{cur_}, {}, {}};
                 const auto read_one =
                     [&]<std::size_t K>(std::integral_constant<std::size_t, K>) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
@@ -45495,7 +45535,7 @@ namespace yyjson
                         };
                         adjacent.template mark<K>();
                         if constexpr (yyjson::detail::has_struct_conditions<T>) adjacent.template note<K>(cur_);
-                        read_struct_field<T, K, false, true>(t, adjacent, adjacent, read);
+                        read_struct_field<T, K, false, true>(t, adjacent, adjacent, read, open);
                     };
                 if constexpr (yyjson::detail::has_key_maps<T>)
                 {
@@ -45525,7 +45565,7 @@ namespace yyjson
             void read_visitable_fields(T& t)
             {
                 [[maybe_unused]] const auto guard = yyjson::detail::recursion_guard<T>();
-                [[maybe_unused]] const char* const open = yyjson::detail::struct_conditions_values<T> ? cur_ : nullptr;
+                const char* const open = cur_;
                 auto adjacent = struct_reading<T>{adjacent_fields_of<T>{cur_}, {}, {}};
                 const auto read_one =
                     [&]<std::size_t I>(std::integral_constant<std::size_t, I>) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
@@ -45534,7 +45574,7 @@ namespace yyjson
                         };
                         adjacent.template mark<I>();
                         if constexpr (yyjson::detail::has_struct_conditions<T>) adjacent.template note<I>(cur_);
-                        read_struct_field<T, I, false, true>(t, adjacent, adjacent, read);
+                        read_struct_field<T, I, false, true>(t, adjacent, adjacent, read, open);
                     };
                 if constexpr (yyjson::detail::struct_conditions_object<T>)
                     read_struct_fields<visit_struct<T>::key_matcher, T>(
@@ -46185,7 +46225,7 @@ namespace yyjson
                 }
                 catch (const detail::recursion_limit_error&)
                 {
-                    if constexpr (direct_reader::streams_root<U>) throw;
+                    if (r.checked_root() || direct_reader::streams_root<U>) throw;
                 }
                 catch (bad_cast& e)
                 {
@@ -46198,7 +46238,7 @@ namespace yyjson
                 catch (...)
                 {
                     // the exception of a caster, which the cast of a document throws too unless the text is invalid
-                    if (reader::detail::direct_reader::is_valid_root(root, first, last, read_flag)) throw;
+                    if (r.checked_root() || direct_reader::is_valid_root(root, first, last, read_flag)) throw;
                 }
             }
         }
@@ -46250,7 +46290,7 @@ namespace yyjson
                 }
                 catch (const detail::recursion_limit_error&)
                 {
-                    if constexpr (direct_reader::streams_root<T>) throw;
+                    if (r.checked_root() || direct_reader::streams_root<T>) throw;
                 }
                 catch (bad_cast& e)
                 {
@@ -46263,7 +46303,7 @@ namespace yyjson
                 catch (...)
                 {
                     // the exception of a caster, which the cast of a document throws too unless the text is invalid
-                    if (reader::detail::direct_reader::is_valid_root(root, first, last, read_flag)) throw;
+                    if (r.checked_root() || direct_reader::is_valid_root(root, first, last, read_flag)) throw;
                 }
             }
             t = yyjson::detail::cast_text<T>(json, read_flag);

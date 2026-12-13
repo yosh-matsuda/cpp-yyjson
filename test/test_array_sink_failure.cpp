@@ -82,6 +82,16 @@ namespace
         std::vector<int> other;
     };
 
+    struct WrappedChoice
+    {
+        PartialRecord<std::variant<std::string, TupleScalar>> inner;
+    };
+
+    struct ThrowingChoice
+    {
+        static inline int calls = 0;
+    };
+
     struct CheckedMatrix
     {
         std::vector<std::vector<int>> values;
@@ -138,6 +148,19 @@ struct yyjson::caster<TupleScalar>
     {
         TupleScalar::calls.push_back(i);
         return {i};
+    }
+};
+template <>
+inline constexpr auto yyjson::annotations<WrappedChoice> =
+    yyjson::annotate(yyjson::transparent, yyjson::field("inner", yyjson::min_properties(3)));
+template <>
+struct yyjson::caster<ThrowingChoice>
+{
+    static ThrowingChoice from_json(int value)
+    {
+        ++ThrowingChoice::calls;
+        if (value == 0) throw yyjson::detail::recursion_limit_error("depth");
+        throw std::logic_error("choice");
     }
 };
 template <>
@@ -269,6 +292,123 @@ TEST(DirectReader, DeferredTranslatorErrors)
     using Viewed = yyjson::with_caster<Record, Nested>;
     check([&] { (void)yyjson::read<Viewed>(missing); }, yyjson::error_kind::keyword, "/field/0/numbers/0", "maximum");
 #endif
+}
+
+TEST(DirectReader, FinalVariantField)
+{
+    const auto check = []<typename Choice>(std::type_identity<Choice>) {
+        using Record = PartialRecord<Choice>;
+        for (const auto into : {false, true})
+        {
+            TupleScalar::calls.clear();
+            Record record{};
+            constexpr std::string_view text = R"({"id":7,"field":42 })";
+#ifdef CPPYYJSON_TEST_PARSER_BYTES
+            parses = {};
+#endif
+            if (into)
+                yyjson::read_into(text, record);
+            else
+                record = yyjson::read<Record>(text);
+            EXPECT_EQ(record.id, 7);
+            EXPECT_EQ(record.field.index(), 1u);
+            EXPECT_EQ(TupleScalar::calls, std::vector{42});
+#ifdef CPPYYJSON_TEST_PARSER_BYTES
+            EXPECT_EQ(parses.documents, 1u);
+            EXPECT_EQ(parses.largest, 2u);
+#endif
+        }
+        TupleScalar::calls.clear();
+        EXPECT_EQ(yyjson::read<Record>(R"({"id":7,"field":"ok"})").field.index(), 0u);
+        EXPECT_TRUE(TupleScalar::calls.empty());
+        EXPECT_THROW((void)yyjson::read<Record>(R"({"field":42,"id":})"), yyjson::read_error);
+        EXPECT_TRUE(TupleScalar::calls.empty());
+        EXPECT_THROW((void)yyjson::read<PartialRecord<Record>>(R"({"id":0,"field":{"id":7,"field":42})"),
+                     yyjson::read_error);
+        EXPECT_TRUE(TupleScalar::calls.empty());
+        EXPECT_THROW((void)yyjson::read<Record>(R"({"id":1,"id":2,"field":42})", yyjson::reject_duplicates),
+                     yyjson::bad_cast);
+        EXPECT_TRUE(TupleScalar::calls.empty());
+        const auto repeated = yyjson::read<Record>(R"({"field":1,"id":7,"field":2})");
+        EXPECT_EQ(repeated.field.index(), 1u);
+        EXPECT_EQ(TupleScalar::calls, (std::vector{1, 2}));
+        TupleScalar::calls.clear();
+        EXPECT_EQ(yyjson::read<Record>(R"({"field":42,"id":1e-000000})").field.index(), 1u);
+        EXPECT_EQ(TupleScalar::calls, std::vector{42});
+        constexpr std::string_view bad = R"({"id":7,"field":false})";
+        try
+        {
+            (void)yyjson::detail::cast_text<Record>(bad, yyjson::ReadFlag::NoFlag);
+            FAIL();
+        }
+        catch (const yyjson::bad_cast& expected)
+        {
+            try
+            {
+                (void)yyjson::read<Record>(bad);
+                FAIL();
+            }
+            catch (const yyjson::bad_cast& e)
+            {
+                EXPECT_EQ(e.kind(), expected.kind());
+                EXPECT_EQ(e.path(), "/field");
+                EXPECT_EQ(e.position(), expected.position());
+                EXPECT_STREQ(e.what(), expected.what());
+            }
+        }
+    };
+    check(std::type_identity<std::variant<std::string, TupleScalar>>{});
+    check(std::type_identity<yyjson::any_of_variant<std::string, TupleScalar>>{});
+
+    struct WithSibling
+    {
+        TupleScalar first;
+        std::variant<std::string, TupleScalar> last;
+    };
+    TupleScalar::calls.clear();
+    const auto result = yyjson::read<WithSibling>(R"({"first":7,"last":42})");
+    EXPECT_EQ(result.first.value, 7);
+    EXPECT_EQ(std::get<1>(result.last).value, 42);
+    EXPECT_EQ(TupleScalar::calls, (std::vector{7, 42}));
+}
+
+TEST(DirectReader, DoesNotRetryFinalVariantCaster)
+{
+    struct Record
+    {
+        yyjson::value meta;
+        std::variant<std::string, ThrowingChoice> field;
+    };
+    for (const auto into : {false, true})
+    {
+        const auto read = [into]<typename T>(T& dest, std::string_view text) {
+            if (into)
+                yyjson::read_into(text, dest);
+            else
+                dest = yyjson::read<T>(text);
+        };
+        WrappedChoice wrapped{};
+        TupleScalar::calls.clear();
+        EXPECT_THROW(read(wrapped, R"({"id":7,"field":42})"), yyjson::bad_cast);
+        EXPECT_EQ(TupleScalar::calls, std::vector{42});
+
+        Record record{};
+        ThrowingChoice::calls = 0;
+        EXPECT_THROW(read(record, R"({"meta":1e-100000,"field":42})"), std::logic_error);
+        EXPECT_EQ(ThrowingChoice::calls, 1);
+        ThrowingChoice::calls = 0;
+        try
+        {
+            read(record, R"({"meta":1,"field":0})");
+            FAIL();
+        }
+        catch (const yyjson::detail::recursion_limit_error& e)
+        {
+            EXPECT_TRUE(e.path().empty());
+            EXPECT_FALSE(e.position());
+        }
+        EXPECT_EQ(ThrowingChoice::calls, 1);
+    }
 }
 
 TEST(DirectReader, ContainerFieldPathsAndMerges)

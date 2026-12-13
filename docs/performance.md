@@ -63,7 +63,7 @@ The following forms can avoid a temporary document:
 *   a `to_json` with an [emitter](conversions.md#writing-members-with-an-emitter), and [`should_omit`](conversions.md#omitting-a-field-with-no-value);
 *   a `from_json` that takes a [`yyjson::json_view`](conversions.md#reading-a-json-value-in-a-caster).
 
-Enclosing types and read flags can still require a document. For example, in a variant without a tag, every form of a user-defined caster makes `read<T>` read the variant through a document. [Direct reads and the fallback to a document](reference.md#direct-reads-and-the-fallback-to-a-document) gives the reason.
+Enclosing types and read flags can still require a document. For example, a variant without a tag needs a document if an alternative can call a user-defined caster. In a plain root struct with multiple fields, a final `std::variant` or `yyjson::any_of_variant` can use a document for that member alone. See [Direct reads and the fallback to a document](reference.md#direct-reads-and-the-fallback-to-a-document).
 
 Some cases need no caster at all:
 

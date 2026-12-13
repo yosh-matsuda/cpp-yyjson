@@ -325,6 +325,18 @@ TEST(DirectReader, VariantsThatCallTheProgram)
     // an alternative that the document tries throws on both paths
     expect_program_outcome<std::variant<ProgramExtra, ProgramText>>(R"({"y":0,"x":1})", "thrown by the caster");
     expect_program_outcome<std::variant<ProgramFirst, ProgramWider>>(R"({"y":0,"x":1})", "thrown by the caster");
+    struct Holder
+    {
+        int id;
+        std::variant<ProgramFirst, ProgramWider> choice;
+    };
+    const auto ranked = R"({"id":1,"choice":{"y":0,"x":1,"z":2}})";
+    EXPECT_EQ(yyjson::read<Holder>(ranked).choice.index(), 1u);
+    EXPECT_THROW((void)yyjson::read<Holder>(R"({"id":1,"choice":{"y":0,"x":1}})"), std::runtime_error);
+    EXPECT_THROW((void)yyjson::read<Holder>(R"({"id":1,"choice":{"y":0,"x":1},"bad":})"), yyjson::read_error);
+    EXPECT_THROW(
+        (void)yyjson::read<Holder>(R"({"id":1,"other":0,"choice":{"y":0,"x":1}})", yyjson::reject_unknown_keys),
+        yyjson::bad_cast);
     // a variant that calls no code of the program is still read without a document
     EXPECT_TRUE((expect_direct_read<std::variant<ProgramInt, ProgramText>>(text)));
     EXPECT_TRUE((expect_direct_read<std::variant<ProgramInt, ProgramWider>>(wider)));

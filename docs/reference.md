@@ -195,6 +195,8 @@ If an alternative of a variant without a tag can call code of the program, the v
 
 The cast can skip an alternative because of its keys or the kinds of its fields, and does not call that code for it. A direct read could call it, and an exception that it throws would then leave `read<T>` where `cast<T>` gives a value.
 
+For a plain root struct with multiple fields, `read<T>` and `read_into` can limit the document to an untagged `std::variant` or `yyjson::any_of_variant`. The variant must be the last member in the input object. The reader checks that the object ends before it tries the alternatives. Earlier members then need no replay. Read policies, required fields, constraints and `merge_into` can still require the whole document.
+
 Some [constraints](validation.md#the-cost-of-constraints) need a document to compare JSON values. A direct read can also count the elements of a set or the members of a map before checking a size bound. That extra pass needs no document.
 
 Whether `read<T>` reads directly also depends on `flag`; see [Flags of `yyjson::read<T>`](#flags-of-yyjsonreadt).
