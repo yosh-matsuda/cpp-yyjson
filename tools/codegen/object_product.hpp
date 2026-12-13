@@ -133,7 +133,9 @@ namespace cpp_yyjson_codegen::detail
             std::map<std::string, value> fields;
             std::map<std::string, location, std::less<>> origins;
             std::map<std::string, location> required;
+            std::vector<std::pair<location, std::size_t>> closed;
             std::set<location> visiting{s.path.source()}, complete;
+            const auto placeholder = [](value v) { return v.is_true() || (v.is_object() && v.as_object()->empty()); };
             const auto collect = [&](const object& source, bool outer) {
                 for (const auto& [k, v] : source.members)
                     if (annotation(k))
@@ -145,21 +147,31 @@ namespace cpp_yyjson_codegen::detail
                         throw schema_error(source.at(k), "unsupported allOf operand keyword");
                 if (const auto* t = source.get("type"); t ? t->as_string() != "object" : !outer)
                     throw schema_error(source.path, "expected an explicit object operand");
-                if (const auto* ap = source.get("additionalProperties"); ap && !ap->is_true())
-                    throw schema_error(source.at("additionalProperties"), "expected an open allOf operand");
+                const auto* ap = source.get("additionalProperties");
+                if (ap && !ap->is_bool())
+                    throw schema_error(source.at("additionalProperties"), "expected a boolean in an allOf operand");
+                auto count = std::size_t{0};
                 if (const auto* p = source.get("properties"))
                 {
                     const object table(*p, source.at("properties"), shape::raw);
+                    count = table.members.size();
                     for (const auto& [k, v] : table.members)
                     {
-                        if (!fields.emplace(k, v).second) throw schema_error(table.at(k), "duplicate allOf property");
+                        if (const auto it = fields.find(k); it != fields.end())
+                        {
+                            if (placeholder(v)) continue;
+                            if (!placeholder(it->second)) throw schema_error(table.at(k), "duplicate allOf property");
+                            fields.erase(it);
+                        }
+                        fields.emplace(k, v);
                         auto at = s.at("properties") + ("/" + pointer_token(k));
                         const auto source = table.at(k).source();
                         if (at.pointer != source.pointer) at.source_pointer = source.pointer;
-                        origins.emplace(k, std::move(at));
+                        origins.insert_or_assign(k, std::move(at));
                         check_scope(v, table.at(k), visiting, complete, 1);
                     }
                 }
+                if (ap && ap->is_false()) closed.emplace_back(source.at("additionalProperties"), count);
                 if (const auto* r = source.get("required"))
                 {
                     const auto list = r->as_array();
@@ -189,6 +201,9 @@ namespace cpp_yyjson_codegen::detail
                 collect(op, false);
             }
             if (fields.empty()) throw schema_error(site, "expected at least one allOf property");
+            // Each table has unique keys and is a subset of the union.
+            for (const auto& [where, count] : closed)
+                if (count != fields.size()) throw schema_error(where, "closed object excludes an allOf property");
             std::string text = R"({"type":"object","properties":{)";
             for (const auto& [k, v] : fields)
             {
@@ -204,8 +219,8 @@ namespace cpp_yyjson_codegen::detail
                 if (text.back() != '[') text += ',';
                 text += yyjson::value(k).write();
             }
-            s.made =
-                std::make_shared<const yyjson::reader::value>(yyjson::read(text + "]}", yyjson::ReadFlag::NumberAsRaw));
+            text += closed.empty() ? "]}" : R"(],"additionalProperties":false})";
+            s.made = std::make_shared<const yyjson::reader::value>(yyjson::read(text, yyjson::ReadFlag::NumberAsRaw));
             for (const auto entries = s.made->as_object(); const auto& [k, v] : *entries)
             {
                 std::string key{std::string_view(k)};

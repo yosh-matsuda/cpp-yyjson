@@ -172,6 +172,19 @@ def generator_cases():
                    writes=[("", {"n": 5}), ("null", {"n": 5, "patch": None}), ("zero", {"n": 5, "quota": 0})],
                    probe="PRESENCE", preserve=True,
                    normalized_schema={"$schema": dialect, **base, "properties": {**fields, **base["properties"]}})
+        closed = {"$schema": dialect, **obj({**fields, "n": integer}, "n")}
+        for site in ("outer", "operand"):
+            if site == "outer":
+                document = {**product, **obj({"n": True, "patch": {}, "quota": True})}
+            else:
+                operand = obj({"n": {}, **fields})
+                document = {**product, "additionalProperties": True,
+                            "allOf": [{"$ref": f"#/{defs}/Base"}, operand]}
+            yield Case("closed-product-" + site + "-" + defs.lstrip("$"), document, document,
+                       [({}, False), ({"n": 5}, True), ({"n": -1}, False), ({"n": 5, "patch": None}, True),
+                        ({"n": 5, "quota": None}, False), ({"n": 5, "other": 1}, False)],
+                       writes=[("", {"n": 5}), ("null", {"n": 5, "patch": None}), ("zero", {"n": 5, "quota": 0})],
+                       probe="PRESENCE", preserve=True, normalized_schema=closed)
     for version, constraint in (("3.0.3", lambda tag: {"enum": [tag]}), ("3.1.0", lambda tag: {"const": tag})):
         members = {f"f{i}": {"type": "integer"} for i in range(16)}
         schemas = {tag: obj({**members, "tag": {"type": "string", **constraint(tag)}}, *members, "tag")

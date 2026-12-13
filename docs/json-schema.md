@@ -126,7 +126,7 @@ An element or map value `$ref` to an object that the CLI is still generating bec
 
 `yyjson::items` cannot hold a title, a description, examples or a default. If a scalar element or an inner array has one of these keywords, the CLI drops it and reports `metadata-loss` for both schema directions. The struct of an inline object element keeps its title, description and examples.
 
-The CLI rejects `contains`, `prefixItems` and tuple `items`. Draft-07 `additionalItems` also stops generation, even without `items`. An inline union element can be a union with `null`, a union of distinct JSON types or a tagged object union. For JSON Schema input, `allOf` also accepts [open object products and annotation wrappers](#open-object-products-in-json-schema). An element `$ref` can name a union type. A 2020-12 root or `$defs` entry can also use [alternatives on one string](#alternatives-on-one-string). An OpenAPI component and a definition in another file can be an array.
+The CLI rejects `contains`, `prefixItems` and tuple `items`. Draft-07 `additionalItems` also stops generation, even without `items`. An inline union element can be a union with `null`, a union of distinct JSON types or a tagged object union. For JSON Schema input, `allOf` also accepts [object products and annotation wrappers](#object-products-in-json-schema). An element `$ref` can name a union type. A 2020-12 root or `$defs` entry can also use [alternatives on one string](#alternatives-on-one-string). An OpenAPI component and a definition in another file can be an array.
 
 An object without declared properties, `dependentRequired` entries and `patternProperties` becomes a map. This rule applies to OpenAPI, JSON Schema 2020-12 and draft-07 input. The object can have `properties: {}` and `required: []`. In JSON Schema 2020-12 and OpenAPI 3.1, it can also have `dependentRequired: {}`. Its `additionalProperties` must not be `false`. By default, a map property becomes `std::map<std::string, V>`. The `additionalProperties` schema gives `V` in the same way as `items` gives an element type. If `additionalProperties` is absent, `true` or `{}`, `V` is `yyjson::value`. An inline object value becomes a struct, such as `Root_labels_value` for the values of the property `labels` of `Root`. The CLI puts the constraints of a scalar value in `yyjson::additional_properties`.
 
@@ -152,15 +152,29 @@ For string constants, the alternatives add one level if the CLI keeps `oneOf` or
 
 A `$ref` that becomes `yyjson::indirect` adds no levels. In a cycle, the generation order decides which reference becomes `yyjson::indirect`. For OpenAPI, the CLI starts at each component that it did not reach yet, in the order of the component names. For JSON Schema 2020-12, the CLI starts at the root. Property names and the order of `anyOf` and `oneOf` alternatives also set the generation order. Thus a rename can change the result for a cycle.
 
-### Open object products in JSON Schema
+### Object products in JSON Schema
 
-For JSON Schema 2020-12 and draft-07, `allOf` can combine open objects into one struct. Give each object operand `"type": "object"`, either inline or through a reference to a named definition in the same document. Together, the operands and the outer object must declare at least one property. Declare each property only once, including each name in `required`. Omit `additionalProperties` or set it to `true`.
+For JSON Schema 2020-12 and draft-07, `allOf` can combine objects into one struct. Give each object operand `"type": "object"`, either inline or through a reference to a named definition in the same document. Together, the operands and the outer object must declare at least one property and every name in `required`.
 
-The generated struct keeps unknown keys in one `yyjson::extra_keys` field. Both schema directions describe the flat object.
+Each object with `"additionalProperties": false` must list **all** the properties in its own `properties`, including optional ones. This rule also applies to the outer object. To list a property that another object defines, use `{}` or `true` for its schema. Only one declaration of each property can supply constraints or annotations.
+
+For example, the second operand below must list `id`. Without that declaration it would forbid `id`, even though the first operand requires it.
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "allOf": [
+    {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
+    {"type": "object", "properties": {"id": {}, "name": {"type": "string"}}, "additionalProperties": false}
+  ]
+}
+```
+
+If any object is closed, the generated struct rejects unknown keys on read. Otherwise it keeps them in one `yyjson::extra_keys` field. Both schema directions describe the flat object and preserve whether it is closed.
 
 An annotation-only operand can accompany a typed schema or a single local reference. Supported annotations are `title`, `description`, `$comment` and `examples`. The CLI reports `metadata-loss` at each annotation it omits from the generated schemas. A reference does not change the original definition.
 
-Generation stops for a closed operand, an `additionalProperties` schema, overlapping properties, `patternProperties`, `unevaluatedProperties`, a nested resource, or a composition cycle. This subset excludes conditionals and OpenAPI documents.
+Generation stops if a closed object excludes a property that another object declares. The CLI also rejects a schema-valued `additionalProperties`, `patternProperties`, `unevaluatedProperties`, a nested resource or a composition cycle. This subset excludes conditionals and OpenAPI documents.
 
 ### Alternatives of required keys
 
@@ -250,7 +264,7 @@ In JSON Schema 2020-12 and OpenAPI 3.1, a property can hold `title`, `descriptio
 
 A property can hold `deprecated`, and the value must be a boolean. For `true`, the CLI gives the field `yyjson::deprecated`, and both schema directions keep `"deprecated": true` on the property. For `false`, the CLI drops the keyword and reports `metadata-loss` for both schema directions. In JSON Schema 2020-12 and OpenAPI 3.1, `deprecated` can stand beside the `$ref` of a property. In draft-07 and OpenAPI 3.0 input, the CLI ignores it there, as it ignores each keyword beside a reference. The CLI rejects `deprecated` in each other schema, for example in an array element, a map value, an alternative, a definition or the root.
 
-In an [open object product](#open-object-products-in-json-schema), an unknown keyword such as `x-taplo` directly on an object operand stops generation. Elsewhere the CLI normally ignores keywords that no dialect of JSON Schema or OpenAPI defines, such as `markdownDescription` or `x-taplo`. It reports `unknown-keyword` for each such keyword in each schema that it reads. Use `--warnings-as-errors=unknown-keyword` to stop generation instead.
+In an [object product](#object-products-in-json-schema), an unknown keyword such as `x-taplo` directly on an object operand stops generation. Elsewhere the CLI normally ignores keywords that no dialect of JSON Schema or OpenAPI defines, such as `markdownDescription` or `x-taplo`. It reports `unknown-keyword` for each such keyword in each schema that it reads. Use `--warnings-as-errors=unknown-keyword` to stop generation instead.
 
 The CLI does not read the value of an ignored keyword. Thus a `$ref` into that value stops generation, and an `$id` or an `$anchor` in it has no effect. In OpenAPI 3.0, the CLI ignores only a keyword that starts with `x-`. Beside a `$ref`, it ignores each keyword, as the paragraph above says.
 

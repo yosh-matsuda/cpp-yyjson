@@ -147,6 +147,30 @@ class GeneratorCLI(unittest.TestCase):
         api = openapi("3.0.3", {"Root": {"allOf": [x]}})
         self.assertEqual(self.invoke(api, "--input=openapi").returncode, 1)
 
+    def test_closed_product(self):
+        for dialect, defs in ((DIALECT, "$defs"), (DRAFT7, "definitions")):
+            ref = {"$ref": f"#/{defs}/Base"}
+            base = obj({"x": {"type": "string"}, "y": True})
+            other = obj({"x": {}, "y": {"type": "boolean"}}, "x")
+            schema = {"$schema": dialect, defs: {"Base": base}}
+            for operands in ([ref, other], [other, ref]):
+                result = self.invoke({**schema, "allOf": operands})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("additional_properties(false)", result.stdout)
+                self.assertNotIn("extra_keys", result.stdout)
+            for clause in ({"type": "object", "properties": {"z": {"type": "integer"}}},
+                           obj({"y": {"type": "boolean"}}), obj({"x": {"description": "x"}, "y": True}),
+                           {"type": "object", "required": ["z"]}):
+                result = self.invoke({**schema, "allOf": [ref, clause]})
+                self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
+            result = self.invoke({**schema, **obj({"x": {}}), "allOf": [ref]})
+            self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
+            self.assertIn("#/additionalProperties:", result.stderr)
+            bad = obj({"x": {}, "y": {"type": "bogus"}})
+            result = self.invoke({**schema, "allOf": [ref, bad]})
+            self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
+            self.assertIn("#/allOf/1/properties/y", result.stderr)
+
     def test_required_group_limits(self):
         for dialect in (DIALECT, DRAFT7):
             for keyword in ("oneOf", "anyOf"):
