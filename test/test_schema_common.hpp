@@ -1692,7 +1692,7 @@ struct yyjson::caster<schema_test::casters::Tags>
         if (const auto s = json.as_string())
             tags.names.emplace_back(*s);
         else if (const auto a = json.as_array())
-            for (const auto e : *a) tags.names.emplace_back(*e.as_string());
+            for (const auto e : *a) tags.names.emplace_back(e.cast<std::string>());
         return tags;
     }
     static std::vector<std::string> to_json(const schema_test::casters::Tags& t) { return t.names; }

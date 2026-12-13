@@ -1481,21 +1481,18 @@ struct yyjson::caster<X>
 {
     static X from_json(yyjson::json_view json)
     {
-        if (const auto obj = json.as_object(); obj.has_value())
+        const auto obj = json.cast<yyjson::json_object_view>();
+        auto result = X();
+        for (const auto& [key, value] : obj)
         {
-            auto result = X();
-            for (const auto& [key, value] : *obj)
-            {
-                if (key == "a")
-                    result.a = value.cast<decltype(result.a)>();
-                else if (key == "b")
-                    result.b = value.cast<decltype(result.b)>();
-                else if (key == "c")
-                    result.c = value.cast<decltype(result.c)>();
-            }
-            return result;
+            if (key == "a")
+                result.a = value.cast<decltype(result.a)>();
+            else if (key == "b")
+                result.b = value.cast<decltype(result.b)>();
+            else if (key == "c")
+                result.c = value.cast<decltype(result.c)>();
         }
-        throw bad_cast("X is not constructible from JSON");
+        return result;
     }
 };
 ```
@@ -1503,7 +1500,8 @@ struct yyjson::caster<X>
 A `json_view` is a read-only view of a JSON value:
 
 *   It has the reading functions of `yyjson::reader::const_value_ref`: `is_*`, `as_*` and `cast<U>()`.
-*   `as_array()` and `as_object()` give views of the elements and the members. These views iterate, and have `size()`, `empty()`, `operator[]` and `cast<U>()`.
+*   To require an object or an array, use `cast<yyjson::json_object_view>()` or `cast<yyjson::json_array_view>()`. A different JSON kind throws `yyjson::bad_cast` with `kind() == yyjson::error_kind::type`.
+*   To try a kind without an exception, use `as_object()` or `as_array()`. A different kind gives an empty `std::optional`. Both forms give the same views, with iterators, `size()`, `empty()`, `operator[]` and `cast<U>()`.
 *   `cast<U>()` can also give a container of views, such as `std::vector<yyjson::json_view>` or `std::map<std::string, yyjson::json_view>`. These views are valid as long as the view that the caster takes.
 *   The view of an object also has `find(key)` and `contains(key)`, which find the first member of the key.
 *   `operator[]` throws `std::out_of_range` for an index or a key that is not there.

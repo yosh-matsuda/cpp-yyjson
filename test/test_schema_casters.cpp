@@ -39,6 +39,7 @@ TEST(Schema, Casters)
     // a caster that reads a `json_view` reads any JSON, which the keywords of its field check
     check<casters::Post>({R"({"tags":["a","b","c"]})", R"({"tags":"cpp20"})", R"({"tags":["cpp20"]})",
                           R"({"tags":"cpp"})", R"({"tags":["ab","cd"]})", R"({"tags":null})", R"({"tags":{}})"});
+    EXPECT_THROW((void)yyjson::read<casters::Post>(R"({"tags":["cpp",42]})"), yyjson::bad_cast);
 #endif
 }
 

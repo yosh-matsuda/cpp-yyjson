@@ -45491,6 +45491,15 @@ namespace yyjson
         json_view(reader::detail::direct_reader& rd, const char* pos) noexcept : rd_(&rd), pos_(pos) {}
         static json_view of(const reader::const_value_ref& v) noexcept { return json_view(v.val_); }
 
+        template <std::uint16_t Accepted>
+        [[noreturn]] CPPYYJSON_COLD void throw_container_mismatch() const
+        {
+            if (rd_ == nullptr) detail::throw_kind_mismatch<Accepted>(detail::target_of(val_), "");
+            using failure = reader::detail::direct_read_failure;
+            const auto guard = reader::detail::direct_reader::cursor_guard{*rd_, rd_->cur_};
+            rd_->throw_view_mismatch({failure::mismatch::kind, {}, *pos_, pos_, Accepted}, pos_);
+        }
+
         // A number in the text as a value of a document, to have the semantics of `const_value_ref`.
         template <typename F>
         decltype(auto) number(F&& f) const
@@ -45579,6 +45588,18 @@ namespace yyjson
         {
             if constexpr (std::same_as<U, json_view>)
                 return *this;
+            else if constexpr (std::same_as<std::remove_cv_t<U>, json_object_view>)
+            {
+                if (!is_object()) [[unlikely]]
+                    throw_container_mismatch<detail::json_kind_object>();
+                return U(*this);
+            }
+            else if constexpr (std::same_as<std::remove_cv_t<U>, json_array_view>)
+            {
+                if (!is_array()) [[unlikely]]
+                    throw_container_mismatch<detail::json_kind_array>();
+                return U(*this);
+            }
             else
             {
                 if (rd_ != nullptr) return rd_->template view_cast<U>(pos_);

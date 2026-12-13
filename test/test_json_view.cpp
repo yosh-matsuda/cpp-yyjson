@@ -881,6 +881,8 @@ TEST(JsonView, CaughtSelectionFailure)
         EXPECT_EQ(yyjson::read<R>(input, flag).report, expected);
     };
     compare(std::type_identity<SelectedMember>{}, R"({"item":{"child":{"id":false}}})");
+    compare(std::type_identity<yyjson::json_object_view>{}, R"({"item":[]})");
+    compare(std::type_identity<yyjson::json_array_view>{}, R"({"item":1.5})");
     compare(std::type_identity<std::tuple<int>>{}, R"({"item":18446744073709551616})");
 #if !YYJSON_DISABLE_NON_STANDARD
     compare(std::type_identity<std::tuple<int>>{}, R"({"item":/* comment */[1]})", yyjson::ReadFlag::AllowComments);
@@ -888,6 +890,67 @@ TEST(JsonView, CaughtSelectionFailure)
     ViewedFailureReport<int>::catches = 0;
     EXPECT_THROW((void)yyjson::read<ViewedFailureReport<int>>(R"({"item":{"x":tru}})"), yyjson::read_error);
     EXPECT_EQ(ViewedFailureReport<int>::catches, 0);
+}
+
+struct CheckedViews
+{
+    static int from_json(yyjson::json_view v)
+    {
+        const auto object = v.cast<yyjson::json_object_view>(yyjson::strict);
+        const auto items = object["items"].cast<yyjson::json_array_view>();
+        if (items.empty()) return 0;
+        try
+        {
+            (void)items.cast<yyjson::json_object_view>();
+            throw std::logic_error("an array cast to an object");
+        }
+        catch (const yyjson::bad_cast& e)
+        {
+            EXPECT_EQ(e.kind(), yyjson::error_kind::type);
+            EXPECT_EQ(e.message(), "expected an object, got an array");
+        }
+        return items[0].cast<yyjson::json_object_view>()["n"].cast<int>();
+    }
+};
+
+TEST(JsonView, CheckedContainerCasts)
+{
+    using Value = yyjson::with_caster<int, CheckedViews>;
+    const auto success = [](std::string_view text, int expected) {
+        const auto doc = yyjson::read(text);
+        EXPECT_EQ(*yyjson::read<Value>(text), expected);
+        EXPECT_EQ(*doc.cast<Value>(), expected);
+        EXPECT_EQ(*yyjson::value(doc).cast<Value>(), expected);
+    };
+    success(R"({"items":[]})", 0);
+    success(R"({"items":[{"n":42}]})", 42);
+    const auto check = [](std::string_view text, std::string_view path, std::string_view message, std::size_t pos) {
+        const auto doc = yyjson::read(text);
+        for (int reader = 0; reader < 3; ++reader)
+        {
+            try
+            {
+                if (reader == 0) (void)yyjson::read<Value>(text);
+                if (reader == 1) (void)doc.cast<Value>();
+                if (reader == 2) (void)yyjson::value(doc).cast<Value>();
+                FAIL();
+            }
+            catch (const yyjson::bad_cast& e)
+            {
+                EXPECT_EQ(e.kind(), yyjson::error_kind::type);
+                EXPECT_EQ(e.message(), message);
+                EXPECT_EQ(e.path(), path);
+                if (reader == 0)
+                    EXPECT_EQ(e.position(), (yyjson::text_position{1, pos + 1, pos}));
+                else
+                    EXPECT_FALSE(e.position());
+            }
+        }
+    };
+    check("[]", "", "expected an object, got an array", 0);
+    check(R"({"items":{}})", "/items", "expected an array, got an object", 9);
+    check(R"({"items":[false]})", "/items/0", "expected an object, got a boolean", 10);
+    EXPECT_THROW((void)yyjson::read<Value>(R"({"items":[})"), yyjson::read_error);
 }
 
 TEST(JsonView, SelectedValueFailure)
