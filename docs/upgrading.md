@@ -1,5 +1,11 @@
 [Documentation](README.md) › Upgrading
 
+# Upgrading from 2.5 to 2.6
+
+The CLI now counts string alternatives and `properties` inside required groups at each use of a shared draft-07 struct. For both draft-07 and 2020-12, the depth check also counts schemas that the CLI checks but omits under `patternProperties` or `additionalProperties`. In 2.5, a shallow first use could hide a later use that exceeded 100 levels.
+
+If an alternative combines string constants with `null`, the enclosing union of distinct JSON types can now have a string default. The read model normally uses the default for a missing optional field. The write model preserves the absence of that field.
+
 # Upgrading from 2.4 to 2.5
 
 When a number exceeds the range of its C++ type, `bad_cast::message()` now reports a tighter declared bound on that side. For example, a `std::uint32_t` field with `maximum(4294967294u)` reports `the number is greater than the maximum 4294967294` for `4294967296`.

@@ -60,7 +60,7 @@ In 3.0, `nullable: true` extends only an explicit `type` in the same schema. An 
 
 In JSON Schema and OpenAPI 3.1, a property, an array element or a map value can be a union with `null`. This union is `anyOf` or `oneOf` of two schemas, and one of them is `{"type": "null"}`. The CLI then wraps the type of the other schema in `yyjson::nullable`. The other schema must reject `null`, and so must the target of its `$ref`. Thus `anyOf` and `oneOf` give the same type, in either order.
 
-In JSON Schema, the non-null branch cannot contain inline [alternatives on one string](#alternatives-on-one-string) unless the CLI can convert them to a string `enum`.
+For inline [alternatives on one string](#alternatives-on-one-string) beside `null`, the CLI must be able to convert the alternatives to a string `enum`. In draft-07, this restriction also applies to a `$ref` to those alternatives. In 2020-12, a `$ref` can instead name a transparent struct that keeps the string alternatives.
 
 Beside `anyOf` or `oneOf`, the CLI accepts only `title`, `description`, `$comment`, `default` and `examples`. The null schema can hold only `type` and `$comment`, and the CLI drops its comment. A `$defs` entry and the root cannot have this form. A component of this form becomes a transparent struct with one field, `value`, such as `yyjson::nullable<std::string> value`.
 

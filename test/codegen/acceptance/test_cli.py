@@ -199,6 +199,43 @@ class GeneratorCLI(unittest.TestCase):
             bad = result({**base, keyword: [{"minLength": 3, "maxLength": 1}, {}]})
             self.assertEqual((bad.returncode, bad.stdout), (1, ""))
 
+    def test_default_in_nullable_constant_alternative(self):
+        choice = {"oneOf": [{"const": "a"}, {"const": "b"}]}
+        for dialect, defs in ((DIALECT, {}), (DRAFT7, {}), (DRAFT7, {"definitions": {"C": choice}})):
+            text = {"$ref": "#/definitions/C"} if defs else choice
+            nullable = {"anyOf": [text, {"type": "null"}]}
+            for default in ("a", "other"):
+                field = {"anyOf": [nullable, {"type": "boolean"}], "default": default}
+                schema = {"$schema": dialect, **defs, **obj({"x": field})}
+                for model in ("read", "write"):
+                    with self.subTest(dialect=dialect, ref=bool(defs), default=default, model=model):
+                        result = self.invoke(schema, "--model=" + model)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn('::yyjson::enum_("a", "b", nullptr)', result.stdout)
+                        self.assertEqual("warning [schema-quality]" in result.stderr, default == "other")
+                        if model == "read":
+                            self.assertIn('x{::std::in_place_index<0>, ::std::in_place, "' + default + '"}',
+                                          result.stdout)
+                        else:
+                            self.assertIn("::std::optional<::yyjson::any_of_variant<", result.stdout)
+                            self.assertIn(" x{};", result.stdout)
+
+    def test_nullable_constant_reference_keeps_one_of(self):
+        choice = {"oneOf": [{"const": "a"}, {"const": "a"}, {"const": "b"}]}
+        nullable = {"anyOf": [{"$ref": "#/$defs/C"}, {"type": "null"}]}
+        for default in ("a", "b"):
+            field = {"anyOf": [nullable, {"type": "boolean"}], "default": default}
+            schema = {"$schema": DIALECT, "$defs": {"C": choice}, **obj({"x": field})}
+            for model in ("read", "write"):
+                result = self.invoke(schema, "--model=" + model)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("::yyjson::nullable<::C>", result.stdout)
+                self.assertEqual("warning [schema-quality]" in result.stderr, default == "a")
+                if model == "read":
+                    self.assertIn('::C{decltype(::C::value){"' + default + '"}}', result.stdout)
+                else:
+                    self.assertIn(" x{};", result.stdout)
+
     def test_constant_group_annotation_shared_with_nullable_field(self):
         choice = {"oneOf": [{"const": "a", "description": "First"}, {"const": "b"}]}
         ref = {"$ref": "#/definitions/Choice"}
@@ -4164,6 +4201,51 @@ class GeneratorCLI(unittest.TestCase):
                     root = obj({shallow: {"$ref": "#/$defs/Sub"}, "b": wrap(levels, union)})
                     self.expect_nesting({"$schema": DIALECT, "$defs": {"Sub": obj({"s": string})}, **root}, code,
                                         "<stdin>#/properties/b" + x * levels + "/anyOf/0/$ref")
+
+    def test_draft7_shared_branch_depth(self):
+        choice = {"type": "string", "anyOf": [{"const": "a"}, {"minLength": 2}]}
+        groups = {**obj({"s": {"type": "string"}}),
+                  "oneOf": [{"required": ["s"], "properties": {"s": True}}]}
+        ref = {"$ref": "#/definitions/Sub"}
+        for sub in (obj({"s": choice}), groups):
+            for levels, code in ((97, 0), (98, 1)):
+                for shallow in ("a", "z"):
+                    with self.subTest(sub=sub, levels=levels, shallow=shallow):
+                        schema = {"$schema": DRAFT7, "definitions": {"Sub": sub},
+                                  **obj({shallow: ref, "b": wrap(levels, ref)})}
+                        result = self.invoke(schema)
+                        self.assertEqual(result.returncode, code, result.stderr)
+                        if code:
+                            self.assertIn("schema nesting exceeds 100 levels", result.stderr)
+
+        definitions = {"Sub": obj({"s": choice}), "Outer": obj({"inner": ref})}
+        outer = {"$ref": "#/definitions/Outer"}
+        schema = {"$schema": DRAFT7, "definitions": definitions,
+                  **obj({"a": ref, "b": outer, "c": wrap(97, outer)})}
+        result = self.invoke(schema)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("schema nesting exceeds 100 levels", result.stderr)
+
+    def test_shared_depth_in_omitted_schemas(self):
+        string = {"type": "string"}
+        array = {"type": "array", "items": string}
+        universal = {"type": "object", "patternProperties": {".*": string}}
+        dropped = {"type": "object", "properties": {"s": string}, "patternProperties": {"^x": array}}
+        for dialect, defs in ((DIALECT, "$defs"), (DRAFT7, "definitions")):
+            ref = {"$ref": f"#/{defs}/Sub"}
+            for sub, height, options in (
+                    (obj({"m": {**universal, "additionalProperties": array}}), 3, []),
+                    (obj({"m": {**universal, "additionalProperties": {"not": string}}}), 3, []),
+                    (dropped, 2, ["--no-pattern"])):
+                for total in (100, 101):
+                    levels = total - height - 1 - (dialect == DIALECT)
+                    for shallow in ("a", "z"):
+                        with self.subTest(dialect=dialect, sub=sub, total=total, shallow=shallow):
+                            root = obj({shallow: ref, "b": wrap(levels, ref)})
+                            result = self.invoke({"$schema": dialect, defs: {"Sub": sub}, **root}, *options)
+                            self.assertEqual(result.returncode, int(total > 100), result.stderr)
+                            if total > 100:
+                                self.assertIn("schema nesting exceeds 100 levels", result.stderr)
 
     def test_array_nesting(self):
         def items(levels, leaf):

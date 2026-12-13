@@ -521,10 +521,10 @@ namespace cpp_yyjson_codegen
             }
 
             // Whether a schema position in v holds an annotation. A name in a table of schemas is no position.
-            static bool annotated(value v, const location& path, unsigned depth)
+            bool annotated(value v, const location& path, unsigned depth)
             {
                 if (!v.is_object()) return false;
-                if (depth > 100) throw schema_error(path, "schema nesting exceeds 100 levels");
+                note(depth, path);
                 const object s(v, path, shape::raw);
                 for (const auto key : {"title", "description", "$comment", "examples", "default"})
                     if (s.get(key)) return true;
@@ -968,6 +968,7 @@ namespace cpp_yyjson_codegen
             // generator that the declarations never see.
             default_check leaf_default(object s, const value& d, const location& at) const
             {
+                if (s.null_branch) s.lower_nullable_constants();
                 const auto* type = s.get("type");
                 auto kind = type ? type->as_string() : std::nullopt;
                 bool nullable = s.nullable;
@@ -2564,12 +2565,15 @@ namespace cpp_yyjson_codegen
                         return "::yyjson::indirect<" + qualified(name) + ">";
                     }
                     height = *it->second.second;
-                    if (depth + height > 100) throw schema_error(site, "schema nesting exceeds 100 levels");
+                    note(depth + height, site);
                     return qualified(it->second.first);
                 }
                 const auto name = unique_name(prop.name, names, opts.ns.empty());
                 draft7_objects.emplace(key, std::pair{name, std::optional<unsigned>{}});
+                const auto outer = std::exchange(reached, depth);
                 height = structure(schema, name, depth, &draft7, prop.owner);
+                height = std::max(height, reached - depth);
+                reached = std::max(outer, reached);
                 draft7_objects[key].second = height;
                 return qualified(name);
             }
@@ -3295,9 +3299,9 @@ namespace cpp_yyjson_codegen
             }
 
             // Annotated receives whether a schema position holds an annotation that a regenerated schema can lose.
-            static void check_unused_schema(const object& schema, unsigned depth)
+            void check_unused_schema(const object& schema, unsigned depth)
             {
-                if (depth > 100) throw schema_error(schema.path, "schema nesting exceeds 100 levels");
+                note(depth, schema.path);
                 auto child = [&](value v, const location& path) {
                     if (!v.is_bool()) check_unused_schema(object(v, path, shape::deferred_schema), depth + 1);
                 };
