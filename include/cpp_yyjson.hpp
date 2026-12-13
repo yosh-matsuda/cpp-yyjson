@@ -40491,23 +40491,26 @@ namespace yyjson
                 if constexpr (caster_scalar_source<U> && std::integral<U> && std::same_as<U, std::remove_cv_t<U>> &&
                               !std::same_as<U, bool> && !from_json_val_usr_defined<U>)
                 {
-                    if (is_digit(*p) && p < last_)
+                    const auto neg = std::signed_integral<U> && *p == '-';
+                    const auto* digits = p + neg;
+                    if (digits < last_ && is_digit(*digits))
                     {
-                        const auto* after = p + 1;
-                        auto value = static_cast<std::uint64_t>(*p - '0');
+                        const auto* after = digits + 1;
+                        auto value = static_cast<std::uint64_t>(*digits - '0');
                         if constexpr (std::endian::native == std::endian::little)
                         {
-                            if (value != 0 && is_digit(*after) && last_ - p >= 8)
+                            if (is_digit(*after) && value != 0 && last_ - digits >= 8)
                             {
-                                after = p;
+                                after = digits;
                                 read_digits8(after, value);
                             }
                         }
                         if ((*after == ',' || *after == ']' || *after == '}' || is_ws(*after)) &&
-                            value <= static_cast<std::uint64_t>(std::numeric_limits<U>::max()))
+                            value <= static_cast<std::uint64_t>(std::numeric_limits<U>::max()) + neg)
                         {
                             view_add_end(p, after);
-                            return static_cast<U>(value);
+                            const auto magnitude = static_cast<std::int64_t>(value);
+                            return static_cast<U>(neg ? -magnitude : magnitude);
                         }
                     }
                 }

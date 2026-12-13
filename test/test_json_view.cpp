@@ -793,16 +793,19 @@ TEST(JsonView, IntegerTokenBoundaries)
         ASSERT_EQ(values.size(), 6u);
         EXPECT_EQ(*values[1], expected) << array;
     };
-    for (const auto* json : {"0", "1 \r\n\t", "-0", "10", "1e2", "1.0", "127", "-128"})
+    for (const auto* json : {"0", "1 \r\n\t", "-0", "-1 ", "10", "1e2", "-1e2", "1.0", "-1.0", "127", "-128"})
         compare(std::type_identity<std::int8_t>{}, json);
     compare(std::type_identity<std::int16_t>{}, "1e3");
     compare(std::type_identity<std::uint8_t>{}, "255");
-    for (const auto* json : {"12345", "123456", "12345678", "123456789", "12345.0", "12345e2"})
+    for (const auto* json :
+         {"12345", "123456", "12345678", "-12345678", "123456789", "-123456789", "12345.0", "12345e2"})
         compare(std::type_identity<int>{}, json);
 
     const auto overflow = []<typename T>(std::type_identity<T>, std::string_view json) {
         using Value = yyjson::with_caster<T, ViewInteger<T>>;
         EXPECT_THROW((void)yyjson::read<Value>(json), yyjson::bad_cast) << json;
+        const auto array = std::format("[0,{},1,0,1,0]", json);
+        EXPECT_THROW((void)yyjson::read<std::vector<Value>>(array), yyjson::bad_cast) << array;
     };
     overflow(std::type_identity<std::int8_t>{}, "128");
     overflow(std::type_identity<std::int8_t>{}, "-129");
@@ -816,7 +819,8 @@ TEST(JsonView, IntegerTokenBoundaries)
     overflow(std::type_identity<std::int8_t>{}, "1e3");
     using I = yyjson::with_caster<int, ViewInteger<int>>;
     EXPECT_THROW((void)yyjson::read<I>("1.5"), yyjson::bad_cast);
-    for (const auto* json : {"[01]", "[1x]", "[1,0", "[0 [1]]", "[1e]", "[1.]"})
+    for (const auto* json :
+         {"[01]", "[1x]", "[1,0", "[0 [1]]", "[1e]", "[1.]", "[-01,0,1,0,1]", "[-]", "[- 1]", "[-1 2]", "[-1,]", "[-1"})
         EXPECT_THROW((void)yyjson::read<std::vector<I>>(json), yyjson::read_error) << json;
 }
 
@@ -842,6 +846,7 @@ TEST(JsonView, IndependentIntegerIterators)
     const auto json = R"([1,0,{"tail":[true,false,null]}])";
     EXPECT_EQ(*yyjson::read<Pair>(json), (std::array{1, 0, 1, 0}));
     EXPECT_EQ(*yyjson::read<Pair>("[0,1]"), (std::array{0, 1, 0, 1}));
+    EXPECT_EQ(*yyjson::read<Pair>("[-12345678,-1,0]"), (std::array{-12345678, -1, -12345678, -1}));
     EXPECT_THROW((void)yyjson::read<Pair>(R"([1,0,{"tail":[tru]}])"), yyjson::read_error);
 }
 

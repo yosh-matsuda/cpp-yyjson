@@ -114,6 +114,7 @@ TEST(UserCaster, IntegerFromView)
     using Byte = yyjson::with_caster<std::int8_t, ReadByteView>;
     EXPECT_EQ(*yyjson::read<Byte>("0"), 10);
     EXPECT_EQ(*yyjson::read<Byte>("1"), 11);
+    EXPECT_EQ(*yyjson::read<std::vector<Byte>>("[-1,0,1]").front(), 9);
 }
 #endif
 
