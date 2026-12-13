@@ -37775,11 +37775,63 @@ namespace yyjson
             template <typename T>
             static constexpr bool reads_documents_in_loop =
                 yyjson::detail::graph_search(&yyjson::detail::graph_node<value_node<T, false>>);
+
+            template <typename E>
+            static consteval bool dom_element()
+            {
+                namespace d = yyjson::detail;
+                if constexpr (d::reads_by_default<E> || !from_json_val_usr_defined<E>)
+                    return false;
+                else
+                    return !d::from_json_translator<E>::castable && !d::dom_value<E> && !d::holds_json_view<E>;
+            }
+
+            template <typename F>
+            static consteval bool container_document()
+            {
+                namespace d = yyjson::detail;
+                if constexpr (!d::reads_by_default<F> || d::registered_array_sink<F>)
+                    return false;
+                else if constexpr (d::fast_sequence<F>::value && !d::fixed_size_range<F>)
+                    return dom_element<typename F::value_type>();
+                else if constexpr (requires { typename F::mapped_type; })
+                {
+                    using E = typename F::mapped_type;
+                    if constexpr (std::same_as<F, std::map<std::string, E>> ||
+                                  std::same_as<F, std::unordered_map<std::string, E>>)
+                        return dom_element<E>();
+                }
+                return false;
+            }
+
+            // Split only a root object whose document reads in loops all belong to eligible container fields.
+            // The original graph still covers nested reads and merges, which can update a map in place.
+            template <typename T>
+            static consteval bool split_documents()
+            {
+                namespace d = yyjson::detail;
+                if constexpr (!reads_documents_in_loop<T>)
+                    return false;
+                else if constexpr (!d::reads_by_default<T> || !d::object_struct_value<T>())
+                    return false;
+                else if constexpr (d::struct_field_count<T> < 2 || deferred_keyword_node<T>::marked ||
+                                   d::has_struct_conditions<T> || d::has_constraints<T> || has_skipped_fields<T>)
+                    return false;
+                else
+                    return d::all_indices<d::struct_field_count<T>>([](auto i) {
+                        using F = d::struct_field_type<T, i()>;
+                        if constexpr (container_document<F>())
+                            return true;
+                        else
+                            return !d::graph_search(&d::graph_node<decltype(field_part<F, false>())>);
+                    });
+            }
+
             // The keywords that compare JSON values take the nodes of a document, which this reader does not keep.
             template <typename T>
             static constexpr bool reads_documents =
-                reads_documents_in_loop<T> || yyjson::detail::compares_json_values<T> || single_document_field<T>() ||
-                yyjson::detail::reads_array_sink<T>;
+                (reads_documents_in_loop<T> && !split_documents<T>()) || yyjson::detail::compares_json_values<T> ||
+                single_document_field<T>() || yyjson::detail::reads_array_sink<T>;
 
             template <typename T>
             static void check_sink_items(std::string_view json, ReadFlag flag)
@@ -39316,15 +39368,16 @@ namespace yyjson
             }
             yyjson_doc* copy_document(const char* p, const char* end)
             {
+                if (auto* doc = try_copy_document(p, end)) return doc;
+                fail();
+            }
+            yyjson_doc* try_copy_document(const char* p, const char* end)
+            {
                 auto err = yyjson_read_err();
                 auto* const doc = yyjson_read_opts(const_cast<char*>(p), static_cast<std::size_t>(end - p),
                                                    detail::to_underlying(flg_) & ~YYJSON_READ_INSITU,
                                                    local_allocator(), &err);
-                if (doc == nullptr)
-                {
-                    if (err.code == YYJSON_READ_ERROR_MEMORY_ALLOCATION) throw std::bad_alloc();
-                    fail();
-                }
+                if (!doc && err.code == YYJSON_READ_ERROR_MEMORY_ALLOCATION) throw std::bad_alloc();
                 return doc;
             }
 
@@ -40957,6 +41010,44 @@ namespace yyjson
             using local_field_input =
                 std::conditional_t<range_needs_local_input<F>(), local_range_input, yyjson::detail::record_t<F>>;
 
+            // For a flat container, let yyjson verify the first possible end instead of scanning all tokens twice.
+            // A string or a nested container can contain that delimiter. In that case the full scan finds the end.
+            yyjson_doc* container_document_at_cursor()
+            {
+                if (documents_left_) unsupported();
+                if ((*cur_ == '[' || *cur_ == '{') && cur_ < last_)
+                {
+                    const char close = *cur_ == '[' ? ']' : '}';
+                    const auto* end =
+                        static_cast<const char*>(std::memchr(cur_, close, static_cast<std::size_t>(last_ - cur_)));
+                    if (end)
+                        if (auto* doc = try_copy_document(cur_, end + 1))
+                        {
+                            cur_ = end + 1;
+                            return doc;
+                        }
+                }
+                return read_own_document();
+            }
+
+            template <typename F>
+            CPPYYJSON_NOINLINE void read_container_document(F& field)
+            {
+                const char* const at = cur_;
+                const auto doc = std::unique_ptr<yyjson_doc, free_doc>(container_document_at_cursor());
+                auto* const root = yyjson_doc_get_root(doc.get());
+                try
+                {
+                    yyjson::detail::assign_reflected_field(field, const_value_ref(root), false);
+                }
+                catch (bad_cast& e)
+                {
+                    yyjson::detail::bad_cast_access::add_path(e, root);
+                    yyjson::detail::bad_cast_access::set_text_value(e, at);
+                    throw;
+                }
+            }
+
             // Reads the field I of `t` from the value at `cur_`, which is a field tagged by `adjacent_tag` or the
             // field of a tag, as `read(field)` reads any other field.  `ByField` tells that `read` is `read_field`.
             template <typename T, std::size_t I, bool Merge = false, bool ByField = false, typename Keys, typename Read>
@@ -41042,6 +41133,13 @@ namespace yyjson
                         read_caster_field<T, I, ByField>(struct_field<I>(t), std::forward<Read>(read));
                         if (null && yyjson::detail::null_reads_as_missing<field_type>) return;
                         check_field_keywords<T, I>(struct_field<I>(t), at);
+                    }
+                    else if constexpr (!Merge && container_document<field_type>() && split_documents<T>())
+                    {
+                        if (view_scope_active_ || tagged_at(cur_))
+                            std::forward<Read>(read)(struct_field<I>(t));
+                        else
+                            read_container_document(struct_field<I>(t));
                     }
                     else
                         std::forward<Read>(read)(struct_field<I>(t));
@@ -46189,7 +46287,8 @@ namespace yyjson
             const auto outer = reader::detail::absent_before_scope();
             if constexpr (detail::registered_array_sink<T>)
                 reader::detail::direct_reader::check_sink_items<T>(json, read_flag);
-            if constexpr (!reader::detail::direct_reader::reads_documents<T>)
+            if constexpr (!reader::detail::direct_reader::reads_documents_in_loop<T> &&
+                          !reader::detail::direct_reader::reads_documents<T>)
             {
                 using reader::detail::direct_reader;
                 const char* first;

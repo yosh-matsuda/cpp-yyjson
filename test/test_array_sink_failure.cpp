@@ -41,12 +41,12 @@ namespace
         }
     };
 
-#ifdef CPPYYJSON_TEST_PARSER_BYTES
     struct DocumentString
     {
         std::string value;
     };
 
+#ifdef CPPYYJSON_TEST_PARSER_BYTES
     struct StorageRange : std::vector<int>
     {
     };
@@ -90,13 +90,11 @@ namespace
     };
 }  // namespace
 
-#ifdef CPPYYJSON_TEST_PARSER_BYTES
 template <>
 struct yyjson::caster<DocumentString>
 {
     static DocumentString from_json(const yyjson::reader::const_value_ref& v) { return {v.cast<std::string>()}; }
 };
-#endif
 template <>
 inline constexpr auto yyjson::annotations<CheckedRow> =
     yyjson::annotate(yyjson::field("numbers", yyjson::items(yyjson::maximum(5))));
@@ -273,7 +271,124 @@ TEST(DirectReader, DeferredTranslatorErrors)
 #endif
 }
 
+TEST(DirectReader, ContainerFieldPathsAndMerges)
+{
+    using Strings = std::vector<DocumentString>;
+    using Map = std::map<std::string, DocumentString>;
+    using Record = PartialRecord<Map>;
+    const auto check = []<typename C>(std::type_identity<C>, std::string_view input, std::string_view path) {
+        using T = PartialRecord<C>;
+        try
+        {
+            (void)yyjson::detail::cast_text<T>(input, yyjson::ReadFlag::NoFlag);
+            FAIL();
+        }
+        catch (const yyjson::bad_cast& expected)
+        {
+            ASSERT_EQ(expected.path(), path);
+            for (const auto into : {false, true})
+            {
+                T dest{};
+                try
+                {
+                    if (into)
+                        yyjson::read_into(input, dest);
+                    else
+                        (void)yyjson::read<T>(input);
+                    FAIL();
+                }
+                catch (const yyjson::bad_cast& e)
+                {
+                    EXPECT_EQ(e.kind(), expected.kind());
+                    EXPECT_EQ(e.path(), path);
+                    EXPECT_EQ(e.position(), expected.position());
+                    EXPECT_STREQ(e.what(), expected.what());
+                }
+            }
+        }
+    };
+    check(std::type_identity<Strings>{}, R"({"field":["a",false],"id":7})", "/field/1");
+    check(std::type_identity<Map>{}, R"({"id":7,"field":{"a/b~":42}})", "/field/a~1b~0");
+    const auto strings = yyjson::read<PartialRecord<Strings>>(R"({"field":["]","x"],"id":7})");
+    ASSERT_EQ(strings.field.size(), 2u);
+    EXPECT_EQ(strings.field.front().value, "]");
+    EXPECT_EQ(strings.id, 7);
+    EXPECT_EQ(yyjson::read<Record>(R"({"field":{"}":"ok"},"id":7})").field.at("}").value, "ok");
+    EXPECT_THROW((void)yyjson::read<Record>(R"({"field":{},"field":{},"id":7})", yyjson::reject_duplicates),
+                 yyjson::bad_cast);
+    EXPECT_THROW((void)yyjson::read<Record>(R"({"field":{"k":"a","k":"b"},"id":7})", yyjson::reject_duplicates),
+                 yyjson::bad_cast);
+    EXPECT_THROW((void)yyjson::read<Record>(R"({"field":{"k":"a"},"id":})"), yyjson::read_error);
+
+    auto record = yyjson::read<Record>(R"({"field":{"a":"first","b":"second"},"id":7})");
+    constexpr std::string_view patch = R"({"field":{"a":null,"c":"third"}})";
 #ifdef CPPYYJSON_TEST_PARSER_BYTES
+    parses = {};
+#endif
+    yyjson::merge_into(patch, record);
+    EXPECT_EQ(record.id, 7);
+    EXPECT_FALSE(record.field.contains("a"));
+    EXPECT_EQ(record.field.at("b").value, "second");
+    EXPECT_EQ(record.field.at("c").value, "third");
+#ifdef CPPYYJSON_TEST_PARSER_BYTES
+    EXPECT_EQ(parses.largest, patch.size());
+#endif
+}
+
+#ifdef CPPYYJSON_TEST_PARSER_BYTES
+TEST(DirectReader, OneDocumentPerContainerField)
+{
+    const auto check = []<typename C>(std::type_identity<C>, std::string_view field) {
+        using Record = PartialRecord<C>;
+        const auto missing = R"({"id":7})";
+        parses = {};
+        EXPECT_TRUE(yyjson::read<Record>(missing).field.empty());
+        EXPECT_EQ(parses.attempts, 0u);
+
+        const auto json = std::string(R"({"field":)") + std::string(field) + R"(,"id":7})";
+        parses = {};
+        const auto result = yyjson::read<Record>(json);
+        EXPECT_EQ(result.id, 7);
+        EXPECT_EQ(result.field.size(), 2u);
+        EXPECT_EQ(parses.documents, 1u);
+        EXPECT_EQ(parses.largest, field.size());
+
+        Record dest{};
+        parses = {};
+        yyjson::read_into(json, dest);
+        EXPECT_EQ(dest.field.size(), 2u);
+        EXPECT_EQ(parses.documents, 1u);
+        EXPECT_EQ(parses.largest, field.size());
+        parses = {};
+        yyjson::read_into(missing, dest);
+        EXPECT_TRUE(dest.field.empty());
+        EXPECT_EQ(parses.attempts, 0u);
+    };
+    check(std::type_identity<std::vector<DocumentString>>{}, R"(["a","b"])");
+    check(std::type_identity<std::deque<DocumentString>>{}, R"(["a","b"])");
+    check(std::type_identity<std::map<std::string, DocumentString>>{}, R"({"x":"a","y":"b"})");
+    check(std::type_identity<std::unordered_map<std::string, DocumentString>>{}, R"({"x":"a","y":"b"})");
+
+    using Strings = std::vector<DocumentString>;
+    using Record = PartialRecord<Strings>;
+    using Reader = yyjson::reader::detail::direct_reader;
+    static_assert(!Reader::reads_documents<Record>);
+    static_assert(Reader::reads_documents<Strings>);
+    static_assert(Reader::reads_documents<std::vector<Record>>);
+    static_assert(Reader::reads_documents<PartialRecord<BoundedSink>>);
+    const auto value = std::string(8192, 'a');
+    const auto field = R"([")" + value + R"("])";
+    for (const auto& input : {R"({"field":)" + field + R"(,"id":7})", R"({"id":7,"field":)" + field + "}"})
+    {
+        parses = {};
+        const auto result = yyjson::read<Record>(input);
+        ASSERT_EQ(result.field.size(), 1u);
+        EXPECT_EQ(result.field[0].value, value);
+        EXPECT_EQ(parses.attempts, 1u);
+        EXPECT_EQ(parses.largest, field.size());
+    }
+}
+
 TEST(DirectReader, DistinguishesFieldDocumentsFromWholeInput)
 {
     constexpr std::string_view input = R"({"field":[1,2],"id":3})";

@@ -178,6 +178,10 @@ auto points = read<std::vector<Point>>(R"([{"x":1,"y":2},{"x":3,"y":4}])");
 
 A user-defined `from_json` that takes a DOM value needs a document. So does a tuple of key-value pairs whose keys are not `std::string`. The reader can use a temporary document for that value alone. For such elements of a range or map, or alternatives of a `std::variant`, it can parse the whole input into one document. The reader can read `yyjson::as_array` elements directly when their positions and trailing elements need no document.
 
+For a root struct with multiple fields and no constraints, `read<T>` and `read_into` can parse a container field into its own document. This applies to `std::vector` and `std::deque` elements and to values of `std::map` and `std::unordered_map` with `std::string` keys. The element or mapped value must use a DOM caster. For example, the reader can parse a vector of custom values into one document and read a large sibling array of integers directly. If the input omits the vector, the reader needs no document for it.
+
+Other fields, required keys, read policies or a registered sink can still require a document for the whole input. This optimization does not apply to `merge_into` or to a range of such structs.
+
 For eligible custom ranges at the root, the direct reader checks syntax before the first `push_back`. It can cast an individual element through a document. A registered [read-only array sink](conversions.md#read-only-array-sinks) receives its elements from a document for the whole input.
 
 A non-standard range alone does not require a document. A fallback can repeat calls to `push_back`, even when the read succeeds. For a range with external effects, register `array_sink<T>` to use `append` without replay during fallback.
