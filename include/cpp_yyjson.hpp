@@ -36952,6 +36952,7 @@ namespace yyjson
             bool inv_;
             bool into_ = false;
             bool report_keywords_ = false;
+            bool report_source_items_ = false;
             bool checked_root_ = false;
             // the values that a merge read as absent, for the document to read anew if the merge fails
             std::vector<absent_key>* absent_ = nullptr;
@@ -37705,6 +37706,43 @@ namespace yyjson
             static constexpr bool reports_field_keywords =
                 !yyjson::detail::graph_search(&yyjson::detail::graph_node<deferred_keyword_node<T>>);
 
+            // A translator hides its source from the ordinary field walk. Check the source separately and
+            // leave the enclosing fields deferred, even when the source can report its own numeric items.
+            template <typename T>
+            struct deferred_source_node
+                : yyjson::detail::read_part_edges<deferred_source_node, T, yyjson::detail::read_parts::candidates>
+            {
+                static consteval bool is_marked()
+                {
+                    namespace d = yyjson::detail;
+                    if constexpr (!deferred_keyword_node<T>::marked)
+                        return false;
+                    else if constexpr (d::reads_by_default<T> || d::variant_value<T> ||
+                                       !d::from_json_translator<T>::castable || d::from_json_translator<T>::in_place ||
+                                       d::final_caster_reads_value<T>)
+                        return true;
+                    else
+                    {
+                        using S = d::from_json_source<T>;
+                        return std::same_as<S, json_view> || d::dom_value<S> || translator_document<T, S>() ||
+                               !reports_field_keywords<S>;
+                    }
+                }
+                static constexpr bool marked = is_marked();
+            };
+
+            template <typename T>
+            void set_keyword_reporting()
+            {
+                report_keywords_ = reports_field_keywords<T>;
+                if constexpr (!reports_field_keywords<T>)
+                {
+                    constexpr bool defer =
+                        yyjson::detail::graph_search(&yyjson::detail::graph_node<deferred_source_node<T>>);
+                    report_source_items_ = !defer;
+                }
+            }
+
             template <typename T>
             static consteval bool streams_range_root()
             {
@@ -37799,7 +37837,7 @@ namespace yyjson
             template <typename T>
             T read_root()
             {
-                report_keywords_ = reports_field_keywords<T>;
+                set_keyword_reporting<T>();
                 if constexpr (streams_root<T>)
                     return read_range_root<T>();
                 else if constexpr (yyjson::detail::compares_json_values<T>)
@@ -37832,7 +37870,7 @@ namespace yyjson
             template <typename T>
             void read_root_into(T& t)
             {
-                report_keywords_ = reports_field_keywords<T>;
+                set_keyword_reporting<T>();
                 if constexpr (streams_root<T>)
                     t = read_range_root<T>();
                 else if constexpr (yyjson::detail::compares_json_values<T>)
@@ -37856,7 +37894,7 @@ namespace yyjson
             template <typename T>
             void merge_root(T& t, std::vector<absent_key>& absent)
             {
-                report_keywords_ = reports_field_keywords<T>;
+                set_keyword_reporting<T>();
                 if constexpr (streams_root<T>)
                     t = read_range_root<T>();
                 else if constexpr (yyjson::detail::compares_json_values<T>)
@@ -43936,7 +43974,11 @@ namespace yyjson
             {
                 namespace d = yyjson::detail;
                 using schema = d::field_schema<S, d::struct_declared_index<S, K>>;
-                if (!report_keywords_ || policies_ != 0) fail();
+                if (policies_ != 0) fail();
+                // The source walk excludes view casters, so only a translator argument can own this scope.
+                if (!report_keywords_ &&
+                    !(report_source_items_ && view_scope_active_ && kind == d::constraint_kind::items))
+                    fail();
                 constexpr bool tail = d::as_array_struct<S> && K == d::array_position_count<S>;
                 if constexpr (!tail && (schema::constraints.bits & d::structure_constraints) == 0)
                     throw_at(at, [kind] {
@@ -43991,6 +44033,7 @@ namespace yyjson
                             }
                         }
                 }
+                if (!report_keywords_) fail();
                 if constexpr (tail)
                     with_keyword_document(open, [kind](const auto& json) {
                         d::throw_extra_items_violation<S, K>(*json.as_array(), json, kind);

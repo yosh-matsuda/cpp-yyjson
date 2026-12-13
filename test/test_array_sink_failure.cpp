@@ -47,6 +47,11 @@ namespace
         std::string value;
     };
 
+    struct StorageRange : std::vector<int>
+    {
+    };
+#endif
+
     template <typename T>
     struct PartialRecord
     {
@@ -54,10 +59,28 @@ namespace
         int id;
     };
 
-    struct StorageRange : std::vector<int>
+    struct CheckedRow
     {
+        std::vector<int> numbers;
     };
-#endif
+
+    struct TranslatedRows
+    {
+        std::vector<CheckedRow> rows;
+        static inline int calls = 0;
+    };
+
+    struct RequiredRecord
+    {
+        TranslatedRows field;
+        int id;
+    };
+
+    struct SiblingRecord
+    {
+        TranslatedRows field;
+        std::vector<int> other;
+    };
 }  // namespace
 
 #ifdef CPPYYJSON_TEST_PARSER_BYTES
@@ -67,6 +90,23 @@ struct yyjson::caster<DocumentString>
     static DocumentString from_json(const yyjson::reader::const_value_ref& v) { return {v.cast<std::string>()}; }
 };
 #endif
+template <>
+inline constexpr auto yyjson::annotations<CheckedRow> =
+    yyjson::annotate(yyjson::field("numbers", yyjson::items(yyjson::maximum(5))));
+template <>
+struct yyjson::caster<TranslatedRows>
+{
+    static TranslatedRows from_json(std::vector<CheckedRow> rows)
+    {
+        ++TranslatedRows::calls;
+        return {std::move(rows)};
+    }
+};
+template <>
+inline constexpr auto yyjson::annotations<RequiredRecord> = yyjson::annotate(yyjson::field("id", yyjson::required));
+template <>
+inline constexpr auto yyjson::annotations<SiblingRecord> =
+    yyjson::annotate(yyjson::field("other", yyjson::items(yyjson::minimum(0))));
 
 template <>
 struct yyjson::array_sink<BoundedSink>
@@ -92,6 +132,85 @@ struct yyjson::caster<TupleScalar>
 template <>
 inline constexpr auto yyjson::annotations<BoundedSink> =
     yyjson::annotate(yyjson::items(yyjson::minimum(0), yyjson::maximum(5)));
+
+TEST(DirectReader, NumericItemsInTranslatorArgument)
+{
+    using Record = PartialRecord<TranslatedRows>;
+    constexpr std::string_view input = R"({"field":[{"numbers":[1,2]},{"numbers":[4,6]}],"id":3})";
+    for (const auto op : {0, 1, 2})
+    {
+        SCOPED_TRACE(op);
+#ifdef CPPYYJSON_TEST_PARSER_BYTES
+        parses = {};
+#endif
+        TranslatedRows::calls = 0;
+        Record dest{};
+        try
+        {
+            if (op == 0) (void)yyjson::read<Record>(input);
+            if (op == 1) yyjson::read_into(input, dest);
+            if (op == 2) yyjson::merge_into(input, dest);
+            FAIL();
+        }
+        catch (const yyjson::bad_cast& e)
+        {
+            EXPECT_EQ(e.kind(), yyjson::error_kind::keyword);
+            EXPECT_EQ(e.keyword(), "maximum");
+            EXPECT_EQ(e.message(), "the number is greater than the maximum 5");
+            EXPECT_EQ(e.path(), "/field/1/numbers/1");
+            ASSERT_TRUE(e.position());
+            EXPECT_EQ(e.position()->pos, input.find('6'));
+            EXPECT_EQ(TranslatedRows::calls, 0);
+#ifdef CPPYYJSON_TEST_PARSER_BYTES
+            EXPECT_EQ(parses.attempts, 0u);
+#endif
+        }
+    }
+    TranslatedRows::calls = 0;
+    EXPECT_THROW((void)yyjson::read<std::vector<TranslatedRows>>(R"([[{"numbers":[1]}],[{"numbers":[6]}]])"),
+                 yyjson::bad_cast);
+    EXPECT_EQ(TranslatedRows::calls, 1);
+    EXPECT_THROW((void)yyjson::read<Record>(R"({"field":[{"numbers":[6]}],"id":})"), yyjson::read_error);
+}
+
+TEST(DirectReader, DeferredTranslatorErrors)
+{
+    using Record = PartialRecord<TranslatedRows>;
+    const auto check = [](auto read, yyjson::error_kind kind, std::string_view path, std::string_view keyword) {
+        try
+        {
+            read();
+            FAIL();
+        }
+        catch (const yyjson::bad_cast& e)
+        {
+            EXPECT_EQ(e.kind(), kind);
+            EXPECT_EQ(e.path(), path);
+            EXPECT_EQ(e.keyword(), keyword);
+        }
+    };
+    constexpr std::string_view sibling = R"({"field":[{"numbers":[2]}],"other":[-1]})";
+#ifdef CPPYYJSON_TEST_PARSER_BYTES
+    parses = {};
+#endif
+    check([&] { (void)yyjson::read<SiblingRecord>(sibling); }, yyjson::error_kind::keyword, "/other/0", "minimum");
+#ifdef CPPYYJSON_TEST_PARSER_BYTES
+    EXPECT_EQ(parses.largest, sibling.size());
+#endif
+    constexpr std::string_view missing = R"({"field":[{"numbers":[6]}]})";
+    check([&] { (void)yyjson::read<RequiredRecord>(missing); }, yyjson::error_kind::missing_key, "", "");
+    check([&] { (void)yyjson::read<Record>(missing, yyjson::strict); }, yyjson::error_kind::missing_key, "", "");
+    using Alternative = std::variant<TranslatedRows, std::vector<std::map<std::string, std::vector<int>>>>;
+    EXPECT_EQ(yyjson::read<Alternative>(R"([{"numbers":[6]}])").index(), 1u);
+#if YYJSON_VERSION_HEX >= 0x000C00
+    struct Nested
+    {
+        static Record from_json(yyjson::json_view v) { return v.cast<Record>(); }
+    };
+    using Viewed = yyjson::with_caster<Record, Nested>;
+    check([&] { (void)yyjson::read<Viewed>(missing); }, yyjson::error_kind::keyword, "/field/0/numbers/0", "maximum");
+#endif
+}
 
 #ifdef CPPYYJSON_TEST_PARSER_BYTES
 TEST(DirectReader, DistinguishesFieldDocumentsFromWholeInput)
