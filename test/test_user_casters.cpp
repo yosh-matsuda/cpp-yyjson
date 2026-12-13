@@ -1,6 +1,7 @@
 // Casters of the user for the types that the library otherwise reads by itself, in a program of their own:
 // the specializations of `yyjson::caster<std::string>` and `yyjson::caster<float>` apply to every use of the types.
 #include <gtest/gtest.h>
+#include <array>
 #include <cctype>
 #include <map>
 #include <optional>
@@ -72,6 +73,34 @@ struct yyjson::caster<std::int8_t>
 TEST(UserCaster, CompactIntegerArray)
 {
     EXPECT_EQ(yyjson::read<std::vector<std::int8_t>>("[1,0,-1,4]"), (std::vector<std::int8_t>{11, 10, 9, 14}));
+}
+
+using Triple = std::array<int, 3>;
+template <>
+struct yyjson::caster<Triple>
+{
+    static std::vector<int> to_json(const Triple& a) { return {a[2], a[1], a[0]}; }
+    static std::vector<int> to_json(Triple&&) = delete;
+};
+
+using CustomNumber = std::variant<std::uint32_t, float>;
+template <>
+struct yyjson::caster<CustomNumber>
+{
+    static int to_json(const CustomNumber& value) { return std::holds_alternative<float>(value) ? 7 : 8; }
+};
+
+TEST(UserCaster, NumericArrays)
+{
+    const auto triples = std::vector<Triple>{{1, 2, 3}};
+    EXPECT_EQ(yyjson::write(triples), "[[3,2,1]]");
+    const auto values = std::vector<CustomNumber>{1.5F, std::uint32_t{3}};
+    EXPECT_EQ(yyjson::write(values), "[7,8]");
+    auto out = std::string();
+    yyjson::write(values, out);
+    EXPECT_EQ(out, "[7,8]");
+    yyjson::write(triples, out);
+    EXPECT_EQ(out, "[[3,2,1]]");
 }
 
 #if YYJSON_VERSION_HEX >= 0x000C00

@@ -31983,6 +31983,8 @@ namespace yyjson
             static constexpr auto quoted = quote_key<name.size()>(name);
         };
 
+        inline constexpr std::size_t direct_write_initial_size = 1024;
+
         // The output of `direct_writer`, grown by `grow` whenever a write needs more than `end - cur` bytes.
         struct direct_write_buffer
         {
@@ -32436,30 +32438,49 @@ namespace yyjson
                 else
                     return put_integer(p, static_cast<std::int64_t>(v));
             }
-            // The longest text of a value that `put_flat` writes, or 0 for a value it does not write: a
-            // floating-point number, or a `std::array` of those without a caster of its own.
+            // The space that `put_flat` needs for a number, a numeric variant or an array of these.
+            // Zero selects the ordinary writer.
             template <typename T>
             static consteval std::size_t flat_size()
             {
                 using U = std::remove_cvref_t<T>;
                 if constexpr (std::floating_point<U>)
                     return 41;  // `yyjson_write_number` writes up to 40 characters and a null terminator
+                else if constexpr (std::integral<U>)
+                    return bounded_size<U>();
+                else if constexpr (is_variant<U>::value && !yyjson::detail::union_variant<U>)
+                {
+                    if constexpr (!std::derived_from<caster<U>, yyjson::detail::builtin_caster> ||
+                                  yyjson::detail::internally_tagged<U>)
+                        return 0;
+                    else
+                        return []<typename... Ts>(std::variant<Ts...>*) -> std::size_t {
+                            if constexpr ((std::is_arithmetic_v<Ts> && ...) &&
+                                          (!yyjson::detail::user_written_value<std::remove_cv_t<Ts>> && ...))
+                                return std::max({flat_size<Ts>()...});
+                            else
+                                return 0;
+                        }(static_cast<U*>(nullptr));
+                }
                 else if constexpr (yyjson::detail::std_array<U>)
                 {
-                    if constexpr (std::tuple_size_v<U> == 0 || to_json_defined<U> || to_json_inp_defined<U> ||
-                                  create_primitive_callable<const U&> || create_object_callable<const U&>)
+                    if constexpr (std::tuple_size_v<U> == 0 || yyjson::detail::user_written_value<U> ||
+                                  to_json_defined<U> || to_json_inp_defined<U> || create_primitive_callable<const U&> ||
+                                  create_object_callable<const U&>)
                         return 0;
                     else
                     {
                         constexpr auto n = flat_size<typename U::value_type>();
-                        return n == 0 ? 0 : 1 + std::tuple_size_v<U> * (n + 1);
+                        // A nested array must fit in one reservation, including its brackets and a separator.
+                        if (n == 0 || std::tuple_size_v<U> > (direct_write_initial_size - 2) / (n + 1)) return 0;
+                        return 1 + std::tuple_size_v<U> * (n + 1);
                     }
                 }
                 else
                     return 0;
             }
-            // Writes a value of `flat_size` without checking the space, or returns nullptr for a number that is
-            // not finite.  The caller must have checked that the number format flags are not set.
+            // A non-finite number or a valueless variant needs the ordinary writer.
+            // The caller checks the space and the number format flags.
             template <typename T>
             CPPYYJSON_ALWAYS_INLINE static char* put_flat(char* p, const T& v) noexcept
             {
@@ -32474,13 +32495,34 @@ namespace yyjson
                     num.uni.f64 = d;
                     return yyjson_write_number(&num, p);
                 }
+                else if constexpr (std::integral<U>)
+                    return put_bounded(p, v);
+                else if constexpr (is_variant<U>::value)
+                {
+                    if (v.valueless_by_exception()) [[unlikely]]
+                        return nullptr;
+                    return std::visit([p](auto x) { return put_flat(p, x); }, v);
+                }
                 else
                 {
                     *p++ = '[';
-                    // unrolled: GCC keeps a loop of two iterations for `std::array<double, 2>`
-                    p = put_flat_elements(p, v, std::make_index_sequence<std::tuple_size_v<U>>{});
-                    if (p == nullptr) [[unlikely]]
-                        return nullptr;
+                    // Unroll short arrays only. Each integer expands to the full digit conversion.
+                    if constexpr (std::tuple_size_v<U> <= 4)
+                    {
+                        p = put_flat_elements(p, v, std::make_index_sequence<std::tuple_size_v<U>>{});
+                        if (p == nullptr) [[unlikely]]
+                            return nullptr;
+                    }
+                    else
+                    {
+                        for (std::size_t i = 0; i < v.size(); ++i)
+                        {
+                            if (i != 0) *p++ = ',';
+                            p = put_flat(p, v[i]);
+                            if (p == nullptr) [[unlikely]]
+                                return nullptr;
+                        }
+                    }
                     *p++ = ']';
                     return p;
                 }
@@ -34485,8 +34527,6 @@ namespace yyjson
             }
 #pragma endregion C++ values
         };
-
-        inline constexpr std::size_t direct_write_initial_size = 1024;
 
         inline void grow_malloc_buffer(direct_write_buffer& buf, std::size_t n)
         {

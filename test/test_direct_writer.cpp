@@ -421,6 +421,25 @@ TEST(DirectWriter, RangesOfNumbers)
     expect_direct_write(numbers);
 }
 
+TEST(DirectWriter, RangesOfNumericVariants)
+{
+    using Number = std::variant<std::int64_t, double>;
+    constexpr auto min = std::numeric_limits<std::int64_t>::min();
+    constexpr auto max = std::numeric_limits<std::int64_t>::max();
+    constexpr auto inf = std::numeric_limits<double>::infinity();
+    expect_direct_write(std::vector<Number>{min, max, -0.0, 1.0, 1e21, 1.0 / 3});
+    expect_direct_write(
+        std::vector<std::variant<std::uint64_t, float>>{std::numeric_limits<std::uint64_t>::max(), 0.1F, -1.25F});
+    expect_direct_write(std::vector<std::array<Number, 2>>{{min, 0.5}, {max, -inf}, {1.25, max}});
+    expect_direct_write(std::vector<std::array<Number, 5>>{{min, 1.5, max, -inf, 0.25}});
+    expect_direct_write(std::vector<std::array<int, 48>>(8));
+    expect_direct_write(std::vector<std::array<int, 49>>(8));
+    auto values = std::vector<Number>(6000, min);
+    values[4000] = std::numeric_limits<double>::quiet_NaN();
+    expect_direct_write(values);
+    expect_direct_write(std::vector<std::uint64_t>(6000, std::numeric_limits<std::uint64_t>::max()));
+}
+
 struct FloatFields
 {
     float f;
