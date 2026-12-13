@@ -363,6 +363,13 @@ TEST(DirectWriter, Buffer)
     const auto json = write(std::vector<int>{1});
     EXPECT_EQ(json.size(), 3U);
     EXPECT_EQ(json.data()[json.size()], '\0');
+
+    // The closing bracket fills the initial buffer. Only the terminator needs more space.
+    const auto full = std::vector<std::vector<int>>(341);
+    const auto exact = write(full);
+    ASSERT_EQ(exact.size(), 1024U);
+    EXPECT_EQ(exact, value(full).write());
+    EXPECT_EQ(exact.data()[exact.size()], '\0');
 }
 
 template <>

@@ -34531,9 +34531,17 @@ namespace yyjson
         inline void grow_malloc_buffer(direct_write_buffer& buf, std::size_t n)
         {
             const auto used = static_cast<std::size_t>(buf.cur - buf.beg);
-            const auto size = std::max(static_cast<std::size_t>(buf.end - buf.beg) * 2, used + n);
-            auto* ptr = static_cast<char*>(std::realloc(buf.beg, size));
+            const auto capacity = static_cast<std::size_t>(buf.end - buf.beg);
+            const auto size = std::max(capacity * 2, used + n);
+            // Release the small initial block for the next write. Larger blocks can grow in place.
+            const bool first = capacity == direct_write_initial_size;
+            auto* ptr = static_cast<char*>(std::realloc(first ? nullptr : buf.beg, size));
             if (ptr == nullptr) throw_write_error("failed to allocate memory", YYJSON_WRITE_ERROR_MEMORY_ALLOCATION);
+            if (first)
+            {
+                std::memcpy(ptr, buf.beg, used);
+                std::free(buf.beg);
+            }
             buf.beg = ptr;
             buf.cur = ptr + used;
             buf.end = ptr + size;
@@ -38693,7 +38701,7 @@ namespace yyjson
 
             // Finds the end of the string that starts at `cur_`, checks its characters other than the escapes,
             // which `unescape` checks for every reader of an escaped string, and moves past it.
-            CPPYYJSON_NOINLINE scanned_string scan_string()
+            CPPYYJSON_ALWAYS_INLINE scanned_string scan_string_impl()
             {
                 const char* const begin = cur_ + 1;
                 const char* p = begin;
@@ -38803,6 +38811,9 @@ namespace yyjson
                     fail();
                 return {begin, p, backslashes != 0};
             }
+
+            // Only `read_string_into` needs the scanner inline. Other callers share this copy.
+            CPPYYJSON_NOINLINE scanned_string scan_string() { return scan_string_impl(); }
 
             static bool is_valid_utf8(const char* first, const char* last) noexcept
             {
@@ -39089,7 +39100,7 @@ namespace yyjson
             // too large for the micro-op cache, and the instruction fetch cost more than the call.
             CPPYYJSON_NOINLINE void read_string_into(std::string& out)
             {
-                const auto s = scan_string();
+                const auto s = scan_string_impl();
                 if (!s.escaped) [[likely]]
                 {
                     // a string without room is replaced, which constructs it without the checks of `assign`
