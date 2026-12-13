@@ -1,5 +1,5 @@
 /*===================================================*
-|  cpp-yyjson version v2.5.0                         |
+|  cpp-yyjson version v2.6.0                         |
 |  https://github.com/yosh-matsuda/cpp-yyjson        |
 |                                                    |
 |  Copyright (c) 2026 Yoshiki Matsuda @yosh-matsuda  |
