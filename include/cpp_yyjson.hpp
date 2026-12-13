@@ -43967,6 +43967,37 @@ namespace yyjson
                 });
             }
 
+            template <typename S, std::size_t K, typename Schema, typename E>
+            CPPYYJSON_COLD void locate_numeric_item()
+            {
+                namespace d = yyjson::detail;
+                using item = d::schema_at<Schema, Schema::node.items>;
+                skip_ws();
+                for (std::size_t i = 0; *cur_ != ']'; ++i)
+                {
+                    const char* const start = cur_;
+                    const auto violation = [&] {
+                        if constexpr (std::floating_point<E>)
+                        {
+                            yyjson_val num{};
+                            (void)read_recorded_number<E>(num);
+                            return yyjson_is_num(&num) ? d::json_number_violation<item>(num) : d::constraint_kind::none;
+                        }
+                        else
+                            return d::number_violation<item>(read_element<E>());
+                    }();
+                    if (i >= Schema::node.prefix_count && violation != d::constraint_kind::none)
+                        throw_at(start, [violation] {
+                            d::throw_constraint_violation<S, K, item>(static_cast<const yyjson_val*>(nullptr),
+                                                                      violation, d::constraint_subject::element);
+                        });
+                    skip_ws();
+                    if (*cur_ != ',') break;
+                    ++cur_;
+                    skip_ws();
+                }
+            }
+
             template <typename S, std::size_t K, typename F>
             [[noreturn]] CPPYYJSON_COLD void report_field_violation(const char* at,
                                                                     yyjson::detail::constraint_kind kind,
@@ -44001,37 +44032,47 @@ namespace yyjson
                     if constexpr ((std::integral<E> || std::floating_point<E>) && !std::same_as<E, bool> &&
                                   d::reads_by_default<E> && (item::constraints.bits & ~d::numeric_constraints) == 0 &&
                                   item::node.combinators == 0)
+                    {
                         if (kind == d::constraint_kind::items && (tail || *at == '['))
                         {
                             const auto guard = cursor_guard{*this, cur_};
                             cur_ = tail ? at : at + 1;
-                            skip_ws();
-                            for (std::size_t i = 0; *cur_ != ']'; ++i)
-                            {
-                                const char* const start = cur_;
-                                const auto violation = [&] {
-                                    if constexpr (std::floating_point<E>)
-                                    {
-                                        yyjson_val num{};
-                                        (void)read_recorded_number<E>(num);
-                                        return yyjson_is_num(&num) ? d::json_number_violation<item>(num)
-                                                                   : d::constraint_kind::none;
-                                    }
-                                    else
-                                        return d::number_violation<item>(read_element<E>());
-                                }();
-                                if (i >= schema::node.prefix_count && violation != d::constraint_kind::none)
-                                    throw_at(start, [violation] {
-                                        d::throw_constraint_violation<S, K, item>(
-                                            static_cast<const yyjson_val*>(nullptr), violation,
-                                            d::constraint_subject::element);
-                                    });
-                                skip_ws();
-                                if (*cur_ != ',') break;
-                                ++cur_;
-                                skip_ws();
-                            }
+                            locate_numeric_item<S, K, schema, E>();
                         }
+                    }
+                    else if constexpr (!tail && item::node.items != 0 && item::node.combinators == 0 &&
+                                       item::constraints.bits == d::constraint_bit<items<>> &&
+                                       std::same_as<d::constrained_value_t<E>, E> && d::ordered_array_range<E> &&
+                                       d::reads_by_default<E>)
+                    {
+                        using N = d::array_element_t<E>;
+                        using leaf = d::schema_at<item, item::node.items>;
+                        if constexpr (std::integral<N> && !std::same_as<N, bool> && d::reads_by_default<N> &&
+                                      (leaf::constraints.bits & ~d::numeric_constraints) == 0 &&
+                                      leaf::node.combinators == 0)
+                            if (report_keywords_ && !documents_left_ && kind == d::constraint_kind::items && *at == '[')
+                            {
+                                const auto guard = cursor_guard{*this, cur_};
+                                cur_ = at + 1;
+                                skip_ws();
+                                for (std::size_t i = 0; *cur_ == '['; ++i)
+                                {
+                                    if (i < schema::node.prefix_count)
+                                        skip_value();
+                                    else
+                                    {
+                                        ++cur_;
+                                        locate_numeric_item<S, K, item, N>();
+                                        if (*cur_ != ']') break;
+                                        ++cur_;
+                                    }
+                                    skip_ws();
+                                    if (*cur_ != ',') break;
+                                    ++cur_;
+                                    skip_ws();
+                                }
+                            }
+                    }
                 }
                 if (!report_keywords_) fail();
                 if constexpr (tail)

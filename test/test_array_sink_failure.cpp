@@ -81,6 +81,13 @@ namespace
         TranslatedRows field;
         std::vector<int> other;
     };
+
+    struct CheckedMatrix
+    {
+        std::vector<std::vector<int>> values;
+        std::vector<std::vector<int>> prefixed;
+        std::vector<std::vector<int>> bounded;
+    };
 }  // namespace
 
 #ifdef CPPYYJSON_TEST_PARSER_BYTES
@@ -107,6 +114,12 @@ inline constexpr auto yyjson::annotations<RequiredRecord> = yyjson::annotate(yyj
 template <>
 inline constexpr auto yyjson::annotations<SiblingRecord> =
     yyjson::annotate(yyjson::field("other", yyjson::items(yyjson::minimum(0))));
+template <>
+inline constexpr auto yyjson::annotations<CheckedMatrix> =
+    yyjson::annotate(yyjson::field("values", yyjson::items(yyjson::items(yyjson::minimum(-2), yyjson::maximum(5)))),
+                     yyjson::field("prefixed", yyjson::prefix_items(yyjson::min_items(1)),
+                                   yyjson::items(yyjson::items(yyjson::maximum(5)))),
+                     yyjson::field("bounded", yyjson::items(yyjson::min_items(2), yyjson::items(yyjson::maximum(5)))));
 
 template <>
 struct yyjson::array_sink<BoundedSink>
@@ -132,6 +145,54 @@ struct yyjson::caster<TupleScalar>
 template <>
 inline constexpr auto yyjson::annotations<BoundedSink> =
     yyjson::annotate(yyjson::items(yyjson::minimum(0), yyjson::maximum(5)));
+
+TEST(DirectReader, NestedIntegerItems)
+{
+    const auto check = [](std::string_view input, std::string_view path, bool direct) {
+        SCOPED_TRACE(input);
+        try
+        {
+            (void)yyjson::detail::cast_text<CheckedMatrix>(input, yyjson::ReadFlag::NoFlag);
+            FAIL();
+        }
+        catch (const yyjson::bad_cast& expected)
+        {
+            ASSERT_EQ(expected.path(), path);
+            ASSERT_TRUE(expected.position());
+#ifdef CPPYYJSON_TEST_PARSER_BYTES
+            parses = {};
+#else
+            (void)direct;
+#endif
+            try
+            {
+                (void)yyjson::read<CheckedMatrix>(input);
+                FAIL();
+            }
+            catch (const yyjson::bad_cast& actual)
+            {
+                EXPECT_EQ(actual.kind(), expected.kind());
+                EXPECT_EQ(actual.keyword(), expected.keyword());
+                EXPECT_EQ(actual.message(), expected.message());
+                EXPECT_STREQ(actual.what(), expected.what());
+                EXPECT_EQ(actual.path(), path);
+                EXPECT_EQ(actual.position(), expected.position());
+#ifdef CPPYYJSON_TEST_PARSER_BYTES
+                if (direct)
+                {
+                    EXPECT_EQ(parses.attempts, 0u);
+                }
+#endif
+            }
+        }
+    };
+    check(R"({"values":[[6,7],[-3]]})", "/values/0/0", true);
+    check("{\"values\":[ [],\n [ 1, -3 ], [6] ]}", "/values/1/1", true);
+    check(R"({"values":[[1],[],[4,5,6]]})", "/values/2/2", true);
+    check(R"({"prefixed":[[9],[1,8]]})", "/prefixed/1/1", true);
+    check(R"({"bounded":[[1]]})", "/bounded/0", false);
+    EXPECT_THROW((void)yyjson::read<CheckedMatrix>(R"({"values":[[6]],"bad":})"), yyjson::read_error);
+}
 
 TEST(DirectReader, NumericItemsInTranslatorArgument)
 {
