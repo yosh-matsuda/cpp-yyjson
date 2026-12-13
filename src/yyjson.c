@@ -12209,8 +12209,14 @@ static_noinline usize enc_copy_triples(u8 *dst, const u8 *src, usize len) {
         /* E0 and ED need a narrower range for their second byte. */
         const __m128i special = _mm_or_si128(_mm_cmpeq_epi8(in, _mm_set1_epi8(-32)),
                                              _mm_cmpeq_epi8(in, _mm_set1_epi8(-19)));
-        if ((_mm_movemask_epi8(_mm_andnot_si128(special, good)) & 0x7fff) != 0x7fff) break;
-        /* The caller or the next iteration checks and overwrites the last lane. */
+        u32 bad = (u32)~_mm_movemask_epi8(_mm_andnot_si128(special, good)) & 0x7fff;
+        /* Advance only past complete triples. The writer checks and overwrites the rest. */
+        if (bad) {
+            if (bad & 7) break;
+            _mm_storeu_si128((__m128i *)(void *)(dst + n), in);
+            n += u64_tz_bits(bad) / 3 * 3;
+            break;
+        }
         _mm_storeu_si128((__m128i *)(void *)(dst + n), in);
         n += 15;
     }

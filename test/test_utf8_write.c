@@ -61,7 +61,7 @@ static void check(const char *text, size_t len, size_t pos) {
     yyjson_mut_doc_free(doc);
 }
 
-static void check_capacity(char *end) {
+static void check_capacity(char *end, int in_array) {
     static const char triple[] = "\xe7\x8c\xab";
     char text[80], reference[1024];
     yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
@@ -71,7 +71,16 @@ static void check_capacity(char *end) {
     text[sizeof(text) - 2] = '/';
     text[sizeof(text) - 1] = '"';
     if (!doc) abort();
-    yyjson_mut_doc_set_root(doc, yyjson_mut_strn(doc, text, sizeof(text)));
+    if (in_array) {
+        yyjson_mut_val *arr = yyjson_mut_arr(doc);
+        text[72] = '/';
+        text[73] = 'a';
+        text[74] = 'b';
+        if (!arr || !yyjson_mut_arr_add_strn(doc, arr, text, sizeof(text))) abort();
+        yyjson_mut_doc_set_root(doc, arr);
+    } else {
+        yyjson_mut_doc_set_root(doc, yyjson_mut_strn(doc, text, sizeof(text)));
+    }
     for (cap = 1; cap <= sizeof(reference); ++cap) {
         yyjson_write_err a, b;
         yyjson_write_flag flags = YYJSON_WRITE_ESCAPE_SLASHES | YYJSON_WRITE_PRETTY;
@@ -157,7 +166,8 @@ int main(void) {
         for (i = 0; i < len; ++i) s[i] = triple[i % 3];
         check(s, len, len);
     }
-    check_capacity(end);
+    check_capacity(end, 0);
+    check_capacity(end, 1);
 #if defined(MAP_ANONYMOUS)
     if (munmap(pages, (size_t)page * 2)) abort();
 #elif defined(_WIN32)
