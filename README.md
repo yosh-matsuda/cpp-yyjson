@@ -296,10 +296,10 @@ cpp-yyjson, [Glaze](https://github.com/stephenberry/glaze) and [reflect-cpp](htt
 
 | Operation | vs. Glaze | vs. reflect-cpp |
 | --- | --- | --- |
-| Read into a new object: `read<T>` | 1.13 - 1.57x | 1.75 - 6.02x |
-| Read into a reused object: `merge_into` | 1.12 - 1.65x | - |
-| Write into a new string: `write(t)` | 1.16 - 2.50x | 1.72 - 5.82x |
-| Write into a reused string: `write(t, out)` | 1.06 - 1.52x | - |
+| Read into a new object: `read<T>` | 1.13 - 1.62x | 1.75 - 5.98x |
+| Read into a reused object: `merge_into` | 1.12 - 1.66x | - |
+| Write into a new string: `write(t)` | 1.16 - 2.52x | 1.72 - 5.77x |
+| Write into a reused string: `write(t, out)` | 1.05 - 1.53x | - |
 
 ![Read throughput into C++ types](docs/benchmark/images/typed_read_throughput.svg)
 
