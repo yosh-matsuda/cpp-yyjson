@@ -204,6 +204,6 @@ To convert a whole object, prefer `read<T>` and `write`: they skip the document 
 *   [Converting C++ types](conversions.md) explains which types convert and how, and how to customize the JSON keys and write casters.
 *   [Validation and errors](validation.md) explains what a read checks, the read policies, the constraints and the errors that the library reports.
 *   [JSON Schema](json-schema.md) explains how to write the JSON Schema of a C++ type.
-*   [Upgrading from 2.1 to 2.2](upgrading.md) lists the changes in behavior.
+*   [Upgrading](upgrading.md) lists changes in behavior, including [the changes from 2.5 to 2.6](upgrading.md#upgrading-from-25-to-26).
 *   The [API reference](reference.md) describes every class and function of both APIs.
 *   The [FAQ](faq.md) answers questions about behavior, threads and lifetimes.

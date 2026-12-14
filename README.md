@@ -204,6 +204,7 @@ On `windows-2022`, MSVC 19.44 (STL 14.44.35207) reported C2131 during constant e
 | --- | --- | --- |
 | `CPPYYJSON_ENABLE_AVX2` | `OFF`, but `ON` when `CPPYYJSON_BUILD_BENCH=ON` on x86-64 | `ON` compiles the backend with AVX2 in addition to SSE2; the binary then requires an AVX2-capable CPU. |
 | `CPPYYJSON_USE_BUNDLED_YYJSON` | `ON` | `OFF` uses an external yyjson package instead of the bundled backend. |
+| `CPPYYJSON_BUILD_CODEGEN` | `OFF` | `ON` builds the optional [`cpp-yyjson-codegen` CLI](docs/json-schema.md#generating-types-from-json-schema) for JSON Schema and OpenAPI input. |
 | `CPPYYJSON_READER_DEPTH_LIMIT`, `CPPYYJSON_WRITER_DEPTH_LIMIT` | Empty (no limit) | Set the yyjson [compile-time options](https://ibireme.github.io/yyjson/doc/doxygen/html/building-and-testing.html#compile-time-options) `YYJSON_READER_DEPTH_LIMIT` and `YYJSON_WRITER_DEPTH_LIMIT` of the bundled backend. With `CPPYYJSON_USE_BUNDLED_YYJSON=OFF`, these options stop the configuration with an error. |
 | `CPPYYJSON_DISABLE_FILE` | `OFF` | `ON` sets the yyjson compile-time option `YYJSON_DISABLE_FILE` of the bundled backend. With `CPPYYJSON_USE_BUNDLED_YYJSON=OFF`, this option stops the configuration with an error. |
 | `CPPYYJSON_DISABLE_HUGE_PAGES` | `OFF` | `ON` turns off the huge pages of the bundled backend. With `CPPYYJSON_USE_BUNDLED_YYJSON=OFF`, this option stops the configuration with an error. |
@@ -226,6 +227,7 @@ On `windows-2022`, MSVC 19.44 (STL 14.44.35207) reported C2131 during constant e
 | [Reject unknown, missing or repeated keys](docs/guide.md#reject-unknown-missing-or-repeated-keys) | a read policy, such as `yyjson::strict` |
 | [Restrict the values of a field](docs/guide.md#restrict-the-values-of-a-field) | constraints, such as `yyjson::minimum`, in `yyjson::annotations<T>` |
 | [Write the JSON Schema of a type](docs/json-schema.md#generating-a-schema) | `yyjson::json_schema<T>()` |
+| [Generate C++ types from JSON Schema](docs/json-schema.md#generating-types-from-json-schema) | `cpp-yyjson-codegen` with `--model=read` or `--model=write` |
 | [Give the schemas to OpenAPI 3.1](docs/json-schema.md#openapi-and-schema-collections) | `yyjson::schema_collection` |
 
 The [Guide](docs/guide.md) covers many more tasks, and lists [what cpp-yyjson does not do](docs/guide.md#what-cpp-yyjson-does-not-do), with workarounds.
@@ -348,7 +350,7 @@ To use the upstream yyjson instead, configure with `-DCPPYYJSON_USE_BUNDLED_YYJS
 *   Concepts: [Converting C++ types](docs/conversions.md), [Validation and errors](docs/validation.md), [JSON Schema](docs/json-schema.md)
 *   Reference: [API reference](docs/reference.md)
 *   Performance: [Performance best practices](docs/performance.md), [Benchmarks](docs/benchmark/README.md)
-*   Upgrading: [From 2.1 to 2.2](docs/upgrading.md)
+*   Upgrading: [From 2.5 to 2.6](docs/upgrading.md#upgrading-from-25-to-26) and [earlier releases](docs/upgrading.md)
 
 The [documentation index](docs/README.md) says what each document answers.
 

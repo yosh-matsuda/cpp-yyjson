@@ -1147,7 +1147,7 @@ A `yyjson::format_assertion` without the specialization that it needs is a compi
 
 ## JSON Schema keywords
 
-The tables below list the keywords of [JSON Schema 2020-12](https://json-schema.org/draft/2020-12) that check a value. They give the settings and the types of cpp-yyjson that read the same JSON. The library does not read a schema. To write the C++ types of a schema, translate it by hand with the tables. To write the schema of a C++ type, use [`yyjson::json_schema<T>`](json-schema.md).
+The tables below list the keywords of [JSON Schema 2020-12](https://json-schema.org/draft/2020-12) that check a value. They give the settings and the types of cpp-yyjson that read the same JSON. The C++ library does not load a schema at run time. Use the [optional CLI](json-schema.md#generating-types-from-json-schema) to generate C++ types from a supported schema, or use the tables to declare the constraints yourself. To write the schema of a C++ type, use [`yyjson::json_schema<T>`](json-schema.md).
 
 ### Numbers and strings
 

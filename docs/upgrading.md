@@ -2,9 +2,17 @@
 
 # Upgrading from 2.5 to 2.6
 
+**Some schemas that generated a header in 2.5 now exceed the 100-level nesting limit.** If generation stops with `schema nesting exceeds 100 levels`, check the deepest use of each shared definition.
+
 The CLI now counts string alternatives and `properties` inside required groups at each use of a shared draft-07 struct. For both draft-07 and 2020-12, the depth check also counts schemas that the CLI checks but omits under `patternProperties` or `additionalProperties`. In 2.5, a shallow first use could hide a later use that exceeded 100 levels.
 
 If an alternative combines string constants with `null`, the enclosing union of distinct JSON types can now have a string default. The read model normally uses the default for a missing optional field. The write model preserves the absence of that field.
+
+The CLI can now combine [closed objects in `allOf`](json-schema.md#object-products-in-json-schema). Each closed object must list every property in the result. Use `{}` or `true` to list a property that another operand defines.
+
+In a caster, use [checked container views](conversions.md#reading-a-json-value-in-a-caster) to require an object or an array. The existing `as_object()` and `as_array()` still return `std::nullopt` for a different JSON kind.
+
+For some root structs, `read<T>` and `read_into` can now [build a document for one field](reference.md#direct-reads-and-the-fallback-to-a-document) instead of the whole input. `merge_into` does not use this optimization. The reader can also report some [numeric `items` violations](validation.md#the-cost-of-constraints) without a document.
 
 # Upgrading from 2.4 to 2.5
 

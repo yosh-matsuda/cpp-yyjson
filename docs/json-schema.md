@@ -12,7 +12,7 @@ In short:
 *   [`yyjson::schema_collection`](#openapi-and-schema-collections) collects the schemas of more than one type, for example for the `components/schemas` of an OpenAPI document.
 *   JSON that is valid against the read schema is read by `read<T>`. JSON that `write` writes for a value that `yyjson::validate` accepts is valid against the write schema. A [short list of exceptions](#exceptions) applies.
 *   Both schema directions describe a named `std::monostate` with its adjacent tag and a `null` value.
-*   The library does not read a schema. It writes no other dialect, such as draft-07 or OpenAPI 3.0.
+*   The C++ library writes no other dialect, such as draft-07 or OpenAPI 3.0. The optional [CLI](#generating-types-from-json-schema) reads schemas and generates C++ types.
 
 This page describes:
 
@@ -22,9 +22,22 @@ This page describes:
 *   [Metadata](#metadata), and [declared schemas](#declared-schemas) for what the library cannot derive
 *   [Variants](#variants), [casters](#casters) and [`yyjson::matches<T>`](#yyjsonmatchest)
 *   [OpenAPI and schema collections](#openapi-and-schema-collections), the [options](#options), the [formats](#formats), the [limits](#limits) and the [errors](#errors)
-*   How to [generate C++ types from OpenAPI](#generating-types-from-openapi) with the optional CLI
+*   How to generate C++ types from [JSON Schema](#generating-types-from-json-schema) or [OpenAPI](#generating-types-from-openapi) with the optional CLI
 *   Which [draft-07 schemas the CLI accepts](#draft-07-input)
 *   How to [generate a header at build time](#generating-a-header-with-cmake) from an installed package
+
+## Generating types from JSON Schema
+
+The optional `cpp-yyjson-codegen` CLI reads a supported JSON Schema before you compile your program. Build it with `CPPYYJSON_BUILD_CODEGEN=ON`. The CLI accepts JSON Schema 2020-12 and [draft-07](#draft-07-input). The C++ library does not load a schema at run time.
+
+Save the [closed `allOf` example](#object-products-in-json-schema) as `record.json`. These commands generate separate headers for incoming and outgoing records:
+
+```sh
+cpp-yyjson-codegen record.json --namespace incoming --root-name Record --model=read -o incoming.hpp
+cpp-yyjson-codegen record.json --namespace outgoing --root-name Record --model=write -o outgoing.hpp
+```
+
+Read incoming JSON with `yyjson::read<incoming::Record>(text)`. For output, construct an `outgoing::Record` and call `yyjson::write(record, yyjson::with_validation)`. The read model can apply a schema default to a missing optional field. The write model keeps the field absent until you set it.
 
 ## Generating types from OpenAPI
 
@@ -151,6 +164,8 @@ The generated types can nest at most 100 levels below each component. Deeper inp
 For string constants, the alternatives add one level if the CLI keeps `oneOf` or `anyOf`. They add no level if it converts the union to an `enum`.
 
 A `$ref` that becomes `yyjson::indirect` adds no levels. In a cycle, the generation order decides which reference becomes `yyjson::indirect`. For OpenAPI, the CLI starts at each component that it did not reach yet, in the order of the component names. For JSON Schema 2020-12, the CLI starts at the root. Property names and the order of `anyOf` and `oneOf` alternatives also set the generation order. Thus a rename can change the result for a cycle.
+
+<a id="open-object-products-in-json-schema"></a>
 
 ### Object products in JSON Schema
 
@@ -767,7 +782,7 @@ The dialect decides `$schema` and the `format` of number types:
 *   The library writes JSON Schema 2020-12 and the schema objects of OpenAPI 3.1 only.
 *   Metadata is not allowed on an element, a key or a subschema.
 *   The library does not change a `$ref` in a [declared schema](#declared-schemas).
-*   The library does not read a schema, and it does not generate C++ types from a schema.
+*   The C++ library does not load schemas at run time. Use the [CLI](#generating-types-from-json-schema) to generate C++ types before compilation.
 
 ## Errors
 

@@ -15,11 +15,11 @@ cpp-yyjson is a C++20 JSON library with two APIs: the *data binding API* (`yyjso
 
 *   [Converting C++ types](conversions.md): which C++ types convert to JSON and how, JSON keys and annotations, structs written as JSON arrays, enumerations, variants and user-defined casters.
 *   [Validation and errors](validation.md): what a read checks, how it treats unknown, missing and repeated keys and `null` in an optional field, and the errors that the library reports. It also gives the constraints, which restrict the values of a field as the keywords of JSON Schema do.
-*   [JSON Schema](json-schema.md): how to write the JSON Schema of a C++ type for a read or a write, what it guarantees, and the schemas for OpenAPI 3.1.
+*   [JSON Schema](json-schema.md): how to write the read and write schemas of a C++ type and what they guarantee. The optional CLI [generates C++ types from JSON Schema](json-schema.md#generating-types-from-json-schema) or [OpenAPI](json-schema.md#generating-types-from-openapi).
 
 ## Upgrading
 
-*   [Upgrading](upgrading.md): changes between releases, including [conversion error messages in 2.4](upgrading.md#conversion-error-messages).
+*   [Upgrading](upgrading.md): changes between releases, including [schema generation in 2.6](upgrading.md#upgrading-from-25-to-26) and [conversion error messages in 2.4](upgrading.md#conversion-error-messages).
 
 ## Reference
 

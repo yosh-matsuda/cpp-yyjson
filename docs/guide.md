@@ -800,7 +800,7 @@ for (const auto& p : points)
 | JSON Pointer lookup | [a struct of the members needed](#read-only-a-few-members-of-a-large-document), or `operator[]` and `find` level by level |
 | A rule that renames every key | [rename each field](#map-every-key-to-another-naming-convention) |
 | Reporting every invalid value of one read | None. A read or `yyjson::validate` reports one failure. Its [path](#find-the-value-that-failed) identifies the reported value. Another failure can occur earlier in the input. |
-| Reading a JSON Schema, or checking JSON against one | give the [constraints](#restrict-the-values-of-a-field) in `yyjson::annotations<T>`. The library writes the [JSON Schema](json-schema.md) of a type, but reads none. |
+| Checking JSON against a schema at run time | [Generate C++ types from a supported schema](json-schema.md#generating-types-from-json-schema) before you compile, or give the [constraints](#restrict-the-values-of-a-field) in `yyjson::annotations<T>`. |
 | A regular expression engine for `yyjson::pattern` | give one, such as `std::regex`, as a [`yyjson::pattern_matcher<>`](validation.md#pattern-matcher) |
 | JSON Lines and streams of values | [read line by line](#read-json-lines) |
 | `std::chrono` time points, writing `std::chrono` durations, raw pointers, classes with private members | [a translator](#convert-dates-and-times), as listed in [Conversion rules](conversions.md#conversion-rules) |
