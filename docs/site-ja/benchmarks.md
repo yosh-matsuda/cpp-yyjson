@@ -1,6 +1,8 @@
 # ベンチマーク { #benchmarks }
 
-[C++ の構造体](#read-and-write-c-structs) · [ドキュメント](#visit-or-serialize-a-document) · [Direct Read/Write を試す](#try-direct-read-write) · [測定方法](benchmark-method.md)
+**比較・測定：** [C++ の構造体](#read-and-write-c-structs) · [ドキュメント](#visit-or-serialize-a-document) · [測定方法](benchmark-method.md)
+
+**実装ガイド：** [性能のチューニング](performance.md) · [読み込みにドキュメントが必要な条件](read-paths.md) · [Direct Read/Write を試す](#try-direct-read-write)
 
 グラフは**スループット（GB/s）** で、値が大きいほど高速です。表は **1 回あたりの所要時間の中央値**で、値が小さいほど高速です。グラフを選択すると拡大できます。
 
@@ -106,4 +108,4 @@
 *   **メモリの再利用：** 48.8 MB の `fgo` ドキュメントを新しいアロケータで読み込むと、cpp-yyjson で 55.0 ms、yyjson で 98.3 ms かかりました。アロケータを再利用すると、それぞれ 44.9 ms と 49.8 ms になり、差が縮まりました。測定に使った Linux 環境では、同梱のバックエンドは大きな領域を確保するときに[透過的ヒュージページ](benchmark-method.md#allocator)を要求します。
 *   **ビルドとマシン：** これらの数値は、Intel Core i9-12900K と GCC 15.2 を使って 11 回以上測定した結果の中央値です。ビルド済みの yyjson と simdjson には、実行ファイルに適用した `-march=x86-64-v3` やリンク時最適化を使っていません。各ライブラリのビルド設定は[測定方法と元データ](benchmark-method.md)に掲載しています。
 
-実際のコードで処理時間を短縮する方法は、[性能改善のポイント](performance.md)と[読み込みに DOM が必要な条件](read-paths.md)で説明しています。
+メモリを再利用する方法は、[性能のチューニング](performance.md)を参照してください。`read<T>` が DOM を構築するかどうかを調べるには、[読み込みにドキュメントが必要な条件](read-paths.md)を参照してください。

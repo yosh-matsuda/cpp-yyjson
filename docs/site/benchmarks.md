@@ -1,6 +1,8 @@
 # Benchmarks
 
-[C++ structs](#read-and-write-c-structs) · [Documents](#visit-or-serialize-a-document) · [Try Direct Read/Write](#try-direct-read-write) · [Method](benchmark-method.md)
+**Comparisons and measurements:** [C++ structs](#read-and-write-c-structs) · [Documents](#visit-or-serialize-a-document) · [Method](benchmark-method.md)
+
+**Implementation guides:** [Tune performance](performance.md) · [Direct reads and temporary documents](read-paths.md) · [Try Direct Read/Write](#try-direct-read-write)
 
 The charts show **throughput in GB/s** (higher is better). The tables show **median time per operation** (lower is better). Select a chart to enlarge it.
 
@@ -106,4 +108,4 @@ To change one field without losing unknown keys, [edit a copy of the document](d
 *   **Memory reuse:** On the 48.8 MB `fgo` document, a fresh read took 55.0 ms for cpp-yyjson and 98.3 ms for yyjson. Reusing the allocators narrowed that gap to 44.9 vs. 49.8 ms. The bundled backend requests [transparent huge pages](benchmark-method.md#allocator) for large allocations on this Linux system.
 *   **Build and machine:** These are medians of at least 11 repetitions on an Intel Core i9-12900K with GCC 15.2. The prebuilt yyjson and simdjson libraries did not use the executables' `-march=x86-64-v3` or link-time optimization. The [measurement method and source data](benchmark-method.md) include the build settings for each library.
 
-To apply these results to your code, see [performance tuning](performance.md) and [when a read needs a DOM](read-paths.md).
+See [Tune performance](performance.md) for ways to reuse memory. To check whether `read<T>` builds a DOM, see [Direct reads and temporary documents](read-paths.md).
