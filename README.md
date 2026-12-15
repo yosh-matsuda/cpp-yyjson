@@ -2,20 +2,24 @@
 
 [![CI](https://github.com/yosh-matsuda/cpp-yyjson/actions/workflows/tests.yml/badge.svg)](https://github.com/yosh-matsuda/cpp-yyjson/actions/workflows/tests.yml)
 
-Fast JSON for C++20: read and write your own types directly, or work with JSON of any shape through a DOM that feels like the standard library. Check the input with the keywords of JSON Schema, and write the JSON Schema of the same types.
+cpp-yyjson is a C++20 JSON library built on [yyjson](https://github.com/ibireme/yyjson). You can read JSON into a plain struct, edit a document of unknown shape, or combine the two approaches.
 
-cpp-yyjson is a JSON library for C++20 with two APIs that share one set of conversions:
+*   **Data binding:** `yyjson::read<T>(json)` and `yyjson::write(t)` convert between JSON text and C++ types. For supported types and inputs, they skip the intermediate JSON tree.
+*   **DOM:** `yyjson::read(json)` returns a document. Its arrays and objects are C++20 ranges. You can inspect the document and convert individual values to C++ types.
 
-*   The **data binding API** reads JSON text into your own types and writes them back, with one call each way. Plain structs need no macro, and the text goes straight into them, with no JSON tree in between.
-*   The **DOM API** reads JSON of any shape into a document. Its arrays and objects are C++20 ranges, and each value converts to a C++ type.
+Both APIs use the same conversion rules. You can declare constraints on your C++ types and export those rules as JSON Schema.
 
-Both APIs are fast. The chart shows how fast each library reads nine JSON documents into the same C++ types, with both APIs of cpp-yyjson. The DOM API is faster than yyjson 0.12.0 itself on every document of the benchmarks: up to 1.8 times for reading and 2.5 times for writing. [Performance](#performance) gives the writes and the other libraries.
+[Installation](#installation) · [Common tasks](#common-tasks) · [Documentation](#documentation) · [Performance](#performance)
+
+The chart compares cpp-yyjson, Glaze and reflect-cpp on seven documents and two short messages. For cpp-yyjson it shows both direct reads and parsing a document followed by `cast<T>()`. The [performance results](#performance) also cover writes and document traversal.
 
 ![Read throughput into C++ types](docs/benchmark/images/typed_read_throughput.svg)
 
-cpp-yyjson is built on [yyjson](https://github.com/ibireme/yyjson) and comes as two headers, `cpp_yyjson.hpp` and `field_reflection.hpp`, and an optional third header, `cpp_yyjson_schema.hpp`, for JSON Schema. It ships a faster [fork of yyjson](#bundled-backend) with the same API and output, which CMake builds as a static library.
+## Examples
 
-**Your types, one call each way.** This program reads a JSON document into plain structs, changes them with ordinary C++ and writes them back:
+### Read and update a project
+
+This program reads a project into plain structs, adds a release and a download count, and writes the updated JSON:
 
 ```cpp
 #include "cpp_yyjson.hpp"
@@ -59,9 +63,11 @@ int main()
 }
 ```
 
-The structs need no macro, base class or registration, because compile-time reflection matches each member with the JSON member of the same name. The enumeration is read and written by its name, the map becomes a JSON object, and the empty `notes` is left out.
+Compile-time reflection matches member names to JSON keys. The structs need no macros, base classes or registration. The writer uses the name of each enumerator and turns the map into a JSON object. It omits `notes` from the new release because the optional has no value.
 
-**Errors that point at the value.** When the JSON does not fit the type, `yyjson::bad_cast` names the value by its JSON Pointer and its position in the text:
+### Locate a conversion error
+
+If the JSON does not fit the target type, `yyjson::bad_cast` identifies the value by its JSON Pointer and position in the text. Each call below throws a separate exception:
 
 ```cpp
 yyjson::read<Project>(R"({"name":"cpp-yyjson","status":"retired"})");
@@ -70,7 +76,9 @@ yyjson::read<Project>(R"({"name":"cpp-yyjson","downloads":{"linux":"120"}})");
 // bad_cast: expected an integer, got a string at /downloads/linux (line 1, column 43, pos 42); reading int
 ```
 
-**Checks and a schema from the same types.** Constraints in `yyjson::annotations<T>` make a read reject the values that a field must not hold, and `yyjson::json_schema<T>()` writes the JSON Schema of the type:
+### Validate input and export a schema
+
+The annotations below set a minimum length for `email`, limit `age` to 13 through 150 and reject unknown keys. The reader rejects an age of 9. `yyjson::json_schema<Signup>()` uses the same rules to generate the schema:
 
 ```cpp
 #include "cpp_yyjson_schema.hpp"  // json_schema; it includes cpp_yyjson.hpp
@@ -126,9 +134,13 @@ std::cout << yyjson::json_schema<Signup>().write(yyjson::WriteFlag::PrettyTwoSpa
 //    }
 ```
 
-The struct stays a plain aggregate, and the names of the settings are the keywords of JSON Schema. `message()` names no C++ type and holds no text of the input, so a server can send it to a client. `json_schema<T>(yyjson::write_direction)` gives the schema of the JSON that `write` writes. If the two schemas differ, `yyjson::schema_collection` gives them to OpenAPI 3.1 as `Name-Input` and `Name-Output`. The tests of this repository check the schemas with a JSON Schema validator. See [Validation and errors](docs/validation.md) and [JSON Schema](docs/json-schema.md).
+`Signup` remains a plain aggregate. A server can report the [validation error](docs/validation.md) to a client with `message()` without including C++ type names or input text.
 
-**JSON of any shape, with standard C++.** The DOM API reads any JSON into a document. Its objects work with range-for, structured bindings, `std::views` and `std::format`, and `cast<T>` converts a value to a C++ type:
+The example exports the input schema. For the output [JSON Schema](docs/json-schema.md), use `json_schema<T>(yyjson::write_direction)`. If the schemas differ, `yyjson::schema_collection` exports them to OpenAPI 3.1 as `Name-Input` and `Name-Output`. The test suite checks the generated schemas with a JSON Schema validator.
+
+### Inspect a document with C++ ranges
+
+The currency codes below are JSON keys. You can iterate over them with structured bindings, filter the rates with `std::views` and print them with `std::format`. A single `cast<T>` converts the whole object to a map:
 
 ```cpp
 auto doc = yyjson::read(R"({"USD":1.17,"JPY":172.4,"GBP":0.87})");
@@ -147,17 +159,17 @@ auto table = rates.cast<std::map<std::string, double>>();  // the whole object a
 
 ## Highlights
 
-*   **One set of conversions for both APIs.** `cast<T>` converts a DOM value to a C++ type, and `value(t)` converts a C++ object to a DOM value. A struct can hold [DOM values as fields](docs/conversions.md#json-values-as-fields) for the parts of a document whose shape is not fixed.
-*   **Fast with both APIs.** The data binding API reads the text straight into your types, and the DOM API runs on a faster fork of yyjson. [Performance](#performance) compares both APIs with other JSON libraries.
-*   **Most standard types, nested in any combination.** `read<T>` and `write` convert structs, containers, maps, `std::optional`, `std::variant`, smart pointers, enumerations and recursive types. `read_into` and `merge_into` read into an existing object, and `merge_into` applies the JSON as a [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396).
-*   **Tolerant reading by default.** Unknown keys are ignored, and missing keys keep their values in `T()`. To reject them, give the [read policies](docs/validation.md#read-policies) `yyjson::reject_unknown_keys` and `yyjson::strict`, close the struct, or mark a field `yyjson::required`. Values that do not fit throw `yyjson::bad_cast`, with the [path and the position](docs/validation.md#conversion-errors) of the value.
-*   **Constraints with the keywords of JSON Schema.** Settings such as `yyjson::minimum`, `yyjson::pattern`, `yyjson::items` and `yyjson::one_of` make a read reject the values that a field must not hold. `yyjson::pattern` uses a regular expression engine that the program gives as a [`yyjson::pattern_matcher<>`](docs/validation.md#pattern-matcher). Only the fields that have them pay the cost of the checks. See [Constraints](docs/validation.md#constraints).
-*   **JSON Schema from the C++ types.** `yyjson::json_schema<T>()` writes the JSON Schema 2020-12 of the JSON that `read<T>` reads or that `write` writes. `yyjson::schema_collection` collects the schemas of more than one type for OpenAPI 3.1. See [JSON Schema](docs/json-schema.md).
-*   **A DOM that builds JSON from C++ values.** `yyjson::object` and `yyjson::array` are built from containers and initializer lists. `emplace` adds a member to an object, and `emplace_back` adds an element to an array.
+*   **Partially known documents:** A struct can hold [DOM values as fields](docs/conversions.md#json-values-as-fields) for parts whose shape varies. `cast<T>` converts a DOM value to a C++ type. `value(t)` converts a C++ object to a DOM value.
+*   **Replacement and partial updates:** `read_into` replaces the contents of an existing object. `merge_into` applies a [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396). It keeps omitted fields in objects it merges, but [replaces some values as a whole](docs/reference.md#yyjsonread_into-yyjsonmerge_into).
+*   **Unknown and missing keys:** By default, an ordinary struct ignores unknown keys and keeps the values from `T()` for missing fields. The [read policy](docs/validation.md#read-policies) `yyjson::strict` rejects missing keys without defaults, duplicate keys and `null` values that would count as missing. To reject unknown keys too, add `yyjson::reject_unknown_keys`. You can also close a struct or mark a field `yyjson::required`.
+*   **Diagnostics:** `yyjson::bad_cast` reports the [path and position](docs/validation.md#conversion-errors) of the offending value where available.
+*   **Field validation:** [Constraints](docs/validation.md#constraints) include `yyjson::minimum`, `yyjson::pattern`, `yyjson::items` and `yyjson::one_of`. For `yyjson::pattern`, supply a regular expression engine through [`yyjson::pattern_matcher<>`](docs/validation.md#pattern-matcher).
+*   **Schema generation:** Export [JSON Schema](docs/json-schema.md) 2020-12 for a C++ type or collect schemas for multiple types in OpenAPI 3.1 with `yyjson::schema_collection`.
+*   **Editable documents:** Build `yyjson::object` and `yyjson::array` from containers or initializer lists. Add object members with `emplace` and array elements with `emplace_back`.
 
 ## Installation
 
-Fetch the repository with CMake and link `cpp_yyjson::cpp_yyjson`, which compiles the [bundled backend](#bundled-backend) and adds the include directory:
+Add the following to your CMake project after defining `my_app`. By default, CMake builds the [bundled backend](#bundled-backend) as a static library. The `cpp_yyjson::cpp_yyjson` target supplies the headers and links the backend:
 
 ```cmake
 include(FetchContent)
@@ -172,9 +184,9 @@ target_link_libraries(my_app PRIVATE cpp_yyjson::cpp_yyjson)
 cpp_yyjson_enable_lto(my_app)  # optional: optimize the backend together with my_app
 ```
 
-`GIT_SHALLOW` leaves out the history, and `GIT_SUBMODULES ""` leaves out the only submodule, which holds benchmark data, so that the download is about 5 MB instead of 400 MB. The project builds no tests when it is not the top-level project.
+`GIT_SHALLOW` limits the Git history. `GIT_SUBMODULES ""` skips the benchmark data. Together they reduce the download from about 400 MB to 5 MB. As a subproject, cpp-yyjson does not build tests by default.
 
-A clone works the same way with `add_subdirectory`, and an installed cpp-yyjson with `find_package`:
+For a local clone or an installed package, replace the `FetchContent` block with one of these commands:
 
 ```cmake
 add_subdirectory(<PATH_TO_CLONE_DIR>/cpp-yyjson ${CMAKE_CURRENT_BINARY_DIR}/cpp-yyjson)
@@ -182,9 +194,16 @@ add_subdirectory(<PATH_TO_CLONE_DIR>/cpp-yyjson ${CMAKE_CURRENT_BINARY_DIR}/cpp-
 find_package(cpp_yyjson CONFIG REQUIRED)
 ```
 
-Only `FetchContent` and `add_subdirectory` define `cpp_yyjson_enable_lto()`. It enables link-time optimization in the `Release` and `RelWithDebInfo` configurations only.
+Keep `target_link_libraries` in both cases. Only `FetchContent` and `add_subdirectory` define `cpp_yyjson_enable_lto()`, so omit that call with `find_package`. It enables link-time optimization in the `Release` and `RelWithDebInfo` configurations only.
 
-Without CMake, copy `cpp_yyjson.hpp`, `field_reflection.hpp` and `yyjson.h` from `include`, and compile `src/yyjson.c` as C together with your program; MSVC also needs `/Zc:preprocessor`. cpp-yyjson has no vcpkg or Conan package. To use the upstream yyjson instead of the bundled backend, install it, for example with `vcpkg install yyjson`, and configure with `-DCPPYYJSON_USE_BUNDLED_YYJSON=OFF`; without CMake, copy only the two cpp-yyjson headers. To generate [JSON Schema](docs/json-schema.md), also copy `cpp_yyjson_schema.hpp`.
+### External yyjson and manual builds
+
+To use upstream yyjson with CMake, install it (for example, with `vcpkg install yyjson`) and configure cpp-yyjson with `-DCPPYYJSON_USE_BUNDLED_YYJSON=OFF`. The vcpkg command installs the C library. cpp-yyjson itself has no vcpkg or Conan package.
+
+Without CMake, copy `cpp_yyjson.hpp` and `field_reflection.hpp` from `include`. For [JSON Schema](docs/json-schema.md) output, also copy `cpp_yyjson_schema.hpp`. With MSVC, enable `/Zc:preprocessor`. Choose one backend:
+
+*   **Bundled:** Copy `include/yyjson.h`, compile `src/yyjson.c` as C and link the resulting object file into your program.
+*   **External:** Use the installed yyjson headers and link your program against that library.
 
 ### Requirements
 
@@ -193,10 +212,10 @@ Without CMake, copy `cpp_yyjson.hpp`, `field_reflection.hpp` and `yyjson.h` from
     *   LLVM 17-22
     *   AppleClang 16 (Xcode 16.2), 17 (Xcode 26.3), and 21 (Xcode 26.6)
     *   MSVC `cl` and `clang-cl` on `windows-2022` and `windows-2025`
-*   GCC 16 with `-std=c++26 -freflection` is also supported. C++26 reflection also converts structs with base classes or more than 100 fields, and accepts annotations on members and types, such as `[[=yyjson::rename("@context")]]` ([details](docs/conversions.md#reflection)).
-*   [yyjson](https://github.com/ibireme/yyjson) 0.6.0 or later, only when it is used instead of the [bundled backend](#bundled-backend). With yyjson older than 0.12.0, `read<T>` and `write` build an intermediate document and are slower.
+*   GCC 16 also supports [C++26 reflection](docs/conversions.md#reflection) with `-std=c++26 -freflection`. This supports structs with base classes or more than 100 fields. You can annotate members and types directly, for example with `[[=yyjson::rename("@context")]]`.
+*   For the [bundled backend](#bundled-backend), you need a C compiler. For an external backend, use [yyjson](https://github.com/ibireme/yyjson) 0.6.0 or later. With versions before 0.12.0, `read<T>` and `write` build an intermediate document.
 
-On `windows-2022`, MSVC 19.44 (STL 14.44.35207) reported C2131 during constant evaluation of schema checks in a Debug build with iterator debugging. The program used validated reads and writes with a generated model whose structs had `extra_keys` maps. The Windows test suite compiles in Release, including the schema-tree code that dates to v2.2.0.
+On `windows-2022`, MSVC 19.44 (STL 14.44.35207) reported C2131 during constant evaluation of schema checks in a Debug build with iterator debugging. The program used validated reads and writes with a generated model whose structs had `extra_keys` maps. The Windows test suite uses Release.
 
 ### CMake options
 
@@ -212,7 +231,9 @@ On `windows-2022`, MSVC 19.44 (STL 14.44.35207) reported C2131 during constant e
 
 [Build configuration](docs/reference.md#build-configuration) covers link-time optimization, the options with an external yyjson and building this repository.
 
-## How do I...
+<a id="how-do-i"></a>
+
+## Common tasks
 
 | Task | Use |
 | --- | --- |
@@ -224,17 +245,17 @@ On `windows-2022`, MSVC 19.44 (STL 14.44.35207) reported C2131 during constant e
 | [Convert a type of another library, such as a date](docs/guide.md#convert-dates-and-times) | a translator, `yyjson::caster<T>` |
 | [Look up values in JSON of unknown shape](docs/guide.md#look-up-values-in-json-of-unknown-shape) | `read(json)` and the DOM |
 | [Apply a partial update](docs/guide.md#apply-a-partial-update) | `merge_into(json, t)` |
-| [Reject unknown, missing or repeated keys](docs/guide.md#reject-unknown-missing-or-repeated-keys) | a read policy, such as `yyjson::strict` |
+| [Reject unknown, missing or repeated keys](docs/guide.md#reject-unknown-missing-or-repeated-keys) | `yyjson::reject_unknown_keys`, `yyjson::reject_missing_keys`, `yyjson::reject_duplicates` |
 | [Restrict the values of a field](docs/guide.md#restrict-the-values-of-a-field) | constraints, such as `yyjson::minimum`, in `yyjson::annotations<T>` |
 | [Write the JSON Schema of a type](docs/json-schema.md#generating-a-schema) | `yyjson::json_schema<T>()` |
 | [Generate C++ types from JSON Schema](docs/json-schema.md#generating-types-from-json-schema) | `cpp-yyjson-codegen` with `--model=read` or `--model=write` |
-| [Give the schemas to OpenAPI 3.1](docs/json-schema.md#openapi-and-schema-collections) | `yyjson::schema_collection` |
+| [Export schemas for OpenAPI 3.1](docs/json-schema.md#openapi-and-schema-collections) | `yyjson::schema_collection` |
 
-The [Guide](docs/guide.md) covers many more tasks, and lists [what cpp-yyjson does not do](docs/guide.md#what-cpp-yyjson-does-not-do), with workarounds.
+The [Guide](docs/guide.md) includes more examples and [workarounds for unsupported operations](docs/guide.md#what-cpp-yyjson-does-not-do).
 
 ## Data binding API
 
-The data binding API can convert between JSON text and C++ types without building a document. Some types and read flags [require a document](docs/reference.md#direct-reads-and-the-fallback-to-a-document). With the types of the example at the top:
+The data binding API can convert between JSON text and C++ types without building a document. Some types and read flags [require a document](docs/reference.md#direct-reads-and-the-fallback-to-a-document). This example uses the `Project` struct defined above:
 
 ```cpp
 using namespace yyjson;
@@ -249,11 +270,13 @@ read_into(R"({"name":"y","status":"active","releases":[],"downloads":{"linux":1}
 merge_into(R"({"status":"archived"})", project);  // a JSON Merge Patch: changes only "status"
 ```
 
-Invalid JSON throws `yyjson::read_error`. JSON that does not fit the type throws `yyjson::bad_cast`, with the path and the position of the value that failed ([details](docs/validation.md#conversion-errors)). The [Quick start](docs/quick-start.md) walks through both APIs, and the Guide shows how to shape [keys and fields](docs/guide.md#keys-and-fields), convert [other types](docs/guide.md#types), [diagnose errors](docs/guide.md#diagnosing-errors) and do [repeated work](docs/guide.md#repeated-work) fast.
+The reader throws `yyjson::read_error` for invalid JSON. For valid JSON that does not fit the type, it throws `yyjson::bad_cast`. The [conversion error](docs/validation.md#conversion-errors) distinguishes type mismatches from constraint violations.
+
+The [Quick start](docs/quick-start.md) covers both APIs. The Guide shows how to map [keys to fields](docs/guide.md#keys-and-fields), convert [other types](docs/guide.md#types), [diagnose errors](docs/guide.md#diagnosing-errors) and [reuse memory between calls](docs/guide.md#repeated-work).
 
 ## DOM API
 
-The DOM API reads JSON of any shape into a *document*, an immutable tree that you query and iterate. The arrays, objects, numbers and strings in it are *values*. `yyjson::value`, `yyjson::array` and `yyjson::object` are *mutable values*, which you build from C++ values and modify:
+`read(json)` parses JSON into a read-only document. You can inspect its values and convert individual subtrees to C++ types. To build or edit JSON, use `yyjson::value`, `yyjson::array` or `yyjson::object`:
 
 ```cpp
 using namespace yyjson;
@@ -271,11 +294,15 @@ std::cout << repo.write() << '\n';
 // -> {"name":"cpp-yyjson","stars":43,"topics":["json","cpp","c++20"],"archived":false}
 ```
 
-`obj["topics"]` throws `std::out_of_range` when the object has no member `"topics"`, and `obj.contains("topics")` tells whether it has one. On a `yyjson::object` that is not const, `operator[]` adds a member that is not there. A mutable value refers to the strings it is built from instead of copying them, so `repo` must not outlive `topics`; see [Lifetimes](docs/reference.md#lifetimes). For a whole object, prefer `read<T>` and `write`: they skip the document and are faster than `read(json).cast<T>()` and `value(t).write()`. The Guide covers [JSON of any shape](docs/guide.md#json-of-any-shape), and the [API reference](docs/reference.md#dom-classes) describes the classes.
+If the read-only object lacks `"topics"`, `obj["topics"]` throws `std::out_of_range`. Use `obj.contains("topics")` to check first. On a non-const `yyjson::object`, `operator[]` inserts a missing member.
+
+Here `repo` [borrows the strings](docs/reference.md#lifetimes) in `topics`. Keep their storage alive at a stable address while `repo` uses it. To copy the strings instead, use `yyjson::copy_string`.
+
+If you need the entire object as a C++ type, `read<T>` and `write` can skip the intermediate document. The Guide covers [JSON of any shape](docs/guide.md#json-of-any-shape). The [API reference](docs/reference.md#dom-classes) describes the DOM classes.
 
 ## Conversions and customization
 
-Both APIs share the same conversions. They cover the following types, nested in any combination:
+Both APIs support nested combinations of these types:
 
 *   numbers, `bool` and strings
 *   [enumerations](docs/conversions.md#enumerations), by name or by integer
@@ -286,15 +313,19 @@ Both APIs share the same conversions. They cover the following types, nested in 
 *   [DOM values as fields](docs/conversions.md#json-values-as-fields)
 *   any type with a [user-defined caster](docs/conversions.md#user-defined-casters)
 
-[Annotations](docs/conversions.md#annotations) in `yyjson::annotations<T>`, or C++26 annotations on the members and types, rename keys, skip fields, rename enumerators and tag variants. They also give defaults, require keys, constrain values, and write a struct as an array or as the value of its one field. A caster converts a type of your own, most simply as a *translator* to a type that the library already handles. The concepts `yyjson::readable<T>` and `yyjson::writable<T>` check a type at compile time. [Converting C++ types](docs/conversions.md) gives the rules.
+Use [annotations](docs/conversions.md#annotations) to rename keys or enumerators, skip fields, tag variants, set defaults, require keys or constrain values. You can also represent a struct as an array or a single-field struct as the value of its field. Declare these settings in `yyjson::annotations<T>` or, with C++26 reflection, on the members and types themselves.
+
+For a custom representation, a *translator* converts between your type and a type the library already handles. The concepts `yyjson::readable<T>` and `yyjson::writable<T>` check [conversion support](docs/conversions.md) at compile time.
 
 ## Performance
 
-The numbers below were measured on an Intel Core i9-12900K with GCC 15.2. The benchmarks were compiled with `-march=x86-64-v3` and link-time optimization, and cpp-yyjson used the bundled backend with AVX2. `CPPYYJSON_ENABLE_AVX2` gives AVX2 to the backend only: `cpp_yyjson.hpp` uses AVX2 only when you compile your own code with it, for example with `-march=x86-64-v3`. [docs/benchmark](docs/benchmark/README.md) gives the full environment and the library versions.
+The benchmarks ran on an Intel Core i9-12900K with GCC 15.2. The executables used `-march=x86-64-v3` and link-time optimization. cpp-yyjson used the [bundled backend](#bundled-backend) with AVX2. The [benchmark report](docs/benchmark/README.md) lists the library versions and build settings, including those of the prebuilt libraries.
+
+`CPPYYJSON_ENABLE_AVX2` enables AVX2 only for the backend. To enable it in `cpp_yyjson.hpp` as well, compile your own code with AVX2 support, for example with `-march=x86-64-v3`.
 
 ### Data binding API vs. Glaze and reflect-cpp
 
-cpp-yyjson, [Glaze](https://github.com/stephenberry/glaze) and [reflect-cpp](https://github.com/getml/reflect-cpp) read seven documents of [yyjson_benchmark](https://github.com/ibireme/yyjson_benchmark#json-datasets) and two short messages into the same C++ structs and write them back. The table gives how many times faster cpp-yyjson is:
+cpp-yyjson, [Glaze](https://github.com/stephenberry/glaze) and [reflect-cpp](https://github.com/getml/reflect-cpp) read seven [yyjson_benchmark documents](https://github.com/ibireme/yyjson_benchmark#json-datasets) and two short messages into the same C++ structs. The write benchmark converts those structs back to JSON. Each cell shows the range of ratios across inputs: the other library's time divided by cpp-yyjson's time.
 
 | Operation | vs. Glaze | vs. reflect-cpp |
 | --- | --- | --- |
@@ -307,11 +338,13 @@ cpp-yyjson, [Glaze](https://github.com/stephenberry/glaze) and [reflect-cpp](htt
 
 ![Write throughput from C++ types](docs/benchmark/images/typed_write_throughput.svg)
 
-For a reused object, cpp-yyjson's `merge_into` is compared with Glaze, because both keep the members that the next document omits. `read_into` resets them instead. reflect-cpp has no interface that reuses the object or the string. The charts also show the DOM API reading and casting (`read(json).cast<T>()`) and building and writing (`value(t).write()`). These DOM rows measure other work than the rows under [DOM API vs. other libraries](#dom-api-vs-other-libraries), so their numbers differ. There, reading visits every element of the document, and writing writes a document that is already parsed. Here, reading converts the document into the struct and allocates its strings and vectors, and writing first builds a document from the struct. See [docs/benchmark](docs/benchmark/README.md#data-binding-api) for the environment and every document.
+The reused-object row compares `merge_into` with Glaze because both keep the values of omitted fields. `read_into` resets them instead. A dash means the tested version of reflect-cpp had no equivalent interface for reuse.
+
+The DOM rows in these charts include conversion to or from C++ structs. `read(json).cast<T>()` parses the document and allocates the struct's strings and vectors. The write benchmark builds a document from the struct before serialization. The [per-input results](docs/benchmark/README.md#data-binding-api) separate these operations from the [DOM comparison](#dom-api-vs-other-libraries) below.
 
 ### DOM API vs. other libraries
 
-cpp-yyjson is compared with [yyjson](https://github.com/ibireme/yyjson), [simdjson](https://github.com/simdjson/simdjson), [RapidJSON](https://github.com/Tencent/rapidjson/) and [nlohmann-json](https://github.com/nlohmann/json) on the ten documents of [yyjson_benchmark](https://github.com/ibireme/yyjson_benchmark#json-datasets), from 0.1 MB to 66 MB. Reading parses a document and visits every element; writing turns a parsed document back into JSON text. The table gives how many times faster cpp-yyjson is. Each cell is the range of the speed-ups over the documents:
+This comparison covers cpp-yyjson, [yyjson](https://github.com/ibireme/yyjson), [simdjson](https://github.com/simdjson/simdjson), [RapidJSON](https://github.com/Tencent/rapidjson/) and [nlohmann-json](https://github.com/nlohmann/json) on ten [yyjson_benchmark documents](https://github.com/ibireme/yyjson_benchmark#json-datasets) from 0.1 MB to 66 MB. A read parses the document and visits every element. A write serializes an existing document. Each cell shows the range of time ratios relative to cpp-yyjson across the ten documents:
 
 |       | vs. yyjson 0.12.0 | vs. simdjson | vs. RapidJSON | vs. nlohmann-json |
 | ----- | ----------------- | ------------ | ------------- | ----------------- |
@@ -322,13 +355,13 @@ cpp-yyjson is compared with [yyjson](https://github.com/ibireme/yyjson), [simdjs
 
 ![Write throughput per document](docs/benchmark/images/write_throughput.svg)
 
-simdjson reads by its fastest method, On Demand, and writes its DOM with `simdjson::to_string`. See [docs/benchmark](docs/benchmark/README.md#dom-api) for the environment, every document and how to reproduce the numbers.
+The simdjson read uses On Demand for a single forward pass. The write uses `simdjson::to_string` on the DOM. The [DOM benchmark report](docs/benchmark/README.md#dom-api) includes per-document results and reproduction instructions.
 
 ## Bundled backend
 
-cpp-yyjson ships with its own copy of yyjson, a [fork](https://github.com/yosh-matsuda/yyjson/tree/simd) of the upstream 0.13.0 release that only changes how fast it runs. The API, the accepted input and the output are those of yyjson, and the fork passes the upstream test suite, so nothing in your code depends on which of the two is used.
+cpp-yyjson bundles a [fork of yyjson 0.13.0](https://github.com/yosh-matsuda/yyjson/tree/simd). It preserves the upstream API, accepted input and output, and passes the upstream test suite.
 
-The table below shows what gets faster. It was measured in the [benchmark](#dom-api-vs-other-libraries) with AVX2 enabled, against the prebuilt yyjson 0.12.0 from vcpkg. The fork is based on 0.13.0, so the speed-ups include the upstream changes between 0.12.0 and 0.13.0.
+The [DOM benchmark](#dom-api-vs-other-libraries) compared the bundled fork with AVX2 against the prebuilt yyjson 0.12.0 from vcpkg. The speed-ups include upstream changes between 0.12.0 and 0.13.0 and differences in build settings. They do not isolate the effect of each optimization.
 
 | Workload | Why it is faster | Speed-up |
 | --- | --- | --- |
@@ -339,7 +372,7 @@ The table below shows what gets faster. It was measured in the [benchmark](#dom-
 | Writing floating-point numbers | `double` and `float` are converted to text with C ports of [xjb64 and xjb32](https://github.com/xjb714/xjb), faster shortest round-trip algorithms, which give the same text as yyjson | 1.2 - 1.3x |
 | Reading or writing documents of tens of megabytes, on Linux | large blocks are backed by transparent huge pages, which saves most of the page faults | 1.5 - 1.8x |
 
-Documents that are none of these are read and written at about the upstream speed. The SSE2/AVX2 paths are for x86-64, with AVX2 on request (see [CMake options](#cmake-options)), and the huge pages need Linux with glibc and apply only to blocks of 32 MiB or more.
+For other workloads, read and write times were close to those of upstream yyjson. The SSE2 and AVX2 paths target x86-64. AVX2 requires a [build option](#cmake-options). On Linux with glibc, the backend requests transparent huge pages for blocks of 32 MiB or more.
 
 To use the upstream yyjson instead, configure with `-DCPPYYJSON_USE_BUNDLED_YYJSON=OFF`.
 
@@ -352,11 +385,11 @@ To use the upstream yyjson instead, configure with `-DCPPYYJSON_USE_BUNDLED_YYJS
 *   Performance: [Performance best practices](docs/performance.md), [Benchmarks](docs/benchmark/README.md)
 *   Upgrading: [From 2.5 to 2.6](docs/upgrading.md#upgrading-from-25-to-26) and [earlier releases](docs/upgrading.md)
 
-The [documentation index](docs/README.md) says what each document answers.
+The [documentation index](docs/README.md) groups these guides by topic.
 
 ## License
 
-cpp-yyjson is released under the [MIT License](LICENSE). The bundled backend in `src/yyjson.c` and `include/yyjson.h` is derived from [yyjson](https://github.com/ibireme/yyjson), which is also released under the MIT License. Its floating-point-to-string conversion is a C port of [xjb](https://github.com/xjb714/xjb), released under the [Apache License 2.0](LICENSE-xjb).
+cpp-yyjson uses the [MIT License](LICENSE). The bundled backend in `src/yyjson.c` and `include/yyjson.h` derives from [yyjson](https://github.com/ibireme/yyjson), also under the MIT License. Its floating-point formatter is a C port of [xjb](https://github.com/xjb714/xjb), under the [Apache License 2.0](LICENSE-xjb).
 
 ## Author
 
