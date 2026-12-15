@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/yosh-matsuda/cpp-yyjson/actions/workflows/tests.yml/badge.svg)](https://github.com/yosh-matsuda/cpp-yyjson/actions/workflows/tests.yml)
 
+**[Documentation](https://yosh-matsuda.github.io/cpp-yyjson/) · [日本語ドキュメント](https://yosh-matsuda.github.io/cpp-yyjson/ja/)**
+
 cpp-yyjson is a C++20 JSON library built on [yyjson](https://github.com/ibireme/yyjson). You can read JSON into a plain struct, edit a document of unknown shape, or combine the two approaches.
 
 *   **Data binding:** `yyjson::read<T>(json)` and `yyjson::write(t)` convert between JSON text and C++ types. For supported types and inputs, they skip the intermediate JSON tree.
@@ -9,7 +11,7 @@ cpp-yyjson is a C++20 JSON library built on [yyjson](https://github.com/ibireme/
 
 Both APIs use the same conversion rules. You can declare constraints on your C++ types and export those rules as JSON Schema.
 
-[Installation](#installation) · [Common tasks](#common-tasks) · [Documentation](#documentation) · [Performance](#performance)
+[Quick start](https://yosh-matsuda.github.io/cpp-yyjson/quick-start/) · [Installation](#installation) · [Common tasks](#common-tasks) · [Performance](#performance)
 
 The chart compares cpp-yyjson, Glaze and reflect-cpp on seven documents and two short messages. For cpp-yyjson it shows both direct reads and parsing a document followed by `cast<T>()`. The [performance results](#performance) also cover writes and document traversal.
 
@@ -134,9 +136,9 @@ std::cout << yyjson::json_schema<Signup>().write(yyjson::WriteFlag::PrettyTwoSpa
 //    }
 ```
 
-`Signup` remains a plain aggregate. A server can report the [validation error](docs/validation.md) to a client with `message()` without including C++ type names or input text.
+`Signup` remains a plain aggregate. A server can report the [validation error](https://yosh-matsuda.github.io/cpp-yyjson/api-exceptions/#yyjsonbad_cast) to a client with `message()` without including C++ type names or input text.
 
-The example exports the input schema. For the output [JSON Schema](docs/json-schema.md), use `json_schema<T>(yyjson::write_direction)`. If the schemas differ, `yyjson::schema_collection` exports them to OpenAPI 3.1 as `Name-Input` and `Name-Output`. The test suite checks the generated schemas with a JSON Schema validator.
+The example exports the input schema. For the output [JSON Schema](https://yosh-matsuda.github.io/cpp-yyjson/schema-export/#describe-the-output), use `json_schema<T>(yyjson::write_direction)`. If the schemas differ, `yyjson::schema_collection` exports them to OpenAPI 3.1 as `Name-Input` and `Name-Output`. The test suite checks the generated schemas with a JSON Schema validator.
 
 ### Inspect a document with C++ ranges
 
@@ -159,12 +161,12 @@ auto table = rates.cast<std::map<std::string, double>>();  // the whole object a
 
 ## Highlights
 
-*   **Partially known documents:** A struct can hold [DOM values as fields](docs/conversions.md#json-values-as-fields) for parts whose shape varies. `cast<T>` converts a DOM value to a C++ type. `value(t)` converts a C++ object to a DOM value.
-*   **Replacement and partial updates:** `read_into` replaces the contents of an existing object. `merge_into` applies a [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396). It keeps omitted fields in objects it merges, but [replaces some values as a whole](docs/reference.md#yyjsonread_into-yyjsonmerge_into).
-*   **Unknown and missing keys:** By default, an ordinary struct ignores unknown keys and keeps the values from `T()` for missing fields. The [read policy](docs/validation.md#read-policies) `yyjson::strict` rejects missing keys without defaults, duplicate keys and `null` values that would count as missing. To reject unknown keys too, add `yyjson::reject_unknown_keys`. You can also close a struct or mark a field `yyjson::required`.
-*   **Diagnostics:** `yyjson::bad_cast` reports the [path and position](docs/validation.md#conversion-errors) of the offending value where available.
-*   **Field validation:** [Constraints](docs/validation.md#constraints) include `yyjson::minimum`, `yyjson::pattern`, `yyjson::items` and `yyjson::one_of`. For `yyjson::pattern`, supply a regular expression engine through [`yyjson::pattern_matcher<>`](docs/validation.md#pattern-matcher).
-*   **Schema generation:** Export [JSON Schema](docs/json-schema.md) 2020-12 for a C++ type or collect schemas for multiple types in OpenAPI 3.1 with `yyjson::schema_collection`.
+*   **Partially known documents:** A struct can hold [DOM values as fields](https://yosh-matsuda.github.io/cpp-yyjson/rules-dom/#json-values-as-fields) for parts whose shape varies. `cast<T>` converts a DOM value to a C++ type. `value(t)` converts a C++ object to a DOM value.
+*   **Replacement and partial updates:** `read_into` replaces the contents of an existing object. `merge_into` applies a [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396). It keeps omitted fields in objects it merges, but [replaces some values as a whole](https://yosh-matsuda.github.io/cpp-yyjson/api-functions/#values-replaced-as-a-whole).
+*   **Unknown and missing keys:** By default, an ordinary struct ignores unknown keys and keeps the values from `T()` for missing fields. The [read policy](https://yosh-matsuda.github.io/cpp-yyjson/rules-policies/) `yyjson::strict` rejects missing keys without defaults, duplicate keys and `null` values that would count as missing. To reject unknown keys too, add `yyjson::reject_unknown_keys`. You can also close a struct or mark a field `yyjson::required`.
+*   **Diagnostics:** `yyjson::bad_cast` reports the [path and position](https://yosh-matsuda.github.io/cpp-yyjson/rules-errors/#conversion-errors) of the offending value where available.
+*   **Field validation:** [Constraints](https://yosh-matsuda.github.io/cpp-yyjson/rules-constraints/) include `yyjson::minimum`, `yyjson::pattern`, `yyjson::items` and `yyjson::one_of`. For `yyjson::pattern`, supply a regular expression engine through [`yyjson::pattern_matcher<>`](https://yosh-matsuda.github.io/cpp-yyjson/rules-formats/#pattern-matcher).
+*   **Schema generation:** Export [JSON Schema](https://yosh-matsuda.github.io/cpp-yyjson/schema-overview/) 2020-12 for a C++ type or collect schemas for multiple types in OpenAPI 3.1 with `yyjson::schema_collection`.
 *   **Editable documents:** Build `yyjson::object` and `yyjson::array` from containers or initializer lists. Add object members with `emplace` and array elements with `emplace_back`.
 
 ## Installation
@@ -200,7 +202,7 @@ Keep `target_link_libraries` in both cases. Only `FetchContent` and `add_subdire
 
 To use upstream yyjson with CMake, install it (for example, with `vcpkg install yyjson`) and configure cpp-yyjson with `-DCPPYYJSON_USE_BUNDLED_YYJSON=OFF`. The vcpkg command installs the C library. cpp-yyjson itself has no vcpkg or Conan package.
 
-Without CMake, copy `cpp_yyjson.hpp` and `field_reflection.hpp` from `include`. For [JSON Schema](docs/json-schema.md) output, also copy `cpp_yyjson_schema.hpp`. With MSVC, enable `/Zc:preprocessor`. Choose one backend:
+Without CMake, copy `cpp_yyjson.hpp` and `field_reflection.hpp` from `include`. For [JSON Schema](https://yosh-matsuda.github.io/cpp-yyjson/schema-overview/) output, also copy `cpp_yyjson_schema.hpp`. With MSVC, enable `/Zc:preprocessor`. Choose one backend:
 
 *   **Bundled:** Copy `include/yyjson.h`, compile `src/yyjson.c` as C and link the resulting object file into your program.
 *   **External:** Use the installed yyjson headers and link your program against that library.
@@ -212,7 +214,7 @@ Without CMake, copy `cpp_yyjson.hpp` and `field_reflection.hpp` from `include`. 
     *   LLVM 17-22
     *   AppleClang 16 (Xcode 16.2), 17 (Xcode 26.3), and 21 (Xcode 26.6)
     *   MSVC `cl` and `clang-cl` on `windows-2022` and `windows-2025`
-*   GCC 16 also supports [C++26 reflection](docs/conversions.md#reflection) with `-std=c++26 -freflection`. This supports structs with base classes or more than 100 fields. You can annotate members and types directly, for example with `[[=yyjson::rename("@context")]]`.
+*   GCC 16 also supports [C++26 reflection](https://yosh-matsuda.github.io/cpp-yyjson/rules-structs/#reflection) with `-std=c++26 -freflection`. This supports structs with base classes or more than 100 fields. You can annotate members and types directly, for example with `[[=yyjson::rename("@context")]]`.
 *   For the [bundled backend](#bundled-backend), you need a C compiler. For an external backend, use [yyjson](https://github.com/ibireme/yyjson) 0.6.0 or later. With versions before 0.12.0, `read<T>` and `write` build an intermediate document.
 
 On `windows-2022`, MSVC 19.44 (STL 14.44.35207) reported C2131 during constant evaluation of schema checks in a Debug build with iterator debugging. The program used validated reads and writes with a generated model whose structs had `extra_keys` maps. The Windows test suite uses Release.
@@ -223,13 +225,13 @@ On `windows-2022`, MSVC 19.44 (STL 14.44.35207) reported C2131 during constant e
 | --- | --- | --- |
 | `CPPYYJSON_ENABLE_AVX2` | `OFF`, but `ON` when `CPPYYJSON_BUILD_BENCH=ON` on x86-64 | `ON` compiles the backend with AVX2 in addition to SSE2; the binary then requires an AVX2-capable CPU. |
 | `CPPYYJSON_USE_BUNDLED_YYJSON` | `ON` | `OFF` uses an external yyjson package instead of the bundled backend. |
-| `CPPYYJSON_BUILD_CODEGEN` | `OFF` | `ON` builds the optional [`cpp-yyjson-codegen` CLI](docs/json-schema.md#generating-types-from-json-schema) for JSON Schema and OpenAPI input. |
+| `CPPYYJSON_BUILD_CODEGEN` | `OFF` | `ON` builds the optional [`cpp-yyjson-codegen` CLI](https://yosh-matsuda.github.io/cpp-yyjson/schema-codegen/#build-the-cli) for JSON Schema and OpenAPI input. |
 | `CPPYYJSON_READER_DEPTH_LIMIT`, `CPPYYJSON_WRITER_DEPTH_LIMIT` | Empty (no limit) | Set the yyjson [compile-time options](https://ibireme.github.io/yyjson/doc/doxygen/html/building-and-testing.html#compile-time-options) `YYJSON_READER_DEPTH_LIMIT` and `YYJSON_WRITER_DEPTH_LIMIT` of the bundled backend. With `CPPYYJSON_USE_BUNDLED_YYJSON=OFF`, these options stop the configuration with an error. |
 | `CPPYYJSON_DISABLE_FILE` | `OFF` | `ON` sets the yyjson compile-time option `YYJSON_DISABLE_FILE` of the bundled backend. With `CPPYYJSON_USE_BUNDLED_YYJSON=OFF`, this option stops the configuration with an error. |
 | `CPPYYJSON_DISABLE_HUGE_PAGES` | `OFF` | `ON` turns off the huge pages of the bundled backend. With `CPPYYJSON_USE_BUNDLED_YYJSON=OFF`, this option stops the configuration with an error. |
-| `CPPYYJSON_RECURSION_DEPTH_LIMIT` | Empty (256) | Limits how deeply values of [recursive types](docs/conversions.md#recursive-types) are read. `0` removes the limit. |
+| `CPPYYJSON_RECURSION_DEPTH_LIMIT` | Empty (256) | Limits how deeply values of [recursive types](https://yosh-matsuda.github.io/cpp-yyjson/rules-recursive/#recursive-types) are read. `0` removes the limit. |
 
-[Build configuration](docs/reference.md#build-configuration) covers link-time optimization, the options with an external yyjson and building this repository.
+[Build configuration](https://yosh-matsuda.github.io/cpp-yyjson/api-build/) covers link-time optimization, the options with an external yyjson and building this repository.
 
 <a id="how-do-i"></a>
 
@@ -237,25 +239,25 @@ On `windows-2022`, MSVC 19.44 (STL 14.44.35207) reported C2131 during constant e
 
 | Task | Use |
 | --- | --- |
-| [Read JSON into a struct and write it back](docs/quick-start.md#read-json-into-a-struct-and-write-it-back) | `read<T>(json)`, `write(t)` |
-| [Read a JSON file](docs/guide.md#read-a-json-file) | read the file into a string, then `read<T>` |
-| [Use a JSON key other than the member name](docs/guide.md#use-a-json-key-other-than-the-member-name) | `yyjson::rename` in `yyjson::annotations<T>` |
-| [Find the value that failed](docs/guide.md#find-the-value-that-failed) | `bad_cast::path()`, `bad_cast::position()` |
-| [Choose a variant alternative by a `"type"` member](docs/guide.md#choose-a-variant-alternative-by-a-type-member) | a `std::variant` with `yyjson::internal_tag` |
-| [Convert a type of another library, such as a date](docs/guide.md#convert-dates-and-times) | a translator, `yyjson::caster<T>` |
-| [Look up values in JSON of unknown shape](docs/guide.md#look-up-values-in-json-of-unknown-shape) | `read(json)` and the DOM |
-| [Apply a partial update](docs/guide.md#apply-a-partial-update) | `merge_into(json, t)` |
-| [Reject unknown, missing or repeated keys](docs/guide.md#reject-unknown-missing-or-repeated-keys) | `yyjson::reject_unknown_keys`, `yyjson::reject_missing_keys`, `yyjson::reject_duplicates` |
-| [Restrict the values of a field](docs/guide.md#restrict-the-values-of-a-field) | constraints, such as `yyjson::minimum`, in `yyjson::annotations<T>` |
-| [Write the JSON Schema of a type](docs/json-schema.md#generating-a-schema) | `yyjson::json_schema<T>()` |
-| [Generate C++ types from JSON Schema](docs/json-schema.md#generating-types-from-json-schema) | `cpp-yyjson-codegen` with `--model=read` or `--model=write` |
-| [Export schemas for OpenAPI 3.1](docs/json-schema.md#openapi-and-schema-collections) | `yyjson::schema_collection` |
+| [Read JSON into a struct and write it back](https://yosh-matsuda.github.io/cpp-yyjson/quick-start/#1-read-and-write-a-struct) | `read<T>(json)`, `write(t)` |
+| [Read a JSON file](https://yosh-matsuda.github.io/cpp-yyjson/files-and-formats/#read-a-json-file-into-a-struct) | read the file into a string, then `read<T>` |
+| [Use a JSON key other than the member name](https://yosh-matsuda.github.io/cpp-yyjson/field-names-and-defaults/#rename-a-json-key) | `yyjson::rename` in `yyjson::annotations<T>` |
+| [Find the value that failed](https://yosh-matsuda.github.io/cpp-yyjson/validation-and-errors/#locate-a-bad-value) | `bad_cast::path()`, `bad_cast::position()` |
+| [Choose a variant alternative by a `"type"` member](https://yosh-matsuda.github.io/cpp-yyjson/cpp-type-conversions/#select-a-variant-by-a-tag) | a `std::variant` with `yyjson::internal_tag` |
+| [Convert a type of another library, such as a date](https://yosh-matsuda.github.io/cpp-yyjson/cpp-type-conversions/#convert-a-time-point-to-seconds) | a translator, `yyjson::caster<T>` |
+| [Look up values in JSON of unknown shape](https://yosh-matsuda.github.io/cpp-yyjson/explore-and-edit-json/#look-up-a-key) | `read(json)` and the DOM |
+| [Apply a partial update](https://yosh-matsuda.github.io/cpp-yyjson/updates-and-memory-reuse/#replace-or-patch) | `merge_into(json, t)` |
+| [Reject unknown, missing or repeated keys](https://yosh-matsuda.github.io/cpp-yyjson/rules-policies/) | `yyjson::reject_unknown_keys`, `yyjson::reject_missing_keys`, `yyjson::reject_duplicates` |
+| [Restrict the values of a field](https://yosh-matsuda.github.io/cpp-yyjson/validation-and-errors/#limit-string-lengths-and-numeric-ranges) | constraints, such as `yyjson::minimum`, in `yyjson::annotations<T>` |
+| [Write the JSON Schema of a type](https://yosh-matsuda.github.io/cpp-yyjson/schema-export/#generate-a-read-schema) | `yyjson::json_schema<T>()` |
+| [Generate C++ types from JSON Schema](https://yosh-matsuda.github.io/cpp-yyjson/schema-codegen/#json-schema-input) | `cpp-yyjson-codegen` with `--model=read` or `--model=write` |
+| [Export schemas for OpenAPI 3.1](https://yosh-matsuda.github.io/cpp-yyjson/schema-options/#openapi-and-schema-collections) | `yyjson::schema_collection` |
 
-The [Guide](docs/guide.md) includes more examples and [workarounds for unsupported operations](docs/guide.md#what-cpp-yyjson-does-not-do).
+The [how-to guides](https://yosh-matsuda.github.io/cpp-yyjson/how-to/) include more examples. The FAQ lists [workarounds for unsupported operations](https://yosh-matsuda.github.io/cpp-yyjson/faq/#limitations).
 
 ## Data binding API
 
-The data binding API can convert between JSON text and C++ types without building a document. Some types and read flags [require a document](docs/reference.md#direct-reads-and-the-fallback-to-a-document). This example uses the `Project` struct defined above:
+The data binding API can convert between JSON text and C++ types without building a document. Some types and read flags [require a document](https://yosh-matsuda.github.io/cpp-yyjson/api-functions/#direct-reads-and-the-fallback-to-a-document). This example uses the `Project` struct defined above:
 
 ```cpp
 using namespace yyjson;
@@ -270,9 +272,9 @@ read_into(R"({"name":"y","status":"active","releases":[],"downloads":{"linux":1}
 merge_into(R"({"status":"archived"})", project);  // a JSON Merge Patch: changes only "status"
 ```
 
-The reader throws `yyjson::read_error` for invalid JSON. For valid JSON that does not fit the type, it throws `yyjson::bad_cast`. The [conversion error](docs/validation.md#conversion-errors) distinguishes type mismatches from constraint violations.
+The reader throws `yyjson::read_error` for invalid JSON. For valid JSON that does not fit the type, it throws `yyjson::bad_cast`. The [conversion error](https://yosh-matsuda.github.io/cpp-yyjson/rules-errors/#conversion-errors) distinguishes type mismatches from constraint violations.
 
-The [Quick start](docs/quick-start.md) covers both APIs. The Guide shows how to map [keys to fields](docs/guide.md#keys-and-fields), convert [other types](docs/guide.md#types), [diagnose errors](docs/guide.md#diagnosing-errors) and [reuse memory between calls](docs/guide.md#repeated-work).
+The [Quick start](https://yosh-matsuda.github.io/cpp-yyjson/quick-start/) shows how to read and write a struct. The guides cover [keys and fields](https://yosh-matsuda.github.io/cpp-yyjson/field-names-and-defaults/), [type conversions](https://yosh-matsuda.github.io/cpp-yyjson/cpp-type-conversions/), [error handling](https://yosh-matsuda.github.io/cpp-yyjson/validation-and-errors/) and [memory reuse](https://yosh-matsuda.github.io/cpp-yyjson/updates-and-memory-reuse/).
 
 ## DOM API
 
@@ -296,30 +298,30 @@ std::cout << repo.write() << '\n';
 
 If the read-only object lacks `"topics"`, `obj["topics"]` throws `std::out_of_range`. Use `obj.contains("topics")` to check first. On a non-const `yyjson::object`, `operator[]` inserts a missing member.
 
-Here `repo` [borrows the strings](docs/reference.md#lifetimes) in `topics`. Keep their storage alive at a stable address while `repo` uses it. To copy the strings instead, use `yyjson::copy_string`.
+Here `repo` [borrows the strings](https://yosh-matsuda.github.io/cpp-yyjson/api-lifetimes/#strings-that-a-mutable-document-is-built-from) in `topics`. Keep their storage alive at a stable address while `repo` uses it. To copy the strings instead, use `yyjson::copy_string`.
 
-If you need the entire object as a C++ type, `read<T>` and `write` can skip the intermediate document. The Guide covers [JSON of any shape](docs/guide.md#json-of-any-shape). The [API reference](docs/reference.md#dom-classes) describes the DOM classes.
+If you need the entire object as a C++ type, `read<T>` and `write` can skip the intermediate document. The Guide covers [JSON of any shape](https://yosh-matsuda.github.io/cpp-yyjson/explore-and-edit-json/). The [API reference](https://yosh-matsuda.github.io/cpp-yyjson/reference/#dom-classes) describes the DOM classes.
 
 ## Conversions and customization
 
 Both APIs support nested combinations of these types:
 
 *   numbers, `bool` and strings
-*   [enumerations](docs/conversions.md#enumerations), by name or by integer
+*   [enumerations](https://yosh-matsuda.github.io/cpp-yyjson/rules-enums/#enumerations), by name or by integer
 *   standard containers and maps
 *   `std::optional` and smart pointers
-*   `std::variant`, also [tagged](docs/conversions.md#tagged-variants) by a member, and tuples
-*   aggregate structs, by [compile-time reflection](docs/conversions.md#reflection) or [`VISITABLE_STRUCT`](docs/conversions.md#visitable_struct)
-*   [DOM values as fields](docs/conversions.md#json-values-as-fields)
-*   any type with a [user-defined caster](docs/conversions.md#user-defined-casters)
+*   `std::variant`, also [tagged](https://yosh-matsuda.github.io/cpp-yyjson/rules-tags/#tagged-variants) by a member, and tuples
+*   aggregate structs, by [compile-time reflection](https://yosh-matsuda.github.io/cpp-yyjson/rules-structs/#reflection) or [`VISITABLE_STRUCT`](https://yosh-matsuda.github.io/cpp-yyjson/rules-structs/#visitable_struct)
+*   [DOM values as fields](https://yosh-matsuda.github.io/cpp-yyjson/rules-dom/#json-values-as-fields)
+*   any type with a [user-defined caster](https://yosh-matsuda.github.io/cpp-yyjson/rules-casters/)
 
-Use [annotations](docs/conversions.md#annotations) to rename keys or enumerators, skip fields, tag variants, set defaults, require keys or constrain values. You can also represent a struct as an array or a single-field struct as the value of its field. Declare these settings in `yyjson::annotations<T>` or, with C++26 reflection, on the members and types themselves.
+Use [annotations](https://yosh-matsuda.github.io/cpp-yyjson/rules-fields/#annotations) to rename keys or enumerators, skip fields, tag variants, set defaults, require keys or constrain values. You can also represent a struct as an array or a single-field struct as the value of its field. Declare these settings in `yyjson::annotations<T>` or, with C++26 reflection, on the members and types themselves.
 
-For a custom representation, a *translator* converts between your type and a type the library already handles. The concepts `yyjson::readable<T>` and `yyjson::writable<T>` check [conversion support](docs/conversions.md) at compile time.
+For a custom representation, a *translator* converts between your type and a type the library already handles. The concepts `yyjson::readable<T>` and `yyjson::writable<T>` check [conversion support](https://yosh-matsuda.github.io/cpp-yyjson/conversions/) at compile time.
 
 ## Performance
 
-The benchmarks ran on an Intel Core i9-12900K with GCC 15.2. The executables used `-march=x86-64-v3` and link-time optimization. cpp-yyjson used the [bundled backend](#bundled-backend) with AVX2. The [benchmark report](docs/benchmark/README.md) lists the library versions and build settings, including those of the prebuilt libraries.
+The benchmarks ran on an Intel Core i9-12900K with GCC 15.2. The executables used `-march=x86-64-v3` and link-time optimization. cpp-yyjson used the [bundled backend](#bundled-backend) with AVX2. The [benchmark report](https://yosh-matsuda.github.io/cpp-yyjson/benchmark-method/#machine-and-build) lists the library versions and build settings, including those of the prebuilt libraries.
 
 `CPPYYJSON_ENABLE_AVX2` enables AVX2 only for the backend. To enable it in `cpp_yyjson.hpp` as well, compile your own code with AVX2 support, for example with `-march=x86-64-v3`.
 
@@ -340,7 +342,7 @@ cpp-yyjson, [Glaze](https://github.com/stephenberry/glaze) and [reflect-cpp](htt
 
 The reused-object row compares `merge_into` with Glaze because both keep the values of omitted fields. `read_into` resets them instead. A dash means the tested version of reflect-cpp had no equivalent interface for reuse.
 
-The DOM rows in these charts include conversion to or from C++ structs. `read(json).cast<T>()` parses the document and allocates the struct's strings and vectors. The write benchmark builds a document from the struct before serialization. The [per-input results](docs/benchmark/README.md#data-binding-api) separate these operations from the [DOM comparison](#dom-api-vs-other-libraries) below.
+The DOM rows in these charts include conversion to or from C++ structs. `read(json).cast<T>()` parses the document and allocates the struct's strings and vectors. The write benchmark builds a document from the struct before serialization. The [per-input results](https://yosh-matsuda.github.io/cpp-yyjson/benchmark-typed/) separate these operations from the [DOM comparison](#dom-api-vs-other-libraries) below.
 
 ### DOM API vs. other libraries
 
@@ -355,7 +357,7 @@ This comparison covers cpp-yyjson, [yyjson](https://github.com/ibireme/yyjson), 
 
 ![Write throughput per document](docs/benchmark/images/write_throughput.svg)
 
-The simdjson read uses On Demand for a single forward pass. The write uses `simdjson::to_string` on the DOM. The [DOM benchmark report](docs/benchmark/README.md#dom-api) includes per-document results and reproduction instructions.
+The simdjson read uses On Demand for a single forward pass. The write uses `simdjson::to_string` on the DOM. See the [per-document results](https://yosh-matsuda.github.io/cpp-yyjson/benchmark-dom/) and [reproduction instructions](https://yosh-matsuda.github.io/cpp-yyjson/benchmark-method/#reproduce-the-results).
 
 ## Bundled backend
 
@@ -378,14 +380,14 @@ To use the upstream yyjson instead, configure with `-DCPPYYJSON_USE_BUNDLED_YYJS
 
 ## Documentation
 
-*   Getting started: [Quick start](docs/quick-start.md)
-*   How-to guides: [Guide](docs/guide.md), [FAQ](docs/faq.md)
-*   Concepts: [Converting C++ types](docs/conversions.md), [Validation and errors](docs/validation.md), [JSON Schema](docs/json-schema.md)
-*   Reference: [API reference](docs/reference.md)
-*   Performance: [Performance best practices](docs/performance.md), [Benchmarks](docs/benchmark/README.md)
-*   Upgrading: [From 2.5 to 2.6](docs/upgrading.md#upgrading-from-25-to-26) and [earlier releases](docs/upgrading.md)
+*   Get started: [Quick start](https://yosh-matsuda.github.io/cpp-yyjson/quick-start/), [Installation](https://yosh-matsuda.github.io/cpp-yyjson/installation/), [Explore the DOM](https://yosh-matsuda.github.io/cpp-yyjson/dom/)
+*   [How-to guides](https://yosh-matsuda.github.io/cpp-yyjson/how-to/): [C++ types](https://yosh-matsuda.github.io/cpp-yyjson/cpp-type-conversions/), [Validation and errors](https://yosh-matsuda.github.io/cpp-yyjson/validation-and-errors/)
+*   [JSON Schema and code generation](https://yosh-matsuda.github.io/cpp-yyjson/schema-overview/): [Export a schema](https://yosh-matsuda.github.io/cpp-yyjson/schema-export/), [Generate C++ types](https://yosh-matsuda.github.io/cpp-yyjson/schema-codegen/)
+*   Reference: [Symbol index](https://yosh-matsuda.github.io/cpp-yyjson/reference/), [Conversion rules](https://yosh-matsuda.github.io/cpp-yyjson/conversions/), [Validation rules](https://yosh-matsuda.github.io/cpp-yyjson/validation/)
+*   Performance: [Tuning](https://yosh-matsuda.github.io/cpp-yyjson/performance/), [Benchmarks](https://yosh-matsuda.github.io/cpp-yyjson/benchmarks/)
+*   Help: [FAQ](https://yosh-matsuda.github.io/cpp-yyjson/faq/), [Troubleshooting](https://yosh-matsuda.github.io/cpp-yyjson/troubleshooting/), [Upgrade to 2.6](https://yosh-matsuda.github.io/cpp-yyjson/upgrading/), [Earlier releases](https://yosh-matsuda.github.io/cpp-yyjson/upgrading/#upgrading-across-releases)
 
-The [documentation index](docs/README.md) groups these guides by topic.
+The Markdown sources are available in [English](docs/site/index.md) and [Japanese](docs/site-ja/index.md).
 
 ## License
 

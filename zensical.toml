@@ -1,0 +1,138 @@
+[project]
+site_name = "cpp-yyjson"
+site_url = "https://yosh-matsuda.github.io/cpp-yyjson/"
+site_description = "Read, write and validate JSON in C++20 with cpp-yyjson 2.6."
+repo_url = "https://github.com/yosh-matsuda/cpp-yyjson"
+docs_dir = "docs/site"
+extra_css = ["styles.css"]
+nav = [
+    { "Overview" = "index.md" },
+    { "Get started" = [
+        { "Quick start" = "quick-start.md" },
+        { "Installation" = "installation.md" },
+        { "Read and write C++ types" = "direct-read-write.md" },
+        { "Explore and edit the DOM" = "dom.md" },
+        { "Mix C++ and JSON values" = "mixed.md" },
+        { "Map and validate fields" = "annotations.md" },
+        { "Write your first caster" = "caster.md" },
+    ] },
+    { "How-to guides" = [
+        { "All tasks" = "how-to.md" },
+        { "Files and formats" = "files-and-formats.md" },
+        { "Field names, defaults and null" = "field-names-and-defaults.md" },
+        { "Unknown keys and values" = "unknown-keys-and-values.md" },
+        { "Validation and errors" = "validation-and-errors.md" },
+        { "Conditional and custom validation" = "validation-recipes.md" },
+        { "C++ type conversions" = "cpp-type-conversions.md" },
+        { "Recursive and variant types" = "recursive-and-variant-types.md" },
+        { "Custom reads and writes" = "custom-conversions.md" },
+        { "Explore and edit JSON" = "explore-and-edit-json.md" },
+        { "DOM buffers and allocators" = "dom-memory.md" },
+        { "Updates and memory reuse" = "updates-and-memory-reuse.md" },
+    ] },
+    { "Schema & code generation" = [
+        { "Choose a direction" = "schema-overview.md" },
+        { "Export from C++" = "schema-export.md" },
+        { "Generate C++ types" = "schema-codegen.md" },
+        { "Errors and warnings" = "schema-diagnostics.md" },
+        { "Detailed rules" = [
+            { "Schema guarantees" = "json-schema.md" },
+            { "Input dialects and types" = "schema-input.md" },
+            { "Build with CMake" = "schema-cmake.md" },
+            { "Read and write schemas" = "schema-output.md" },
+            { "Customize schemas" = "schema-customization.md" },
+            { "OpenAPI and options" = "schema-options.md" },
+        ] },
+    ] },
+    { "Reference" = [
+        { "Symbol index" = "reference.md" },
+        { "C++ API" = [
+            { "Data binding" = "api-functions.md" },
+            { "Read and cast DOM values" = "api-dom-functions.md" },
+            { "Read-only DOM" = "api-dom.md" },
+            { "Mutable DOM" = "api-mutable.md" },
+            { "References and strings" = "api-references.md" },
+            { "Flags and read policies" = "api-options.md" },
+            { "Field and type annotations" = "api-annotations.md" },
+            { "Constraints and metadata" = "api-constraints.md" },
+            { "Casters and views" = "api-casters.md" },
+            { "Schema functions" = "api-schema.md" },
+            { "Concepts" = "api-concepts.md" },
+            { "Utilities" = "api-utilities.md" },
+            { "Exceptions" = "api-exceptions.md" },
+            { "Allocators" = "api-allocators.md" },
+            { "Ownership and lifetimes" = "api-lifetimes.md" },
+        ] },
+        { "Conversion rules" = [
+            { "Overview and type table" = "conversions.md" },
+            { "Standard library types" = "rules-standard.md" },
+            { "Variant selection" = "rules-variants.md" },
+            { "Structs and reflection" = "rules-structs.md" },
+            { "Field mapping and defaults" = "rules-fields.md" },
+            { "Enumerations" = "rules-enums.md" },
+            { "Tagged variants" = "rules-tags.md" },
+            { "JSON fields" = "rules-dom.md" },
+            { "User-defined casters" = "rules-casters.md" },
+            { "Recursive types" = "rules-recursive.md" },
+        ] },
+        { "Validation rules" = [
+            { "Keys and null" = "validation.md" },
+            { "Read policies" = "rules-policies.md" },
+            { "Constraints" = "rules-constraints.md" },
+            { "Conditions between fields" = "rules-conditions.md" },
+            { "Validation order and cost" = "rules-checks.md" },
+            { "Patterns and formats" = "rules-formats.md" },
+            { "JSON Schema keywords" = "rules-keywords.md" },
+            { "Error reporting" = "rules-errors.md" },
+        ] },
+        { "Tools and compatibility" = [
+            { "Code generator CLI" = "codegen-cli.md" },
+            { "CMake and backends" = "api-build.md" },
+        ] },
+    ] },
+    { "Performance" = [
+        { "Practical tuning" = "performance.md" },
+        { "Direct reads and fallback" = "read-paths.md" },
+        { "Compare libraries" = "benchmarks.md" },
+        { "Data binding benchmarks" = "benchmark-typed.md" },
+        { "DOM benchmarks" = "benchmark-dom.md" },
+        { "Method and reproduction" = "benchmark-method.md" },
+    ] },
+    { "Help" = [
+        { "FAQ" = "faq.md" },
+        { "Troubleshooting" = "troubleshooting.md" },
+        { "Upgrade to 2.6" = "upgrading.md" },
+        { "Earlier upgrades" = [
+            { "2.4 to 2.5" = "upgrade-25.md" },
+            { "2.4.0 to 2.4.1" = "upgrade-241.md" },
+            { "2.3 to 2.4" = "upgrade-24.md" },
+            { "2.2 to 2.3" = "upgrade-23.md" },
+            { "2.1 to 2.2" = "upgrade-22.md" },
+        ] },
+        { "Libraries and licenses" = "acknowledgements.md" },
+    ] },
+]
+
+[project.plugins.search]
+# Keep underscores inside C++ identifiers such as read_into and json_schema.
+separator = '[\s\-,:!=\[\]()\\"`/]+|\.(?!\d)'
+
+[project.extra]
+alternate = true
+
+[project.theme]
+custom_dir = "docs/overrides"
+icon.logo = "lucide/braces"
+features = ["content.code.copy", "navigation.tabs", "navigation.top", "search.highlight"]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"

@@ -1,0 +1,139 @@
+[project]
+site_name = "cpp-yyjson"
+site_url = "https://yosh-matsuda.github.io/cpp-yyjson/ja/"
+site_description = "cpp-yyjson 2.6 を使って C++20 で JSON を読み書きし、検証する方法を紹介します。"
+repo_url = "https://github.com/yosh-matsuda/cpp-yyjson"
+docs_dir = "docs/site-ja"
+site_dir = "site/ja"
+extra_css = ["../styles.css"]
+nav = [
+    { "概要" = "index.md" },
+    { "入門" = [
+        { "クイックスタート" = "quick-start.md" },
+        { "インストール" = "installation.md" },
+        { "C++ の型で JSON を読み書きする" = "direct-read-write.md" },
+        { "DOM の参照と編集" = "dom.md" },
+        { "C++ の値と JSON の値を組み合わせる" = "mixed.md" },
+        { "アノテーションによるフィールドの対応付けと検証" = "annotations.md" },
+        { "初めての caster" = "caster.md" },
+    ] },
+    { "目的別ガイド" = [
+        { "目的別索引" = "how-to.md" },
+        { "ファイルと入出力形式" = "files-and-formats.md" },
+        { "フィールド名、デフォルト値、null" = "field-names-and-defaults.md" },
+        { "未知のキーと値" = "unknown-keys-and-values.md" },
+        { "検証とエラー処理" = "validation-and-errors.md" },
+        { "条件付きの検証と独自の検証ルール" = "validation-recipes.md" },
+        { "C++ の型変換" = "cpp-type-conversions.md" },
+        { "再帰型とバリアント" = "recursive-and-variant-types.md" },
+        { "読み書きのカスタマイズ" = "custom-conversions.md" },
+        { "JSON の参照と編集" = "explore-and-edit-json.md" },
+        { "DOM のバッファとアロケータ" = "dom-memory.md" },
+        { "データの更新とメモリの再利用" = "updates-and-memory-reuse.md" },
+    ] },
+    { "スキーマとコード生成" = [
+        { "スキーマと C++ の使い分け" = "schema-overview.md" },
+        { "C++ からスキーマを出力する" = "schema-export.md" },
+        { "C++ の型を生成する" = "schema-codegen.md" },
+        { "コード生成時のエラーと警告" = "schema-diagnostics.md" },
+        { "詳細仕様" = [
+            { "スキーマの保証範囲" = "json-schema.md" },
+            { "入力スキーマの方言と生成される型" = "schema-input.md" },
+            { "CMake でのビルド" = "schema-cmake.md" },
+            { "読み込み用と書き出し用のスキーマ" = "schema-output.md" },
+            { "スキーマのカスタマイズ" = "schema-customization.md" },
+            { "OpenAPI と出力オプション" = "schema-options.md" },
+        ] },
+    ] },
+    { "リファレンス" = [
+        { "シンボル索引" = "reference.md" },
+        { "C++ API" = [
+            { "データバインディング" = "api-functions.md" },
+            { "DOM の読み込みと型変換" = "api-dom-functions.md" },
+            { "読み取り専用の DOM" = "api-dom.md" },
+            { "編集可能な DOM" = "api-mutable.md" },
+            { "参照と文字列" = "api-references.md" },
+            { "フラグと読み込みポリシー" = "api-options.md" },
+            { "フィールドと型のアノテーション" = "api-annotations.md" },
+            { "制約とメタデータ" = "api-constraints.md" },
+            { "caster とビュー" = "api-casters.md" },
+            { "スキーマ関連の関数" = "api-schema.md" },
+            { "コンセプト" = "api-concepts.md" },
+            { "ユーティリティ" = "api-utilities.md" },
+            { "例外" = "api-exceptions.md" },
+            { "アロケータ" = "api-allocators.md" },
+            { "所有権と寿命" = "api-lifetimes.md" },
+        ] },
+        { "型変換の規則" = [
+            { "概要と型の対応表" = "conversions.md" },
+            { "標準ライブラリの型" = "rules-standard.md" },
+            { "バリアントの候補選択" = "rules-variants.md" },
+            { "構造体とリフレクション" = "rules-structs.md" },
+            { "フィールドの対応付けとデフォルト値" = "rules-fields.md" },
+            { "列挙型" = "rules-enums.md" },
+            { "タグ付きバリアント" = "rules-tags.md" },
+            { "JSON を保持するフィールド" = "rules-dom.md" },
+            { "ユーザ定義の caster" = "rules-casters.md" },
+            { "再帰型" = "rules-recursive.md" },
+        ] },
+        { "検証の規則" = [
+            { "キーと null" = "validation.md" },
+            { "読み込みポリシー" = "rules-policies.md" },
+            { "制約" = "rules-constraints.md" },
+            { "フィールド間の条件" = "rules-conditions.md" },
+            { "検証の順序とコスト" = "rules-checks.md" },
+            { "パターンと書式" = "rules-formats.md" },
+            { "JSON Schema のキーワード" = "rules-keywords.md" },
+            { "エラーの報告" = "rules-errors.md" },
+        ] },
+        { "ツールと互換性" = [
+            { "コード生成 CLI" = "codegen-cli.md" },
+            { "CMake とバックエンド" = "api-build.md" },
+        ] },
+    ] },
+    { "性能" = [
+        { "性能改善のポイント" = "performance.md" },
+        { "直接読み込みと DOM への切り替え" = "read-paths.md" },
+        { "ライブラリの比較" = "benchmarks.md" },
+        { "データバインディングのベンチマーク" = "benchmark-typed.md" },
+        { "DOM のベンチマーク" = "benchmark-dom.md" },
+        { "測定方法と再現手順" = "benchmark-method.md" },
+    ] },
+    { "ヘルプ" = [
+        { "FAQ" = "faq.md" },
+        { "トラブルシューティング" = "troubleshooting.md" },
+        { "2.6 へのアップグレード" = "upgrading.md" },
+        { "旧バージョン間の移行" = [
+            { "2.4 から 2.5" = "upgrade-25.md" },
+            { "2.4.0 から 2.4.1" = "upgrade-241.md" },
+            { "2.3 から 2.4" = "upgrade-24.md" },
+            { "2.2 から 2.3" = "upgrade-23.md" },
+            { "2.1 から 2.2" = "upgrade-22.md" },
+        ] },
+        { "使用ライブラリとライセンス" = "acknowledgements.md" },
+    ] },
+]
+
+[project.plugins.search]
+separator = '[\s\-,:!=\[\]()\\"`/]+|\.(?!\d)'
+
+[project.extra]
+alternate = true
+
+[project.theme]
+language = "ja"
+custom_dir = "docs/overrides"
+icon.logo = "lucide/braces"
+features = ["content.code.copy", "navigation.tabs", "navigation.top", "search.highlight"]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "ダークモードに切り替え"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "ライトモードに切り替え"

@@ -1,0 +1,7 @@
+{% if page.content %}
+  {% if config.theme.language == "ja" %}
+    <a class="md-header__button" href="{{ ('../' ~ page.url) | url }}" hreflang="en" lang="en">English</a>
+  {% else %}
+    <a class="md-header__button" href="{{ ('ja/' ~ page.url) | url }}" hreflang="ja" lang="ja">日本語</a>
+  {% endif %}
+{% endif %}

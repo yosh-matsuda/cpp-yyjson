@@ -223,6 +223,8 @@ venv.bak/
 
 # mkdocs documentation
 /site
+/docs/site/benchmark/images/
+/docs/site-ja/benchmark/images/
 
 # mypy
 .mypy_cache/

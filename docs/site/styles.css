@@ -1,0 +1,87 @@
+@media (min-width: 60em) {
+    .md-content__inner:has(.intro) {
+        max-width: 47rem;
+        margin-inline: auto;
+    }
+}
+
+.md-header__button[hreflang] {
+    font-size: 0.7rem;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.intro,
+.md-typeset .grid.cards {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+}
+
+.intro {
+    display: grid;
+    align-items: center;
+    gap: 0.6rem 1.6rem;
+}
+
+.intro > * {
+    min-width: 0;
+}
+
+.md-typeset .intro h1 {
+    margin: 0 0 0.5em;
+    font-size: 2.35em;
+    font-weight: 700;
+    letter-spacing: -0.04em;
+    color: var(--md-default-fg-color);
+}
+
+.intro .version {
+    margin-bottom: 0.4em;
+    color: var(--md-typeset-a-color);
+}
+
+.intro .credit {
+    font-size: 0.9em;
+}
+
+.intro .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.md-typeset pre code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* The tab strip includes the two 0.8rem gutters, not the browser scrollbar. */
+.md-typeset .tabbed-set > .tabbed-labels {
+    max-width: calc(100% + 1.6rem);
+}
+
+/* Keep the input name visible when the comparison is wider than the screen. */
+.md-typeset:has(> :is(#benchmarks, #dom-benchmarks, #data-binding-benchmarks)) {
+    & table:not([class]) {
+        display: table;
+        overflow: visible;
+        width: 100%;
+        font-variant-numeric: tabular-nums;
+    }
+
+    & :is(th, td) {
+        min-width: 0;
+        padding: 0.4rem;
+        white-space: nowrap;
+    }
+
+    & :is(th, td):first-child {
+        position: sticky;
+        left: 0;
+        min-width: 6.5rem;
+        max-width: 8rem;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        background-color: var(--md-default-bg-color);
+        box-shadow: 1px 0 var(--md-default-fg-color--lightest);
+    }
+}
