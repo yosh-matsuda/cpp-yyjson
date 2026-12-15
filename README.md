@@ -4,18 +4,21 @@
 
 **[Documentation](https://yosh-matsuda.github.io/cpp-yyjson/) · [日本語ドキュメント](https://yosh-matsuda.github.io/cpp-yyjson/ja/)**
 
-cpp-yyjson is a C++20 JSON library built on [yyjson](https://github.com/ibireme/yyjson). You can read JSON into a plain struct, edit a document of unknown shape, or combine the two approaches.
+cpp-yyjson reads and writes JSON with ordinary C++20 types. A [plain aggregate](https://yosh-matsuda.github.io/cpp-yyjson/rules-structs/#reflection) needs no macros or registration, even when it contains vectors, maps or other structs.
 
-*   **Data binding:** `yyjson::read<T>(json)` and `yyjson::write(t)` convert between JSON text and C++ types. For supported types and inputs, they skip the intermediate JSON tree.
-*   **DOM:** `yyjson::read(json)` returns a document. Its arrays and objects are C++20 ranges. You can inspect the document and convert individual values to C++ types.
+[Run the server configuration example](https://yosh-matsuda.github.io/cpp-yyjson/quick-start/) · [Add to a CMake project](https://yosh-matsuda.github.io/cpp-yyjson/installation/#add-the-library-to-cmake) · [Compare performance](#performance)
 
-Both APIs use the same conversion rules. You can declare constraints on your C++ types and export those rules as JSON Schema.
+*   **Direct Read/Write:** `yyjson::read<T>(json)` can fill a struct as it parses the input. `yyjson::write(t)` can write straight to the output buffer. For [supported types and inputs](https://yosh-matsuda.github.io/cpp-yyjson/direct-read-write/#direct-reads-and-writes-or-a-dom), neither operation needs an intermediate JSON tree.
+*   **Partially known JSON:** Keep the fields you know in C++ types and [store a variable payload as JSON](https://yosh-matsuda.github.io/cpp-yyjson/mixed/). For a fully dynamic document, `yyjson::read(json)` gives you a DOM with C++20 ranges.
+*   **Validation and schemas:** Declare field constraints once. Use them to [check incoming JSON](https://yosh-matsuda.github.io/cpp-yyjson/annotations/) and [export a JSON Schema](https://yosh-matsuda.github.io/cpp-yyjson/schema-export/) for other applications.
 
-[Quick start](https://yosh-matsuda.github.io/cpp-yyjson/quick-start/) · [Installation](#installation) · [Common tasks](#common-tasks) · [Performance](#performance)
+cpp-yyjson builds on [yyjson](https://github.com/ibireme/yyjson). Both APIs share the same [conversion rules](#conversions-and-customization).
 
-The chart compares cpp-yyjson, Glaze and reflect-cpp on seven documents and two short messages. For cpp-yyjson it shows both direct reads and parsing a document followed by `cast<T>()`. The [performance results](#performance) also cover writes and document traversal.
+The chart compares cpp-yyjson, Glaze and reflect-cpp on seven documents and two short messages. Each library fills the same C++ structs. For cpp-yyjson, the chart compares [direct reads with building a DOM and calling `cast<T>()`](https://yosh-matsuda.github.io/cpp-yyjson/direct-read-write/#direct-vs-dom-timing).
 
 ![Read throughput into C++ types](docs/benchmark/images/typed_read_throughput.svg)
+
+[Examples](#examples) · [Installation](#installation) · [Common tasks](#common-tasks) · [Documentation](#documentation)
 
 ## Examples
 
@@ -161,7 +164,7 @@ auto table = rates.cast<std::map<std::string, double>>();  // the whole object a
 
 ## Highlights
 
-*   **Partially known documents:** A struct can hold [DOM values as fields](https://yosh-matsuda.github.io/cpp-yyjson/rules-dom/#json-values-as-fields) for parts whose shape varies. `cast<T>` converts a DOM value to a C++ type. `value(t)` converts a C++ object to a DOM value.
+*   **Memory reuse:** For a sequence of messages, `read_into` can reuse string and vector capacity. `write(t, out)` can reuse the output string. The [server example](https://yosh-matsuda.github.io/cpp-yyjson/performance/#reuse-the-result-object-and-the-output-string) uses both in one loop.
 *   **Replacement and partial updates:** `read_into` replaces the contents of an existing object. `merge_into` applies a [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396). It keeps omitted fields in objects it merges, but [replaces some values as a whole](https://yosh-matsuda.github.io/cpp-yyjson/api-functions/#values-replaced-as-a-whole).
 *   **Unknown and missing keys:** By default, an ordinary struct ignores unknown keys and keeps the values from `T()` for missing fields. The [read policy](https://yosh-matsuda.github.io/cpp-yyjson/rules-policies/) `yyjson::strict` rejects missing keys without defaults, duplicate keys and `null` values that would count as missing. To reject unknown keys too, add `yyjson::reject_unknown_keys`. You can also close a struct or mark a field `yyjson::required`.
 *   **Diagnostics:** `yyjson::bad_cast` reports the [path and position](https://yosh-matsuda.github.io/cpp-yyjson/rules-errors/#conversion-errors) of the offending value where available.
@@ -343,6 +346,8 @@ cpp-yyjson, [Glaze](https://github.com/stephenberry/glaze) and [reflect-cpp](htt
 The reused-object row compares `merge_into` with Glaze because both keep the values of omitted fields. `read_into` resets them instead. A dash means the tested version of reflect-cpp had no equivalent interface for reuse.
 
 The DOM rows in these charts include conversion to or from C++ structs. `read(json).cast<T>()` parses the document and allocates the struct's strings and vectors. The write benchmark builds a document from the struct before serialization. The [per-input results](https://yosh-matsuda.github.io/cpp-yyjson/benchmark-typed/) separate these operations from the [DOM comparison](#dom-api-vs-other-libraries) below.
+
+The [quick start](https://yosh-matsuda.github.io/cpp-yyjson/quick-start/) uses the same `read<T>` and `write(t)` calls as the direct benchmarks. No special mode is required.
 
 ### DOM API vs. other libraries
 

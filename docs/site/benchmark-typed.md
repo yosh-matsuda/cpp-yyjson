@@ -8,6 +8,8 @@ All tables report **median microseconds per operation** (lower is better). Each 
 
 ## Read performance for C++ types { #reading-into-c-types }
 
+The [server configuration example](quick-start.md) uses `read<T>` to create a new object. Its [message loop](quick-start.md#try-with-server) uses `read_into` to reuse an existing one.
+
 === "New object"
 
     `read<T>` returns a new object. The DOM path first parses a document, then calls `cast<T>()`. Glaze and reflect-cpp also produce a new object per read.
@@ -72,6 +74,8 @@ Glaze reads with `error_on_unknown_keys = false`. For the GitHub event payloads,
 For independent messages, [replace the previous object](updates-and-memory-reuse.md#replace-or-patch). Otherwise a missing key can carry a value from one record into the next. For partial updates, `merge_into` and Glaze both retain omitted fields when they reuse an object. The benchmark does not test whether the two operations agree on every JSON Merge Patch.
 
 ## Write performance for C++ types { #writing-from-c-types }
+
+`write(t)` returns a new string. For repeated writes, [`write(t, out)` reuses the capacity of `out`](updates-and-memory-reuse.md#reuse-the-output-string).
 
 === "New string"
 

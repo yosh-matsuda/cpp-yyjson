@@ -13,14 +13,14 @@ hide:
 
 # JSON for C++20
 
-中間の DOM を作らずに、[JSON と C++ の構造体を直接変換できます](direct-read-write.md)。メンバ名がそのまま JSON のキーになります。マクロも型の登録も不要です。
+C++ の構造体やベクタ、列挙型で JSON を読み書きできます。`Server` のような[集成体](rules-structs.md#reflection)なら、マクロも型の登録も不要です。[Direct Read/Write](direct-read-write.md) では、読み書きのどちらでも中間の DOM を省けます。
 
 cpp-yyjson は、C 言語向けの高速な JSON ライブラリ [yyjson](https://github.com/ibireme/yyjson) をベースにしています。
 { .credit }
 
-[クイックスタート :lucide-arrow-right:](quick-start.md){ .md-button .md-button--primary }
-[目的別ガイド](how-to.md){ .md-button }
-[ベンチマーク](benchmarks.md){ .md-button }
+[この例を試す :lucide-arrow-right:](quick-start.md){ .md-button .md-button--primary }
+[CMake に追加](installation.md#add-the-library-to-cmake){ .md-button }
+[性能を比較](benchmarks.md){ .md-button }
 { .actions }
 
 </div>
@@ -48,19 +48,19 @@ std::cout << yyjson::write(server);
 
 -   :lucide-zap: **JSON を高速に読み書きする**
 
-    `read_into` は文字列やベクタの確保済み領域を再利用できます。`write(t, out)` では出力バッファを再利用できます。
+    連続して読み込むときは、`read_into` で文字列やベクタの確保済み領域を再利用できます。`write(t, out)` では出力バッファを再利用できます。
 
-    [Direct Read/Write](direct-read-write.md) · [DOM 経由との比較](direct-read-write.md#direct-vs-dom-timing)
+    [Direct Read/Write](direct-read-write.md) · [再利用の例](quick-start.md#try-with-server) · [実測値](direct-read-write.md#direct-vs-dom-timing)
 
--   :lucide-braces: **任意の形式の JSON を編集する**
+-   :lucide-braces: **未知の設定も残す**
 
-    プログラムが認識しない設定も残したまま、サーバのポートを変更します。
+    DOM でポートだけを変更できます。プラグインの設定だけを構造体の中に JSON のまま保持することもできます。
 
-    [DOM の参照と編集](dom.md)
+    [DOM の編集](dom.md) · [C++ と JSON の併用](mixed.md)
 
 -   :lucide-list-checks: **入力を検証する**
 
-    フィールドを必須にして値の範囲を制限し、どの値が条件を満たさなかったかを具体的に示します。
+    ポートを必須にし、値を 1～65535 に制限します。範囲外の値を読み込むと、エラーの位置が `/port` と表示されます。
 
     [制約の追加](annotations.md) · [エラーの報告](validation-and-errors.md#locate-a-bad-value)
 
@@ -71,6 +71,8 @@ std::cout << yyjson::write(server);
     [スキーマから C++ へ](schema-codegen.md) · [C++ からスキーマへ](schema-export.md)
 
 </div>
+
+[目的別ガイドをすべて見る :lucide-arrow-right:](how-to.md)
 
 ## 必要なデータに応じた読み込み方 { #how-much-of-the-document-do-you-need }
 

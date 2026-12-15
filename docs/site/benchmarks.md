@@ -1,6 +1,6 @@
 # Benchmarks
 
-Parsing JSON and filling a C++ struct are different jobs. On the 1.1 KB `github_event` message, cpp-yyjson 2.6.0 took **0.364 µs** to parse the message, **0.890 µs** to parse it and convert it to a struct, and **0.700 µs** to read the struct directly. Only the last two measurements deliver the same result.
+For the 1.1 KB `github_event` message, cpp-yyjson 2.6.0 took **0.700 µs** to read directly into a C++ struct. Parsing into a DOM and converting it to the same struct took **0.890 µs**. Parsing alone took **0.364 µs**, but that leaves the result in the DOM.
 
 *   **[C++ struct reads and writes](#read-and-write-c-structs):** Each library reads and writes all fields of the same structs.
 *   **[Document traversal and serialization](#visit-or-serialize-a-document):** Each operation covers the whole document without constructing application structs.
@@ -47,6 +47,10 @@ The tables show the **median time per operation in microseconds** (lower is bett
 
 On `gsoc-2018`, keeping a result object between reads reduced the median from 1,407 to 811 µs with `read_into`. On `canada`, the same change saved only about 5%. See [reused objects and DOM stages](benchmark-typed.md#reading-into-c-types), [reused output strings](benchmark-typed.md#writing-from-c-types) and [alternative coordinate types](benchmark-typed.md#other-number-types).
 
+### Try Direct Read/Write { #try-direct-read-write }
+
+The [quick start](quick-start.md) uses the same `read<T>` and `write(t)` calls as the cpp-yyjson column. The library selects the direct path automatically for [supported types and inputs](direct-read-write.md#direct-reads-and-writes-or-a-dom). For a sequence of messages, [reuse the result object and output string](quick-start.md#try-with-server).
+
 ## Document traversal and serialization { #visit-or-serialize-a-document }
 
 The read starts with a fixed-length, read-only buffer and a fresh parser or allocator. It visits every element. The simdjson On Demand path copies and pads the input inside the timed region and traverses it once, **in order**. Use the simdjson DOM column if you need random access. The write starts with an existing document and creates a new output buffer.
@@ -88,6 +92,8 @@ The read starts with a fixed-length, read-only buffer and a fresh parser or allo
     [![Serialization throughput on ten documents, in GB/s](benchmark/images/write_throughput.svg)](benchmark/images/write_throughput.svg)
 
 The charts show **throughput** (higher is better). Open a chart to see it at full size. For different input or allocation conditions, see [in-situ parsing and prepared buffers](benchmark-dom.md#caller-prepared-writablepadded-buffer), [reused output buffers](benchmark-dom.md#document-serialization) and [building a document from scratch](benchmark-dom.md#document-building).
+
+To change one field without losing unknown keys, [edit a copy of the document](dom.md). If only one part varies, [keep that field as JSON in a C++ struct](mixed.md).
 
 ## Factors that affect the comparison { #what-affects-the-comparison }
 

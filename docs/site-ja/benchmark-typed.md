@@ -8,6 +8,8 @@
 
 ## C++ の型への読み込み { #reading-into-c-types }
 
+[サーバ設定の例](quick-start.md)では、`read<T>` で新しいオブジェクトを作ります。[連続して読み込む例](quick-start.md#try-with-server)では、`read_into` で既存のオブジェクトを再利用します。
+
 === "新しいオブジェクト"
 
     `read<T>` は新しいオブジェクトを返します。DOM 経由では、まずドキュメントをパースし、次に `cast<T>()` を呼び出します。Glaze と reflect-cpp も読み込みごとに新しいオブジェクトを生成します。
@@ -72,6 +74,8 @@ Glaze は `error_on_unknown_keys = false` で読み込みます。GitHub イベ�
 メッセージが互いに独立している場合は、[前のオブジェクトを置き換えてください](updates-and-memory-reuse.md#replace-or-patch)。そうしないと、キーがないときに前のレコードの値が次のレコードに残ることがあります。部分更新でオブジェクトを再利用すると、`merge_into` も Glaze も省略されたフィールドの値を保持します。このベンチマークでは、すべての JSON Merge Patch で 2 つの処理の結果が一致するかどうかはテストしていません。
 
 ## C++ の型からの書き出し { #writing-from-c-types }
+
+`write(t)` は新しい文字列を返します。繰り返し書き出す場合は、[`write(t, out)` で `out` の確保済み領域を再利用できます](updates-and-memory-reuse.md#reuse-the-output-string)。
 
 === "新しい文字列"
 

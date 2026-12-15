@@ -1,8 +1,8 @@
 # クイックスタート { #quick-start }
 
-このプログラムはサーバの設定を読み込み、ポートを `8080` から `443` に変更して、更新後の JSON を出力します。2 回目の実行では、入力内で型エラーが起きた箇所を特定する方法を確認します。
+サーバの設定を C++ の構造体に読み込み、ポートを `8080` から `443` に変更して JSON に書き戻します。この例では [Direct Read/Write](direct-read-write.md) を使います。専用のモードを有効にする必要はありません。
 
-Git、CMake 3.16 以降、C コンパイラ、[C++20 コンパイラ](installation.md#requirements)が必要です。次の 2 つのファイルを置くために、空のディレクトリを作成します。
+新しいプロジェクトには、Git、CMake 3.16 以降、C コンパイラ、[C++20 コンパイラ](installation.md#requirements)が必要です。空のディレクトリを作成し、次の 2 つのファイルを置きます。既存のプロジェクトで試す場合は、[CMake のターゲットに cpp-yyjson を追加します](installation.md#add-the-library-to-cmake)。
 
 ## 1. 構造体を読み書きする { #1-read-and-write-a-struct }
 
@@ -83,9 +83,57 @@ target_link_libraries(server_config
 {"host":"localhost","port":443}
 ```
 
-## 3. 型エラーを起こしてみる { #3-try-a-type-error }
+## 3. 同じ構造体で試す { #try-with-server }
 
-`main.cpp` の `input` の宣言を次のように置き換えます。JSON の変更点は、`8080` を二重引用符で囲んだことだけです。
+どちらの例も、[最初のプログラム](#1-read-and-write-a-struct)を元にします。`Server` の定義と `CMakeLists.txt` はそのまま使います。コードを変更するたびに、もう一度[ビルドして実行します](#2-build-and-run)。
+
+=== "メモリの再利用"
+
+    設定を連続して処理するときは、読み込み先と出力文字列をループの外で用意します。`try` ブロックの中身を次のコードに置き換えます。
+
+    ```cpp
+    Server server;
+    std::string out;
+    for (const auto json : {input, R"({"host":"edge"})"})
+    {
+        yyjson::read_into(json, server);
+        yyjson::write(server, out);
+        std::cout << out << '\n';
+    }
+    ```
+
+    ```text
+    {"host":"localhost","port":8080}
+    {"host":"edge","port":80}
+    ```
+
+    `read_into` は前の値を引き継がずに[メモリを再利用](performance.md#reuse-the-result-object-and-the-output-string)できます。2 件目の入力には `port` がないので、ポートは初期値の `80` に戻ります。`8080` を維持する[部分更新](direct-read-write.md#replace-or-patch)には、代わりに `merge_into` を使います。
+
+=== "検証とスキーマ出力"
+
+    `Server` の定義と `main` の間に、次のルールを追加します。`port` を必須にし、値の範囲を制限します。
+
+    ```cpp
+    template <>
+    inline constexpr auto yyjson::annotations<Server> = yyjson::annotate(
+        yyjson::field("port", yyjson::required,
+                      yyjson::minimum(1), yyjson::maximum(65535)));
+    ```
+
+    入力の `8080` を `0` に変更します。`443` を代入する前に読み込みが失敗し、エラーの位置に `/port` と表示されます。
+
+    同じルールを JSON Schema として出力するには、`#include "cpp_yyjson.hpp"` を `#include "cpp_yyjson_schema.hpp"` に変更します。追加したアノテーションは残し、`main` の中身をすべて次のコードに置き換えます。
+
+    ```cpp
+    std::cout << yyjson::json_schema<Server>().write(
+        yyjson::WriteFlag::PrettyTwoSpaces) << '\n';
+    ```
+
+    スキーマの `required` に `port` が含まれます。ポートの定義では `minimum` が `1`、`maximum` が `65535` になります。[スキーマ出力のガイド](schema-export.md)では、`port` を省略可能にしてデフォルト値を `80` にする別の例を紹介します。
+
+## 型エラーの位置を調べる { #3-try-a-type-error }
+
+[最初のプログラム](#1-read-and-write-a-struct)に戻し、`main.cpp` の `input` の宣言を次のように置き換えます。JSON の変更点は、`8080` を二重引用符で囲んだことだけです。
 
 ```cpp
 const auto input =
@@ -108,6 +156,7 @@ expected an integer, got a string at /port (line 1, column 28, pos 27); reading 
 
 ## 次のステップ { #next-steps }
 
+*   **既存のプロジェクトで使う場合：** [CMake のターゲットにライブラリをリンク](installation.md#add-the-library-to-cmake)し、まずは[デフォルト初期化できる集成体](rules-structs.md#reflection)で試します。独自のコンストラクタがあるクラスでも、デフォルト構築できれば[公開フィールドを登録できます](cpp-type-conversions.md#register-a-class-with-a-constructor)。JSON のキーとメンバ名が異なる場合は、[アノテーションで対応付けます](field-names-and-defaults.md#rename-a-json-key)。
 *   **入力の形式が分かっている場合：** [ネストした構造体やコンテナを読み込んで](direct-read-write.md)から、[ポートを必須にして値の範囲を制限します](annotations.md)。
 *   **ほかの設定も残したい場合：** 未知のキーも含めてすべての設定を残すには、[ドキュメントのコピーを編集します](dom.md)。特定のフィールドの中身だけを残せばよい場合は、[そのフィールドを JSON のまま保持します](mixed.md)。
 *   **すでにスキーマがある場合：** C++ の型を手で宣言する代わりに、[スキーマから生成します](schema-codegen.md)。

@@ -13,13 +13,13 @@ hide:
 
 # JSON for C++20
 
-[Read JSON directly into a C++ struct and write it back](direct-read-write.md) without building an intermediate DOM. Member names become JSON keys. No macros or type registration needed.
+Read and write JSON with C++ structs, vectors and enums. A [plain aggregate](rules-structs.md#reflection) like `Server` needs no macros or registration. [Direct Read/Write](direct-read-write.md) can skip the intermediate DOM in both directions.
 
 Built on [yyjson](https://github.com/ibireme/yyjson), a high-performance JSON library for C.
 { .credit }
 
-[Quick start :lucide-arrow-right:](quick-start.md){ .md-button .md-button--primary }
-[How-to guides](how-to.md){ .md-button }
+[Try it :lucide-arrow-right:](quick-start.md){ .md-button .md-button--primary }
+[Add to CMake](installation.md#add-the-library-to-cmake){ .md-button }
 [Benchmarks](benchmarks.md){ .md-button }
 { .actions }
 
@@ -48,19 +48,19 @@ std::cout << yyjson::write(server);
 
 -   :lucide-zap: **Read and write JSON faster**
 
-    `read_into` can reuse the storage of strings and vectors. `write(t, out)` can reuse the output buffer.
+    For a stream of messages, `read_into` can reuse string and vector capacity. `write(t, out)` can reuse the output buffer.
 
-    [Direct Read/Write](direct-read-write.md) · [Compare with the DOM](direct-read-write.md#direct-vs-dom-timing)
+    [Direct Read/Write](direct-read-write.md) · [Reuse storage](quick-start.md#try-with-server) · [Timings](direct-read-write.md#direct-vs-dom-timing)
 
--   :lucide-braces: **Edit arbitrary JSON**
+-   :lucide-braces: **Keep settings you don't recognize**
 
-    Change a server's port without dropping settings your program doesn't recognize.
+    Edit the port in a DOM, or keep only the plugin settings as JSON inside a C++ struct.
 
-    [Explore and edit the DOM](dom.md)
+    [Edit a document](dom.md) · [Mix C++ and JSON](mixed.md)
 
 -   :lucide-list-checks: **Validate input**
 
-    Require a field, limit its range and report exactly which value failed.
+    Require a port between 1 and 65535. If the value is out of range, the error identifies `/port`.
 
     [Add constraints](annotations.md) · [Report errors](validation-and-errors.md#locate-a-bad-value)
 
@@ -71,6 +71,8 @@ std::cout << yyjson::write(server);
     [Schema to C++](schema-codegen.md) · [C++ to schema](schema-export.md)
 
 </div>
+
+[All how-to guides :lucide-arrow-right:](how-to.md)
 
 ## Data to keep when reading JSON { #how-much-of-the-document-do-you-need }
 

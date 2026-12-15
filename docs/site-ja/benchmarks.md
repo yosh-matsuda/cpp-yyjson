@@ -1,6 +1,6 @@
 # ベンチマーク { #benchmarks }
 
-JSON をパースするだけでは、C++ の構造体に値を格納する時間は分かりません。1.1 KB の `github_event` メッセージを cpp-yyjson 2.6.0 で処理したところ、パースだけなら **0.364 µs**、パースして構造体に変換すると **0.890 µs**、構造体に直接読み込むと **0.700 µs** かかりました。同じ構造体が得られるのは、後の 2 つの方法だけです。
+cpp-yyjson 2.6.0 で 1.1 KB のメッセージ `github_event` を C++ の構造体に直接読み込むと、**0.700 µs** かかりました。DOM を構築してから同じ構造体に変換すると **0.890 µs** でした。パースだけなら **0.364 µs** ですが、この時点ではまだ DOM から構造体に変換していません。
 
 *   **[C++ の構造体の読み書き](#read-and-write-c-structs)：** 各ライブラリで同じ構造体の全フィールドを読み書きします。
 *   **[ドキュメントの走査とシリアライズ](#visit-or-serialize-a-document)：** アプリケーションの構造体を作らずに、ドキュメント全体を処理します。
@@ -47,6 +47,10 @@ JSON をパースするだけでは、C++ の構造体に値を格納する時�
 
 `gsoc-2018` では、結果オブジェクトを保持して `read_into` で再利用すると、読み込み時間の中央値が 1,407 µs から 811 µs に短縮されました。`canada` では、同じ変更で短縮できた時間は約 5% にとどまりました。[オブジェクトの再利用と DOM の処理段階](benchmark-typed.md#reading-into-c-types)、[出力文字列の再利用](benchmark-typed.md#writing-from-c-types)、[座標の型を変えた場合](benchmark-typed.md#other-number-types)を参照してください。
 
+### Direct Read/Write を試す { #try-direct-read-write }
+
+[クイックスタート](quick-start.md)で使う `read<T>` と `write(t)` は、表の cpp-yyjson 列で測定した関数です。[型や入力が対応していれば](direct-read-write.md#direct-reads-and-writes-or-a-dom)、ライブラリが自動で直接読み書きします。メッセージを連続して処理する場合は、[読み込み先と出力文字列を再利用できます](quick-start.md#try-with-server)。
+
 ## ドキュメントの走査とシリアライズ { #visit-or-serialize-a-document }
 
 読み込みでは、新しいパーサまたはアロケータを使い、固定長の読み取り専用バッファから入力を読み込んで全要素を走査します。simdjson On Demand では、測定区間内で入力をコピーしてパディングを追加し、**先頭から順に** 1 回走査します。ランダムアクセスが必要なら、simdjson DOM 列を参照してください。書き出しでは、既存のドキュメントを使い、出力バッファを新たに作成します。
@@ -88,6 +92,8 @@ JSON をパースするだけでは、C++ の構造体に値を格納する時�
     [![10 件のドキュメントのシリアライズのスループット（GB/s）](benchmark/images/write_throughput.svg)](benchmark/images/write_throughput.svg)
 
 グラフは**スループット**を示します（大きいほど高速）。グラフを開くと原寸で表示されます。入力やメモリ確保の条件を変えた場合は、[in-situ パースと準備済みバッファ](benchmark-dom.md#caller-prepared-writablepadded-buffer)、[出力バッファの再利用](benchmark-dom.md#document-serialization)、[ドキュメントを一から構築する場合](benchmark-dom.md#document-building)を参照してください。
+
+未知のキーを残したまま 1 つのフィールドを変更するには、[ドキュメントのコピーを編集します](dom.md)。一部だけ形式が変わる場合は、[そのフィールドだけを C++ の構造体に JSON のまま保持できます](mixed.md)。
 
 ## 比較に影響する条件 { #what-affects-the-comparison }
 

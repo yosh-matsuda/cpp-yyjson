@@ -64,7 +64,7 @@ int main()
 | [C++ オブジェクトへの読み込み](benchmark-typed.md#reading-into-c-types) | 0.7002 µs | 0.8897 µs |
 | [JSON 文字列への書き出し](benchmark-typed.md#writing-from-c-types) | 0.1808 µs | 0.5263 µs |
 
-メッセージを繰り返し処理する場合は、`read_into` で[文字列やベクタの確保済み領域を再利用](updates-and-memory-reuse.md#reuse-a-c-object)できます。`write(t, out)` では[出力文字列を再利用](updates-and-memory-reuse.md#reuse-the-output-string)できます。
+[クイックスタート](quick-start.md)では、同じ関数で小さなサーバ設定を読み書きします。[連続して処理する例](quick-start.md#try-with-server)では、読み込み先のオブジェクトと出力文字列を再利用します。より大きなレコードを扱う場合も、`read_into` で[ベクタの確保済み領域](updates-and-memory-reuse.md#reuse-a-c-object)を、`write(t, out)` で[出力バッファ](updates-and-memory-reuse.md#reuse-the-output-string)を再利用できます。
 
 ## 置き換えと部分更新の違い { #replace-or-patch }
 

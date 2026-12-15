@@ -1,8 +1,8 @@
 # Quick start
 
-This program reads a server configuration, changes the port from `8080` to `443` and prints the updated JSON. A second run shows how to locate a type error in the input.
+Read a server configuration into a plain C++ struct, change the port from `8080` to `443` and write the updated JSON. The example uses [Direct Read/Write](direct-read-write.md). There is no separate mode to enable.
 
-You need Git, CMake 3.16 or later, a C compiler and a [C++20 compiler](installation.md#requirements). Create an empty directory for the two files below.
+For a new project, you need Git, CMake 3.16 or later, a C compiler and a [C++20 compiler](installation.md#requirements). Create an empty directory for the two files below. For an existing project, [add cpp-yyjson to your CMake target](installation.md#add-the-library-to-cmake) instead.
 
 ## 1. Read and write a struct
 
@@ -83,9 +83,57 @@ The host stays the same and the port changes from `8080` to `443`:
 {"host":"localhost","port":443}
 ```
 
-## 3. Try a type error
+## 3. Reuse the same struct { #try-with-server }
 
-Replace the declaration of `input` in `main.cpp` with this one. The only change inside the JSON is the pair of quotes around `8080`:
+Start each example from the [original program](#1-read-and-write-a-struct). Keep `Server` and `CMakeLists.txt` unchanged. After each edit, [build and run](#2-build-and-run) again.
+
+=== "Memory reuse"
+
+    For a stream of configurations, keep the result and output string between reads. Replace the contents of the `try` block with:
+
+    ```cpp
+    Server server;
+    std::string out;
+    for (const auto json : {input, R"({"host":"edge"})"})
+    {
+        yyjson::read_into(json, server);
+        yyjson::write(server, out);
+        std::cout << out << '\n';
+    }
+    ```
+
+    ```text
+    {"host":"localhost","port":8080}
+    {"host":"edge","port":80}
+    ```
+
+    `read_into` can [reuse storage](performance.md#reuse-the-result-object-and-the-output-string) without retaining old field values. The second input omits `port`, so the port returns to `80`. For a [partial update](direct-read-write.md#replace-or-patch) that keeps `8080`, use `merge_into` instead.
+
+=== "Validation and schema"
+
+    Add this rule between the definition of `Server` and `main`. It requires `port` and limits its range.
+
+    ```cpp
+    template <>
+    inline constexpr auto yyjson::annotations<Server> = yyjson::annotate(
+        yyjson::field("port", yyjson::required,
+                      yyjson::minimum(1), yyjson::maximum(65535)));
+    ```
+
+    Change `8080` in the input to `0`. The reader now rejects the configuration at `/port` before the program can assign `443`.
+
+    To export the same rule as JSON Schema, replace `#include "cpp_yyjson.hpp"` with `#include "cpp_yyjson_schema.hpp"`. Keep the annotation and replace the entire body of `main` with:
+
+    ```cpp
+    std::cout << yyjson::json_schema<Server>().write(
+        yyjson::WriteFlag::PrettyTwoSpaces) << '\n';
+    ```
+
+    The schema lists `port` in `required`. Its definition has `minimum` and `maximum` set to `1` and `65535`. The [schema export guide](schema-export.md) shows a different configuration where `port` is optional and defaults to `80`.
+
+## Locate a type error { #3-try-a-type-error }
+
+In the [original program](#1-read-and-write-a-struct), replace the declaration of `input` in `main.cpp` with this one. The only change inside the JSON is the pair of quotes around `8080`:
 
 ```cpp
 const auto input =
@@ -108,6 +156,7 @@ expected an integer, got a string at /port (line 1, column 28, pos 27); reading 
 
 ## Next steps
 
+*   **Existing project:** [Link your CMake target](installation.md#add-the-library-to-cmake) and try a [default-initializable aggregate](rules-structs.md#reflection) from your application. For a default-constructible class with its own constructor, [register the public fields](cpp-type-conversions.md#register-a-class-with-a-constructor). If the JSON keys differ from the member names, [map them with annotations](field-names-and-defaults.md#rename-a-json-key).
 *   **Known input format:** [Read nested structs and containers](direct-read-write.md), then [require a port and limit its range](annotations.md).
 *   **Other settings to preserve:** To preserve all settings, including unknown keys, [edit a copy of the document](dom.md). If you need only the contents of one field, [keep that field as JSON](mixed.md).
 *   **Existing schema:** [Generate the C++ types](schema-codegen.md) instead of declaring them by hand.
