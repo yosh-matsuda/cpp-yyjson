@@ -6,11 +6,11 @@
 <rect x="24.0" y="72" width="12" height="12" rx="2" fill="#2563eb"/>
 <text x="42.0" y="83" class="label">cpp-yyjson write(t)</text>
 <rect x="202.8" y="72" width="12" height="12" rx="2" fill="#93c5fd"/>
-<text x="220.8" y="83" class="label">cpp-yyjson DOM: value(t).write()</text>
-<rect x="475.2" y="72" width="12" height="12" rx="2" fill="#ca8a04"/>
-<text x="493.2" y="83" class="label">Glaze glz::write</text>
-<rect x="632.4" y="72" width="12" height="12" rx="2" fill="#16a34a"/>
-<text x="650.4" y="83" class="label">reflect-cpp</text>
+<text x="220.8" y="83" class="label">cpp-yyjson DOM + write()</text>
+<rect x="417.6" y="72" width="12" height="12" rx="2" fill="#ca8a04"/>
+<text x="435.6" y="83" class="label">Glaze glz::write</text>
+<rect x="574.8" y="72" width="12" height="12" rx="2" fill="#16a34a"/>
+<text x="592.8" y="83" class="label">reflect-cpp</text>
 <line x1="64" y1="392.0" x2="956" y2="392.0" class="grid"/>
 <text x="56" y="396.0" class="value" text-anchor="end">0</text>
 <line x1="64" y1="336.0" x2="956" y2="336.0" class="grid"/>

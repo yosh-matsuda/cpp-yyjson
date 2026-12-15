@@ -1,30 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="980" height="234" viewBox="0 0 980 234">
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="580" viewBox="0 0 420 290">
+<title>Read into a C++ object: canada_integral_reals (µs)</title>
 <rect width="100%" height="100%" fill="#ffffff"/>
-<style>text{font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,&quot;Segoe UI&quot;,sans-serif;fill:#172033}.title{font-size:20px;font-weight:700}.heading{font-size:13px;font-weight:600;fill:#334155}.label{font-size:13px}.value{font-size:12px;fill:#475569}.axis{stroke:#cbd5e1;stroke-width:1}.grid{stroke:#e2e8f0;stroke-width:1}</style>
-<text x="24" y="34" class="title">Typed read: canada integral reals</text>
-<line x1="300" y1="208" x2="852" y2="208" class="axis"/>
-<line x1="300.0" y1="50" x2="300.0" y2="208" class="grid"/>
-<text x="300.0" y="226" class="value" text-anchor="middle">0.000 ms</text>
-<line x1="438.0" y1="50" x2="438.0" y2="208" class="grid"/>
-<text x="438.0" y="226" class="value" text-anchor="middle">375 µs</text>
-<line x1="576.0" y1="50" x2="576.0" y2="208" class="grid"/>
-<text x="576.0" y="226" class="value" text-anchor="middle">750 µs</text>
-<line x1="714.0" y1="50" x2="714.0" y2="208" class="grid"/>
-<text x="714.0" y="226" class="value" text-anchor="middle">1.13 ms</text>
-<line x1="852.0" y1="50" x2="852.0" y2="208" class="grid"/>
-<text x="852.0" y="226" class="value" text-anchor="middle">1.50 ms</text>
-<text x="24" y="76" class="heading">New allocator / object per read</text>
-<text x="24" y="100" class="label">cpp-yyjson read&lt;T&gt;</text>
-<rect x="300" y="89" width="356.1" height="14" rx="2" fill="#2563eb"/>
-<text x="864" y="100" class="value">968 µs</text>
-<text x="24" y="124" class="label">cpp-yyjson DOM: read + cast&lt;T&gt;</text>
-<rect x="300" y="113" width="511.1" height="14" rx="2" fill="#93c5fd"/>
-<text x="864" y="124" class="value">1.39 ms</text>
-<text x="24" y="150" class="heading">Reused result object</text>
-<text x="24" y="174" class="label">cpp-yyjson merge_into</text>
-<rect x="300" y="163" width="324.6" height="14" rx="2" fill="#2563eb"/>
-<text x="864" y="174" class="value">883 µs</text>
-<text x="24" y="198" class="label">cpp-yyjson read_into</text>
-<rect x="300" y="187" width="324.6" height="14" rx="2" fill="#2563eb"/>
-<text x="864" y="198" class="value">883 µs</text>
+<style>text{font:15px system-ui,sans-serif;fill:#172033}.title{font-size:19px;font-weight:700}.subtitle{fill:#475569;font-size:14px}.heading{font-weight:600;fill:#334155}.value{font-weight:600;font-variant-numeric:tabular-nums}</style>
+<text x="16" y="26" class="title">canada_integral_reals</text>
+<text x="16" y="49" class="subtitle">Read into a C++ object</text>
+<text x="16" y="82" class="heading">New allocator / object per read</text>
+<text x="16" y="110" class="label">cpp-yyjson read&lt;T&gt;</text>
+<text x="404" y="110" text-anchor="end" class="value">968.3 µs</text>
+<rect x="16" y="117" width="388" height="8" rx="2" fill="#edf1f6"/>
+<rect x="16" y="117" width="270.36" height="8" rx="2" fill="#2563eb"/>
+<text x="16" y="148" class="label">cpp-yyjson DOM: read + cast&lt;T&gt;</text>
+<text x="404" y="148" text-anchor="end" class="value">1390 µs</text>
+<rect x="16" y="155" width="388" height="8" rx="2" fill="#edf1f6"/>
+<rect x="16" y="155" width="388.00" height="8" rx="2" fill="#93c5fd"/>
+<text x="16" y="190" class="heading">Reused result object</text>
+<text x="16" y="218" class="label">cpp-yyjson merge_into</text>
+<text x="404" y="218" text-anchor="end" class="value">882.6 µs</text>
+<rect x="16" y="225" width="388" height="8" rx="2" fill="#edf1f6"/>
+<rect x="16" y="225" width="246.43" height="8" rx="2" fill="#2563eb"/>
+<text x="16" y="256" class="label">cpp-yyjson read_into</text>
+<text x="404" y="256" text-anchor="end" class="value">882.6 µs</text>
+<rect x="16" y="263" width="388" height="8" rx="2" fill="#edf1f6"/>
+<rect x="16" y="263" width="246.45" height="8" rx="2" fill="#2563eb"/>
 </svg>

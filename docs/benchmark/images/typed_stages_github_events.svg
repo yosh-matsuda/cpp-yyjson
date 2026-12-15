@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="580" viewBox="0 0 420 290">
+<title>cpp-yyjson read paths: github_events (µs)</title>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<style>text{font:15px system-ui,sans-serif;fill:#172033}.title{font-size:19px;font-weight:700}.subtitle{fill:#475569;font-size:14px}.heading{font-weight:600;fill:#334155}.value{font-weight:600;font-variant-numeric:tabular-nums}</style>
+<text x="16" y="26" class="title">github_events</text>
+<text x="16" y="49" class="subtitle">cpp-yyjson read paths</text>
+<text x="16" y="82" class="heading">New C++ object</text>
+<text x="16" y="110" class="label">Direct read&lt;T&gt;</text>
+<text x="404" y="110" text-anchor="end" class="value">37.06 µs</text>
+<rect x="16" y="117" width="388" height="8" rx="2" fill="#edf1f6"/>
+<rect x="16" y="117" width="310.60" height="8" rx="2" fill="#2563eb"/>
+<text x="16" y="148" class="label">Reused pool + cast&lt;T&gt;</text>
+<text x="404" y="148" text-anchor="end" class="value">46.01 µs</text>
+<rect x="16" y="155" width="388" height="8" rx="2" fill="#edf1f6"/>
+<rect x="16" y="155" width="385.59" height="8" rx="2" fill="#0d9488"/>
+<text x="16" y="186" class="label">Parse + cast&lt;T&gt;</text>
+<text x="404" y="186" text-anchor="end" class="value">46.29 µs</text>
+<rect x="16" y="193" width="388" height="8" rx="2" fill="#edf1f6"/>
+<rect x="16" y="193" width="388.00" height="8" rx="2" fill="#93c5fd"/>
+<text x="16" y="228" class="heading">DOM only, no C++ conversion</text>
+<text x="16" y="256" class="label">Parse only</text>
+<text x="404" y="256" text-anchor="end" class="value">14.52 µs</text>
+<rect x="16" y="263" width="388" height="8" rx="2" fill="#edf1f6"/>
+<rect x="16" y="263" width="121.68" height="8" rx="2" fill="#64748b"/>
+</svg>

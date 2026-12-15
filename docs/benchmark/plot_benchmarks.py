@@ -169,7 +169,7 @@ READ_VARIANTS = {
 WRITE_COLORS = {
     "cpp-yyjson": "#2563eb",
     "cpp-yyjson range": "#2563eb",
-    "cpp-yyjson single": "#2563eb",
+    "cpp-yyjson (reused allocator)": "#2563eb",
     "cpp-yyjson reflection": "#2563eb",
     "cpp-yyjson macro": "#2563eb",
     "yyjson": "#16a34a",
@@ -221,6 +221,8 @@ TYPED_DOCUMENT_NAMES = {
 TYPED_COLORS = {
     "cpp_yyjson": "#2563eb",
     "cpp_yyjson_dom": "#93c5fd",
+    "pooled_dom": "#0d9488",
+    "parse_only": "#64748b",
     "glaze": "#ca8a04",
     "reflectcpp": "#16a34a",
 }
@@ -231,30 +233,26 @@ TYPED_POLICIES = {
         "object": "Reused result object",
     },
     "write": WRITE_POLICIES,
+    "stages": {
+        "object": "New C++ object",
+        "document": "DOM only, no C++ conversion",
+    },
 }
 
-# benchmark name -> (direction, policy, color key, label), or None for a row that is
-# measured but not drawn.  The charts compare the data binding API of cpp-yyjson and its
-# DOM API, which reads a document and casts it or builds one and writes it, with Glaze
-# and reflect-cpp; the DOM read alone and the DOM read with a reused allocator have no
-# counterpart in the other libraries.
-# The "object" rows read into the object of the previous iteration and reuse the
-# capacity of its strings and vectors.
+# The library comparison requires the same result type. A parse alone returns a DOM.
 TYPED_VARIANTS = {
     "typed_read_cpp_yyjson": ("read", "fresh", "cpp_yyjson_dom", "cpp-yyjson DOM: read + cast<T>"),
-    "typed_read_cpp_yyjson_dom": None,
-    "typed_read_cpp_yyjson_single": None,
     "typed_read_cpp_yyjson_direct": ("read", "fresh", "cpp_yyjson", "cpp-yyjson read<T>"),
     "typed_read_cpp_yyjson_direct_into": ("read", "object", "cpp_yyjson", "cpp-yyjson read_into"),
     "typed_read_cpp_yyjson_direct_merge": ("read", "object", "cpp_yyjson", "cpp-yyjson merge_into"),
     "typed_read_glaze": ("read", "fresh", "glaze", "Glaze glz::read"),
     "typed_read_glaze_single": ("read", "object", "glaze", "Glaze glz::read"),
-    "typed_write_cpp_yyjson": ("write", "fresh", "cpp_yyjson_dom", "cpp-yyjson DOM: value(t).write()"),
+    "typed_write_cpp_yyjson": ("write", "fresh", "cpp_yyjson_dom", "cpp-yyjson DOM + write()"),
     "typed_write_cpp_yyjson_single": (
         "write",
         "reused",
         "cpp_yyjson_dom",
-        "cpp-yyjson DOM: value(t).write(alc)",
+        "cpp-yyjson DOM + write(alc)",
     ),
     "typed_write_cpp_yyjson_direct": ("write", "fresh", "cpp_yyjson", "cpp-yyjson write(t)"),
     "typed_write_cpp_yyjson_direct_single": ("write", "reused", "cpp_yyjson", "cpp-yyjson write(t, out)"),
@@ -262,6 +260,13 @@ TYPED_VARIANTS = {
     "typed_write_glaze_single": ("write", "reused", "glaze", "Glaze glz::write"),
     "typed_read_reflectcpp": ("read", "fresh", "reflectcpp", "reflect-cpp rfl::json::read"),
     "typed_write_reflectcpp": ("write", "fresh", "reflectcpp", "reflect-cpp rfl::json::write"),
+}
+
+TYPED_READ_STAGES = {
+    "typed_read_cpp_yyjson_direct": ("stages", "object", "cpp_yyjson", "Direct read<T>"),
+    "typed_read_cpp_yyjson": ("stages", "object", "cpp_yyjson_dom", "Parse + cast<T>"),
+    "typed_read_cpp_yyjson_single": ("stages", "object", "pooled_dom", "Reused pool + cast<T>"),
+    "typed_read_cpp_yyjson_dom": ("stages", "document", "parse_only", "Parse only"),
 }
 
 # The comparisons of the README tables: output name -> (title, subtitle,
@@ -315,7 +320,7 @@ THROUGHPUT_CHARTS = {
         "New output buffer per write; higher is better",
         [
             ("typed_write_cpp_yyjson_direct", "cpp_yyjson", "cpp-yyjson write(t)"),
-            ("typed_write_cpp_yyjson", "cpp_yyjson_dom", "cpp-yyjson DOM: value(t).write()"),
+            ("typed_write_cpp_yyjson", "cpp_yyjson_dom", "cpp-yyjson DOM + write()"),
             ("typed_write_glaze", "glaze", "Glaze glz::write"),
             ("typed_write_reflectcpp", "reflectcpp", "reflect-cpp"),
         ],
@@ -458,7 +463,7 @@ def collect_read_charts(
 
 def write_case(name: str) -> tuple[str, str] | None:
     if name.startswith("write_cpp_yyjson_single_"):
-        return name.removeprefix("write_cpp_yyjson_single_"), "cpp-yyjson single"
+        return name.removeprefix("write_cpp_yyjson_single_"), "cpp-yyjson (reused allocator)"
     if name == "write_cpp_yyjson_array_double_append_range":
         return "array_double_append", "cpp-yyjson range"
     if name.startswith("write_cpp_yyjson_"):
@@ -699,18 +704,25 @@ def collect_typed_charts(
 
     for name, value in times.items():
         match = pattern.match(name)
-        if not match or match.group(1) not in TYPED_VARIANTS:
-            unknown_names.add(match.group(1) if match else name)
+        if not match:
+            unknown_names.add(name)
+            continue
+        benchmark = match.group(1)
+        variants = [
+            group[benchmark]
+            for group in (TYPED_VARIANTS, TYPED_READ_STAGES)
+            if benchmark in group
+        ]
+        if not variants:
+            unknown_names.add(benchmark)
             continue
         dataset_index = int(match.group(2))
         if dataset_index not in TYPED_DATASET_NAMES:
             unknown_datasets.add(dataset_index)
             continue
-        if TYPED_VARIANTS[match.group(1)] is None:
-            continue
-        direction, policy, color_key, label = TYPED_VARIANTS[match.group(1)]
-        key = (TYPED_DATASET_NAMES[dataset_index], direction, policy)
-        sections[key].append((label, value, color_key))
+        for direction, policy, color_key, label in variants:
+            key = (TYPED_DATASET_NAMES[dataset_index], direction, policy)
+            sections[key].append((label, value, color_key))
 
     if unknown_names:
         raise ValueError(
@@ -739,91 +751,58 @@ def safe_file_name(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip("_")
 
 
-def nice_title(name: str) -> str:
-    return name.replace("_", " ")
-
-
-def time_text(value: float) -> str:
-    """Three significant digits of a time in milliseconds, in µs below a millisecond."""
-    unit = "ms"
-    if 0 < value < 1:
-        value *= 1000
-        unit = "µs"
-    if value >= 100:
-        return f"{value:.0f} {unit}"
-    if value >= 10:
-        return f"{value:.1f} {unit}"
-    if value >= 1:
-        return f"{value:.2f} {unit}"
-    return f"{value:.3f} {unit}"
-
-
 def write_svg(
     path: Path,
     title: str,
+    operation: str,
     groups: list[tuple[str, list[tuple[str, float, str]]]],
     colors: dict[str, str],
-    min_rows: int = 0,
+    unit: str = "ms",
 ) -> None:
     rows_total = sum(len(rows) for _, rows in groups)
     if not rows_total:
         return
 
-    width = 980
-    row_height = 24
-    heading_height = 26
-    top = 58
-    bottom = 28
-    label_width = 300
-    value_width = 86
-    chart_width = width - label_width - value_width - 42
+    width = 420
+    margin = 16
+    row_height = 38
+    heading_height = 32
+    top = 64
+    chart_width = width - 2 * margin
     heading_count = sum(1 for heading, _ in groups if heading)
-    display_rows = max(rows_total, min_rows)
-    height = top + bottom + row_height * display_rows + heading_height * heading_count
+    height = top + 10 + row_height * rows_total + heading_height * heading_count
     max_value = max(value for _, rows in groups for _, value, _ in rows)
-    scale_max = max_value * 1.08 if max_value > 0 else 1.0
+    multiplier = TIME_UNITS["ms"] / TIME_UNITS[unit]
+    display_unit = "µs" if unit == "us" else unit
 
     parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{2 * width}" height="{2 * height}" viewBox="0 0 {width} {height}">',
+        f'<title>{html.escape(operation)}: {html.escape(title)} ({display_unit})</title>',
         '<rect width="100%" height="100%" fill="#ffffff"/>',
-        "<style>text{font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,&quot;Segoe UI&quot;,sans-serif;fill:#172033}.title{font-size:20px;font-weight:700}.heading{font-size:13px;font-weight:600;fill:#334155}.label{font-size:13px}.value{font-size:12px;fill:#475569}.axis{stroke:#cbd5e1;stroke-width:1}.grid{stroke:#e2e8f0;stroke-width:1}</style>",
-        f'<text x="24" y="34" class="title">{html.escape(title)}</text>',
+        '<style>text{font:15px system-ui,sans-serif;fill:#172033}'
+        '.title{font-size:19px;font-weight:700}.subtitle{fill:#475569;font-size:14px}'
+        '.heading{font-weight:600;fill:#334155}.value{font-weight:600;font-variant-numeric:tabular-nums}</style>',
+        f'<text x="{margin}" y="26" class="title">{html.escape(title)}</text>',
+        f'<text x="{margin}" y="49" class="subtitle">{html.escape(operation)}</text>',
     ]
-
-    axis_x = label_width
-    axis_y = top + row_height * display_rows + heading_height * heading_count + 2
-    parts.append(
-        f'<line x1="{axis_x}" y1="{axis_y}" x2="{axis_x + chart_width}" y2="{axis_y}" class="axis"/>'
-    )
-
-    for tick_index in range(5):
-        tick_value = scale_max * tick_index / 4
-        tick_x = axis_x + chart_width * tick_index / 4
-        parts.append(
-            f'<line x1="{tick_x:.1f}" y1="{top - 8}" x2="{tick_x:.1f}" y2="{axis_y}" class="grid"/>'
-        )
-        parts.append(
-            f'<text x="{tick_x:.1f}" y="{height - 8}" class="value" text-anchor="middle">{time_text(tick_value)}</text>'
-        )
 
     y_pos = top
     for heading, rows in groups:
         if heading:
             parts.append(
-                f'<text x="24" y="{y_pos + 18}" class="heading">{html.escape(heading)}</text>'
+                f'<text x="{margin}" y="{y_pos + 18}" class="heading">{html.escape(heading)}</text>'
             )
             y_pos += heading_height
         for label, value, color_key in rows:
-            bar_width = 0 if scale_max <= 0 else chart_width * value / scale_max
-            color = colors.get(color_key, "#64748b")
-            parts.append(
-                f'<text x="24" y="{y_pos + 16}" class="label">{html.escape(label)}</text>'
-            )
-            parts.append(
-                f'<rect x="{axis_x}" y="{y_pos + 5}" width="{bar_width:.1f}" height="14" rx="2" fill="{color}"/>'
-            )
-            parts.append(
-                f'<text x="{axis_x + chart_width + 12}" y="{y_pos + 16}" class="value">{time_text(value)}</text>'
+            bar_width = chart_width * value / max_value if max_value else 0
+            parts.extend(
+                [
+                    f'<text x="{margin}" y="{y_pos + 14}" class="label">{html.escape(label)}</text>',
+                    f'<text x="{width - margin}" y="{y_pos + 14}" text-anchor="end" class="value">'
+                    f'{value * multiplier:.4g} {display_unit}</text>',
+                    f'<rect x="{margin}" y="{y_pos + 21}" width="{chart_width}" height="8" rx="2" fill="#edf1f6"/>',
+                    f'<rect x="{margin}" y="{y_pos + 21}" width="{bar_width:.2f}" height="8" rx="2" fill="{colors[color_key]}"/>',
+                ]
             )
             y_pos += row_height
 
@@ -846,7 +825,8 @@ def generate_charts(
             output = output_dir / f"read_{safe_file_name(dataset_name)}_{suffix}.svg"
             write_svg(
                 output,
-                f"{contract_title}: {nice_title(dataset_name)}",
+                dataset_name,
+                contract_title,
                 groups,
                 READ_COLORS,
             )
@@ -860,7 +840,8 @@ def generate_charts(
             output = output_dir / f"write_{safe_file_name(dataset_name)}_document.svg"
             write_svg(
                 output,
-                f"Document serialization: {nice_title(dataset_name)}",
+                dataset_name,
+                "Document serialization",
                 groups,
                 WRITE_COLORS,
             )
@@ -868,10 +849,10 @@ def generate_charts(
             output = output_dir / f"write_{safe_file_name(scenario)}.svg"
             write_svg(
                 output,
-                f"Write performance: {nice_title(scenario)}",
+                scenario,
+                "Document construction and serialization",
                 groups,
                 WRITE_COLORS,
-                min_rows=3,
             )
         generate_throughput_charts(
             write_times, load_processed_bytes(write_json), "write_", output_dir
@@ -879,16 +860,22 @@ def generate_charts(
 
     if typed_json:
         typed_times = load_median_times(typed_json)
-        titles = {"read": "Typed read", "write": "Typed write"}
+        titles = {
+            "read": "Read into a C++ object",
+            "write": "Write a C++ object",
+            "stages": "cpp-yyjson read paths",
+        }
         for (dataset_name, direction), groups in collect_typed_charts(
             typed_times
         ).items():
             output = output_dir / f"typed_{direction}_{safe_file_name(dataset_name)}.svg"
             write_svg(
                 output,
-                f"{titles[direction]}: {nice_title(dataset_name)}",
+                dataset_name,
+                titles[direction],
                 groups,
                 TYPED_COLORS,
+                unit="us",
             )
         generate_throughput_charts(
             typed_times, load_processed_bytes(typed_json), "typed_", output_dir
