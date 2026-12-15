@@ -4,7 +4,7 @@ If you use `cpp-yyjson-codegen`, regenerate your headers with the same options y
 
 ## Migration across releases { #upgrading-across-releases }
 
-Start at your current version and follow the **Next** link on each page. If you're skipping 2.4.0, read the 2.4.1 notes too: they explain which changes to range handling were temporary.
+Start with the row for your current version and follow the table down to 2.6. On the documentation site, **Next** at the bottom of each page follows the same order. Even if you skip 2.4.0, read the 2.4.1 notes to see which changes to range handling were temporary.
 
 | Current version | Read first | What to check |
 | --- | --- | --- |

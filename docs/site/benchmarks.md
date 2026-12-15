@@ -1,17 +1,12 @@
 # Benchmarks
 
-For the 1.1 KB `github_event` message, cpp-yyjson 2.6.0 took **0.700 µs** to read directly into a C++ struct. Parsing into a DOM and converting it to the same struct took **0.890 µs**. Parsing alone took **0.364 µs**, but that leaves the result in the DOM.
-
-*   **[C++ struct reads and writes](#read-and-write-c-structs):** Each library reads and writes all fields of the same structs.
-*   **[Document traversal and serialization](#visit-or-serialize-a-document):** Each operation covers the whole document without constructing application structs.
-
-For this run, we enabled AVX2 and link-time optimization for the [fork of yyjson 0.13.0](acknowledgements.md#yyjson) bundled with cpp-yyjson. We used standalone yyjson 0.12.0 from vcpkg for comparison. The results reflect differences in [versions and build settings](#what-affects-the-comparison) as well as the C++ interface.
+[C++ structs](#read-and-write-c-structs) · [Document traversal and serialization](#visit-or-serialize-a-document) · [Try Direct Read/Write](#try-direct-read-write) · [Measurement method](benchmark-method.md)
 
 ## C++ struct reads and writes { #read-and-write-c-structs }
 
-Each call creates a new result object or output string. **cpp-yyjson** uses `read<T>` or `write(t)`. **Via DOM** uses the same library but includes the cast to a struct on read and construction of a document on write. `github_event` and `twitter_status` are single messages extracted from `github_events` and `twitter`.
+Each library reads or writes all fields of the same structs. Each call creates a new object or output string. The tables show the **median time per operation in microseconds** (lower is better).
 
-The tables show the **median time per operation in microseconds** (lower is better). Each input name links to a chart. Read charts also show results for a reused object, and write charts show results for a reused output buffer.
+**cpp-yyjson** uses `read<T>` or `write(t)`. **Via DOM** uses cpp-yyjson too, but includes the conversion between the DOM and the struct.
 
 === "Read (µs)"
 
@@ -45,13 +40,17 @@ The tables show the **median time per operation in microseconds** (lower is bett
 
     [![Write throughput from C++ types, in GB/s](benchmark/images/typed_write_throughput.svg)](benchmark/images/typed_write_throughput.svg)
 
-On `gsoc-2018`, keeping a result object between reads reduced the median from 1,407 to 811 µs with `read_into`. On `canada`, the same change saved only about 5%. See [reused objects and DOM stages](benchmark-typed.md#reading-into-c-types), [reused output strings](benchmark-typed.md#writing-from-c-types) and [alternative coordinate types](benchmark-typed.md#other-number-types).
+`github_event` and `twitter_status` are single messages from `github_events` and `twitter`. For the 1.1 KB `github_event` message, cpp-yyjson 2.6.0 took **0.700 µs** to read directly into a C++ struct. Parsing into a DOM and converting it to the same struct took **0.890 µs**. Parsing alone took **0.364 µs**, but that leaves the result in the DOM.
+
+Each input name links to a chart that also shows results for a reused object or output buffer. On `gsoc-2018`, keeping a result object between reads reduced the median from 1,407 to 811 µs with `read_into`. On `canada`, the same change saved only about 5%. See [reused objects and DOM stages](benchmark-typed.md#reading-into-c-types), [reused output strings](benchmark-typed.md#writing-from-c-types) and [alternative coordinate types](benchmark-typed.md#other-number-types).
 
 ### Try Direct Read/Write { #try-direct-read-write }
 
 The [quick start](quick-start.md) uses the same `read<T>` and `write(t)` calls as the cpp-yyjson column. The library selects the direct path automatically for [supported types and inputs](direct-read-write.md#direct-reads-and-writes-or-a-dom). For a sequence of messages, [reuse the result object and output string](quick-start.md#try-with-server).
 
 ## Document traversal and serialization { #visit-or-serialize-a-document }
+
+These operations do not construct application structs. We compared the [fork of yyjson 0.13.0](acknowledgements.md#yyjson) bundled with cpp-yyjson against standalone yyjson 0.12.0 from vcpkg. The fork used AVX2 and link-time optimization. The results reflect differences in [versions and build settings](#what-affects-the-comparison) as well as the C++ interface.
 
 The read starts with a fixed-length, read-only buffer and a fresh parser or allocator. It visits every element. The simdjson On Demand path copies and pads the input inside the timed region and traverses it once, **in order**. Use the simdjson DOM column if you need random access. The write starts with an existing document and creates a new output buffer.
 
@@ -100,3 +99,5 @@ To change one field without losing unknown keys, [edit a copy of the document](d
 *   **Input preservation:** Copying an input to parse it in place can cost more than the parsing time it saves. The [DOM results](benchmark-dom.md#read-only-fixed-length-input) include the cost of the copy when the original must survive.
 *   **Memory reuse:** On the 48.8 MB `fgo` document, a fresh read took 55.0 ms for cpp-yyjson and 98.3 ms for yyjson. Reusing the allocators narrowed that gap to 44.9 vs. 49.8 ms. The bundled backend requests [transparent huge pages](benchmark-method.md#allocator) for large allocations on this Linux system.
 *   **Build and machine:** These are medians of at least 11 repetitions on an Intel Core i9-12900K with GCC 15.2. The prebuilt yyjson and simdjson libraries did not use the executables' `-march=x86-64-v3` or link-time optimization. The [measurement method and source data](benchmark-method.md) include the build settings for each library.
+
+To apply these results to your code, see [performance tuning](performance.md) and [when a read needs a DOM](read-paths.md).

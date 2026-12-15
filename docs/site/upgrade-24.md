@@ -52,5 +52,3 @@ Existing ranges need no adapter. To read a JSON array into a non-range type, spe
 When a C++26 standard library gives `std::optional` iterators, cpp-yyjson still uses the optional conversion. Writer arrays and objects no longer accept an optional as a range for construction or assignment.
 
 A compiler that supports messages on deleted functions shows the library's deletion reason only in C++26 mode. With GCC and UBSan, required-key annotations can now use long keys from named static arrays in constant expressions.
-
-**Next:** [Upgrade from 2.4.0 to 2.4.1](upgrade-241.md)

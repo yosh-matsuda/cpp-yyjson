@@ -10,14 +10,23 @@ nav = [
     { "Get started" = [
         { "Quick start" = "quick-start.md" },
         { "Installation" = "installation.md" },
-        { "Read and write C++ types" = "direct-read-write.md" },
+        { "Direct Read/Write" = "direct-read-write.md" },
+        { "Map and validate fields" = "annotations.md" },
         { "Explore and edit the DOM" = "dom.md" },
         { "Mix C++ and JSON values" = "mixed.md" },
-        { "Map and validate fields" = "annotations.md" },
         { "Write your first caster" = "caster.md" },
+    ] },
+    { "Performance" = [
+        { "Benchmarks" = "benchmarks.md" },
+        { "Data binding benchmarks" = "benchmark-typed.md" },
+        { "DOM benchmarks" = "benchmark-dom.md" },
+        { "Method and reproduction" = "benchmark-method.md" },
+        { "Practical tuning" = "performance.md" },
+        { "Direct reads and fallback" = "read-paths.md" },
     ] },
     { "How-to guides" = [
         { "All tasks" = "how-to.md" },
+        { "Updates and memory reuse" = "updates-and-memory-reuse.md" },
         { "Files and formats" = "files-and-formats.md" },
         { "Field names, defaults and null" = "field-names-and-defaults.md" },
         { "Unknown keys and values" = "unknown-keys-and-values.md" },
@@ -28,20 +37,19 @@ nav = [
         { "Custom reads and writes" = "custom-conversions.md" },
         { "Explore and edit JSON" = "explore-and-edit-json.md" },
         { "DOM buffers and allocators" = "dom-memory.md" },
-        { "Updates and memory reuse" = "updates-and-memory-reuse.md" },
     ] },
     { "Schema & code generation" = [
         { "Choose a direction" = "schema-overview.md" },
         { "Export from C++" = "schema-export.md" },
         { "Generate C++ types" = "schema-codegen.md" },
+        { "Generate headers with CMake" = "schema-cmake.md" },
         { "Errors and warnings" = "schema-diagnostics.md" },
         { "Detailed rules" = [
             { "Schema guarantees" = "json-schema.md" },
-            { "Input dialects and types" = "schema-input.md" },
-            { "Build with CMake" = "schema-cmake.md" },
             { "Read and write schemas" = "schema-output.md" },
             { "Customize schemas" = "schema-customization.md" },
             { "OpenAPI and options" = "schema-options.md" },
+            { "Input dialects and types" = "schema-input.md" },
         ] },
     ] },
     { "Reference" = [
@@ -58,18 +66,18 @@ nav = [
             { "Casters and views" = "api-casters.md" },
             { "Schema functions" = "api-schema.md" },
             { "Concepts" = "api-concepts.md" },
-            { "Utilities" = "api-utilities.md" },
             { "Exceptions" = "api-exceptions.md" },
             { "Allocators" = "api-allocators.md" },
             { "Ownership and lifetimes" = "api-lifetimes.md" },
+            { "Utilities" = "api-utilities.md" },
         ] },
         { "Conversion rules" = [
             { "Overview and type table" = "conversions.md" },
             { "Standard library types" = "rules-standard.md" },
-            { "Variant selection" = "rules-variants.md" },
             { "Structs and reflection" = "rules-structs.md" },
             { "Field mapping and defaults" = "rules-fields.md" },
             { "Enumerations" = "rules-enums.md" },
+            { "Variant selection" = "rules-variants.md" },
             { "Tagged variants" = "rules-tags.md" },
             { "JSON fields" = "rules-dom.md" },
             { "User-defined casters" = "rules-casters.md" },
@@ -80,35 +88,27 @@ nav = [
             { "Read policies" = "rules-policies.md" },
             { "Constraints" = "rules-constraints.md" },
             { "Conditions between fields" = "rules-conditions.md" },
-            { "Validation order and cost" = "rules-checks.md" },
             { "Patterns and formats" = "rules-formats.md" },
-            { "JSON Schema keywords" = "rules-keywords.md" },
             { "Error reporting" = "rules-errors.md" },
+            { "Validation order and cost" = "rules-checks.md" },
+            { "JSON Schema keywords" = "rules-keywords.md" },
         ] },
         { "Tools and compatibility" = [
             { "Code generator CLI" = "codegen-cli.md" },
             { "CMake and backends" = "api-build.md" },
         ] },
     ] },
-    { "Performance" = [
-        { "Practical tuning" = "performance.md" },
-        { "Direct reads and fallback" = "read-paths.md" },
-        { "Compare libraries" = "benchmarks.md" },
-        { "Data binding benchmarks" = "benchmark-typed.md" },
-        { "DOM benchmarks" = "benchmark-dom.md" },
-        { "Method and reproduction" = "benchmark-method.md" },
-    ] },
     { "Help" = [
         { "FAQ" = "faq.md" },
         { "Troubleshooting" = "troubleshooting.md" },
-        { "Upgrade to 2.6" = "upgrading.md" },
         { "Earlier upgrades" = [
-            { "2.4 to 2.5" = "upgrade-25.md" },
-            { "2.4.0 to 2.4.1" = "upgrade-241.md" },
-            { "2.3 to 2.4" = "upgrade-24.md" },
-            { "2.2 to 2.3" = "upgrade-23.md" },
             { "2.1 to 2.2" = "upgrade-22.md" },
+            { "2.2 to 2.3" = "upgrade-23.md" },
+            { "2.3 to 2.4" = "upgrade-24.md" },
+            { "2.4.0 to 2.4.1" = "upgrade-241.md" },
+            { "2.4 to 2.5" = "upgrade-25.md" },
         ] },
+        { "Upgrade to 2.6" = "upgrading.md" },
         { "Libraries and licenses" = "acknowledgements.md" },
     ] },
 ]
@@ -123,7 +123,7 @@ alternate = true
 [project.theme]
 custom_dir = "docs/overrides"
 icon.logo = "lucide/braces"
-features = ["content.code.copy", "navigation.tabs", "navigation.top", "search.highlight"]
+features = ["content.code.copy", "navigation.tabs", "navigation.footer", "navigation.top", "search.highlight"]
 
 [[project.theme.palette]]
 media = "(prefers-color-scheme: light)"

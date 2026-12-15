@@ -15,5 +15,3 @@ If you generate C++ from JSON Schema 2020-12 or draft-07, check both the generat
 **Code generation limits:** Both models can now fail on a schema that worked in 2.4. The CLI accepts at most 16 branches, even if each contains only a string `const`. Each branch allows up to 256 UTF-8 bytes for its pattern or for all its string literals combined. For the 100-level nesting limit, each branch counts as one level below the union.
 
 If you only need a list of distinct string values, use an explicit `enum` in the input schema. For example, replace `{"oneOf":[{"const":"red"},{"const":"blue"}]}` with `{"type":"string","enum":["red","blue"]}`. Do not make this substitution for a `oneOf` with duplicate constants or for branches with other constraints. It can change which values the schema accepts.
-
-**Next:** [Upgrade from 2.5 to 2.6](upgrading.md#schema-generation)

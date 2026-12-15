@@ -9,5 +9,3 @@ To prevent repeated delivery during fallback, specialize [`yyjson::array_sink<T>
 *   Registering a sink makes `T` read-only.
 *   A readable `one_of_variant` cannot contain a registered sink in any alternative.
 *   An `extra_items` tail still uses `clear` and `push_back`, not `append`.
-
-**Next:** [Upgrade from 2.4 to 2.5](upgrade-25.md)

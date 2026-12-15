@@ -1,17 +1,12 @@
 # ベンチマーク { #benchmarks }
 
-cpp-yyjson 2.6.0 で 1.1 KB のメッセージ `github_event` を C++ の構造体に直接読み込むと、**0.700 µs** かかりました。DOM を構築してから同じ構造体に変換すると **0.890 µs** でした。パースだけなら **0.364 µs** ですが、この時点ではまだ DOM から構造体に変換していません。
-
-*   **[C++ の構造体の読み書き](#read-and-write-c-structs)：** 各ライブラリで同じ構造体の全フィールドを読み書きします。
-*   **[ドキュメントの走査とシリアライズ](#visit-or-serialize-a-document)：** アプリケーションの構造体を作らずに、ドキュメント全体を処理します。
-
-今回の測定では、cpp-yyjson に同梱の [yyjson 0.13.0 のフォーク](acknowledgements.md#yyjson)で AVX2 とリンク時最適化を有効にしました。比較対象には、vcpkg から入手した単体の yyjson 0.12.0 を使いました。測定結果の差には、C++ インターフェースだけでなく、[バージョンとビルド設定の違い](#what-affects-the-comparison)も影響しています。
+[C++ の構造体](#read-and-write-c-structs) · [ドキュメントの走査とシリアライズ](#visit-or-serialize-a-document) · [Direct Read/Write を試す](#try-direct-read-write) · [測定方法](benchmark-method.md)
 
 ## C++ の構造体の読み書き { #read-and-write-c-structs }
 
-読み込み先のオブジェクトや出力文字列は、呼び出しごとに新しく作成します。**cpp-yyjson** 列では `read<T>` または `write(t)` を使います。**DOM 経由**の列も cpp-yyjson の測定結果です。読み込みではパース後に構造体へキャストする時間、書き出しではシリアライズ前にドキュメントを構築する時間も含めます。`github_event` と `twitter_status` は、`github_events` と `twitter` からそれぞれ 1 件ずつ取り出したメッセージです。
+各ライブラリで同じ構造体の全フィールドを読み書きします。読み込み先のオブジェクトや出力文字列は毎回新しく作成します。表の数値は **1 回あたりの所要時間の中央値（マイクロ秒）** です（小さいほど高速）。
 
-表の数値は **1 回あたりの所要時間の中央値（マイクロ秒）** です（小さいほど高速）。各入力名からグラフを開けます。読み込みのグラフにはオブジェクトを、書き出しのグラフには出力バッファを再利用した場合の結果も示しています。
+**cpp-yyjson** 列では `read<T>` または `write(t)` を使います。**DOM 経由**の列も cpp-yyjson の測定結果で、DOM と構造体の間の変換時間を含みます。
 
 === "読み込み（µs）"
 
@@ -45,13 +40,17 @@ cpp-yyjson 2.6.0 で 1.1 KB のメッセージ `github_event` を C++ の構造�
 
     [![C++ の型からの書き出しスループット（GB/s）](benchmark/images/typed_write_throughput.svg)](benchmark/images/typed_write_throughput.svg)
 
-`gsoc-2018` では、結果オブジェクトを保持して `read_into` で再利用すると、読み込み時間の中央値が 1,407 µs から 811 µs に短縮されました。`canada` では、同じ変更で短縮できた時間は約 5% にとどまりました。[オブジェクトの再利用と DOM の処理段階](benchmark-typed.md#reading-into-c-types)、[出力文字列の再利用](benchmark-typed.md#writing-from-c-types)、[座標の型を変えた場合](benchmark-typed.md#other-number-types)を参照してください。
+`github_event` と `twitter_status` は、`github_events` と `twitter` からそれぞれ 1 件ずつ取り出したメッセージです。cpp-yyjson 2.6.0 で 1.1 KB の `github_event` を C++ の構造体に直接読み込むと、**0.700 µs** かかりました。DOM を構築してから同じ構造体に変換すると **0.890 µs** でした。パースだけなら **0.364 µs** ですが、この時点ではまだ DOM から構造体に変換していません。
+
+各入力名から開けるグラフには、読み込み先のオブジェクトや出力バッファを再利用した場合の結果も示しています。`gsoc-2018` では、`read_into` で読み込み先を再利用すると、読み込み時間の中央値が 1,407 µs から 811 µs に短縮されました。`canada` では、同じ変更で短縮できた時間は約 5% にとどまりました。[オブジェクトの再利用と DOM の処理段階](benchmark-typed.md#reading-into-c-types)、[出力文字列の再利用](benchmark-typed.md#writing-from-c-types)、[座標の型を変えた場合](benchmark-typed.md#other-number-types)を参照してください。
 
 ### Direct Read/Write を試す { #try-direct-read-write }
 
 [クイックスタート](quick-start.md)で使う `read<T>` と `write(t)` は、表の cpp-yyjson 列で測定した関数です。[型や入力が対応していれば](direct-read-write.md#direct-reads-and-writes-or-a-dom)、ライブラリが自動で直接読み書きします。メッセージを連続して処理する場合は、[読み込み先と出力文字列を再利用できます](quick-start.md#try-with-server)。
 
 ## ドキュメントの走査とシリアライズ { #visit-or-serialize-a-document }
+
+ここではアプリケーションの構造体を作りません。cpp-yyjson に同梱の [yyjson 0.13.0 のフォーク](acknowledgements.md#yyjson)と、vcpkg から入手した単体の yyjson 0.12.0 を比較しました。フォークでは AVX2 とリンク時最適化を有効にしました。測定結果の差には、C++ インターフェースだけでなく、[バージョンとビルド設定の違い](#what-affects-the-comparison)も影響しています。
 
 読み込みでは、新しいパーサまたはアロケータを使い、固定長の読み取り専用バッファから入力を読み込んで全要素を走査します。simdjson On Demand では、測定区間内で入力をコピーしてパディングを追加し、**先頭から順に** 1 回走査します。ランダムアクセスが必要なら、simdjson DOM 列を参照してください。書き出しでは、既存のドキュメントを使い、出力バッファを新たに作成します。
 
@@ -100,3 +99,5 @@ cpp-yyjson 2.6.0 で 1.1 KB のメッセージ `github_event` を C++ の構造�
 *   **元の入力の保持：** in-situ パースのために入力をコピーすると、短縮できるパース時間よりコピーにかかる時間のほうが長くなることがあります。[DOM の測定結果](benchmark-dom.md#read-only-fixed-length-input)では、元の入力を残す必要がある場合、コピーの時間も含めています。
 *   **メモリの再利用：** 48.8 MB の `fgo` ドキュメントを新しいアロケータで読み込むと、cpp-yyjson で 55.0 ms、yyjson で 98.3 ms かかりました。アロケータを再利用すると、それぞれ 44.9 ms と 49.8 ms になり、差が縮まりました。測定に使った Linux 環境では、同梱のバックエンドは大きな領域を確保するときに[透過的ヒュージページ](benchmark-method.md#allocator)を要求します。
 *   **ビルドとマシン：** これらの数値は、Intel Core i9-12900K と GCC 15.2 を使って 11 回以上測定した結果の中央値です。ビルド済みの yyjson と simdjson には、実行ファイルに適用した `-march=x86-64-v3` やリンク時最適化を使っていません。各ライブラリのビルド設定は[測定方法と元データ](benchmark-method.md)に掲載しています。
+
+実際のコードで処理時間を短縮する方法は、[性能改善のポイント](performance.md)と[読み込みに DOM が必要な条件](read-paths.md)で説明しています。

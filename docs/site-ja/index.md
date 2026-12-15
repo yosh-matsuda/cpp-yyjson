@@ -48,27 +48,27 @@ std::cout << yyjson::write(server);
 
 -   :lucide-zap: **JSON を高速に読み書きする**
 
-    連続して読み込むときは、`read_into` で文字列やベクタの確保済み領域を再利用できます。`write(t, out)` では出力バッファを再利用できます。
+    中間の DOM を作らずに JSON と C++ の値を直接変換できます。処理を繰り返す場合は、読み込み先と出力バッファを再利用できます。
 
-    [Direct Read/Write](direct-read-write.md) · [再利用の例](quick-start.md#try-with-server) · [実測値](direct-read-write.md#direct-vs-dom-timing)
-
--   :lucide-braces: **未知の設定も残す**
-
-    DOM でポートだけを変更できます。プラグインの設定だけを構造体の中に JSON のまま保持することもできます。
-
-    [DOM の編集](dom.md) · [C++ と JSON の併用](mixed.md)
+    [Direct Read/Write](direct-read-write.md) · [実測値](direct-read-write.md#direct-vs-dom-timing) · [再利用の例](quick-start.md#try-with-server)
 
 -   :lucide-list-checks: **入力を検証する**
 
-    ポートを必須にし、値を 1～65535 に制限します。範囲外の値を読み込むと、エラーの位置が `/port` と表示されます。
+    必須フィールドや値の範囲を指定し、条件を満たさなかったフィールドを特定できます。
 
     [制約の追加](annotations.md) · [エラーの報告](validation-and-errors.md#locate-a-bad-value)
 
+-   :lucide-braces: **構造が決まっていない JSON を扱う**
+
+    構造体を定義せずに JSON を参照・編集できます。1 つのフィールドだけ形式が変わる場合は、その値を JSON のまま保持できます。
+
+    [DOM の編集](dom.md) · [C++ と JSON の併用](mixed.md)
+
 -   :lucide-file-code: **C++ の型やスキーマを生成する**
 
-    JSON Schema や OpenAPI のコンポーネントスキーマから C++ の型を生成できます。C++ の型からは、読み込み用と書き出し用のスキーマを出力できます。
+    C++ の型から読み込み用と書き出し用のスキーマを出力できます。JSON Schema や OpenAPI のコンポーネントスキーマから C++ の型も生成できます。
 
-    [スキーマから C++ へ](schema-codegen.md) · [C++ からスキーマへ](schema-export.md)
+    [C++ からスキーマへ](schema-export.md) · [スキーマから C++ へ](schema-codegen.md)
 
 </div>
 

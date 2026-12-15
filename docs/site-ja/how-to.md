@@ -8,9 +8,16 @@ C++20 の各例は、[クイックスタート](quick-start.md#2-build-and-run)�
 
 *   [JSON を C++ の構造体に直接読み込み、書き戻す](direct-read-write.md)
 *   [直接読み書きする場合と DOM を経由する場合の所要時間を比較する](direct-read-write.md#direct-vs-dom-timing)
-*   [読み込み先と出力バッファのメモリを再利用する](#updates-and-memory-reuse)
 *   [読み込みに一時ドキュメントが必要な条件を調べる](read-paths.md)
 *   [直接書き出せる型を確認する](api-functions.md#direct-output-and-temporary-documents)
+
+## データの更新とメモリの再利用 { #updates-and-memory-reuse }
+
+*   [値の置き換えとパッチによる部分更新を使い分ける](updates-and-memory-reuse.md#replace-or-patch)
+*   [JSON Merge Patch でフィールドをリセットする、またはマップの要素を削除する](updates-and-memory-reuse.md#reset-a-field-or-delete-a-map-entry)
+*   [多数のドキュメントを読み込むときに C++ オブジェクトを再利用する](updates-and-memory-reuse.md#reuse-a-c-object)
+*   [出力文字列を繰り返し使う](updates-and-memory-reuse.md#reuse-the-output-string)
+*   [DOM のアロケータを再利用する](updates-and-memory-reuse.md#reuse-a-dom-allocator)
 
 ## ファイルと入出力形式 { #files-and-formats }
 
@@ -29,9 +36,9 @@ C++20 の各例は、[クイックスタート](quick-start.md#2-build-and-run)�
 *   フィールドごとに名前を変更して [`snake_case` と `camelCase` に対応する](field-names-and-defaults.md#map-snake_case-to-camelcase)
 *   [読み書きの対象からメンバを除外する](field-names-and-defaults.md#skip-a-member)
 *   [キーがないときにデフォルト値を使う](field-names-and-defaults.md#supply-a-default-for-a-missing-key)
-*   [ファイルの読み込み時に C++ の初期値とは異なるデフォルト値を使う](field-names-and-defaults.md#use-a-different-default-for-json-input)
+*   [JSON の読み込み時に C++ の初期値とは異なるデフォルト値を使う](field-names-and-defaults.md#use-a-different-default-for-json-input)
 *   [空の `std::optional` フィールドを出力から省く](field-names-and-defaults.md#omit-an-empty-optional-field)
-*   [キーの省略と明示的な `null` を区別する](field-names-and-defaults.md#preserve-an-explicit-null)・[フィールドの指定方法を 4 通りすべて比較する](field-names-and-defaults.md#compare-missing-keys-and-null)
+*   [キーの省略と明示的な `null` を区別する](field-names-and-defaults.md#preserve-an-explicit-null)・[フィールドの宣言による結果の違いを比較する](field-names-and-defaults.md#compare-missing-keys-and-null)
 
 ## 未知のキーと値 { #unknown-keys-and-values }
 
@@ -56,17 +63,16 @@ C++20 の各例は、[クイックスタート](quick-start.md#2-build-and-run)�
 ## 条件付きの検証と独自の検証ルール { #conditional-and-custom-validation }
 
 *   [フラグが true のときだけ別のフィールドを必須にする](validation-recipes.md#require-a-field-when-another-field-is-true)
-*   [しきい値に達した要素が配列内に 2 つ以上あることを検証する](validation-recipes.md#count-matching-array-elements)
+*   [条件を満たす配列要素の数を制限する](validation-recipes.md#count-matching-array-elements)
 *   [入力と caster の戻り値の両方を検証する](validation-recipes.md#check-the-input-array-and-the-converted-value)
 *   [日付の形式を示すだけでなく、暦に存在しない日付を拒否する](validation-recipes.md#reject-an-invalid-calendar-date)
 
 ## C++ の型変換 { #c-type-conversions }
 
-同じ座標を例に、[デフォルトの変換、アノテーション、caster の違いを比較します](cpp-type-conversions.md#choose-a-conversion)。
-
+*   [デフォルトの変換、アノテーション、caster を使い分ける](cpp-type-conversions.md#choose-a-conversion)
 *   [ネストした構造体やコンテナを読み書きする](cpp-type-conversions.md#read-and-write-nested-structs)
 *   [列挙値を名前や整数に対応付ける](cpp-type-conversions.md#map-enums-to-names-or-integers)
-*   [`"type"` キーで `std::variant` の候補を選ぶ](cpp-type-conversions.md#select-a-variant-by-a-tag)
+*   [内部タグで `std::variant` の候補を選ぶ](cpp-type-conversions.md#select-a-variant-by-a-tag)
 *   [構造体を配列や文字列で表す](cpp-type-conversions.md#represent-a-struct-as-an-array-or-a-string)
 *   [配列の先頭を固定長、残りを可変長として読み込む](cpp-type-conversions.md#collect-trailing-array-elements)
 *   [コンストラクタと公開フィールドを持つクラスを登録する](cpp-type-conversions.md#register-a-class-with-a-constructor)
@@ -76,20 +82,20 @@ C++20 の各例は、[クイックスタート](quick-start.md#2-build-and-run)�
 
 ## 再帰型とバリアント { #recursive-and-variant-types }
 
-*   [子ノードを共有せずに再帰的な設定をコピーする](recursive-and-variant-types.md#copy-a-chain-of-fallbacks)
+*   [子ノードを共有せずに再帰構造をコピーする](recursive-and-variant-types.md#copy-a-chain-of-fallbacks)
 *   [ペイロードと同じ階層のタグでバリアントの候補を選ぶ](recursive-and-variant-types.md#read-a-tag-beside-the-payload)
 *   [最初に一致した型を選ぶか、複数の型に一致する入力を拒否する](recursive-and-variant-types.md#choose-between-untagged-alternatives)
 
 ## 読み書きのカスタマイズ { #custom-reads-and-writes }
 
-*   [配列の要素をベクタに保存せずに合計する](custom-conversions.md#total-an-array-without-keeping-its-elements)
-*   [1 つの caster で新旧両方の設定形式を読み込む](custom-conversions.md#read-a-host-list-in-two-formats)
-*   [抽出結果をリストにせず、失敗したチェックだけを書き出す](custom-conversions.md#write-only-the-failed-checks)
+*   [配列の要素を C++ コンテナに保存せずに処理する](custom-conversions.md#total-an-array-without-keeping-its-elements)
+*   [複数の形式の JSON を 1 つの caster で同じ C++ の型に読み込む](custom-conversions.md#read-a-host-list-in-two-formats)
+*   [中間コンテナを作らずに、条件に合う要素だけを書き出す](custom-conversions.md#write-only-the-failed-checks)
 
 ## JSON の参照と編集 { #explore-and-edit-json }
 
 *   [キーを検索して値の型を調べる](explore-and-edit-json.md#look-up-a-key)
-*   [文字列の ID と数値の ID を区別して処理する](explore-and-edit-json.md#handle-several-kinds-of-json-value)
+*   [`inspect` で JSON の値の型に応じて処理を分ける](explore-and-edit-json.md#handle-several-kinds-of-json-value)
 *   [解析済みのオブジェクトと編集可能なオブジェクトで検索用のヘルパーを共用する](api-concepts.md#yyjsonjson_value-yyjsonjson_object-yyjsonjson_array)
 *   [ドキュメント内のすべての値をたどる](explore-and-edit-json.md#walk-every-value)
 *   [元のドキュメントを残してコピーを編集する](explore-and-edit-json.md#edit-an-independent-copy)
@@ -103,14 +109,6 @@ C++20 の各例は、[クイックスタート](quick-start.md#2-build-and-run)�
 *   [ドキュメントを既存のバッファに書き出す](dom-memory.md#write-into-an-existing-buffer)
 *   [入力を上書きしてよい場合にバッファ内で直接解析する](dom-memory.md#parse-in-situ)
 *   [内蔵プール、ヒープ上のプール、必要に応じて拡張するアロケータを使い分ける](dom-memory.md#choose-a-dom-allocator)
-
-## データの更新とメモリの再利用 { #updates-and-memory-reuse }
-
-*   [値の置き換えとパッチによる部分更新を使い分ける](updates-and-memory-reuse.md#replace-or-patch)
-*   [JSON Merge Patch でフィールドをリセットする、またはマップの要素を削除する](updates-and-memory-reuse.md#reset-a-field-or-delete-a-map-entry)
-*   [多数のドキュメントを読み込むときに C++ オブジェクトを再利用する](updates-and-memory-reuse.md#reuse-a-c-object)
-*   [書き出すたびに同じ出力用の文字列を再利用する](updates-and-memory-reuse.md#reuse-the-output-string)
-*   [DOM のアロケータを再利用する](updates-and-memory-reuse.md#reuse-a-dom-allocator)
 
 ## スキーマとコード生成 { #schemas-and-code-generation }
 

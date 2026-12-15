@@ -61,5 +61,3 @@ To clear `body` with `yyjson::adjacent_tag("t", ...)`, send `{"body":null,"t":nu
 ## C++26 annotations on a struct
 
 With C++26 static reflection, the library now reads annotations on the struct itself. Version 2.1 ignored a member setting placed on a struct, such as `struct [[=yyjson::skip]] S`. In 2.2 it fails to compile. Remove the setting or [move it to the intended member](rules-fields.md#c26-annotations).
-
-**Next:** [Upgrade from 2.2 to 2.3](upgrade-23.md)

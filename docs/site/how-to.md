@@ -8,9 +8,16 @@ To run a C++20 example, replace `main.cpp` in the [Quick start project](quick-st
 
 *   [Read JSON into a C++ struct and write it back](direct-read-write.md)
 *   [Compare direct reads and writes with conversion through the DOM](direct-read-write.md#direct-vs-dom-timing)
-*   [Reuse storage across reads and writes](#updates-and-memory-reuse)
 *   [Find out when a read needs a temporary document](read-paths.md)
 *   [Check which types the writer can serialize directly](api-functions.md#direct-output-and-temporary-documents)
+
+## Updates and memory reuse
+
+*   [Choose between replacing a value and applying a patch](updates-and-memory-reuse.md#replace-or-patch)
+*   [Reset a field or delete a map entry with JSON Merge Patch](updates-and-memory-reuse.md#reset-a-field-or-delete-a-map-entry)
+*   [Reuse a C++ object when reading many documents](updates-and-memory-reuse.md#reuse-a-c-object)
+*   [Reuse the output string across writes](updates-and-memory-reuse.md#reuse-the-output-string)
+*   [Reuse a DOM allocator](updates-and-memory-reuse.md#reuse-a-dom-allocator)
 
 ## Files and formats
 
@@ -29,9 +36,9 @@ To run a C++20 example, replace `main.cpp` in the [Quick start project](quick-st
 *   [Handle `snake_case` and `camelCase`](field-names-and-defaults.md#map-snake_case-to-camelcase) by renaming individual fields
 *   [Skip a member on both read and write](field-names-and-defaults.md#skip-a-member)
 *   [Supply a default when a key is missing](field-names-and-defaults.md#supply-a-default-for-a-missing-key)
-*   [Use a file default that differs from the C++ initializer](field-names-and-defaults.md#use-a-different-default-for-json-input)
+*   [Use a default for JSON input that differs from the C++ initializer](field-names-and-defaults.md#use-a-different-default-for-json-input)
 *   [Omit an empty `std::optional` field from the output](field-names-and-defaults.md#omit-an-empty-optional-field)
-*   [Distinguish a missing key from an explicit `null`](field-names-and-defaults.md#preserve-an-explicit-null) or [compare all four field choices](field-names-and-defaults.md#compare-missing-keys-and-null)
+*   [Distinguish a missing key from an explicit `null`](field-names-and-defaults.md#preserve-an-explicit-null) or [compare how field declarations affect the result](field-names-and-defaults.md#compare-missing-keys-and-null)
 
 ## Unknown keys and values
 
@@ -56,17 +63,16 @@ To run a C++20 example, replace `main.cpp` in the [Quick start project](quick-st
 ## Conditional and custom validation
 
 *   [Require a field only when another field is true](validation-recipes.md#require-a-field-when-another-field-is-true)
-*   [Require at least two array elements to meet a threshold](validation-recipes.md#count-matching-array-elements)
+*   [Set limits on the number of array elements that match a condition](validation-recipes.md#count-matching-array-elements)
 *   [Check both the input and the value returned by a caster](validation-recipes.md#check-the-input-array-and-the-converted-value)
 *   [Reject invalid calendar dates rather than just describing the format](validation-recipes.md#reject-an-invalid-calendar-date)
 
 ## C++ type conversions
 
-[Compare the default conversion, annotations and casters](cpp-type-conversions.md#choose-a-conversion) for the same coordinates.
-
+*   [Choose between the default conversion, annotations and a caster](cpp-type-conversions.md#choose-a-conversion)
 *   [Read and write nested structs and containers](cpp-type-conversions.md#read-and-write-nested-structs)
 *   [Map enum values to names or integers](cpp-type-conversions.md#map-enums-to-names-or-integers)
-*   [Select a `std::variant` alternative by a `"type"` key](cpp-type-conversions.md#select-a-variant-by-a-tag)
+*   [Select a `std::variant` alternative by an internal tag](cpp-type-conversions.md#select-a-variant-by-a-tag)
 *   [Represent a struct as an array or a string](cpp-type-conversions.md#represent-a-struct-as-an-array-or-a-string)
 *   [Read a fixed prefix followed by a variable number of array elements](cpp-type-conversions.md#collect-trailing-array-elements)
 *   [Register a class with a constructor and public fields](cpp-type-conversions.md#register-a-class-with-a-constructor)
@@ -76,20 +82,20 @@ To run a C++20 example, replace `main.cpp` in the [Quick start project](quick-st
 
 ## Recursive and variant types
 
-*   [Copy a recursive configuration without sharing its child nodes](recursive-and-variant-types.md#copy-a-chain-of-fallbacks)
+*   [Copy a recursive structure without sharing child nodes](recursive-and-variant-types.md#copy-a-chain-of-fallbacks)
 *   [Select a variant when the tag is next to the payload](recursive-and-variant-types.md#read-a-tag-beside-the-payload)
 *   [Choose the first matching type or reject ambiguous input](recursive-and-variant-types.md#choose-between-untagged-alternatives)
 
 ## Custom reads and writes
 
-*   [Sum an array without storing its elements in a vector](custom-conversions.md#total-an-array-without-keeping-its-elements)
-*   [Read old and new configuration formats with one caster](custom-conversions.md#read-a-host-list-in-two-formats)
-*   [Write only failed checks without building a filtered list](custom-conversions.md#write-only-the-failed-checks)
+*   [Process array elements without storing them in a C++ container](custom-conversions.md#total-an-array-without-keeping-its-elements)
+*   [Read multiple JSON formats into one C++ type with a caster](custom-conversions.md#read-a-host-list-in-two-formats)
+*   [Write selected elements without building an intermediate container](custom-conversions.md#write-only-the-failed-checks)
 
 ## Explore and edit JSON
 
 *   [Look up a key and check the type of its value](explore-and-edit-json.md#look-up-a-key)
-*   [Handle string and numeric IDs differently](explore-and-edit-json.md#handle-several-kinds-of-json-value)
+*   [Dispatch on the type of a JSON value with `inspect`](explore-and-edit-json.md#handle-several-kinds-of-json-value)
 *   [Share a lookup helper between parsed and editable objects](api-concepts.md#yyjsonjson_value-yyjsonjson_object-yyjsonjson_array)
 *   [Walk every value in a document](explore-and-edit-json.md#walk-every-value)
 *   [Edit a copy while keeping the original document](explore-and-edit-json.md#edit-an-independent-copy)
@@ -103,14 +109,6 @@ To run a C++20 example, replace `main.cpp` in the [Quick start project](quick-st
 *   [Serialize a document into an existing buffer](dom-memory.md#write-into-an-existing-buffer)
 *   [Parse in place when the input buffer is disposable](dom-memory.md#parse-in-situ)
 *   [Choose between an inline pool, a heap pool and a growing allocator](dom-memory.md#choose-a-dom-allocator)
-
-## Updates and memory reuse
-
-*   [Choose between replacing a value and applying a patch](updates-and-memory-reuse.md#replace-or-patch)
-*   [Reset a field or delete a map entry with JSON Merge Patch](updates-and-memory-reuse.md#reset-a-field-or-delete-a-map-entry)
-*   [Reuse a C++ object when reading many documents](updates-and-memory-reuse.md#reuse-a-c-object)
-*   [Reuse the output string across writes](updates-and-memory-reuse.md#reuse-the-output-string)
-*   [Reuse a DOM allocator](updates-and-memory-reuse.md#reuse-a-dom-allocator)
 
 ## Schemas and code generation
 

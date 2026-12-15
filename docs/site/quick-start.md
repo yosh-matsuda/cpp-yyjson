@@ -157,8 +157,9 @@ expected an integer, got a string at /port (line 1, column 28, pos 27); reading 
 ## Next steps
 
 *   **Existing project:** [Link your CMake target](installation.md#add-the-library-to-cmake) and try a [default-initializable aggregate](rules-structs.md#reflection) from your application. For a default-constructible class with its own constructor, [register the public fields](cpp-type-conversions.md#register-a-class-with-a-constructor). If the JSON keys differ from the member names, [map them with annotations](field-names-and-defaults.md#rename-a-json-key).
-*   **Known input format:** [Read nested structs and containers](direct-read-write.md), then [require a port and limit its range](annotations.md).
-*   **Other settings to preserve:** To preserve all settings, including unknown keys, [edit a copy of the document](dom.md). If you need only the contents of one field, [keep that field as JSON](mixed.md).
+*   **Known input format:** [Read nested structs and containers](direct-read-write.md), then [require fields and limit their values](annotations.md).
+*   **Variable input format:** To preserve unknown keys, [edit a copy of the document](dom.md). If only one field varies, [keep that field as JSON](mixed.md).
+*   **Performance:** [Compare direct reads and writes with DOM conversion](benchmarks.md#read-and-write-c-structs).
 *   **Existing schema:** [Generate the C++ types](schema-codegen.md) instead of declaring them by hand.
 
 For a specific task, such as [loading the configuration from disk](files-and-formats.md#read-a-json-file-into-a-struct), use the [how-to index](how-to.md).

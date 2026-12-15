@@ -248,5 +248,3 @@ Return a representation whose elements the writer can convert. Test the actual `
 If GCC rejects a `writable<T>` query that returned true in 2.2, inspect the `to_json` constraints inside the recursive derived container. Version 2.2 could answer the outer query without checking the inner caster. In 2.3, the compiler can reach a constraint that requires `writable` for the caster's own argument.
 
 Give the caster a concrete parameter such as `const T&`. Do not require the conversion the caster itself defines.
-
-**Next:** [Upgrade from 2.3 to 2.4](upgrade-24.md)

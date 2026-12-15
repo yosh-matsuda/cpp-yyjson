@@ -157,8 +157,9 @@ expected an integer, got a string at /port (line 1, column 28, pos 27); reading 
 ## 次のステップ { #next-steps }
 
 *   **既存のプロジェクトで使う場合：** [CMake のターゲットにライブラリをリンク](installation.md#add-the-library-to-cmake)し、まずは[デフォルト初期化できる集成体](rules-structs.md#reflection)で試します。独自のコンストラクタがあるクラスでも、デフォルト構築できれば[公開フィールドを登録できます](cpp-type-conversions.md#register-a-class-with-a-constructor)。JSON のキーとメンバ名が異なる場合は、[アノテーションで対応付けます](field-names-and-defaults.md#rename-a-json-key)。
-*   **入力の形式が分かっている場合：** [ネストした構造体やコンテナを読み込んで](direct-read-write.md)から、[ポートを必須にして値の範囲を制限します](annotations.md)。
-*   **ほかの設定も残したい場合：** 未知のキーも含めてすべての設定を残すには、[ドキュメントのコピーを編集します](dom.md)。特定のフィールドの中身だけを残せばよい場合は、[そのフィールドを JSON のまま保持します](mixed.md)。
+*   **入力の形式が分かっている場合：** [ネストした構造体やコンテナを読み込んで](direct-read-write.md)から、[必須フィールドや値の範囲を指定します](annotations.md)。
+*   **入力の形式が変わる場合：** 未知のキーを残すには、[ドキュメントのコピーを編集します](dom.md)。1 つのフィールドだけ形式が変わる場合は、[その値を JSON のまま保持します](mixed.md)。
+*   **性能を調べる場合：** [直接読み書きする場合と DOM を経由する場合の所要時間](benchmarks.md#read-and-write-c-structs)を比較できます。
 *   **すでにスキーマがある場合：** C++ の型を手で宣言する代わりに、[スキーマから生成します](schema-codegen.md)。
 
 [ディスクから設定を読み込む](files-and-formats.md#read-a-json-file-into-a-struct)など、具体的な作業の手順は[目的別ガイドの索引](how-to.md)から探してください。

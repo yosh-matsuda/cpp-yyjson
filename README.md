@@ -385,11 +385,11 @@ To use the upstream yyjson instead, configure with `-DCPPYYJSON_USE_BUNDLED_YYJS
 
 ## Documentation
 
-*   Get started: [Quick start](https://yosh-matsuda.github.io/cpp-yyjson/quick-start/), [Installation](https://yosh-matsuda.github.io/cpp-yyjson/installation/), [Explore the DOM](https://yosh-matsuda.github.io/cpp-yyjson/dom/)
-*   [How-to guides](https://yosh-matsuda.github.io/cpp-yyjson/how-to/): [C++ types](https://yosh-matsuda.github.io/cpp-yyjson/cpp-type-conversions/), [Validation and errors](https://yosh-matsuda.github.io/cpp-yyjson/validation-and-errors/)
+*   Get started: [Quick start](https://yosh-matsuda.github.io/cpp-yyjson/quick-start/), [Installation](https://yosh-matsuda.github.io/cpp-yyjson/installation/), [Direct Read/Write](https://yosh-matsuda.github.io/cpp-yyjson/direct-read-write/), [Explore the DOM](https://yosh-matsuda.github.io/cpp-yyjson/dom/)
+*   Performance: [Benchmarks](https://yosh-matsuda.github.io/cpp-yyjson/benchmarks/), [Measurement method](https://yosh-matsuda.github.io/cpp-yyjson/benchmark-method/), [Tuning](https://yosh-matsuda.github.io/cpp-yyjson/performance/)
+*   [How-to guides](https://yosh-matsuda.github.io/cpp-yyjson/how-to/): [Updates and memory reuse](https://yosh-matsuda.github.io/cpp-yyjson/updates-and-memory-reuse/), [Validation and errors](https://yosh-matsuda.github.io/cpp-yyjson/validation-and-errors/), [C++ types](https://yosh-matsuda.github.io/cpp-yyjson/cpp-type-conversions/)
 *   [JSON Schema and code generation](https://yosh-matsuda.github.io/cpp-yyjson/schema-overview/): [Export a schema](https://yosh-matsuda.github.io/cpp-yyjson/schema-export/), [Generate C++ types](https://yosh-matsuda.github.io/cpp-yyjson/schema-codegen/)
 *   Reference: [Symbol index](https://yosh-matsuda.github.io/cpp-yyjson/reference/), [Conversion rules](https://yosh-matsuda.github.io/cpp-yyjson/conversions/), [Validation rules](https://yosh-matsuda.github.io/cpp-yyjson/validation/)
-*   Performance: [Tuning](https://yosh-matsuda.github.io/cpp-yyjson/performance/), [Benchmarks](https://yosh-matsuda.github.io/cpp-yyjson/benchmarks/)
 *   Help: [FAQ](https://yosh-matsuda.github.io/cpp-yyjson/faq/), [Troubleshooting](https://yosh-matsuda.github.io/cpp-yyjson/troubleshooting/), [Upgrade to 2.6](https://yosh-matsuda.github.io/cpp-yyjson/upgrading/), [Earlier releases](https://yosh-matsuda.github.io/cpp-yyjson/upgrading/#upgrading-across-releases)
 
 The Markdown sources are available in [English](docs/site/index.md) and [Japanese](docs/site-ja/index.md).

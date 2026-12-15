@@ -48,27 +48,27 @@ std::cout << yyjson::write(server);
 
 -   :lucide-zap: **Read and write JSON faster**
 
-    For a stream of messages, `read_into` can reuse string and vector capacity. `write(t, out)` can reuse the output buffer.
+    Convert between JSON and C++ values without an intermediate DOM. For repeated calls, reuse the result object and output buffer.
 
-    [Direct Read/Write](direct-read-write.md) · [Reuse storage](quick-start.md#try-with-server) · [Timings](direct-read-write.md#direct-vs-dom-timing)
-
--   :lucide-braces: **Keep settings you don't recognize**
-
-    Edit the port in a DOM, or keep only the plugin settings as JSON inside a C++ struct.
-
-    [Edit a document](dom.md) · [Mix C++ and JSON](mixed.md)
+    [Direct Read/Write](direct-read-write.md) · [Timings](direct-read-write.md#direct-vs-dom-timing) · [Reuse storage](quick-start.md#try-with-server)
 
 -   :lucide-list-checks: **Validate input**
 
-    Require a port between 1 and 65535. If the value is out of range, the error identifies `/port`.
+    Require fields, limit values to a range and locate the field that failed a check.
 
     [Add constraints](annotations.md) · [Report errors](validation-and-errors.md#locate-a-bad-value)
 
+-   :lucide-braces: **Work with JSON of unknown shape**
+
+    Inspect and edit a document without defining a struct. If only one field varies, keep that field as JSON.
+
+    [Edit a document](dom.md) · [Mix C++ and JSON](mixed.md)
+
 -   :lucide-file-code: **Generate C++ types or schemas**
 
-    Generate C++ types from JSON Schema or OpenAPI component schemas. Export separate input and output schemas from C++ types.
+    Export input and output schemas from C++ types, or generate C++ types from JSON Schema or OpenAPI component schemas.
 
-    [Schema to C++](schema-codegen.md) · [C++ to schema](schema-export.md)
+    [C++ to schema](schema-export.md) · [Schema to C++](schema-codegen.md)
 
 </div>
 
