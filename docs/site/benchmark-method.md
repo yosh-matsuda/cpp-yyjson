@@ -1,6 +1,6 @@
 # Benchmark method and reproduction
 
-The [comparison tables](benchmarks.md) use the **median elapsed time** of each operation in the 2.6.0 release. The graphs use the same measurements. Table values are rounded to four significant digits; the summaries and graph labels use fewer digits. Ratios use the unrounded medians.
+The [comparison tables](benchmarks.md) and charts use the **median elapsed time** of each operation in the 2.6.0 release. Individual timings in tables and charts use up to four significant digits. Summaries can use fewer digits. Ratios use the unrounded medians.
 
 ## Operations under test { #what-is-compared }
 
@@ -43,7 +43,7 @@ The typed and document suites number inputs differently. Match the file name at 
 | `typed_read_cpp_yyjson_dom` | `read(json)` alone |
 | `typed_read_cpp_yyjson_single` | DOM read with a reused pool, then cast to a **new** C++ object |
 
-Throughput is the number of bytes read or written divided by the elapsed time. Different writers can produce different numbers of bytes for the same C++ value. A higher throughput therefore does not always mean a shorter write time per message.
+The throughput charts divide the same byte count by each library's median time for a given input. For reads, this is the input size. For writes, it is the size of the JSON that cpp-yyjson produces. Other writers can emit different numbers of bytes, so the charts compare elapsed times on a common scale rather than actual output sizes.
 
 ## Machine and build
 

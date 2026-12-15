@@ -4,11 +4,30 @@ The read benchmark measures the time to parse JSON and convert it to a **C++ obj
 
 The [models](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/bench_typed.hpp) account for every key, including names such as `@context` and `public`. The seven documents and two short messages use the same fields across libraries. The last three rows repeat `canada` with [different coordinate types](#other-number-types).
 
-All tables report **median microseconds per operation** (lower is better). Each input links to its chart. A dash means there was no comparable measurement, not zero time.
+Each chart compares **median time per operation in microseconds** for one input. Shorter bars are faster. Each chart has its own scale. Select a chart to enlarge it, or switch tabs for the tables. A dash means there was no comparable measurement, not zero time.
 
 ## Read performance for C++ types { #reading-into-c-types }
 
 The [server configuration example](quick-start.md) uses `read<T>` to create a new object. Its [message loop](quick-start.md#try-with-server) uses `read_into` to reuse an existing one.
+
+=== "Charts"
+
+    <div class="benchmark-gallery" markdown="1">
+
+    - [![canada: Read into a C++ object](benchmark/images/typed_read_canada.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_read_canada.svg)
+    - [![citm_catalog: Read into a C++ object](benchmark/images/typed_read_citm_catalog.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_read_citm_catalog.svg)
+    - [![twitter: Read into a C++ object](benchmark/images/typed_read_twitter.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_read_twitter.svg)
+    - [![twitterescaped: Read into a C++ object](benchmark/images/typed_read_twitterescaped.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_read_twitterescaped.svg)
+    - [![poet: Read into a C++ object](benchmark/images/typed_read_poet.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_read_poet.svg)
+    - [![github_events: Read into a C++ object](benchmark/images/typed_read_github_events.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_read_github_events.svg)
+    - [![gsoc-2018: Read into a C++ object](benchmark/images/typed_read_gsoc-2018.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_read_gsoc-2018.svg)
+    - [![github_event: Read into a C++ object](benchmark/images/typed_read_github_event.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_read_github_event.svg)
+    - [![twitter_status: Read into a C++ object](benchmark/images/typed_read_twitter_status.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_read_twitter_status.svg)
+    - [![canada (float): Read into a C++ object](benchmark/images/typed_read_canada_float.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_read_canada_float.svg)
+    - [![canada (variant): Read into a C++ object](benchmark/images/typed_read_canada_variant.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_read_canada_variant.svg)
+    - [![canada (integer): Read into a C++ object](benchmark/images/typed_read_canada_integral_reals.svg){ loading=lazy width=840 height=580 }](benchmark/images/typed_read_canada_integral_reals.svg)
+
+    </div>
 
 === "New object"
 
@@ -50,22 +69,41 @@ The [server configuration example](quick-start.md) uses `read<T>` to create a ne
 
 === "DOM stages"
 
-    **Parse only** times `read(json)` without conversion, including destruction of the temporary document. The other two columns include `cast<T>()` and return a fresh C++ object. Only **Pool + cast** reuses the parser's memory pool. The charts omit the two diagnostic series.
+    The charts compare `read<T>` with two ways to parse and call `cast<T>()`. All three produce a new C++ object. Only **Pool + cast** reuses the parser's memory pool.
+
+    **Parse only** measures `read(json)` separately, including destruction of the temporary document. It does not produce a C++ object.
+
+    <div class="benchmark-gallery" markdown="1">
+
+    - [![canada: Direct read, DOM conversion and parsing alone](benchmark/images/typed_stages_canada.svg){ loading=lazy width=840 height=580 }](benchmark/images/typed_stages_canada.svg)
+    - [![citm_catalog: Direct read, DOM conversion and parsing alone](benchmark/images/typed_stages_citm_catalog.svg){ loading=lazy width=840 height=580 }](benchmark/images/typed_stages_citm_catalog.svg)
+    - [![twitter: Direct read, DOM conversion and parsing alone](benchmark/images/typed_stages_twitter.svg){ loading=lazy width=840 height=580 }](benchmark/images/typed_stages_twitter.svg)
+    - [![twitterescaped: Direct read, DOM conversion and parsing alone](benchmark/images/typed_stages_twitterescaped.svg){ loading=lazy width=840 height=580 }](benchmark/images/typed_stages_twitterescaped.svg)
+    - [![poet: Direct read, DOM conversion and parsing alone](benchmark/images/typed_stages_poet.svg){ loading=lazy width=840 height=580 }](benchmark/images/typed_stages_poet.svg)
+    - [![github_events: Direct read, DOM conversion and parsing alone](benchmark/images/typed_stages_github_events.svg){ loading=lazy width=840 height=580 }](benchmark/images/typed_stages_github_events.svg)
+    - [![gsoc-2018: Direct read, DOM conversion and parsing alone](benchmark/images/typed_stages_gsoc-2018.svg){ loading=lazy width=840 height=580 }](benchmark/images/typed_stages_gsoc-2018.svg)
+    - [![github_event: Direct read, DOM conversion and parsing alone](benchmark/images/typed_stages_github_event.svg){ loading=lazy width=840 height=580 }](benchmark/images/typed_stages_github_event.svg)
+    - [![twitter_status: Direct read, DOM conversion and parsing alone](benchmark/images/typed_stages_twitter_status.svg){ loading=lazy width=840 height=580 }](benchmark/images/typed_stages_twitter_status.svg)
+    - [![canada (float): Direct read, DOM conversion and parsing alone](benchmark/images/typed_stages_canada_float.svg){ loading=lazy width=840 height=580 }](benchmark/images/typed_stages_canada_float.svg)
+    - [![canada (variant): Direct read, DOM conversion and parsing alone](benchmark/images/typed_stages_canada_variant.svg){ loading=lazy width=840 height=580 }](benchmark/images/typed_stages_canada_variant.svg)
+    - [![canada (integer): Direct read, DOM conversion and parsing alone](benchmark/images/typed_stages_canada_integral_reals.svg){ loading=lazy width=840 height=580 }](benchmark/images/typed_stages_canada_integral_reals.svg)
+
+    </div>
 
     | Input | Parse only | Parse + cast | Pool + cast |
     | --- | ---: | ---: | ---: |
-    | [canada](benchmark/images/typed_read_canada.svg) | 2212 | 2355 | 2353 |
-    | [citm_catalog](benchmark/images/typed_read_citm_catalog.svg) | 496.6 | 689.9 | 681.2 |
-    | [twitter](benchmark/images/typed_read_twitter.svg) | 196.1 | 404.3 | 402.1 |
-    | [twitterescaped](benchmark/images/typed_read_twitterescaped.svg) | 264.7 | 476.3 | 475.0 |
-    | [poet](benchmark/images/typed_read_poet.svg) | 1105 | 1741 | 1725 |
-    | [github_events](benchmark/images/typed_read_github_events.svg) | 14.52 | 46.29 | 46.01 |
-    | [gsoc-2018](benchmark/images/typed_read_gsoc-2018.svg) | 884.6 | 1749 | 1730 |
-    | [github_event](benchmark/images/typed_read_github_event.svg) | 0.3643 | 0.8897 | 0.8513 |
-    | [twitter_status](benchmark/images/typed_read_twitter_status.svg) | 0.8945 | 1.840 | 1.786 |
-    | [canada (float)](benchmark/images/typed_read_canada_float.svg) | 2212 | 2376 | 2378 |
-    | [canada (variant)](benchmark/images/typed_read_canada_variant.svg) | 2211 | 3095 | 3116 |
-    | [canada (integer)](benchmark/images/typed_read_canada_integral_reals.svg) | 1057 | 1390 | 1380 |
+    | [canada](benchmark/images/typed_stages_canada.svg) | 2212 | 2355 | 2353 |
+    | [citm_catalog](benchmark/images/typed_stages_citm_catalog.svg) | 496.6 | 689.9 | 681.2 |
+    | [twitter](benchmark/images/typed_stages_twitter.svg) | 196.1 | 404.3 | 402.1 |
+    | [twitterescaped](benchmark/images/typed_stages_twitterescaped.svg) | 264.7 | 476.3 | 475.0 |
+    | [poet](benchmark/images/typed_stages_poet.svg) | 1105 | 1741 | 1725 |
+    | [github_events](benchmark/images/typed_stages_github_events.svg) | 14.52 | 46.29 | 46.01 |
+    | [gsoc-2018](benchmark/images/typed_stages_gsoc-2018.svg) | 884.6 | 1749 | 1730 |
+    | [github_event](benchmark/images/typed_stages_github_event.svg) | 0.3643 | 0.8897 | 0.8513 |
+    | [twitter_status](benchmark/images/typed_stages_twitter_status.svg) | 0.8945 | 1.840 | 1.786 |
+    | [canada (float)](benchmark/images/typed_stages_canada_float.svg) | 2212 | 2376 | 2378 |
+    | [canada (variant)](benchmark/images/typed_stages_canada_variant.svg) | 2211 | 3095 | 3116 |
+    | [canada (integer)](benchmark/images/typed_stages_canada_integral_reals.svg) | 1057 | 1390 | 1380 |
 
 ### Missing fields on input { #what-the-reader-does-with-missing-fields }
 
@@ -76,6 +114,25 @@ For independent messages, [replace the previous object](updates-and-memory-reuse
 ## Write performance for C++ types { #writing-from-c-types }
 
 `write(t)` returns a new string. For repeated writes, [`write(t, out)` reuses the capacity of `out`](updates-and-memory-reuse.md#reuse-the-output-string).
+
+=== "Charts"
+
+    <div class="benchmark-gallery" markdown="1">
+
+    - [![canada: Write a C++ object](benchmark/images/typed_write_canada.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_write_canada.svg)
+    - [![citm_catalog: Write a C++ object](benchmark/images/typed_write_citm_catalog.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_write_citm_catalog.svg)
+    - [![twitter: Write a C++ object](benchmark/images/typed_write_twitter.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_write_twitter.svg)
+    - [![twitterescaped: Write a C++ object](benchmark/images/typed_write_twitterescaped.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_write_twitterescaped.svg)
+    - [![poet: Write a C++ object](benchmark/images/typed_write_poet.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_write_poet.svg)
+    - [![github_events: Write a C++ object](benchmark/images/typed_write_github_events.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_write_github_events.svg)
+    - [![gsoc-2018: Write a C++ object](benchmark/images/typed_write_gsoc-2018.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_write_gsoc-2018.svg)
+    - [![github_event: Write a C++ object](benchmark/images/typed_write_github_event.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_write_github_event.svg)
+    - [![twitter_status: Write a C++ object](benchmark/images/typed_write_twitter_status.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_write_twitter_status.svg)
+    - [![canada (float): Write a C++ object](benchmark/images/typed_write_canada_float.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_write_canada_float.svg)
+    - [![canada (variant): Write a C++ object](benchmark/images/typed_write_canada_variant.svg){ loading=lazy width=840 height=808 }](benchmark/images/typed_write_canada_variant.svg)
+    - [![canada (integer): Write a C++ object](benchmark/images/typed_write_canada_integral_reals.svg){ loading=lazy width=840 height=580 }](benchmark/images/typed_write_canada_integral_reals.svg)
+
+    </div>
 
 === "New string"
 

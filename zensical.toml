@@ -5,6 +5,7 @@ site_description = "Read, write and validate JSON in C++20 with cpp-yyjson 2.6."
 repo_url = "https://github.com/yosh-matsuda/cpp-yyjson"
 docs_dir = "docs/site"
 extra_css = ["styles.css"]
+extra_javascript = ["charts.js"]
 nav = [
     { "Overview" = "index.md" },
     { "Get started" = [

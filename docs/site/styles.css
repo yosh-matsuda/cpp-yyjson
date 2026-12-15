@@ -54,6 +54,84 @@
     overflow-wrap: anywhere;
 }
 
+.md-typeset .benchmark-gallery ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin: 0.75rem 0;
+    list-style: none;
+}
+
+@media (max-width: 47.99em) {
+    .md-typeset .benchmark-gallery ul {
+        grid-template-columns: 1fr;
+    }
+}
+
+.md-typeset .benchmark-gallery ul li {
+    min-width: 0;
+    margin: 0;
+}
+
+.md-typeset a[href*="benchmark/images/"] > img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--md-default-fg-color--lightest);
+    border-radius: 0.35rem;
+    cursor: zoom-in;
+}
+
+.md-typeset a:hover > img[src*="benchmark/images/"] {
+    border-color: var(--md-typeset-a-color);
+}
+
+html:has(.chart-zoom[open]) {
+    overflow: hidden;
+}
+
+.chart-zoom {
+    max-width: 96vw;
+    max-height: 94dvh;
+    margin: auto;
+    padding: 0;
+    border: none;
+    border-radius: 0.45rem;
+    background: white;
+    overflow: auto;
+}
+
+.chart-zoom::backdrop {
+    background: rgb(0 0 0 / 65%);
+}
+
+.chart-zoom > div {
+    position: sticky;
+    top: 0;
+    left: 0;
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    padding: 0.3rem;
+    background: var(--md-default-bg-color);
+}
+
+.chart-zoom button {
+    font-size: 0.8rem;
+    color: var(--md-typeset-a-color);
+    cursor: pointer;
+    padding: 0.4rem 0.6rem;
+}
+
+.chart-zoom img {
+    display: block;
+    max-width: none;
+}
+
+.chart-zoom img.fit {
+    max-width: 100%;
+}
+
 /* The tab strip includes the two 0.8rem gutters, not the browser scrollbar. */
 .md-typeset .tabbed-set > .tabbed-labels {
     max-width: calc(100% + 1.6rem);

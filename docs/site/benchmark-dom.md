@@ -1,25 +1,10 @@
 # DOM benchmarks
 
-These measurements answer three different questions: how long it takes to [parse and visit a document](#read-performance), [serialize an existing tree](#document-serialization), or [build and serialize one](#document-building). For conversion to application types, see [data binding benchmarks](benchmark-typed.md).
+[Read and visit](#read-performance) · [Serialize](#document-serialization) · [Build and serialize](#document-building) · [Totals across documents](#how-much-do-the-largest-documents-matter) · [Data binding benchmarks](benchmark-typed.md)
 
 cpp-yyjson uses a [fork of yyjson](acknowledgements.md#yyjson). The packaged yyjson and the fork differ in version, compiler options and allocation behavior. The [benchmark method](benchmark-method.md) describes the build and input data.
 
-Times are **medians in milliseconds** (lower is better). Each document or construction case links to its chart. A dash means there is no corresponding measurement.
-
-## Impact of large documents on total time { #how-much-do-the-largest-documents-matter }
-
-Adding one median for each of the ten documents gives the time estimates below. Reads use fixed, read-only input and a fresh parser or allocator. Writes serialize an existing tree into a new buffer. Each multiplier divides the library's total by cpp-yyjson's total for the same operation, before rounding.
-
-| Library | Read and visit (ms) | Relative | Serialize (ms) | Relative |
-| --- | ---: | ---: | ---: | ---: |
-| cpp-yyjson | 183.38 | 1.00× | 70.87 | 1.00× |
-| yyjson | 308.82 | 1.68× | 113.02 | 1.59× |
-| RapidJSON | 419.84 | 2.29× | 282.10 | 3.98× |
-| simdjson DOM | 393.52 | 2.15× | 324.44 | 4.58× |
-| simdjson On Demand | 271.31 | 1.48× | — | — |
-| nlohmann-json | 1749.60 | 9.54× | 509.64 | 7.19× |
-
-`fgo` (48.8 MB) and `otfcc` (66.4 MB) account for **96.6% of cpp-yyjson's read total**. For short messages, the individual rows below and the [single-message results](benchmark-typed.md#data-binding-findings) are more useful than the total.
+Times are **medians in milliseconds**. Shorter bars are faster. Each chart has its own scale. Select a chart to enlarge it, or switch tabs for the tables. A dash means there is no corresponding measurement.
 
 ## Read performance
 
@@ -27,7 +12,24 @@ Each run visits every element and checks counts and sums. A DOM allows later loo
 
 ### Read-only fixed-length input
 
-Start here for a string received from a file or network that the parser may not overwrite. The first two tabs pass it directly to the library. The other two include the time to make a writable or padded copy.
+Use these results for input that the parser may not overwrite. **Fresh** and **Reused** pass the original string to the library. The two **Copy** tabs include the time to make a writable or padded copy.
+
+=== "Charts"
+
+    <div class="benchmark-gallery" markdown="1">
+
+    - [![canada: Read-only input](benchmark/images/read_canada_fixed_input.svg){ loading=lazy width=840 height=1720 }](benchmark/images/read_canada_fixed_input.svg)
+    - [![citm_catalog: Read-only input](benchmark/images/read_citm_catalog_fixed_input.svg){ loading=lazy width=840 height=1720 }](benchmark/images/read_citm_catalog_fixed_input.svg)
+    - [![fgo: Read-only input](benchmark/images/read_fgo_fixed_input.svg){ loading=lazy width=840 height=1720 }](benchmark/images/read_fgo_fixed_input.svg)
+    - [![github_events: Read-only input](benchmark/images/read_github_events_fixed_input.svg){ loading=lazy width=840 height=1720 }](benchmark/images/read_github_events_fixed_input.svg)
+    - [![gsoc-2018: Read-only input](benchmark/images/read_gsoc-2018_fixed_input.svg){ loading=lazy width=840 height=1720 }](benchmark/images/read_gsoc-2018_fixed_input.svg)
+    - [![lottie: Read-only input](benchmark/images/read_lottie_fixed_input.svg){ loading=lazy width=840 height=1720 }](benchmark/images/read_lottie_fixed_input.svg)
+    - [![otfcc: Read-only input](benchmark/images/read_otfcc_fixed_input.svg){ loading=lazy width=840 height=1720 }](benchmark/images/read_otfcc_fixed_input.svg)
+    - [![poet: Read-only input](benchmark/images/read_poet_fixed_input.svg){ loading=lazy width=840 height=1720 }](benchmark/images/read_poet_fixed_input.svg)
+    - [![twitter: Read-only input](benchmark/images/read_twitter_fixed_input.svg){ loading=lazy width=840 height=1720 }](benchmark/images/read_twitter_fixed_input.svg)
+    - [![twitterescaped: Read-only input](benchmark/images/read_twitterescaped_fixed_input.svg){ loading=lazy width=840 height=1720 }](benchmark/images/read_twitterescaped_fixed_input.svg)
+
+    </div>
 
 === "Fresh"
 
@@ -101,6 +103,23 @@ Start here for a string received from a file or network that the parser may not 
 
 These times exclude buffer preparation. cpp-yyjson, yyjson and RapidJSON modify the input. The first two require padding; RapidJSON does not. simdjson reads a padded buffer. The two simdjson columns distinguish DOM construction from On Demand traversal.
 
+=== "Charts"
+
+    <div class="benchmark-gallery" markdown="1">
+
+    - [![canada: Prepared input buffer](benchmark/images/read_canada_prepared_input.svg){ loading=lazy width=840 height=1036 }](benchmark/images/read_canada_prepared_input.svg)
+    - [![citm_catalog: Prepared input buffer](benchmark/images/read_citm_catalog_prepared_input.svg){ loading=lazy width=840 height=1036 }](benchmark/images/read_citm_catalog_prepared_input.svg)
+    - [![fgo: Prepared input buffer](benchmark/images/read_fgo_prepared_input.svg){ loading=lazy width=840 height=1036 }](benchmark/images/read_fgo_prepared_input.svg)
+    - [![github_events: Prepared input buffer](benchmark/images/read_github_events_prepared_input.svg){ loading=lazy width=840 height=1036 }](benchmark/images/read_github_events_prepared_input.svg)
+    - [![gsoc-2018: Prepared input buffer](benchmark/images/read_gsoc-2018_prepared_input.svg){ loading=lazy width=840 height=1036 }](benchmark/images/read_gsoc-2018_prepared_input.svg)
+    - [![lottie: Prepared input buffer](benchmark/images/read_lottie_prepared_input.svg){ loading=lazy width=840 height=1036 }](benchmark/images/read_lottie_prepared_input.svg)
+    - [![otfcc: Prepared input buffer](benchmark/images/read_otfcc_prepared_input.svg){ loading=lazy width=840 height=1036 }](benchmark/images/read_otfcc_prepared_input.svg)
+    - [![poet: Prepared input buffer](benchmark/images/read_poet_prepared_input.svg){ loading=lazy width=840 height=1036 }](benchmark/images/read_poet_prepared_input.svg)
+    - [![twitter: Prepared input buffer](benchmark/images/read_twitter_prepared_input.svg){ loading=lazy width=840 height=1036 }](benchmark/images/read_twitter_prepared_input.svg)
+    - [![twitterescaped: Prepared input buffer](benchmark/images/read_twitterescaped_prepared_input.svg){ loading=lazy width=840 height=1036 }](benchmark/images/read_twitterescaped_prepared_input.svg)
+
+    </div>
+
 === "Fresh"
 
     | Input | cpp-yyjson | yyjson | RapidJSON | simdjson DOM | On Demand |
@@ -143,6 +162,23 @@ For a **single pass over all ten prepared inputs**, the medians sum to 168.48 ms
 
 The benchmark parses each document outside the timed region. Each library serializes its own tree. simdjson uses `simdjson::to_string` on its DOM, not On Demand.
 
+=== "Charts"
+
+    <div class="benchmark-gallery" markdown="1">
+
+    - [![canada: Document serialization](benchmark/images/write_canada_document.svg){ loading=lazy width=840 height=884 }](benchmark/images/write_canada_document.svg)
+    - [![citm_catalog: Document serialization](benchmark/images/write_citm_catalog_document.svg){ loading=lazy width=840 height=884 }](benchmark/images/write_citm_catalog_document.svg)
+    - [![fgo: Document serialization](benchmark/images/write_fgo_document.svg){ loading=lazy width=840 height=884 }](benchmark/images/write_fgo_document.svg)
+    - [![github_events: Document serialization](benchmark/images/write_github_events_document.svg){ loading=lazy width=840 height=884 }](benchmark/images/write_github_events_document.svg)
+    - [![gsoc-2018: Document serialization](benchmark/images/write_gsoc-2018_document.svg){ loading=lazy width=840 height=884 }](benchmark/images/write_gsoc-2018_document.svg)
+    - [![lottie: Document serialization](benchmark/images/write_lottie_document.svg){ loading=lazy width=840 height=884 }](benchmark/images/write_lottie_document.svg)
+    - [![otfcc: Document serialization](benchmark/images/write_otfcc_document.svg){ loading=lazy width=840 height=884 }](benchmark/images/write_otfcc_document.svg)
+    - [![poet: Document serialization](benchmark/images/write_poet_document.svg){ loading=lazy width=840 height=884 }](benchmark/images/write_poet_document.svg)
+    - [![twitter: Document serialization](benchmark/images/write_twitter_document.svg){ loading=lazy width=840 height=884 }](benchmark/images/write_twitter_document.svg)
+    - [![twitterescaped: Document serialization](benchmark/images/write_twitterescaped_document.svg){ loading=lazy width=840 height=884 }](benchmark/images/write_twitterescaped_document.svg)
+
+    </div>
+
 === "New output buffer"
 
     | Input | cpp-yyjson | yyjson | RapidJSON | nlohmann-json | simdjson |
@@ -179,27 +215,63 @@ The benchmark parses each document outside the timed region. Each library serial
 
 These tests include **both construction and serialization**. They compare C++ operations with the upstream yyjson C API. Most cases build one million elements. The long-string cases use 92,013 strings of 64 characters each, about the same total character count as the million short strings. The number of insertions and the length of each string both change.
 
-| Case | cpp-yyjson | yyjson | Alternative (ms) |
-| --- | ---: | ---: | ---: |
-| [array_double](benchmark/images/write_array_double.svg) | 6.378 | 7.516 | Reused: 6.424 |
-| [array_double_append](benchmark/images/write_array_double_append.svg) | 14.49 | 14.37 | Range: 12.71 |
-| [array_int64](benchmark/images/write_array_int64.svg) | 4.650 | 4.758 | Reused: 4.636 |
-| [array_long_string](benchmark/images/write_array_long_string.svg) | 0.6378 | 2.515 | — |
-| [array_long_string_copy](benchmark/images/write_array_long_string_copy.svg) | 1.476 | 2.910 | — |
-| [array_object](benchmark/images/write_array_object.svg) | 63.03 | 108.0 | Macro: 63.08 |
-| [array_string](benchmark/images/write_array_string.svg) | 7.679 | 8.957 | Reused: 7.697 |
-| [array_string_copy](benchmark/images/write_array_string_copy.svg) | 19.19 | 19.65 | — |
-| [array_tuple](benchmark/images/write_array_tuple.svg) | 45.62 | 60.47 | — |
-| [object_append](benchmark/images/write_object_append.svg) | 27.28 | 30.65 | — |
-| [object_append_string_copy](benchmark/images/write_object_append_string_copy.svg) | 32.40 | 35.79 | — |
-| [object_range](benchmark/images/write_object_range.svg) | 16.10 | 30.47 | — |
+=== "Charts"
 
-The fourth column reports a second cpp-yyjson implementation where one was measured. “Reused” means a reused allocator; “range” converts all elements in one call. For `array_object` the main column uses reflection and the alternative uses `VISITABLE_STRUCT`. The `_copy` cases copy strings into the document instead of borrowing them.
+    <div class="benchmark-gallery" markdown="1">
 
-Five cases allocate blocks larger than 32 MiB: `array_tuple`, `array_object`, `object_range`, `object_append` and `object_append_string_copy`. On the benchmark machine, [transparent huge pages](benchmark-method.md#allocator) can affect these times. The differences do not isolate the cost of the C++ interface.
+    - [![array_double: Document construction and serialization](benchmark/images/write_array_double.svg){ loading=lazy width=840 height=376 }](benchmark/images/write_array_double.svg)
+    - [![array_double_append: Document construction and serialization](benchmark/images/write_array_double_append.svg){ loading=lazy width=840 height=376 }](benchmark/images/write_array_double_append.svg)
+    - [![array_int64: Document construction and serialization](benchmark/images/write_array_int64.svg){ loading=lazy width=840 height=376 }](benchmark/images/write_array_int64.svg)
+    - [![array_long_string: Document construction and serialization](benchmark/images/write_array_long_string.svg){ loading=lazy width=840 height=300 }](benchmark/images/write_array_long_string.svg)
+    - [![array_long_string_copy: Document construction and serialization](benchmark/images/write_array_long_string_copy.svg){ loading=lazy width=840 height=300 }](benchmark/images/write_array_long_string_copy.svg)
+    - [![array_object: Document construction and serialization](benchmark/images/write_array_object.svg){ loading=lazy width=840 height=376 }](benchmark/images/write_array_object.svg)
+    - [![array_string: Document construction and serialization](benchmark/images/write_array_string.svg){ loading=lazy width=840 height=376 }](benchmark/images/write_array_string.svg)
+    - [![array_string_copy: Document construction and serialization](benchmark/images/write_array_string_copy.svg){ loading=lazy width=840 height=300 }](benchmark/images/write_array_string_copy.svg)
+    - [![array_tuple: Document construction and serialization](benchmark/images/write_array_tuple.svg){ loading=lazy width=840 height=300 }](benchmark/images/write_array_tuple.svg)
+    - [![object_append: Document construction and serialization](benchmark/images/write_object_append.svg){ loading=lazy width=840 height=300 }](benchmark/images/write_object_append.svg)
+    - [![object_append_string_copy: Document construction and serialization](benchmark/images/write_object_append_string_copy.svg){ loading=lazy width=840 height=300 }](benchmark/images/write_object_append_string_copy.svg)
+    - [![object_range: Document construction and serialization](benchmark/images/write_object_range.svg){ loading=lazy width=840 height=300 }](benchmark/images/write_object_range.svg)
+
+    </div>
+
+=== "Times (ms)"
+
+    | Case | cpp-yyjson | yyjson | Alternative (ms) |
+    | --- | ---: | ---: | ---: |
+    | [array_double](benchmark/images/write_array_double.svg) | 6.378 | 7.516 | Reused: 6.424 |
+    | [array_double_append](benchmark/images/write_array_double_append.svg) | 14.49 | 14.37 | Range: 12.71 |
+    | [array_int64](benchmark/images/write_array_int64.svg) | 4.650 | 4.758 | Reused: 4.636 |
+    | [array_long_string](benchmark/images/write_array_long_string.svg) | 0.6378 | 2.515 | — |
+    | [array_long_string_copy](benchmark/images/write_array_long_string_copy.svg) | 1.476 | 2.910 | — |
+    | [array_object](benchmark/images/write_array_object.svg) | 63.03 | 108.0 | Macro: 63.08 |
+    | [array_string](benchmark/images/write_array_string.svg) | 7.679 | 8.957 | Reused: 7.697 |
+    | [array_string_copy](benchmark/images/write_array_string_copy.svg) | 19.19 | 19.65 | — |
+    | [array_tuple](benchmark/images/write_array_tuple.svg) | 45.62 | 60.47 | — |
+    | [object_append](benchmark/images/write_object_append.svg) | 27.28 | 30.65 | — |
+    | [object_append_string_copy](benchmark/images/write_object_append_string_copy.svg) | 32.40 | 35.79 | — |
+    | [object_range](benchmark/images/write_object_range.svg) | 16.10 | 30.47 | — |
+
+    The fourth column reports a second cpp-yyjson implementation where one was measured. “Reused” means a reused allocator; “range” converts all elements in one call. For `array_object` the main column uses reflection and the alternative uses `VISITABLE_STRUCT`. The `_copy` cases copy strings into the document instead of borrowing them.
+
+    Five cases allocate blocks larger than 32 MiB: `array_tuple`, `array_object`, `object_range`, `object_append` and `object_append_string_copy`. On the benchmark machine, [transparent huge pages](benchmark-method.md#allocator) can affect these times. The differences do not isolate the cost of the C++ interface.
 
 ### Write findings
 
 *   **Serialization:** On `gsoc-2018` the bundled writer took 0.414 ms, versus 1.04 ms for yyjson. On `canada`, where the input consists largely of coordinates, the times were 1.88 and 2.53 ms. The bundled writer uses a [C port of xjb](acknowledgements.md#xjb) for floating-point numbers.
 *   **Buffer reuse:** On `fgo` a reused output allocator reduced the median from 22.4 to 19.8 ms. On `otfcc` it fell from 45.1 to 41.1 ms. These inputs are large enough for [huge-page behavior](benchmark-method.md#allocator) to affect the comparison.
 *   **Construction:** Appending doubles one at a time took 14.49 ms in C++ and 14.37 ms in C. Passing a range reduced the C++ time to 12.71 ms. Copying the short strings took about 2.5 times as long as borrowing them. Only borrow strings whose [storage stays valid](api-lifetimes.md#strings-that-a-mutable-document-is-built-from).
+
+## Impact of large documents on total time { #how-much-do-the-largest-documents-matter }
+
+Adding one median for each of the ten documents gives the time estimates below. Reads use fixed, read-only input and a fresh parser or allocator. Writes serialize an existing tree into a new buffer. Each multiplier divides the library's total by cpp-yyjson's total for the same operation, before rounding.
+
+| Library | Read and visit (ms) | Relative | Serialize (ms) | Relative |
+| --- | ---: | ---: | ---: | ---: |
+| cpp-yyjson | 183.38 | 1.00× | 70.87 | 1.00× |
+| yyjson | 308.82 | 1.68× | 113.02 | 1.59× |
+| RapidJSON | 419.84 | 2.29× | 282.10 | 3.98× |
+| simdjson DOM | 393.52 | 2.15× | 324.44 | 4.58× |
+| simdjson On Demand | 271.31 | 1.48× | — | — |
+| nlohmann-json | 1749.60 | 9.54× | 509.64 | 7.19× |
+
+`fgo` (48.8 MB) and `otfcc` (66.4 MB) account for **96.6% of cpp-yyjson's read total**. For short messages, the individual timings and the [single-message results](benchmark-typed.md#data-binding-findings) are more useful than the total.

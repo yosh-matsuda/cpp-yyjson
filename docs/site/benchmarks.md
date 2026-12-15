@@ -1,14 +1,18 @@
 # Benchmarks
 
-[C++ structs](#read-and-write-c-structs) · [Document traversal and serialization](#visit-or-serialize-a-document) · [Try Direct Read/Write](#try-direct-read-write) · [Measurement method](benchmark-method.md)
+[C++ structs](#read-and-write-c-structs) · [Documents](#visit-or-serialize-a-document) · [Try Direct Read/Write](#try-direct-read-write) · [Method](benchmark-method.md)
+
+The charts show **throughput in GB/s** (higher is better). The tables show **median time per operation** (lower is better). Select a chart to enlarge it.
 
 ## C++ struct reads and writes { #read-and-write-c-structs }
 
-Each library reads or writes all fields of the same structs. Each call creates a new object or output string. The tables show the **median time per operation in microseconds** (lower is better).
+Each library reads or writes all fields of the same structs. Each call creates a new object or output string.
 
-**cpp-yyjson** uses `read<T>` or `write(t)`. **Via DOM** uses cpp-yyjson too, but includes the conversion between the DOM and the struct.
+=== "Read"
 
-=== "Read (µs)"
+    [![Read throughput into C++ types, in GB/s](benchmark/images/typed_read_throughput.svg)](benchmark/images/typed_read_throughput.svg)
+
+    **Read time (µs):** cpp-yyjson uses `read<T>`. Via DOM includes both parsing and `cast<T>()` with cpp-yyjson.
 
     | Input | cpp-yyjson | Via DOM | Glaze | reflect-cpp |
     | --- | ---: | ---: | ---: | ---: |
@@ -22,9 +26,11 @@ Each library reads or writes all fields of the same structs. Each call creates a
     | [github_event](benchmark/images/typed_read_github_event.svg) | 0.7002 | 0.8897 | 0.9366 | 2.041 |
     | [twitter_status](benchmark/images/typed_read_twitter_status.svg) | 1.274 | 1.840 | 1.844 | 7.622 |
 
-    [![Read throughput into C++ types, in GB/s](benchmark/images/typed_read_throughput.svg)](benchmark/images/typed_read_throughput.svg)
+=== "Write"
 
-=== "Write (µs)"
+    [![Write throughput from C++ types, in GB/s](benchmark/images/typed_write_throughput.svg)](benchmark/images/typed_write_throughput.svg)
+
+    **Write time (µs):** cpp-yyjson uses `write(t)`. Via DOM includes both building and serializing the document with cpp-yyjson.
 
     | Input | cpp-yyjson | Via DOM | Glaze | reflect-cpp |
     | --- | ---: | ---: | ---: | ---: |
@@ -37,8 +43,6 @@ Each library reads or writes all fields of the same structs. Each call creates a
     | [gsoc-2018](benchmark/images/typed_write_gsoc-2018.svg) | 360.5 | 662.9 | 910.0 | 1905 |
     | [github_event](benchmark/images/typed_write_github_event.svg) | 0.1808 | 0.5263 | 0.3158 | 1.031 |
     | [twitter_status](benchmark/images/typed_write_twitter_status.svg) | 0.5303 | 1.173 | 0.6639 | 2.331 |
-
-    [![Write throughput from C++ types, in GB/s](benchmark/images/typed_write_throughput.svg)](benchmark/images/typed_write_throughput.svg)
 
 `github_event` and `twitter_status` are single messages from `github_events` and `twitter`. For the 1.1 KB `github_event` message, cpp-yyjson 2.6.0 took **0.700 µs** to read directly into a C++ struct. Parsing into a DOM and converting it to the same struct took **0.890 µs**. Parsing alone took **0.364 µs**, but that leaves the result in the DOM.
 
@@ -54,9 +58,11 @@ These operations do not construct application structs. We compared the [fork of 
 
 The read starts with a fixed-length, read-only buffer and a fresh parser or allocator. It visits every element. The simdjson On Demand path copies and pads the input inside the timed region and traverses it once, **in order**. Use the simdjson DOM column if you need random access. The write starts with an existing document and creates a new output buffer.
 
-**Median time per operation, in milliseconds** (lower is better). The read chart plots On Demand for simdjson; the write chart uses its DOM.
+=== "Read and visit"
 
-=== "Read and visit (ms)"
+    [![Read throughput on ten read-only inputs, in GB/s](benchmark/images/read_throughput.svg)](benchmark/images/read_throughput.svg)
+
+    **Read and visit time (ms):** The simdjson bars show On Demand. The table also includes the simdjson DOM.
 
     | Input | cpp-yyjson | yyjson | RapidJSON | simdjson DOM | On Demand | nlohmann-json |
     | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -71,9 +77,11 @@ The read starts with a fixed-length, read-only buffer and a fresh parser or allo
     | [twitter](benchmark/images/read_twitter_fixed_input.svg) | 0.2392 | 0.3120 | 0.8213 | 0.2779 | 0.2555 | 4.674 |
     | [twitterescaped](benchmark/images/read_twitterescaped_fixed_input.svg) | 0.3108 | 0.3730 | 0.9946 | 0.4927 | 0.4562 | 4.601 |
 
-    [![Read throughput on ten read-only inputs, in GB/s](benchmark/images/read_throughput.svg)](benchmark/images/read_throughput.svg)
+=== "Serialize"
 
-=== "Serialize (ms)"
+    [![Serialization throughput on ten documents, in GB/s](benchmark/images/write_throughput.svg)](benchmark/images/write_throughput.svg)
+
+    **Serialization time (ms):** The simdjson writer uses its DOM.
 
     | Input | cpp-yyjson | yyjson | RapidJSON | nlohmann-json | simdjson |
     | --- | ---: | ---: | ---: | ---: | ---: |
@@ -88,9 +96,7 @@ The read starts with a fixed-length, read-only buffer and a fresh parser or allo
     | [twitter](benchmark/images/write_twitter_document.svg) | 0.09611 | 0.1263 | 0.7876 | 1.420 | 0.3325 |
     | [twitterescaped](benchmark/images/write_twitterescaped_document.svg) | 0.1370 | 0.1617 | 0.7825 | 1.419 | 0.3325 |
 
-    [![Serialization throughput on ten documents, in GB/s](benchmark/images/write_throughput.svg)](benchmark/images/write_throughput.svg)
-
-The charts show **throughput** (higher is better). Open a chart to see it at full size. For different input or allocation conditions, see [in-situ parsing and prepared buffers](benchmark-dom.md#caller-prepared-writablepadded-buffer), [reused output buffers](benchmark-dom.md#document-serialization) and [building a document from scratch](benchmark-dom.md#document-building).
+For different input or allocation conditions, see [in-situ parsing and prepared buffers](benchmark-dom.md#caller-prepared-writablepadded-buffer), [reused output buffers](benchmark-dom.md#document-serialization) and [building a document from scratch](benchmark-dom.md#document-building).
 
 To change one field without losing unknown keys, [edit a copy of the document](dom.md). If only one part varies, [keep that field as JSON in a C++ struct](mixed.md).
 

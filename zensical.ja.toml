@@ -6,6 +6,7 @@ repo_url = "https://github.com/yosh-matsuda/cpp-yyjson"
 docs_dir = "docs/site-ja"
 site_dir = "site/ja"
 extra_css = ["../styles.css"]
+extra_javascript = ["../charts.js"]
 nav = [
     { "概要" = "index.md" },
     { "入門" = [
