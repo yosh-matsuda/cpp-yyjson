@@ -1,6 +1,6 @@
 # C++ の型で JSON を読み書きする { #read-and-write-c-types }
 
-**データバインディング API** は、JSON テキストと C++ の値を相互に変換します。設定を更新するときは、入力にないキーの扱いが重要です。設定全体を置き換えると、そのフィールドはデフォルト値に戻ります。パッチで部分更新すると、現在の値が残ります。
+**データバインディング API** では、JSON を C++ のフィールドに直接読み込み、フィールドの値を出力バッファに直接書き出せます。中間の DOM を作らずに読み書きするこの方式を **Direct Read/Write** と呼びます。[型や入力が対応していれば](#direct-reads-and-writes-or-a-dom)、ライブラリが自動でこの方式を選びます。
 
 | 操作 | 関数 |
 | --- | --- |
@@ -51,7 +51,20 @@ int main()
 {"server":{"host":"localhost","port":8080},"tags":["web"],"mode":"prod"}
 ```
 
-ネストした JSON オブジェクトは `Server` に、配列は `std::vector` に変換されます。入力に `mode` がないので、対応する optional は空のままです（この型では `"mode":null` でも同じです）。`Mode::prod` を代入すると、`write` は列挙子の名前を文字列として出力します。次の例では、optional が空の場合の動作を確認します。
+ネストした JSON オブジェクトは `Server` に、配列は `std::vector` に変換されます。入力に `mode` がないので、対応する optional は空のままです（この型では `"mode":null` でも同じです）。`Mode::prod` を代入すると、`write` は列挙子の名前を文字列として出力します。[置き換えと部分更新の例](#replace-or-patch)では、更新方法によって `mode` が空になる場合と値が残る場合を比較します。
+
+## Direct Read/Write と DOM 経由の所要時間の比較 { #direct-vs-dom-timing }
+
+`read<T>` は、JSON をパースしながら C++ の型に値を格納できます。`read(json).cast<T>()` は、いったんドキュメントを構築してから `T` に変換します。書き出しでも、`write(t)` は `t` からドキュメントを構築する処理を省いて JSON を生成できます。
+
+[cpp-yyjson 2.6.0 のベンチマーク](benchmark-typed.md)で、1.1 KB のメッセージ `github_event` を使った例です。同じ入力と C++ の型を使い、読み込み先のオブジェクトや出力文字列を毎回新しく作成した場合の[所要時間の中央値](benchmark-method.md)を示します。
+
+| 操作 | 直接 | DOM 経由 |
+| --- | ---: | ---: |
+| [C++ オブジェクトへの読み込み](benchmark-typed.md#reading-into-c-types) | 0.7002 µs | 0.8897 µs |
+| [JSON 文字列への書き出し](benchmark-typed.md#writing-from-c-types) | 0.1808 µs | 0.5263 µs |
+
+メッセージを繰り返し処理する場合は、`read_into` で[文字列やベクタの確保済み領域を再利用](updates-and-memory-reuse.md#reuse-a-c-object)できます。`write(t, out)` では[出力文字列を再利用](updates-and-memory-reuse.md#reuse-the-output-string)できます。
 
 ## 置き換えと部分更新の違い { #replace-or-patch }
 
@@ -147,6 +160,6 @@ JSON の構文に誤りがあると `read_error` が発生します。この例�
 
 ## 直接の読み書きと DOM の使い分け { #direct-reads-and-writes-or-a-dom }
 
-データバインディング API を使うと、ライブラリが型を変換します。[同梱のバックエンドまたは yyjson 0.12.0 以降](installation.md#use-an-existing-yyjson)を使うと、JSON を直接読み書きできます。ただし、型やフラグによっては[一時ドキュメント](api-functions.md#direct-reads-and-the-fallback-to-a-document)が必要です。
+直接読み書きするには、[同梱のバックエンドまたは yyjson 0.12.0 以降](installation.md#use-an-existing-yyjson)が必要です。読み込みでは、型や入力フラグによっては[一時ドキュメントが必要です](api-functions.md#direct-reads-and-the-fallback-to-a-document)。書き出しでは、DOM の参照に値を書き込む caster が[一時ドキュメントを使います](api-functions.md#direct-output-and-temporary-documents)。
 
 名前が事前に分からないキーを残すには、[DOM を編集する](dom.md)か、[追加のキーをマップに保存](unknown-keys-and-values.md#keep-unknown-keys)してください。形式が変わるフィールドが 1 つだけなら、[C++ の値と JSON の値を組み合わせて使えます](mixed.md)。

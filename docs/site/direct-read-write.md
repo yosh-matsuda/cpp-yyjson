@@ -1,6 +1,6 @@
 # Read and write C++ types
 
-The **data binding API** converts between JSON text and C++ values. When a configuration changes, the important question is what an omitted key means. A replacement resets the field to its default. A patch keeps its current value.
+The **data binding API** can read JSON directly into C++ fields and write those fields directly to an output buffer. This path, **Direct Read/Write**, skips the intermediate DOM. The library selects it automatically for [supported types and inputs](#direct-reads-and-writes-or-a-dom).
 
 | Operation | Function |
 | --- | --- |
@@ -51,7 +51,20 @@ int main()
 {"server":{"host":"localhost","port":8080},"tags":["web"],"mode":"prod"}
 ```
 
-The nested JSON object becomes a `Server` and the array becomes a `std::vector`. The missing `mode` leaves the optional empty, as would `"mode":null` for this type. Assigning `Mode::prod` makes `write` emit the enum name as a string. The next example shows what happens when the optional is empty.
+The nested JSON object becomes a `Server` and the array becomes a `std::vector`. The missing `mode` leaves the optional empty, as would `"mode":null` for this type. Assigning `Mode::prod` makes `write` emit the enum name as a string. The [replacement and patch examples](#replace-or-patch) show how an update can clear or preserve `mode`.
+
+## Direct Read/Write vs. DOM conversion { #direct-vs-dom-timing }
+
+`read<T>` can fill the result as it parses the input. `read(json).cast<T>()` builds a document first, then converts it to `T`. In the other direction, `write(t)` can produce JSON without first building a document from `t`.
+
+The [cpp-yyjson 2.6.0 benchmarks](benchmark-typed.md) include a 1.1 KB message called `github_event`. These are [median times](benchmark-method.md) for the same input and C++ type, with a new result object or output string on each call.
+
+| Operation | Direct | Via DOM |
+| --- | ---: | ---: |
+| [Read into a C++ object](benchmark-typed.md#reading-into-c-types) | 0.7002 µs | 0.8897 µs |
+| [Write a JSON string](benchmark-typed.md#writing-from-c-types) | 0.1808 µs | 0.5263 µs |
+
+For repeated messages, `read_into` can [reuse the storage of strings and vectors](updates-and-memory-reuse.md#reuse-a-c-object). `write(t, out)` can [reuse the output string](updates-and-memory-reuse.md#reuse-the-output-string).
 
 ## Replacement and partial updates { #replace-or-patch }
 
@@ -147,6 +160,6 @@ The C++ initializer `int port = 80` does not make the key optional under `strict
 
 ## Direct reads and writes vs. the DOM { #direct-reads-and-writes-or-a-dom }
 
-The data binding API handles the conversion for you. Direct reads and writes are available with the [bundled backend or yyjson 0.12.0 and later](installation.md#use-an-existing-yyjson). Some types and flags still require a [temporary document](api-functions.md#direct-reads-and-the-fallback-to-a-document).
+Direct reads and writes require the [bundled backend or yyjson 0.12.0 and later](installation.md#use-an-existing-yyjson). Some types and input flags require a [temporary document on read](api-functions.md#direct-reads-and-the-fallback-to-a-document). A caster that writes into a DOM reference needs a [temporary document on write](api-functions.md#direct-output-and-temporary-documents).
 
 To keep keys you cannot name in advance, [edit the DOM](dom.md) or [capture extra keys in a map](unknown-keys-and-values.md#keep-unknown-keys). If only one field varies in shape, [mix C++ and JSON values](mixed.md).

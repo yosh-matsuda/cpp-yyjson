@@ -1,8 +1,16 @@
 # How-to guides
 
-To run a C++20 example, replace `main.cpp` in the [Quick start project](quick-start.md#2-build-and-run). The [schema tasks](#schemas-and-code-generation) also cover the command-line generator.
+To run a C++20 example, replace `main.cpp` in the [Quick start project](quick-start.md#2-build-and-run).
 
-If you already know the function or type name, use the [symbol index](reference.md). If you have an error message, start with [Troubleshooting](troubleshooting.md).
+[Symbol index](reference.md) · [Troubleshooting](troubleshooting.md) · [Schemas and code generation](#schemas-and-code-generation)
+
+## Direct Read/Write { #direct-read-write }
+
+*   [Read JSON into a C++ struct and write it back](direct-read-write.md)
+*   [Compare direct reads and writes with conversion through the DOM](direct-read-write.md#direct-vs-dom-timing)
+*   [Reuse storage across reads and writes](#updates-and-memory-reuse)
+*   [Find out when a read needs a temporary document](read-paths.md)
+*   [Check which types the writer can serialize directly](api-functions.md#direct-output-and-temporary-documents)
 
 ## Files and formats
 

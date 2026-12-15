@@ -1,8 +1,16 @@
 # 目的別ガイド { #how-to-guides }
 
-C++20 のサンプルを実行するには、[クイックスタートのプロジェクト](quick-start.md#2-build-and-run)の `main.cpp` を各例のコードに置き換えてください。[スキーマとコード生成](#schemas-and-code-generation)では、コマンドライン用のコード生成ツールも扱います。
+C++20 の各例は、[クイックスタート](quick-start.md#2-build-and-run)の `main.cpp` を置き換えて実行できます。
 
-関数名や型名が分かっている場合は、[シンボル索引](reference.md)を使ってください。エラーメッセージが出ている場合は、まず[トラブルシューティング](troubleshooting.md)を参照してください。
+[シンボル索引](reference.md) · [トラブルシューティング](troubleshooting.md) · [スキーマとコード生成](#schemas-and-code-generation)
+
+## JSON の直接読み書き（Direct Read/Write） { #direct-read-write }
+
+*   [JSON を C++ の構造体に直接読み込み、書き戻す](direct-read-write.md)
+*   [直接読み書きする場合と DOM を経由する場合の所要時間を比較する](direct-read-write.md#direct-vs-dom-timing)
+*   [読み込み先と出力バッファのメモリを再利用する](#updates-and-memory-reuse)
+*   [読み込みに一時ドキュメントが必要な条件を調べる](read-paths.md)
+*   [直接書き出せる型を確認する](api-functions.md#direct-output-and-temporary-documents)
 
 ## ファイルと入出力形式 { #files-and-formats }
 

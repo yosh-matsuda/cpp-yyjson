@@ -13,7 +13,7 @@ hide:
 
 # JSON for C++20
 
-[JSON を通常の構造体に読み込み](direct-read-write.md)、フィールドの値を変更して JSON に書き戻せます。メンバ名がそのまま JSON のキーになります。マクロも型の登録も不要です。
+中間の DOM を作らずに、[JSON と C++ の構造体を直接変換できます](direct-read-write.md)。メンバ名がそのまま JSON のキーになります。マクロも型の登録も不要です。
 
 cpp-yyjson は、C 言語向けの高速な JSON ライブラリ [yyjson](https://github.com/ibireme/yyjson) をベースにしています。
 { .credit }
@@ -46,6 +46,12 @@ std::cout << yyjson::write(server);
 
 <div class="grid cards" markdown>
 
+-   :lucide-zap: **JSON を高速に読み書きする**
+
+    `read_into` は文字列やベクタの確保済み領域を再利用できます。`write(t, out)` では出力バッファを再利用できます。
+
+    [Direct Read/Write](direct-read-write.md) · [DOM 経由との比較](direct-read-write.md#direct-vs-dom-timing)
+
 -   :lucide-braces: **任意の形式の JSON を編集する**
 
     プログラムが認識しない設定も残したまま、サーバのポートを変更します。
@@ -58,17 +64,11 @@ std::cout << yyjson::write(server);
 
     [制約の追加](annotations.md) · [エラーの報告](validation-and-errors.md#locate-a-bad-value)
 
--   :lucide-file-code: **スキーマから始める**
+-   :lucide-file-code: **C++ の型やスキーマを生成する**
 
-    cpp-yyjson が対応する JSON Schema や OpenAPI のコンポーネントスキーマから C++ の型を生成します。
+    JSON Schema や OpenAPI のコンポーネントスキーマから C++ の型を生成できます。C++ の型からは、読み込み用と書き出し用のスキーマを出力できます。
 
-    [JSON Schema](schema-codegen.md#json-schema-input) · [OpenAPI 3.0 または 3.1](schema-codegen.md#openapi-component-schemas)
-
--   :lucide-file-output: **スキーマを公開する**
-
-    C++ の型が受け付ける JSON と、その型から書き出す JSON のスキーマを別々に出力します。
-
-    [JSON Schema を出力する](schema-export.md) · [OpenAPI 3.1](schema-export.md#build-openapi-31-components)
+    [スキーマから C++ へ](schema-codegen.md) · [C++ からスキーマへ](schema-export.md)
 
 </div>
 

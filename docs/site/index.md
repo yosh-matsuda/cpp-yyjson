@@ -13,7 +13,7 @@ hide:
 
 # JSON for C++20
 
-[Read JSON into a plain struct](direct-read-write.md), change a field and write it back. Member names become JSON keys. No macros or registration needed.
+[Read JSON directly into a C++ struct and write it back](direct-read-write.md) without building an intermediate DOM. Member names become JSON keys. No macros or type registration needed.
 
 Built on [yyjson](https://github.com/ibireme/yyjson), a high-performance JSON library for C.
 { .credit }
@@ -46,6 +46,12 @@ std::cout << yyjson::write(server);
 
 <div class="grid cards" markdown>
 
+-   :lucide-zap: **Read and write JSON faster**
+
+    `read_into` can reuse the storage of strings and vectors. `write(t, out)` can reuse the output buffer.
+
+    [Direct Read/Write](direct-read-write.md) · [Compare with the DOM](direct-read-write.md#direct-vs-dom-timing)
+
 -   :lucide-braces: **Edit arbitrary JSON**
 
     Change a server's port without dropping settings your program doesn't recognize.
@@ -58,17 +64,11 @@ std::cout << yyjson::write(server);
 
     [Add constraints](annotations.md) · [Report errors](validation-and-errors.md#locate-a-bad-value)
 
--   :lucide-file-code: **Start with a schema**
+-   :lucide-file-code: **Generate C++ types or schemas**
 
-    Generate C++ types from a supported JSON Schema or from OpenAPI component schemas.
+    Generate C++ types from JSON Schema or OpenAPI component schemas. Export separate input and output schemas from C++ types.
 
-    [JSON Schema](schema-codegen.md#json-schema-input) · [OpenAPI 3.0 or 3.1](schema-codegen.md#openapi-component-schemas)
-
--   :lucide-file-output: **Publish a schema**
-
-    Export separate schemas for the JSON a C++ type accepts and the JSON it produces.
-
-    [Export JSON Schema](schema-export.md) · [OpenAPI 3.1](schema-export.md#build-openapi-31-components)
+    [Schema to C++](schema-codegen.md) · [C++ to schema](schema-export.md)
 
 </div>
 
