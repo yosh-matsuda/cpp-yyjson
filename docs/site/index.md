@@ -12,73 +12,108 @@ hide:
 
 # JSON for C++20
 
-Read and write JSON with C++ structs, vectors and enums. A [plain aggregate](rules-structs.md#reflection) like `Server` needs no macros or registration. [Direct Read/Write](direct-read-write.md) can skip the intermediate DOM in both directions.
+[Direct Read/Write](direct-read-write.md) can convert between JSON and C++ values without an intermediate tree. Use the [DOM](dom.md) to inspect and edit JSON without defining a struct.
+
+You can also [combine both approaches](mixed.md). Use C++ types for the fields you know and keep fields whose format varies as JSON.
 
 Built on [yyjson](https://github.com/ibireme/yyjson), a high-performance JSON library for C.
 { .credit }
 
-[Try it :lucide-arrow-right:](quick-start.md){ .md-button .md-button--primary }
+[Quick start :lucide-arrow-right:](quick-start.md){ .md-button .md-button--primary }
 [Add to CMake](installation.md#add-the-library-to-cmake){ .md-button }
 [Benchmarks](benchmarks.md){ .md-button }
 { .actions }
 
 </div>
 
-```cpp
-struct Server
-{
-    std::string host;
-    int port = 80;
-};
+=== "Direct Read/Write"
 
-const auto input =
-    R"({"host":"localhost","port":8080})";
-auto server = yyjson::read<Server>(input);
-server.port = 443;
-std::cout << yyjson::write(server);
-// {"host":"localhost","port":443}
-```
+    ```cpp
+    struct Server
+    {
+        std::string host;
+        int port = 80;
+    };
+
+    const auto input =
+        R"({"host":"localhost","port":8080})";
+    auto server = yyjson::read<Server>(input);
+    server.port = 443;
+    std::cout << yyjson::write(server);
+    // {"host":"localhost","port":443}
+    ```
+
+=== "DOM"
+
+    ```cpp
+    const auto input =
+        R"({"host":"localhost","port":8080})";
+    auto doc = yyjson::read(input);
+    auto edited = yyjson::object(doc);
+    edited["port"] = 443;
+    std::cout << edited.write();
+    // {"host":"localhost","port":443}
+    ```
+
+    `read(input)` returns a read-only document. [Edit a copy](dom.md#inspect-the-original-and-edit-a-copy) to keep the original intact.
 
 </div>
 
-## Common tasks { #what-do-you-want-to-do }
+## Features { #what-do-you-want-to-do }
 
-<div class="grid cards" markdown>
+<div class="grid cards features" markdown>
 
--   :lucide-zap: **Read and write JSON faster**
+-   :lucide-box: **Data binding without macros**
 
-    Convert between JSON and C++ values without an intermediate DOM. For repeated calls, reuse the result object and output buffer.
+    For [aggregates](rules-structs.md#reflection) like `Server`, field names become JSON keys without registration. You can declare [only the fields you need](unknown-keys-and-values.md#read-selected-fields) and ignore the rest.
 
-    [Direct Read/Write](direct-read-write.md) · [Timings](direct-read-write.md#direct-vs-dom-timing) · [Reuse storage](quick-start.md#try-with-server)
+    [Nested structs](cpp-type-conversions.md#read-and-write-nested-structs) · [Rename fields](field-names-and-defaults.md#rename-a-json-key)
 
--   :lucide-list-checks: **Validate input**
+-   :lucide-braces: **C++ types and the DOM**
+    { #how-much-of-the-document-do-you-need }
 
-    Require fields, limit values to a range and locate the field that failed a check.
+    Keep a field of variable shape as a `yyjson::value` inside a struct. Convert it later with `cast<T>()` or write it back as JSON.
 
-    [Add constraints](annotations.md) · [Report errors](validation-and-errors.md#locate-a-bad-value)
+    [Mix C++ and JSON](mixed.md) · [Keep unknown keys](unknown-keys-and-values.md#keep-unknown-keys)
 
--   :lucide-braces: **Work with JSON of unknown shape**
+-   :lucide-arrow-left-right: **Type conversions between C++ and JSON**
 
-    Inspect and edit a document without defining a struct. If only one field varies, keep that field as JSON.
+    Represent a struct as a JSON object or array. Define a custom conversion for a type or a single field.
 
-    [Edit a document](dom.md) · [Mix C++ and JSON](mixed.md)
+    [Conversion options](cpp-type-conversions.md#choose-a-conversion) · [Write a caster](caster.md)
 
--   :lucide-file-code: **Generate C++ types or schemas**
+-   :lucide-recycle: **Memory reuse**
 
-    Describe [what your program accepts and what it sends](schema-overview.md#read-or-write) with one C++ type. Or generate types from JSON Schema or OpenAPI component schemas.
+    Keep the result object and output string across calls. With the DOM API, you can reuse an allocator across documents.
+
+    [Reuse buffers](quick-start.md#try-with-server) · [Reuse a DOM allocator](performance.md#reuse-an-allocator-with-the-dom-api)
+
+-   :lucide-list-checks: **Data validation**
+
+    Declare required fields and value ranges alongside the type. Use the JSON Pointer in a validation error to locate the invalid value.
+
+    [Add constraints](annotations.md) · [Locate a bad value](validation-and-errors.md#locate-a-bad-value)
+
+-   :lucide-file-code: **JSON Schema and code generation**
+
+    Describe [input and output](schema-overview.md#read-or-write) with one C++ type. Or generate C++ types from JSON Schema or OpenAPI component schemas.
 
     [C++ to schema](schema-export.md) · [Schema to C++](schema-codegen.md)
 
 </div>
 
-[All how-to guides :lucide-arrow-right:](how-to.md)
+## Performance { #performance }
 
-## Data to keep when reading JSON { #how-much-of-the-document-do-you-need }
+The chart compares two ways to read JSON with cpp-yyjson: directly into a struct or through the DOM. Glaze and reflect-cpp read the same fields. Each call creates a new object. Taller bars mean higher throughput in GB/s.
 
-*   **A few fields:** [Declare only the fields you need](unknown-keys-and-values.md#read-selected-fields) in your struct. By default, the reader ignores other keys.
-*   **Only the payload varies:** Use a C++ type for the outer object. [Keep the payload as JSON](mixed.md) until you know how to interpret it.
-*   **Every key, including future additions:** [Store extra keys and their values in a map](unknown-keys-and-values.md#keep-unknown-keys) so you can write them back.
+[![Read throughput for seven documents and two short messages](benchmark/images/typed_read_throughput.svg){ loading=lazy width=980 height=432 }](benchmark/images/typed_read_throughput.svg)
 
-## Index and related topics { #find-a-specific-answer }
+cpp-yyjson 2.6.0 · Intel Core i9-12900K · GCC 15.2 · [Measurement method](benchmark-method.md)
 
-[Symbol index](reference.md) · [Schema or C++ first?](schema-overview.md) · [Troubleshooting](troubleshooting.md) · [Upgrade to 2.6](upgrading.md) · [Libraries and licenses](acknowledgements.md)
+[Compare reads and writes](benchmarks.md) · [Tune performance](performance.md) · [When a read needs a DOM](read-paths.md)
+
+## Documentation { #find-a-specific-answer }
+
+[Quick start](quick-start.md) · [How-to guides](how-to.md) · [JSON Schema and code generation](schema-overview.md) · [API reference](reference.md)
+
+[FAQ](faq.md) · [Troubleshooting](troubleshooting.md) · [Upgrade to 2.6](upgrading.md) · [Libraries and licenses](acknowledgements.md)

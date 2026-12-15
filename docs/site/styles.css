@@ -49,6 +49,26 @@
     gap: 0.4rem;
 }
 
+.md-typeset .grid.features > ul > li {
+    display: flex;
+    flex-direction: column;
+}
+
+.md-typeset .features li > p:last-child {
+    margin-top: auto;
+}
+
+@media (max-width: 30em) {
+    .md-typeset .intro .md-button {
+        padding-inline: 0.8em;
+    }
+
+    .md-typeset .intro pre > code {
+        padding-inline: 0.5rem;
+        font-size: 0.6rem;
+    }
+}
+
 .md-typeset pre code {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
