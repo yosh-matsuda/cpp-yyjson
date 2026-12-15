@@ -67,7 +67,7 @@ C++20 の各例は、[クイックスタート](quick-start.md#2-build-and-run)�
 *   [入力と caster の戻り値の両方を検証する](validation-recipes.md#check-the-input-array-and-the-converted-value)
 *   [日付の形式を示すだけでなく、暦に存在しない日付を拒否する](validation-recipes.md#reject-an-invalid-calendar-date)
 
-## C++ の型変換 { #c-type-conversions }
+## C++ と JSON の間の型変換 { #c-type-conversions }
 
 *   [デフォルトの変換、アノテーション、caster を使い分ける](cpp-type-conversions.md#choose-a-conversion)
 *   [ネストした構造体やコンテナを読み書きする](cpp-type-conversions.md#read-and-write-nested-structs)

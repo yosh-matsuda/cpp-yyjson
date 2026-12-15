@@ -67,7 +67,7 @@ To run a C++20 example, replace `main.cpp` in the [Quick start project](quick-st
 *   [Check both the input and the value returned by a caster](validation-recipes.md#check-the-input-array-and-the-converted-value)
 *   [Reject invalid calendar dates rather than just describing the format](validation-recipes.md#reject-an-invalid-calendar-date)
 
-## C++ type conversions
+## Type conversions between C++ and JSON { #c-type-conversions }
 
 *   [Choose between the default conversion, annotations and a caster](cpp-type-conversions.md#choose-a-conversion)
 *   [Read and write nested structs and containers](cpp-type-conversions.md#read-and-write-nested-structs)

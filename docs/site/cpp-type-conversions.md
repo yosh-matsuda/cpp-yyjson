@@ -1,4 +1,4 @@
-# C++ type conversions
+# Type conversions between C++ and JSON { #c-type-conversions }
 
 The same point can be a JSON object, `{"x":2,"y":3}`, or an array, `[2,3]`. First check which JSON format you need. Then choose a conversion based on whether that format applies to every `Point` or only to one field. Build each example separately because the definitions of `Point` differ.
 
