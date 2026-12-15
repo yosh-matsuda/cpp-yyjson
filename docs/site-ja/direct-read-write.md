@@ -1,4 +1,4 @@
-# C++ の型で JSON を読み書きする { #read-and-write-c-types }
+# Direct Read/Write { #read-and-write-c-types }
 
 **データバインディング API** では、JSON を C++ のフィールドに直接読み込み、フィールドの値を出力バッファに直接書き出せます。中間の DOM を作らずに読み書きするこの方式を **Direct Read/Write** と呼びます。[型や入力が対応していれば](#direct-reads-and-writes-or-a-dom)、ライブラリが自動でこの方式を選びます。
 

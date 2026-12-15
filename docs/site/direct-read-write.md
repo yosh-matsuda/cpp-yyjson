@@ -1,4 +1,4 @@
-# Read and write C++ types
+# Direct Read/Write { #read-and-write-c-types }
 
 The **data binding API** can read JSON directly into C++ fields and write those fields directly to an output buffer. This path, **Direct Read/Write**, skips the intermediate DOM. The library selects it automatically for [supported types and inputs](#direct-reads-and-writes-or-a-dom).
 

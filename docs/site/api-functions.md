@@ -1,6 +1,6 @@
 # Data binding functions
 
-Use these functions when you know the C++ type. For a complete example, see [Read and write C++ types](direct-read-write.md). If the shape varies or you need only part of the input, [parse a document and cast individual values](api-dom-functions.md).
+Use these functions when you know the C++ type. For a complete example, see [Direct Read/Write](direct-read-write.md). If the shape varies or you need only part of the input, [parse a document and cast individual values](api-dom-functions.md).
 
 | Call | Result |
 | --- | --- |

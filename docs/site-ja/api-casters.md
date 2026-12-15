@@ -1,4 +1,4 @@
-# caster { #casters }
+# caster とビュー { #casters }
 
 `caster<T>` を特殊化すると、データバインディング API と DOM の[デフォルトの変換](conversions.md#type-conversion-table)を上書きできます。1 つのフィールドだけ変換方法を変えるには、[`with_caster<T, X>`](api-utilities.md#yyjsonwith_caster) を使います。[初めての caster](caster.md) では、変換処理の実装例を紹介します。
 

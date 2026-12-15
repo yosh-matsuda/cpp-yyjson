@@ -1,4 +1,4 @@
-# Casters
+# Casters and views { #casters }
 
 Specialize `caster<T>` to override the [default conversion](conversions.md#type-conversion-table) for data binding and the DOM. To change just one field, use [`with_caster<T, X>`](api-utilities.md#yyjsonwith_caster). For a complete example, see [Write your first caster](caster.md).
 
