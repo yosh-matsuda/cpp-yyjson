@@ -23,7 +23,9 @@ cpp-yyjson-codegen record.json --namespace outgoing --root-name Record --model=w
 
 Read with `yyjson::read<incoming::Record>(text)`. For output, construct an `outgoing::Record` and call `yyjson::write(record, yyjson::with_validation)`. Throughout this page, **validated write** means this checked form. A plain write skips constraint checks.
 
-The two models differ most when an optional key has a [default](#missing-keys-and-defaults). A **regenerated schema** is what the C++ library exports from a generated type, in either [the read or the write direction](schema-output.md#read-and-write-schemas). Neither direction promises to reproduce the original document.
+`--model` selects the C++ representation of the data. For example, a read model can supply a [default](#missing-keys-and-defaults) for an optional key. A write model can keep the key absent until you assign a value.
+
+You can then export a **regenerated schema** from the generated type. [Choose the read or write schema](schema-overview.md#choose-a-direction) independently of `--model`. Neither schema necessarily reproduces the original document.
 
 ## Generate types from OpenAPI { #generating-types-from-openapi }
 

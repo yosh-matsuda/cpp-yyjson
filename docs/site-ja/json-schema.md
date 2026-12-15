@@ -1,6 +1,6 @@
 # スキーマの規則と保証範囲 { #schema-rules-and-guarantees }
 
-C++ ライブラリは、型とその[アノテーション](rules-fields.md#annotations)からスキーマを生成します。保証の範囲は、読み込みと書き出しのどちらを選ぶかによって異なります。
+C++ ライブラリは、型とその[アノテーション](rules-fields.md#annotations)からスキーマを生成します。[読み込み用と書き出し用のスキーマ](schema-overview.md#read-or-write)が示すのは、それぞれ送信側がどんな JSON を送れるか、受信側がどんな JSON を受け取れるかです。
 
 ## JSON Schema
 

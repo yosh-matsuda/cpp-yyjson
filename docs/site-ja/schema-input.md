@@ -23,7 +23,9 @@ cpp-yyjson-codegen record.json --namespace outgoing --root-name Record --model=w
 
 読み込みには `yyjson::read<incoming::Record>(text)` を使います。出力するには、`outgoing::Record` を構築し、`yyjson::write(record, yyjson::with_validation)` を呼び出します。このページでは、このように検証を伴う呼び出しを**検証付きの書き出し**と呼びます。通常の書き出しでは制約を検証しません。
 
-2 つのモデルの違いが最も大きいのは、省略できるキーに[デフォルト値](#missing-keys-and-defaults)がある場合です。**再生成したスキーマ**とは、C++ ライブラリが生成済みの型から[読み込み用または書き出し用](schema-output.md#read-and-write-schemas)にエクスポートするスキーマです。どちらの用途でも、元のドキュメントを再現できる保証はありません。
+`--model` は、C++ でデータをどう表すかを指定します。例えば、読み込み用モデルでは、省略可能なキーがなければ[デフォルト値](#missing-keys-and-defaults)を補うことができます。書き出し用モデルでは、値を代入するまでそのキーを省略しておけます。
+
+生成した型からスキーマをエクスポートしたものを、**再生成したスキーマ**と呼びます。`--model` の指定にかかわらず、[読み込み用と書き出し用のどちらのスキーマを生成するか](schema-overview.md#choose-a-direction)を選べます。どちらを選んでも、元のドキュメントを再現できるとは限りません。
 
 ## OpenAPI から型を生成する { #generating-types-from-openapi }
 

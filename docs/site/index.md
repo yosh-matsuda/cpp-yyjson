@@ -65,7 +65,7 @@ std::cout << yyjson::write(server);
 
 -   :lucide-file-code: **Generate C++ types or schemas**
 
-    Export input and output schemas from C++ types, or generate C++ types from JSON Schema or OpenAPI component schemas.
+    Describe [what your program accepts and what it sends](schema-overview.md#read-or-write) with one C++ type. Or generate types from JSON Schema or OpenAPI component schemas.
 
     [C++ to schema](schema-export.md) · [Schema to C++](schema-codegen.md)
 

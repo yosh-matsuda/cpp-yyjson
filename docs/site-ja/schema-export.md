@@ -1,6 +1,8 @@
 # C++ の型から JSON Schema を出力する { #export-json-schema-from-a-c-type }
 
-キーと制約の一覧を別に管理せずに、サーバ設定の規則を公開できます。ヘッダ `cpp_yyjson_schema.hpp` には、通常のデータバインディング API が含まれます。コードジェネレータは不要です。
+1 つの C++ の型から、呼び出し元が送信できる JSON と受け取る JSON の形式を示せます。この例では、呼び出し元はサーバ設定の `port` を省略できます。サーバは[レスポンスに必ずポート番号を含めます](#describe-the-output)。
+
+[読み込みと書き出し](schema-overview.md#read-or-write)の対象は、スキーマ文書ではなくサーバ設定です。ヘッダ `cpp_yyjson_schema.hpp` には、通常のデータバインディング API が含まれます。コードジェネレータは不要です。
 
 ## 読み込み用スキーマを生成する { #generate-a-read-schema }
 
@@ -31,7 +33,7 @@ int main()
 }
 ```
 
-ルートの `$ref` は `#/$defs/Server` を指します。参照先の定義で、次の規則を確認します（ここでは簡潔に表示しています）。
+`json_schema<Server>` は `read<Server>` に渡す入力の形式を記述します。`schema.write` はそのスキーマをテキストで返します。ルートの `$ref` は `#/$defs/Server` を指します。参照先の定義で、次の規則を確認します（ここでは簡潔に表示しています）。
 
 ```json
 {
@@ -51,6 +53,25 @@ int main()
 
 `json_schema` は `yyjson::object` を返します。参照と定義を一緒に保存するため、オブジェクト**全体**をファイルに書き出します。[スキーマ名](schema-customization.md#names-of-types)、[メタデータ](schema-customization.md#metadata)、[制約とキーワードの対応](rules-keywords.md#json-schema-keywords)を参照してください。
 
+## 書き出し用スキーマを生成する { #describe-the-output }
+
+サーバのレスポンスの形式を記述するには、`Server` の定義はそのままにして、`schema` を生成する呼び出しを次のように置き換えます。
+
+```cpp
+auto schema = yyjson::json_schema<Server>(
+    yyjson::write_direction, yyjson::emit_defaults);
+```
+
+| スキーマ | `required` | JSON で `port` を省略できるか |
+| --- | --- | --- |
+| 読み込み用 | `["host"]` | 省略できます。読み込み時に `80` を補います。 |
+| 書き出し用（`emit_defaults` あり） | `["host","port"]` | 省略できません。値が `80` でも書き出します。 |
+| 書き出し用（`emit_defaults` なし） | `["host"]` | 省略できます。値が `80` なら `port` を書き出しません。 |
+
+`yyjson::write(server, yyjson::emit_defaults, yyjson::with_validation)` は値を検証し、`port` の値が `80` でも書き出します。`write` で `emit_defaults` を省く場合は、書き出し用スキーマの生成時にも省いてください。
+
+`write_direction` と一緒に `reject_unknown_keys` などの読み込みポリシーを渡さないでください。[読み込み用と書き出し用のスキーマ](schema-output.md#read-and-write-schemas)と [`json_schema` のオプション](api-schema.md#yyjsonjson_schema-yyjsonschema_options)を参照してください。
+
 ## 外部のバリデータが検証する範囲 { #check-what-another-validator-will-enforce }
 
 そのままスキーマに反映される規則もあります。例えば、[リモートバックアップの規則](validation-recipes.md#require-a-field-when-another-field-is-true)は `if` と `then` としてエクスポートされるため、JSON Schema 2020-12 のバリデータでも `remote` が `true` の場合に `bucket` を必須にできます。
@@ -62,19 +83,6 @@ int main()
 *   同じ `pattern` でも、2 つの正規表現エンジンで一致する文字列が異なることがあります。例えば `^.$` は、[C++ の `std::regex` を使うパターンマッチャ](rules-formats.md#pattern-matcher)では 1 バイトに一致しますが、Unicode 対応の ECMAScript エンジンでは Unicode の 1 コードポイントに一致します。テストケースには `é` のようなマルチバイト文字も含めます。
 
 他のサービスでも適用しなければならない規則には、[スキーマのキーワードに対応する制約](rules-keywords.md)を優先してください。読み込みと書き出しそれぞれの制限は、[スキーマの保証範囲](schema-output.md#what-the-schema-guarantees)を参照してください。
-
-## 書き出し用スキーマを生成する { #describe-the-output }
-
-`schema` を生成する呼び出しを次のように置き換えます。
-
-```cpp
-auto schema = yyjson::json_schema<Server>(
-    yyjson::write_direction, yyjson::emit_defaults);
-```
-
-これで `required` に `host` と `port` の両方が含まれます。`yyjson::write(server, yyjson::emit_defaults, yyjson::with_validation)` を呼び出すと、値を検証し、`port` の値が `80` でも書き出します。書き出し時に `emit_defaults` を指定しない場合は、このキーが省略されることがあります。その場合は書き出し用スキーマの生成時にもこのタグを省きます。
-
-`write_direction` と一緒に `reject_unknown_keys` などの読み込みポリシーを渡さないでください。[読み込み用と書き出し用のスキーマ](schema-output.md#read-and-write-schemas)と [`json_schema` のオプション](api-schema.md#yyjsonjson_schema-yyjsonschema_options)を参照してください。
 
 ## OpenAPI 3.1 コンポーネントを生成する { #build-openapi-31-components }
 

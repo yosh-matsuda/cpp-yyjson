@@ -141,7 +141,9 @@ std::cout << yyjson::json_schema<Signup>().write(yyjson::WriteFlag::PrettyTwoSpa
 
 `Signup` remains a plain aggregate. A server can report the [validation error](https://yosh-matsuda.github.io/cpp-yyjson/api-exceptions/#yyjsonbad_cast) to a client with `message()` without including C++ type names or input text.
 
-The example exports the input schema. For the output [JSON Schema](https://yosh-matsuda.github.io/cpp-yyjson/schema-export/#describe-the-output), use `json_schema<T>(yyjson::write_direction)`. If the schemas differ, `yyjson::schema_collection` exports them to OpenAPI 3.1 as `Name-Input` and `Name-Output`. The test suite checks the generated schemas with a JSON Schema validator.
+The example describes the JSON that a client can send. The final `.write()` returns that schema as text. To describe the JSON your program sends, use `json_schema<T>(yyjson::write_direction)`.
+
+One type can have [different input and output schemas](https://yosh-matsuda.github.io/cpp-yyjson/schema-overview/#read-or-write). For example, a server can accept a configuration without a port number but always include the port in its response. When the schemas differ, `yyjson::schema_collection` exports them to OpenAPI 3.1 as `Name-Input` and `Name-Output`. The test suite checks the generated schemas with a JSON Schema validator.
 
 ### Inspect a document with C++ ranges
 
@@ -252,8 +254,9 @@ On `windows-2022`, MSVC 19.44 (STL 14.44.35207) reported C2131 during constant e
 | [Apply a partial update](https://yosh-matsuda.github.io/cpp-yyjson/updates-and-memory-reuse/#replace-or-patch) | `merge_into(json, t)` |
 | [Reject unknown, missing or repeated keys](https://yosh-matsuda.github.io/cpp-yyjson/rules-policies/) | `yyjson::reject_unknown_keys`, `yyjson::reject_missing_keys`, `yyjson::reject_duplicates` |
 | [Restrict the values of a field](https://yosh-matsuda.github.io/cpp-yyjson/validation-and-errors/#limit-string-lengths-and-numeric-ranges) | constraints, such as `yyjson::minimum`, in `yyjson::annotations<T>` |
-| [Write the JSON Schema of a type](https://yosh-matsuda.github.io/cpp-yyjson/schema-export/#generate-a-read-schema) | `yyjson::json_schema<T>()` |
-| [Generate C++ types from JSON Schema](https://yosh-matsuda.github.io/cpp-yyjson/schema-codegen/#json-schema-input) | `cpp-yyjson-codegen` with `--model=read` or `--model=write` |
+| [Describe the JSON your program reads](https://yosh-matsuda.github.io/cpp-yyjson/schema-export/#generate-a-read-schema) | `yyjson::json_schema<T>()` |
+| [Describe the JSON your program writes](https://yosh-matsuda.github.io/cpp-yyjson/schema-export/#describe-the-output) | `yyjson::json_schema<T>(yyjson::write_direction)` |
+| [Generate C++ types from JSON Schema](https://yosh-matsuda.github.io/cpp-yyjson/schema-codegen/#choose-a-read-or-write-model) | `cpp-yyjson-codegen` with `--model=read` for incoming JSON or `--model=write` for outgoing JSON |
 | [Export schemas for OpenAPI 3.1](https://yosh-matsuda.github.io/cpp-yyjson/schema-options/#openapi-and-schema-collections) | `yyjson::schema_collection` |
 
 The [how-to guides](https://yosh-matsuda.github.io/cpp-yyjson/how-to/) include more examples. The FAQ lists [workarounds for unsupported operations](https://yosh-matsuda.github.io/cpp-yyjson/faq/#limitations).

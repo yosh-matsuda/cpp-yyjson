@@ -116,7 +116,9 @@ auto item = (*schema["$defs"].as_object())["Item"].write();
 
 ## 読み込み用と書き出し用のスキーマ { #read-and-write-schemas }
 
-`json_schema<T>` は `read` や `write` と同様にタグを受け取ります。タグで変換の方向、読み込みポリシー、方言を選びます。
+読み込み用スキーマは、`T` に変換する前の JSON を記述します。書き出し用スキーマは、`T` から変換した後の JSON を記述します。読み込みと書き出しで同じフィールドを使っていても、[1 つの型に 2 つのスキーマが対応する場合があります](schema-overview.md#read-or-write)。
+
+`json_schema<T>` では、タグで変換の方向、読み込みポリシー、方言を選びます。
 
 | タグ | 効果 |
 | --- | --- |

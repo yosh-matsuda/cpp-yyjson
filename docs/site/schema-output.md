@@ -116,7 +116,9 @@ auto item = (*schema["$defs"].as_object())["Item"].write();
 
 ## Read and write schemas
 
-`json_schema<T>` takes tags, as `read` and `write` do. The tags select the direction, the read policies and the dialect:
+The read schema describes JSON before conversion to `T`. The write schema describes JSON after conversion from `T`. [One type can have two schemas](schema-overview.md#read-or-write) even when both conversions use the same fields.
+
+`json_schema<T>` takes tags for the direction, read policies and dialect:
 
 | Tag | Effect |
 | --- | --- |

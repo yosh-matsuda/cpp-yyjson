@@ -1,6 +1,8 @@
 # スキーマから C++ の型を生成する { #generate-c-from-a-schema }
 
-`cpp-yyjson-codegen` をビルドし、サーバ設定のスキーマをヘッダに変換します。次に、`{"host":"localhost"}` を読み込むプログラムをコンパイルします。読み込み時に、省略したポート番号をスキーマのデフォルト値で補うため、プログラムは `localhost:80` を出力します。
+`cpp-yyjson-codegen` はスキーマから C++ ヘッダを生成します。ここでは、生成した C++ の型とそのアノテーションを合わせて**モデル**と呼びます。[プログラムでの JSON の扱い方](schema-overview.md#choose-a-direction)に応じてモデルを選びます。
+
+この例では、まず**読み込み用モデル**を使います。プログラムが `{"host":"localhost"}` を読み込むと、生成した型がデフォルトのポート番号を補うため、`localhost:80` と表示されます。[書き出し用モデル](#choose-a-read-or-write-model)では、ポート番号を送るかどうかをプログラムで選べます。
 
 API 仕様書がある場合は、[OpenAPI コンポーネントのスキーマ](#openapi-component-schemas)にも同じツールとビルド手順を使います。YAML の場合は、先に[ドキュメントを JSON に変換](#convert-yaml-to-json)します。
 
@@ -36,7 +38,7 @@ cpp-yyjson-codegen --help
 }
 ```
 
-`incoming.hpp` を生成します。
+`--model=read`（デフォルト）を指定して `incoming.hpp` を生成します。JSON Schema の `default` はデフォルト値を示します。キーを省略したときにその値を補うのは、生成された C++ コードです。
 
 ```sh
 cpp-yyjson-codegen server.json --namespace incoming --root-name Server --model=read -o incoming.hpp
@@ -87,7 +89,9 @@ localhost:80
 
 ## 読み込み用か書き出し用かを選ぶ { #choose-a-read-or-write-model }
 
-`port` の省略時に `80` を補いたい場合は、先ほどの読み込み用モデルを使います。一方、出力時には `port` を省略するか、明示的に `80` を指定するかを選びたい場合があります。別の名前空間を指定して、2 つ目のヘッダを生成します。
+送信側が `port` を省略しても、明示的に `80` を送っても、読み込み用モデルには `80` が入ります。このモデルでも書き出せますが、格納した値からはどちらの入力だったかを判別できません。
+
+出力に `port` を含めるかどうかを選ぶには、書き出し用モデルを使います。別の名前空間を指定し、**同じスキーマ**から 2 つ目のヘッダを生成します。
 
 ```sh
 cpp-yyjson-codegen server.json --namespace outgoing --root-name Server --model=write -o outgoing.hpp

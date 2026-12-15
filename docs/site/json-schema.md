@@ -1,6 +1,6 @@
 # Schema rules and guarantees
 
-The C++ library derives a schema from a type and its [annotations](rules-fields.md#annotations). The guarantee depends on which direction you choose.
+The C++ library derives a schema from a type and its [annotations](rules-fields.md#annotations). The [read and write schemas](schema-overview.md#read-or-write) answer different questions: what can a sender supply, and what can a recipient expect?
 
 ## JSON Schema
 

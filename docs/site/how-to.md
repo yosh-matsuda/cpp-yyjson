@@ -112,7 +112,7 @@ To run a C++20 example, replace `main.cpp` in the [Quick start project](quick-st
 
 ## Schemas and code generation
 
-The [schema guide](schema-overview.md) separates two workflows: export a schema from a C++ type, or compile a schema into a C++ header.
+The JSON your program accepts can differ from the JSON it sends. [Compare the two schemas for one type](schema-overview.md#read-or-write).
 
 *   [Export JSON Schema from a C++ type](schema-export.md)
 *   [Keep a public schema name stable across C++ renames](schema-export.md#keep-a-public-schema-name-stable)

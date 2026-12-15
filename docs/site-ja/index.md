@@ -65,7 +65,7 @@ std::cout << yyjson::write(server);
 
 -   :lucide-file-code: **C++ の型やスキーマを生成する**
 
-    C++ の型から読み込み用と書き出し用のスキーマを出力できます。JSON Schema や OpenAPI のコンポーネントスキーマから C++ の型も生成できます。
+    1 つの C++ の型から、[プログラムが受け付ける JSON と送信する JSON](schema-overview.md#read-or-write) の形式を示せます。JSON Schema や OpenAPI のコンポーネントスキーマから C++ の型も生成できます。
 
     [C++ からスキーマへ](schema-export.md) · [スキーマから C++ へ](schema-codegen.md)
 

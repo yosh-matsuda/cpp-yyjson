@@ -16,7 +16,7 @@ cpp-yyjson-codegen <schema.json|-> [options]
 | --- | --- |
 | `-h`、`--help` | 使い方を表示して終了します。 |
 | `--input=json-schema`、`--input=openapi` | JSON Schema（デフォルト）か OpenAPI ドキュメントを選びます。どちらも JSON 形式で指定する必要があります。 |
-| `--model=read`、`--model=write` | [読み込み用のモデル](schema-codegen.md#choose-a-read-or-write-model)（デフォルト）か、書き出し用のモデルを生成します。HTTP での役割を指定するオプションではありません。 |
+| `--model=read`、`--model=write` | プログラムが受け取る JSON には `read`（デフォルト）、送信する JSON には `write` を使います。[モデル](schema-codegen.md#choose-a-read-or-write-model)によって、キーの欠落を生成したフィールドでどう表すかが変わります。[HTTP での役割](schema-input.md#generating-types-from-openapi)を指定するオプションではありません。 |
 | `--namespace NS` | `app::api` などの名前空間に宣言を配置します。デフォルトはグローバル名前空間です。 |
 | `--root-name NAME` | JSON Schema のルートに対応する型の名前を指定します。省略すると、CLI が `title` から C++ の名前を決め、タイトルがなければ `Root` を使います。`--input=openapi` とは併用できません。 |
 | `--map=std::map`、`--map=std::unordered_map`、`--map=std::flat_map` | `extra_keys` を含め、辞書に使うコンテナを選びます。デフォルトは `std::map` です。`std::flat_map` には C++23 と対応する標準ライブラリが必要です。 |

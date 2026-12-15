@@ -129,7 +129,9 @@ Start each example from the [original program](#1-read-and-write-a-struct). Keep
         yyjson::WriteFlag::PrettyTwoSpaces) << '\n';
     ```
 
-    The schema lists `port` in `required`. Its definition has `minimum` and `maximum` set to `1` and `65535`. The [schema export guide](schema-export.md) shows a different configuration where `port` is optional and defaults to `80`.
+    `json_schema<Server>()` describes the JSON you can pass to `read<Server>`. The `.write()` call returns the schema as text. The schema lists `port` in `required` and sets `minimum` to `1` and `maximum` to `65535`.
+
+    What if the program accepts a missing `port` but always writes the port number? See [why the same type can have two schemas](schema-overview.md#read-or-write).
 
 ## Locate a type error { #3-try-a-type-error }
 

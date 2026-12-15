@@ -112,7 +112,7 @@ C++20 の各例は、[クイックスタート](quick-start.md#2-build-and-run)�
 
 ## スキーマとコード生成 { #schemas-and-code-generation }
 
-[スキーマガイド](schema-overview.md)では、C++ の型からスキーマを出力する手順と、スキーマをコンパイルして C++ ヘッダを生成する手順を分けて説明します。
+プログラムが受け付ける JSON と送信する JSON では、形式が異なることがあります。[同じ型から生成した 2 つのスキーマの比較](schema-overview.md#read-or-write)を参照してください。
 
 *   [C++ の型から JSON Schema を出力する](schema-export.md)
 *   [C++ の型名を変更しても公開スキーマ名を維持する](schema-export.md#keep-a-public-schema-name-stable)

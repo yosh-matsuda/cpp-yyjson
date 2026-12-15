@@ -1,6 +1,8 @@
 # Generate C++ from a schema
 
-Build `cpp-yyjson-codegen`, turn a server configuration schema into a header and compile a program that reads `{"host":"localhost"}`. The schema supplies the missing port, so the program prints `localhost:80`.
+`cpp-yyjson-codegen` generates a C++ header from a schema. A **model** is the generated C++ type and its annotations. Choose the model according to [how your program uses JSON](schema-overview.md#choose-a-direction).
+
+This example starts with a **read model**. When the program reads `{"host":"localhost"}`, the generated type supplies the default port, so the program prints `localhost:80`. The [write model](#choose-a-read-or-write-model) lets the program decide whether to send the port number.
 
 If you have an API specification, use the same tool and build steps with [OpenAPI component schemas](#openapi-component-schemas). For YAML, [convert the document to JSON](#convert-yaml-to-json) first.
 
@@ -36,7 +38,7 @@ Save this as `server.json`. The object requires a nonempty `host`, allows a port
 }
 ```
 
-Generate `incoming.hpp`:
+Generate `incoming.hpp` with `--model=read` (the default). JSON Schema's `default` describes a value. The generated C++ code supplies that value when the key is absent.
 
 ```sh
 cpp-yyjson-codegen server.json --namespace incoming --root-name Server --model=read -o incoming.hpp
@@ -87,7 +89,9 @@ The executable does not open `server.json`. If the schema changes, regenerate th
 
 ## Choose a read or write model
 
-Use the read model above when a missing `port` should give you `80`. For output, you might want to omit `port` or set it to `80` explicitly. Generate a second header in a different namespace:
+The read model stores `80` whether the sender omits `port` or explicitly sends `80`. You can write this model too, but the stored value cannot tell you which input you received.
+
+To control whether the output includes `port`, use the write model. Generate a second header from the **same schema** in a different namespace:
 
 ```sh
 cpp-yyjson-codegen server.json --namespace outgoing --root-name Server --model=write -o outgoing.hpp

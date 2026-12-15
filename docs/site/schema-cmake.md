@@ -20,6 +20,8 @@ cpp_yyjson_generate(example schema.json OUTPUT generated/model.hpp
                     NAMESPACE api ROOT_NAME Message MODEL write)
 ```
 
+`MODEL write` selects a type for JSON that `example` sends. For JSON it receives, use `MODEL read` (the default). [The model affects how the type handles missing keys](schema-codegen.md#choose-a-read-or-write-model). `OUTPUT` names the header in either case.
+
 The function adds the header and its include directory to `example`. Use `#include "model.hpp"` in `main.cpp`. Relative input paths start in the current source directory. Relative output paths start in the current binary directory. Without `OUTPUT`, the header name is the input name up to its first dot, followed by `.hpp`.
 
 | CMake argument | CLI equivalent or effect |

@@ -129,7 +129,9 @@ target_link_libraries(server_config
         yyjson::WriteFlag::PrettyTwoSpaces) << '\n';
     ```
 
-    スキーマの `required` に `port` が含まれます。ポートの定義では `minimum` が `1`、`maximum` が `65535` になります。[スキーマ出力のガイド](schema-export.md)では、`port` を省略可能にしてデフォルト値を `80` にする別の例を紹介します。
+    `json_schema<Server>()` は `read<Server>` に渡せる JSON の形式を記述します。`.write()` はスキーマをテキストで返します。スキーマの `required` に `port` が含まれ、`minimum` は `1`、`maximum` は `65535` になります。
+
+    入力では `port` を省略できても、プログラムが必ずポート番号を書き出す場合はどうでしょうか。[同じ型でもスキーマが 2 つに分かれる理由](schema-overview.md#read-or-write)を参照してください。
 
 ## 型エラーの位置を調べる { #3-try-a-type-error }
 

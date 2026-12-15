@@ -21,10 +21,10 @@ struct schema_options
 };
 ```
 
-`json_schema<T>()` は `yyjson::read<T>` への入力を記述します。入力の検証に使う前に、[スキーマが保証する内容](schema-output.md#what-the-schema-guarantees)を参照してください。省略可能な引数で、次の項目を指定できます。
+`json_schema<T>().write()` がテキストで返すのは、`yyjson::read<T>` の**読み込み用スキーマ**です。`yyjson::write_direction` を指定した場合に限り、`yyjson::write` の**書き出し用スキーマ**を生成します。[スキーマが異なる理由](schema-overview.md#read-or-write)と[それぞれの保証範囲](schema-output.md#what-the-schema-guarantees)を参照してください。省略可能な引数で、次の項目を指定できます。
 
 *   **方向：** `yyjson::write_direction` を指定すると、入力の代わりに `yyjson::write` の出力を記述します。
-*   **変換設定：** 入力スキーマには[読み込みポリシー](api-options.md#read-policies)を、出力スキーマには [`emit_defaults`](api-annotations.md#yyjsonemit_defaults) を渡してください。
+*   **変換設定：** `read<T>` の[読み込みポリシー](api-options.md#read-policies)または `write` の [`emit_defaults`](api-annotations.md#yyjsonemit_defaults) の設定に合わせてください。
 *   **方言：** `yyjson::json_schema_2020_12`（デフォルト）または `yyjson::openapi_3_1` を指定します。
 *   **参照：** `schema_options::id` で `$id` を設定します。`schema_options::ref_prefix` で各 `$ref` のプレフィックスを設定します。
 

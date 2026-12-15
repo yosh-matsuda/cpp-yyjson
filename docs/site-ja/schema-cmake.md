@@ -20,6 +20,8 @@ cpp_yyjson_generate(example schema.json OUTPUT generated/model.hpp
                     NAMESPACE api ROOT_NAME Message MODEL write)
 ```
 
+`MODEL write` は、`example` が送信する JSON に使う型を選びます。受け取る JSON には `MODEL read`（デフォルト）を使ってください。[モデルによって、キーを省略したときの扱いが変わります](schema-codegen.md#choose-a-read-or-write-model)。どちらの場合も、`OUTPUT` はヘッダのファイル名を指定します。
+
 この関数はターゲット `example` にヘッダとそのインクルードディレクトリを追加します。`main.cpp` では `#include "model.hpp"` を使います。相対パスの起点は、入力では現在のソースディレクトリ、出力では現在のバイナリディレクトリです。`OUTPUT` を省略すると、入力ファイル名の最初のドットより前の部分に `.hpp` を付けてヘッダ名にします。
 
 | CMake の引数 | 対応する CLI オプションまたは効果 |

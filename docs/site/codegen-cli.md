@@ -16,7 +16,7 @@ Use the spelling shown: `--model=write` takes an equals sign, while `--namespace
 | --- | --- |
 | `-h`, `--help` | Print usage and exit. |
 | `--input=json-schema`, `--input=openapi` | Select JSON Schema (default) or an OpenAPI document. Both must be JSON. |
-| `--model=read`, `--model=write` | Generate a [read model](schema-codegen.md#choose-a-read-or-write-model) (default) or a write model. This does not select an HTTP role. |
+| `--model=read`, `--model=write` | Use `read` (default) for JSON your program receives and `write` for JSON it sends. The [model](schema-codegen.md#choose-a-read-or-write-model) affects how the generated fields represent missing keys. It does not select an [HTTP role](schema-input.md#generating-types-from-openapi). |
 | `--namespace NS` | Put declarations in a namespace such as `app::api`. The default is the global namespace. |
 | `--root-name NAME` | Set the JSON Schema root type name. Otherwise the CLI derives a C++ name from `title`, or uses `Root` when there is no title. Not allowed with `--input=openapi`. |
 | `--map=std::map`, `--map=std::unordered_map`, `--map=std::flat_map` | Select the dictionary container, including for `extra_keys`. The default is `std::map`. `std::flat_map` requires C++23 and library support. |

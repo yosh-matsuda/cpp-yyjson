@@ -21,10 +21,10 @@ struct schema_options
 };
 ```
 
-`json_schema<T>()` describes input to `yyjson::read<T>`. See [what the schema guarantees](schema-output.md#what-the-schema-guarantees) before using it to validate input. The optional arguments select:
+`json_schema<T>().write()` returns the **read schema** for `yyjson::read<T>` as text. Only `yyjson::write_direction` selects the **write schema** for `yyjson::write`. See [why the schemas can differ](schema-overview.md#read-or-write) and [what each guarantees](schema-output.md#what-the-schema-guarantees). The optional arguments select:
 
 *   **Direction:** `yyjson::write_direction` describes output from `yyjson::write` instead of input.
-*   **Conversion settings:** pass [read policies](api-options.md#read-policies) for an input schema or [`emit_defaults`](api-annotations.md#yyjsonemit_defaults) for an output schema.
+*   **Conversion settings:** match the [read policies](api-options.md#read-policies) of `read<T>` or the [`emit_defaults`](api-annotations.md#yyjsonemit_defaults) setting of `write`.
 *   **Dialect:** `yyjson::json_schema_2020_12` (default) or `yyjson::openapi_3_1`.
 *   **References:** `schema_options::id` sets `$id`. `schema_options::ref_prefix` sets the prefix of each `$ref`.
 

@@ -1,6 +1,8 @@
 # Export JSON Schema from a C++ type
 
-Publish the rules for a server configuration without maintaining a second list of keys and constraints. The header `cpp_yyjson_schema.hpp` includes the usual data binding API. You do not need the code generator.
+Use one C++ type to tell callers what JSON they can send and what JSON they can expect back. In this example, callers can omit `port` from a server configuration. The server [always includes it in the response](#describe-the-output).
+
+[Read and write](schema-overview.md#read-or-write) refer to the configuration, not the schema document. The header `cpp_yyjson_schema.hpp` includes the usual data binding API. You do not need the code generator.
 
 ## Generate a read schema
 
@@ -31,7 +33,7 @@ int main()
 }
 ```
 
-The root `$ref` points to `#/$defs/Server`. Look inside that definition for these rules (shown compactly):
+`json_schema<Server>` describes the input to `read<Server>`. The call to `schema.write` returns that description as text. The root `$ref` points to `#/$defs/Server`. Look inside that definition for these rules (shown compactly):
 
 ```json
 {
@@ -51,6 +53,25 @@ The root `$ref` points to `#/$defs/Server`. Look inside that definition for thes
 
 `json_schema` returns a `yyjson::object`. Write the **whole** object to a file so that the references and definitions stay together. See [schema names](schema-customization.md#names-of-types), [metadata](schema-customization.md#metadata) and the [mapping from constraints to keywords](rules-keywords.md#json-schema-keywords).
 
+## Generate a write schema { #describe-the-output }
+
+To describe the server's response, keep the `Server` definition and replace the call that creates `schema`:
+
+```cpp
+auto schema = yyjson::json_schema<Server>(
+    yyjson::write_direction, yyjson::emit_defaults);
+```
+
+| Schema | `required` | Can the JSON omit `port`? |
+| --- | --- | --- |
+| Read | `["host"]` | Yes. The reader supplies `80`. |
+| Write with `emit_defaults` | `["host","port"]` | No. The writer includes `80` too. |
+| Write without `emit_defaults` | `["host"]` | Yes. The writer omits `port` for `80`. |
+
+`yyjson::write(server, yyjson::emit_defaults, yyjson::with_validation)` checks the value and writes `port` even when it is `80`. If you omit `emit_defaults` from `write`, omit it from the write schema call too.
+
+Do not pass a read policy such as `reject_unknown_keys` with `write_direction`. See [read and write schemas](schema-output.md#read-and-write-schemas) and the [`json_schema` options](api-schema.md#yyjsonjson_schema-yyjsonschema_options).
+
 ## Check what another validator will enforce
 
 Some rules carry over directly. For example, the [remote backup rule](validation-recipes.md#require-a-field-when-another-field-is-true) exports `if` and `then`, so a JSON Schema 2020-12 validator can require `bucket` when `remote` is `true`.
@@ -62,19 +83,6 @@ Test the same inputs with `read<T>` and the validator that will consume your sch
 *   A `pattern` can match different strings in two regular expression engines. For example, `^.$` matches one byte with the [C++ `std::regex` matcher](rules-formats.md#pattern-matcher), but one Unicode code point with a Unicode-aware ECMAScript engine. Include a multibyte character such as `é` in your test cases.
 
 For rules that other services must enforce, prefer [constraints with a schema keyword](rules-keywords.md). See [what the schema guarantees](schema-output.md#what-the-schema-guarantees) for the limits in each direction.
-
-## Generate a write schema { #describe-the-output }
-
-Replace the call that creates `schema` with:
-
-```cpp
-auto schema = yyjson::json_schema<Server>(
-    yyjson::write_direction, yyjson::emit_defaults);
-```
-
-Now `required` contains both `host` and `port`. A call to `yyjson::write(server, yyjson::emit_defaults, yyjson::with_validation)` checks the value and writes `port` even when it is `80`. Without `emit_defaults`, the writer can omit that key, so omit the tag from the write schema too.
-
-Do not pass a read policy such as `reject_unknown_keys` with `write_direction`. See [read and write schemas](schema-output.md#read-and-write-schemas) and the [`json_schema` options](api-schema.md#yyjsonjson_schema-yyjsonschema_options).
 
 ## Build OpenAPI 3.1 components
 
