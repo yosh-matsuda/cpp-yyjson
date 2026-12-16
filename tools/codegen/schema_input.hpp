@@ -435,7 +435,7 @@ namespace cpp_yyjson_codegen
                 const object raw(*table, keyword, shape::raw);
                 if (raw.members.empty()) return;
                 pattern_source found{pattern_kind::object, keyword, {}};
-                for (const auto& [key, val] : *table->as_object())
+                for (const auto entries = table->as_object(); const auto& [key, val] : *entries)
                 {
                     if (!val.is_object() && !val.is_true()) return;
                     std::string text{std::string_view(key)};
@@ -515,7 +515,7 @@ namespace cpp_yyjson_codegen
                 for (std::size_t i = 0; i < texts->size(); ++i)
                 {
                     const auto item = record.keyword + ("/" + std::to_string(i));
-                    for (const auto& [key, val] : *(*list)[i].as_object())
+                    for (const auto branch = (*list)[i].as_object(); const auto& [key, val] : *branch)
                         if (const std::string_view k(key); !known_keyword(k))
                             ignore_keyword(item + ("/" + pointer_token(k)));
                         else if (k == "propertyNames")
@@ -539,7 +539,7 @@ namespace cpp_yyjson_codegen
                 made = std::make_shared<const yyjson::reader::value>(yyjson::read(text + "]}"));
                 const auto keep_type = get("type") != nullptr;
                 members.erase(name);
-                for (const auto& [key, val] : *made->as_object())
+                for (const auto entries = made->as_object(); const auto& [key, val] : *entries)
                 {
                     const std::string k{std::string_view(key)};
                     if (k == "type" && keep_type) continue;

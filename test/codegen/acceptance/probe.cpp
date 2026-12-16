@@ -1641,6 +1641,13 @@ int main(int argc, char** argv)
             if (arg == "maybe-null") value.maybe.emplace();
             if (arg == "named") value.named.emplace().pattern1["x"] = 1;
             if (arg == "nested") value.nested.emplace().pattern1["n1"].v = 1;
+#elif defined(PATTERN_OBJECT_OPEN_OVERLAP)
+            if (arg == "valid")
+            {
+                value.pattern1["x-name"] = "abc";
+                value.extra["other"] = yyjson::read("1");
+            }
+            if (arg == "wrong") value.extra["x-name"] = yyjson::read("1");
 #elif defined(PATTERN_OBJECT_ROOT)
             static_assert(std::is_same_v<decltype(T::pattern1), ACCEPTANCE_MAP<std::string, std::int64_t> >);
             static_assert(std::is_same_v<decltype(T::extra), ACCEPTANCE_MAP<std::string, std::string> >);

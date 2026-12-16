@@ -2400,6 +2400,13 @@ def pattern_object_cases():
     # One pattern beside additionalProperties false is a key-pattern map, so each closed object here has two patterns.
     po = pattern_object
     integer, string = {"type": "integer"}, {"type": "string"}
+    overlap = po({"^x-": string, "name$": string})
+    yield schema_case("pattern-object-open-overlap", overlap,
+                      [({"x-name": "abc", "other": 1}, True), ({"x-name": 1}, False),
+                       ({"x-id": 1}, False), ({"name": 1}, False)],
+                      probe="PATTERN_OBJECT_OPEN_OVERLAP", preserve=True,
+                      writes=[("valid", {"x-name": "abc", "other": 1}), ("wrong", REJECT)])
+
     digit = {"type": "integer", "minimum": 0, "maximum": 9}
     schema = {"$defs": {"Pat": po({"^x": digit, "^y": string}, additionalProperties=False)}, **obj({
         "open": po({"^x": integer, "y$": {"type": "integer", "maximum": 5}}),

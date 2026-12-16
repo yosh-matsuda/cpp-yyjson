@@ -773,7 +773,7 @@ namespace cpp_yyjson_codegen
                 if (active.size() > 100) throw schema_error(s.path, "schema nesting exceeds 100 levels");
                 kind_set found;
                 std::size_t i = 0;
-                for (const auto& v : *s.get(*keyword)->as_array())
+                for (const auto branches = s.get(*keyword)->as_array(); const auto& v : *branches)
                 {
                     const auto k = kinds_of(schema_at(v, s.at(*keyword) + "/" + std::to_string(i++), language), active);
                     if (!k) return std::nullopt;
@@ -788,7 +788,7 @@ namespace cpp_yyjson_codegen
             {
                 std::map<std::string, std::set<std::string>> values;
                 std::size_t i = 0;
-                for (const auto& v : *s.get(keyword)->as_array())
+                for (const auto branches = s.get(keyword)->as_array(); const auto& v : *branches)
                 {
                     const auto alt = schema_at(v, s.at(keyword) + "/" + std::to_string(i), language);
                     const auto branch = resolve_alt(alt);
@@ -797,7 +797,7 @@ namespace cpp_yyjson_codegen
                     const auto* required = branch->get("required");
                     if (!props || !props->is_object() || !required || !required->is_array()) return false;
                     const object properties(*props, branch->at("properties"), shape::raw);
-                    for (const auto& r : *required->as_array())
+                    for (const auto keys = required->as_array(); const auto& r : *keys)
                     {
                         const auto key = r.as_string();
                         if (!key) continue;
@@ -849,7 +849,7 @@ namespace cpp_yyjson_codegen
                 std::vector<object> alts;
                 kind_set taken;
                 bool disjoint_objects = false;
-                for (const auto& v : *s.get(keyword)->as_array())
+                for (const auto branches = s.get(keyword)->as_array(); const auto& v : *branches)
                 {
                     alts.push_back(schema_at(v, s.at(keyword) + "/" + std::to_string(alts.size()), language));
                     std::set<location> active{s.path};
@@ -1373,7 +1373,7 @@ namespace cpp_yyjson_codegen
                     return {};
                 }
                 std::string member = "\"examples\":[";
-                for (const auto item : *examples->as_array())
+                for (const auto list = examples->as_array(); const auto item : *list)
                 {
                     const auto text = any_json(item);
                     if (!text)
@@ -2235,7 +2235,7 @@ namespace cpp_yyjson_codegen
                         list && (opts.openapi || (!plain_object(s) && !s.string_predicates)))
                     {
                         std::size_t i = 0;
-                        for (const auto& v : *list->as_array())
+                        for (const auto branches = list->as_array(); const auto& v : *branches)
                             children.push_back(schema_at(v, s.at(key) + "/" + std::to_string(i++), language));
                     }
                 if (const auto* items = s.get("items");
@@ -2352,7 +2352,7 @@ namespace cpp_yyjson_codegen
             {
                 std::set<std::string> found;
                 if (const auto* r = s.get("required"))
-                    for (const auto& v : *r->as_array())
+                    for (const auto keys = r->as_array(); const auto& v : *keys)
                     {
                         const std::string key(*v.as_string());
                         const auto& p = props.at(key);
@@ -2405,7 +2405,7 @@ namespace cpp_yyjson_codegen
                     if (!seen.insert(s.path).second) return std::nullopt;
                     value_domain d{{}, std::set<std::string>{}, {}};
                     std::size_t i = 0;
-                    for (const auto& v : *s.get(*keyword)->as_array())
+                    for (const auto branches = s.get(*keyword)->as_array(); const auto& v : *branches)
                     {
                         const auto alt =
                             domain(schema_at(v, s.at(*keyword) + "/" + std::to_string(i++), language), seen);
@@ -2427,7 +2427,7 @@ namespace cpp_yyjson_codegen
                 if (const auto* e = s.get("enum"))
                 {
                     value_domain d{{}, std::set<std::string>{}, {}};
-                    for (const auto& item : *e->as_array())
+                    for (const auto choices = e->as_array(); const auto& item : *choices)
                         if (item.is_null() && k.contains("null"))
                             d.kinds.emplace("null");
                         else if (const auto str = item.as_string(); str && text)
@@ -2747,7 +2747,7 @@ namespace cpp_yyjson_codegen
                 if (active.size() > 100) throw schema_error(x.path, "schema nesting exceeds 100 levels");
                 kind_set found;
                 std::size_t i = 0;
-                for (const auto& v : *x.get(*keyword)->as_array())
+                for (const auto branches = x.get(*keyword)->as_array(); const auto& v : *branches)
                 {
                     const auto alt = schema_at(v, x.at(*keyword) + "/" + std::to_string(i++), language);
                     const auto k = draft7_kinds(draft7, alt, r.owner, active);
@@ -3672,10 +3672,10 @@ namespace cpp_yyjson_codegen
                         if (v.is_object()) stack.push_back({object(v, path, shape::schema), r->owner, keep, depth + 1});
                     };
                     for (const auto key : {"anyOf", "oneOf"})
-                        if (const auto* v = s.get(key); !plain_object(s) && !s.string_predicates && v && v->as_array())
+                        if (const auto* v = s.get(key); !plain_object(s) && !s.string_predicates && v && v->is_array())
                         {
                             std::size_t i = 0;
-                            for (const auto& entry : *v->as_array())
+                            for (const auto branches = v->as_array(); const auto& entry : *branches)
                                 push(entry, s.at(key) + "/" + std::to_string(i++), next.keep);
                         }
                     if (const auto* props = s.get("properties"); props && props->is_object())

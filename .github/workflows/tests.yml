@@ -267,6 +267,12 @@ jobs:
         cmake --build build --config Debug --target cpp_yyjson_codegen
         python3 -m venv build/acceptance-venv
         build/acceptance-venv/bin/pip install -r test/codegen/acceptance/requirements.txt
+        if [[ "$CXX" == g++-15 ]]; then
+          cmake --build build --config Release --target cpp_yyjson_codegen
+          build/acceptance-venv/bin/python test/codegen/acceptance/run.py \
+            --case pattern-object-open-overlap --case pattern-object-order \
+            --generator build/tools/codegen/Release/cpp-yyjson-codegen --library build/Release/libcpp_yyjson.a
+        fi
         flags=()
         if [[ "$CXX" == g++-16 ]]; then
           flags+=(--cpp26)
