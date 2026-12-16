@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
-#
-# Re-measure the benchmarks shown in docs/benchmark/README.md and refresh the results.
-#
-# The script is meant to be run by a human on an idle machine: interactive agents,
-# editors and background services distort the numbers.  It runs the Google Benchmark
-# executables from the repository root (the datasets are referenced by relative path),
-# merges the results into test/*.json and test/*.log and regenerates the SVG charts.
-#
-# Run with --help for the scopes, the environment switches and the defaults.
+# Refresh the results in test/*.json and test/*.log and the SVG charts for docs/site/benchmarks.md.
+# Run on an idle machine. Editors, interactive agents and background services affect the timings.
+# Run with --help for the scopes, environment switches and defaults.
 
 set -euo pipefail
 
@@ -27,7 +21,7 @@ ISOLATE=1
 BUILD_DIR=build
 CONFIG=Release
 RESULT_DIR=test
-DOC=docs/benchmark/README.md
+DOC=docs/site/benchmark-method.md
 IMAGE_DIR=docs/benchmark/images
 DO_BUILD=0
 DO_PLOT=1
@@ -375,20 +369,19 @@ fi
 if command -v readelf >/dev/null 2>&1; then
     binary_gcc=$(readelf -p .comment "${BIN_DIR}/${TARGETS[0]}" 2>/dev/null |
         grep -oE 'GCC: \([^)]*\) [0-9.]+' | sed 's/.*) //' | sort -u | paste -sd, -)
-    # `grep` finding nothing is not an error here, but it would end the script
-    # under `set -o pipefail`, so the pipeline is allowed to come back empty.
-    readme_gcc=$(grep -ohE 'compiled with GCC [0-9]+(\.[0-9]+){0,2}' "${DOC}" 2>/dev/null |
-        head -n 1 | sed 's/.*GCC //' || true)
+    documented_gcc=$(awk '/^## / { machine = ($0 == "## Machine and build") }
+        machine && match($0, /GCC [0-9]+(\.[0-9]+)+/) { print substr($0, RSTART + 4, RLENGTH - 4); exit }' "${DOC}")
+    [[ -n ${documented_gcc} ]] || fail "missing GCC version in ${DOC} under 'Machine and build'"
     printf '  compiler (binary)   : GCC %s\n' "${binary_gcc:-unknown}"
-    printf '  compiler (README)   : GCC %s\n' "${readme_gcc:-unknown}"
+    printf '  compiler (docs)     : GCC %s\n' "${documented_gcc}"
     if command -v g++ >/dev/null 2>&1; then
         printf '  compiler (default)  : GCC %s\n' "$(g++ -dumpfullversion 2>/dev/null || echo unknown)"
     fi
-    if [[ -n ${binary_gcc} && -n ${readme_gcc} && ${binary_gcc} != "${readme_gcc}" ]]; then
+    if [[ -n ${binary_gcc} && ${binary_gcc} != "${documented_gcc}" ]]; then
         if [[ -n ${FILTER} ]]; then
-            preflight_error "the executables were built with GCC ${binary_gcc} but ${DOC} documents GCC ${readme_gcc}; merging a partial run would mix toolchains, use --scope all and update ${DOC}"
+            preflight_error "the executables were built with GCC ${binary_gcc} but ${DOC} documents GCC ${documented_gcc}; merging a partial run would mix toolchains, use --scope all and update ${DOC}"
         else
-            warn "the executables were built with GCC ${binary_gcc} but ${DOC} documents GCC ${readme_gcc}; update its environment paragraph after this run"
+            warn "the executables were built with GCC ${binary_gcc} but ${DOC} documents GCC ${documented_gcc}; update its environment paragraph after this run"
         fi
     fi
 fi

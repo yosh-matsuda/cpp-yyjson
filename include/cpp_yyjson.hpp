@@ -21894,10 +21894,8 @@ namespace yyjson
             converts_recursive_types<read_conversion, std::remove_cv_t<T>> && castable<reader::const_value_ref, T>;
     }  // namespace detail
 
-    // `yyjson::read<T>(json)` reads a T from JSON text: T is move-constructible,
-    // `yyjson::castable<yyjson::reader::const_value_ref, T>` holds, as it does for the fields of the recursive
-    // types that T holds, and the check finds no borrowed strings (docs/reference.md gives its limits).
-    // `yyjson::read_into` and `yyjson::merge_into` also need T to be move-assignable and not const.
+    // The ownership check cannot detect every borrowed value. See docs/site/api-concepts.md.
+    // `read_into` and `merge_into` also require a non-const, move-assignable T.
     template <typename T>
     concept readable = (!std::is_reference_v<T>) && std::move_constructible<std::remove_cv_t<T>> &&
                        detail::read_castable<std::remove_cv_t<T>> && detail::reads_owned_values<std::remove_cv_t<T>>;
@@ -50342,8 +50340,8 @@ namespace yyjson
         }
     }  // namespace detail
 
-    // Checks `t` against the keywords of its type and of the types in it, as a read of `yyjson::write(t)` checks
-    // them, and throws `yyjson::bad_cast` for the first that it violates.  See docs/validation.md.
+    // The first constraint violation, even in a nested value, throws `yyjson::bad_cast`.
+    // See docs/site/rules-checks.md for checks that depend on the output of `write(t)`.
     template <writable T>
     void validate(const T& t)
     {

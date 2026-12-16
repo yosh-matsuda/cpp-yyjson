@@ -172,7 +172,7 @@ int main(int argc, char** argv)
         std::cerr << source << ": " << e.what() << '\n';
         if (opts.openapi)
             std::cerr << "OpenAPI input must be JSON. Convert YAML to JSON with a YAML 1.2 parser first "
-                         "(see docs/json-schema.md).\n";
+                         "(see https://yosh-matsuda.github.io/cpp-yyjson/schema-input/#yaml-input).\n";
         return 1;
     }
     catch (const std::runtime_error& e)

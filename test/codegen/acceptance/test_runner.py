@@ -1141,7 +1141,7 @@ class MapContainers(unittest.TestCase):
                     self.assertEqual((code, json.loads(out)["open"]), (0, {"k": "s", "z": 1}))
 
     def test_repeated_keys(self):
-        # docs/validation.md leaves the member that a read takes unspecified, so any one of them passes.
+        # A read can select any occurrence of a repeated key. See docs/site/validation.md.
         for raw, path, candidates in (
                 ('{"items":{"a":{"name":"p"},"a":{"name":"q"}},"open":{"k":"s"},"flags":{}}', ("items", "a", "name"),
                  ("p", "q")),

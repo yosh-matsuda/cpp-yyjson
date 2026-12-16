@@ -4145,6 +4145,7 @@ class GeneratorCLI(unittest.TestCase):
                               text=True, capture_output=True, timeout=30)
         self.assertNotEqual(yaml.returncode, 0)
         self.assertIn("Convert YAML to JSON", yaml.stderr)
+        self.assertIn("https://yosh-matsuda.github.io/cpp-yyjson/schema-input/#yaml-input", yaml.stderr)
 
     def expect_nesting(self, document, code, location=None, *args):
         text = document if isinstance(document, str) else json.dumps(document)
@@ -4571,8 +4572,13 @@ class GeneratorCLI(unittest.TestCase):
         self.assertIn("<stdin>#/jsonSchemaDialect:", self.invoke(doc, "--input=openapi").stderr)
 
     def test_documented_yaml_conversion(self):
-        source = (ROOT / "docs/json-schema.md").read_text().split("### YAML input\n", 1)[1]
-        yaml = source.split("```yaml\n", 1)[1].split("\n```", 1)[0]
+        def example(site):
+            source = (ROOT / "docs" / site / "schema-input.md").read_text(encoding="utf-8")
+            section = source.split("{ #yaml-input }", 1)[1].split("\n## ", 1)[0]
+            return section.split("```yaml\n", 1)[1].split("\n```", 1)[0]
+
+        yaml = example("site")
+        self.assertEqual(yaml, example("site-ja"))
         converted = subprocess.run([sys.executable, ROOT / "tools/codegen/yaml_to_json.py"], input=yaml,
                                    capture_output=True, text=True, timeout=30, check=True)
         document = json.loads(converted.stdout)

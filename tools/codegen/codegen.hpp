@@ -318,8 +318,8 @@ namespace cpp_yyjson_codegen
             std::map<location, target> targets;
             // Each oneOf with two or more alternatives, which check_unions reads after the generation.
             std::vector<std::pair<location, std::vector<object>>> unions;
-            // Depth bookkeeping of docs/json-schema.md: the deepest noted level, the named_type nesting, and the
-            // root-body $ref whose expansion is in progress.
+            // Track the deepest level, the nesting in named_type and the root-body $ref under expansion.
+            // Each use of a shared definition counts at its own depth. See docs/site/schema-input.md.
             unsigned reached = 0, generating = 0;
             std::optional<location> blame;
             // A shared draft-07 object definition maps to its struct name, and to its property height once complete.
@@ -2508,8 +2508,8 @@ namespace cpp_yyjson_codegen
                     }
             }
 
-            // A oneOf finds one match where the source finds two when one alternative reads an integer outside
-            // std::int64_t as invalid and another one keeps it in a yyjson::value. docs/json-schema.md explains it.
+            // An integer outside std::int64_t can match only the yyjson::value branch of a generated oneOf,
+            // even when the source accepts it in two branches. See docs/site/schema-input.md.
             void check_unions()
             {
                 for (const auto& [where, sources_of_alts] : unions)
@@ -3626,8 +3626,7 @@ namespace cpp_yyjson_codegen
                 return true;
             }
 
-            // Whether a pattern can take a named key, which then keeps its presence. docs/json-schema.md gives the
-            // contract on the matcher of the program.
+            // Keep the key present if the program's matcher could select it. See docs/site/schema-input.md.
             static bool overlaps(const object& s, std::string_view key)
             {
                 if (!s.patterns || s.patterns->kind != pattern_kind::object) return false;

@@ -424,7 +424,7 @@ namespace cpp_yyjson_codegen
                 members.erase(it);
             }
 
-            // Sorts an object with patternProperties that lower_key_pattern left: docs/json-schema.md gives the forms.
+            // A single key pattern can already have become a map. See docs/site/schema-input.md.
             void classify_patterns()
             {
                 const auto* table = get("patternProperties");
