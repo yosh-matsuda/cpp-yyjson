@@ -57,12 +57,12 @@ The nested JSON object becomes a `Server` and the array becomes a `std::vector`.
 
 `read<T>` can fill the result as it parses the input. `read(json).cast<T>()` builds a document first, then converts it to `T`. In the other direction, `write(t)` can produce JSON without first building a document from `t`.
 
-The [cpp-yyjson 2.6.0 benchmarks](benchmark-typed.md) include a 1.1 KB message called `github_event`. These are [median times](benchmark-method.md) for the same input and C++ type, with a new result object or output string on each call.
+The [cpp-yyjson 2.7.0 benchmarks](benchmark-typed.md) include a 1.1 KB message called `github_event`. These are [median times](benchmark-method.md) for the same input and C++ type, with a new result object or output string on each call.
 
 | Operation | Direct | Via DOM |
 | --- | ---: | ---: |
-| [Read into a C++ object](benchmark-typed.md#reading-into-c-types) | 0.7002 µs | 0.8897 µs |
-| [Write a JSON string](benchmark-typed.md#writing-from-c-types) | 0.1808 µs | 0.5263 µs |
+| [Read into a C++ object](benchmark-typed.md#reading-into-c-types) | 0.7051 µs | 0.8965 µs |
+| [Write a JSON string](benchmark-typed.md#writing-from-c-types) | 0.1805 µs | 0.5228 µs |
 
 The [quick start](quick-start.md) uses the same calls with a small server configuration. Its [message loop](quick-start.md#try-with-server) reuses the result object and output string. For larger records, `read_into` can [reuse vector storage](updates-and-memory-reuse.md#reuse-a-c-object) and `write(t, out)` can [reuse the output buffer](updates-and-memory-reuse.md#reuse-the-output-string).
 

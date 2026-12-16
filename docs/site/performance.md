@@ -4,7 +4,7 @@ Timing the parser alone leaves out the cost of converting JSON to a C++ struct. 
 
 ## Read and write C++ types with the data binding API
 
-Use `yyjson::read<T>(json)` and `yyjson::write(t)` when you know the shape of the data. Both can skip the intermediate document. On the [seven documents and two messages](benchmark-typed.md#data-binding-benchmarks) in the benchmark, `read<T>` took 69–91% of the time of `read(json).cast<T>()`. `write(t)` took 34–86% of the time of `value(t).write()`.
+Use `yyjson::read<T>(json)` and `yyjson::write(t)` when you know the shape of the data. Both can skip the intermediate document. On the [seven documents and two messages](benchmark-typed.md#data-binding-benchmarks) in the benchmark, `read<T>` took 68–91% of the time of `read(json).cast<T>()`. `write(t)` took 35–85% of the time of `value(t).write()`.
 
 If you allow comments but rarely receive them, pass `yyjson::ReadFlag::AllowComments` to `read<T>`. Strict JSON still takes the direct path for supported types. If most inputs contain comments, try `yyjson::read(json, flag).cast<T>()` to avoid starting over at the first comment. See [when the reader needs a document](read-paths.md).
 
@@ -29,7 +29,7 @@ for (const auto input : {R"({"host":"localhost","port":8080})",
 }
 ```
 
-The second line is `{"host":"edge","port":80}`. `read_into` resets omitted fields but can reuse string and vector capacity and, for [supported maps](api-functions.md#yyjsonread_into-yyjsonmerge_into), map nodes. Use `merge_into` for a [patch](direct-read-write.md#replace-or-patch) that keeps port `8080`. On the six benchmark documents with strings, `read_into` saved 9–42% of the time of a fresh read and `merge_into` saved 8–44%.
+The second line is `{"host":"edge","port":80}`. `read_into` resets omitted fields but can reuse string and vector capacity and, for [supported maps](api-functions.md#yyjsonread_into-yyjsonmerge_into), map nodes. Use `merge_into` for a [patch](direct-read-write.md#replace-or-patch) that keeps port `8080`. On the six benchmark documents with strings, `read_into` saved 9–42% of the time of a fresh read and `merge_into` saved 9–44%.
 
 `write(t, out)` overwrites `out`. Keep it separate from the data in `t`. If you know the output size, call `out.reserve(size)` first. Each time the direct writer outgrows the string, it must copy the bytes already written. For one large output, try `write(t)` instead: after the first growth it uses `realloc`, which can extend the buffer in place.
 

@@ -57,12 +57,12 @@ int main()
 
 `read<T>` は、JSON をパースしながら C++ の型に値を格納できます。`read(json).cast<T>()` は、いったんドキュメントを構築してから `T` に変換します。書き出しでも、`write(t)` は `t` からドキュメントを構築する処理を省いて JSON を生成できます。
 
-[cpp-yyjson 2.6.0 のベンチマーク](benchmark-typed.md)で、1.1 KB のメッセージ `github_event` を使った例です。同じ入力と C++ の型を使い、読み込み先のオブジェクトや出力文字列を毎回新しく作成した場合の[所要時間の中央値](benchmark-method.md)を示します。
+[cpp-yyjson 2.7.0 のベンチマーク](benchmark-typed.md)で、1.1 KB のメッセージ `github_event` を使った例です。同じ入力と C++ の型を使い、読み込み先のオブジェクトや出力文字列を毎回新しく作成した場合の[所要時間の中央値](benchmark-method.md)を示します。
 
 | 操作 | 直接 | DOM 経由 |
 | --- | ---: | ---: |
-| [C++ オブジェクトへの読み込み](benchmark-typed.md#reading-into-c-types) | 0.7002 µs | 0.8897 µs |
-| [JSON 文字列への書き出し](benchmark-typed.md#writing-from-c-types) | 0.1808 µs | 0.5263 µs |
+| [C++ オブジェクトへの読み込み](benchmark-typed.md#reading-into-c-types) | 0.7051 µs | 0.8965 µs |
+| [JSON 文字列への書き出し](benchmark-typed.md#writing-from-c-types) | 0.1805 µs | 0.5228 µs |
 
 [クイックスタート](quick-start.md)では、同じ関数で小さなサーバ設定を読み書きします。[連続して処理する例](quick-start.md#try-with-server)では、読み込み先のオブジェクトと出力文字列を再利用します。より大きなレコードを扱う場合も、`read_into` で[ベクタの確保済み領域](updates-and-memory-reuse.md#reuse-a-c-object)を、`write(t, out)` で[出力バッファ](updates-and-memory-reuse.md#reuse-the-output-string)を再利用できます。
 

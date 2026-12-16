@@ -1,6 +1,6 @@
 # Benchmark method and reproduction
 
-The [comparison tables](benchmarks.md) and charts use the **median elapsed time** of each operation in the 2.6.0 release. Individual timings in tables and charts use up to four significant digits. Summaries can use fewer digits. Ratios use the unrounded medians.
+The [comparison tables](benchmarks.md) and charts use the **median elapsed time** of each operation in the 2.7.0 release. Individual timings in tables and charts use up to four significant digits. Summaries can use fewer digits. Ratios use the unrounded medians.
 
 ## Operations under test { #what-is-compared }
 
@@ -12,7 +12,7 @@ The [comparison tables](benchmarks.md) and charts use the **median elapsed time*
 | [Document serialization](benchmark-dom.md#document-serialization) | An existing tree | Produce a JSON string |
 | [Document building](benchmark-dom.md#document-building) | C++ data | Construct a document and serialize it |
 
-**Typed reads and writes:** The [C++ models](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/bench_typed.hpp) have a member for every key. Each benchmark run checks one result outside the timed interval. For reads, it compares the result with a reference object. For writes, it reads the output back and compares it with that object.
+**Typed reads and writes:** The [C++ models](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/test/bench_typed.hpp) have a member for every key. Each benchmark run checks one result outside the timed interval. For reads, it compares the result with a reference object. For writes, it reads the output back and compares it with that object.
 
 Each executable builds its reference object with `yyjson::read(json)` followed by `yyjson::cast<T>`. In the reflect-cpp executable, both reflect-cpp and the reference conversion use the same external yyjson from vcpkg.
 
@@ -30,11 +30,11 @@ The release includes the seven text logs below. Look for rows ending in `_median
 
 | Suite | Result files | Table unit |
 | --- | --- | --- |
-| C++ types | [cpp-yyjson](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/cpp_yyjson_bench_typed.log), [Glaze](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/glaze_bench_typed.log), [reflect-cpp](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/reflectcpp_bench_typed.log) | µs |
-| Document reads | [cpp-yyjson and other C++ readers](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/cpp_yyjson_bench_read.log), [yyjson C](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/yyjson_bench_read.log) | ms |
-| Document writes | [cpp-yyjson and other C++ writers](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/cpp_yyjson_bench_write.log), [yyjson C](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/yyjson_bench_write.log) | ms |
+| C++ types | [cpp-yyjson](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/test/cpp_yyjson_bench_typed.log), [Glaze](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/test/glaze_bench_typed.log), [reflect-cpp](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/test/reflectcpp_bench_typed.log) | µs |
+| Document reads | [cpp-yyjson and other C++ readers](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/test/cpp_yyjson_bench_read.log), [yyjson C](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/test/yyjson_bench_read.log) | ms |
+| Document writes | [cpp-yyjson and other C++ writers](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/test/cpp_yyjson_bench_write.log), [yyjson C](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/test/yyjson_bench_write.log) | ms |
 
-The typed and document suites number inputs differently. Match the file name at the end of each log row or consult the [dataset and series mappings](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/docs/benchmark/plot_benchmarks.py). For example, in the typed suite `/7` denotes one GitHub event:
+The typed and document suites number inputs differently. Match the file name at the end of each log row or consult the [dataset and series mappings](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/docs/benchmark/plot_benchmarks.py). For example, in the typed suite `/7` denotes one GitHub event:
 
 | Series | What it measures |
 | --- | --- |
@@ -47,13 +47,13 @@ The throughput charts divide the same byte count by each library's median time f
 
 ## Machine and build
 
-The runs used GCC 15.2.0 on Ubuntu 26.04.1 LTS, Linux 7.0.0-44-generic. The Intel Core i9-12900K ran on its eight P-cores with the `performance` governor. E-cores, Hyper-Threading and Turbo Boost were disabled. The cpp-yyjson document and typed results are from December 13 and 14, 2026, respectively. The other libraries were measured on December 9 and 10.
+The runs used GCC 15.2.0 on Ubuntu 26.04.1 LTS, Linux 7.0.0-44-generic. The Intel Core i9-12900K ran on its eight P-cores with the `performance` governor. E-cores, Hyper-Threading and Turbo Boost were disabled. For all libraries, the document results are from December 16, 2026, and the typed results are from December 17.
 
 The benchmark executables used `-O3`, `-march=x86-64-v3` and link-time optimization. That does not mean that every library was compiled with those options. The vcpkg baseline was `cd61e1e`.
 
 | Library | Version | How it was built |
 | --- | --- | --- |
-| cpp-yyjson | 2.6.0 | Bundled [yyjson fork](acknowledgements.md#yyjson) based on 0.13.0, with AVX2 and link-time optimization |
+| cpp-yyjson | 2.7.0 | Bundled [yyjson fork](acknowledgements.md#yyjson) based on 0.13.0, with AVX2 and link-time optimization |
 | [yyjson](https://github.com/ibireme/yyjson) | 0.12.0 | Prebuilt, without `-march=x86-64-v3` or link-time optimization |
 | [simdjson](https://github.com/simdjson/simdjson) | 4.6.4 | Prebuilt with the same limitations; the benchmark disables `SIMDJSON_DEVELOPMENT_CHECKS` in inline code |
 | [RapidJSON](https://github.com/Tencent/rapidjson/) | 2025-02-26 | Header-only, compiled with the benchmark |
@@ -65,7 +65,7 @@ The benchmark executables used `-O3`, `-march=x86-64-v3` and link-time optimizat
 
 Each case runs in its own process with [Google Benchmark](https://github.com/google/benchmark) 1.9.5. The runner starts at 11 repetitions and targets a relative standard error of 0.5% for the median. Three cases still exceeded that target at the limit of 101 repetitions:
 
-*   `write(t)` on `github_events`: 0.58%
+*   `write(t)` on `github_events`: 0.63%
 *   `write(t)` on `twitter_status`: 0.56%
 *   `glz::write` on `github_event`: 0.52%
 
@@ -79,7 +79,7 @@ Blocks above 32 MiB still require fresh mappings. On Linux with glibc, the bundl
 
 ## Reproduce the results
 
-Use an idle machine and a dedicated checkout of `v2.6.0`. The [measurement script](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/docs/benchmark/run_benchmarks.sh) updates the logs, JSON results and charts in that checkout. A full run replaces existing results. The published tables describe the release, not your local run.
+Use an idle machine and a dedicated checkout of `v2.7.0`. The [measurement script](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/docs/benchmark/run_benchmarks.sh) updates the logs, JSON results and charts in that checkout. A full run replaces existing results. The published tables describe the release, not your local run.
 
 On Linux, set `VCPKG_ROOT` to your vcpkg installation. On x86-64 the benchmark executables require an x86-64-v3 CPU. Run these commands from the checkout root:
 

@@ -37,16 +37,16 @@ cpp-yyjson は [yyjson のフォーク](acknowledgements.md#yyjson)を使いま�
 
     | 入力 | cpp-yyjson | yyjson | RapidJSON | simdjson DOM | nlohmann-json |
     | --- | ---: | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/read_canada_fixed_input.svg) | 2.451 | 2.785 | 3.402 | 3.088 | 29.90 |
-    | [citm_catalog](benchmark/images/read_citm_catalog_fixed_input.svg) | 0.5965 | 0.8156 | 1.314 | 0.7436 | 8.605 |
-    | [fgo](benchmark/images/read_fgo_fixed_input.svg) | 55.05 | 98.26 | 132.8 | 125.7 | 601.8 |
-    | [github_events](benchmark/images/read_github_events_fixed_input.svg) | 0.01927 | 0.02885 | 0.08997 | 0.02410 | 0.4527 |
-    | [gsoc-2018](benchmark/images/read_gsoc-2018_fixed_input.svg) | 0.9330 | 1.687 | 3.853 | 1.056 | 14.87 |
-    | [lottie](benchmark/images/read_lottie_fixed_input.svg) | 0.5022 | 0.5346 | 0.9584 | 0.6346 | 6.175 |
-    | [otfcc](benchmark/images/read_otfcc_fixed_input.svg) | 122.1 | 202.7 | 271.4 | 260.2 | 1063 |
-    | [poet](benchmark/images/read_poet_fixed_input.svg) | 1.211 | 1.291 | 4.266 | 1.374 | 15.80 |
-    | [twitter](benchmark/images/read_twitter_fixed_input.svg) | 0.2392 | 0.3120 | 0.8213 | 0.2779 | 4.674 |
-    | [twitterescaped](benchmark/images/read_twitterescaped_fixed_input.svg) | 0.3108 | 0.3730 | 0.9946 | 0.4927 | 4.601 |
+    | [canada](benchmark/images/read_canada_fixed_input.svg) | 2.447 | 2.785 | 3.390 | 3.079 | 29.88 |
+    | [citm_catalog](benchmark/images/read_citm_catalog_fixed_input.svg) | 0.5970 | 0.8217 | 1.324 | 0.7444 | 8.533 |
+    | [fgo](benchmark/images/read_fgo_fixed_input.svg) | 54.96 | 98.28 | 133.1 | 126.0 | 603.5 |
+    | [github_events](benchmark/images/read_github_events_fixed_input.svg) | 0.01924 | 0.02887 | 0.08958 | 0.02398 | 0.4544 |
+    | [gsoc-2018](benchmark/images/read_gsoc-2018_fixed_input.svg) | 0.9322 | 1.687 | 3.838 | 1.056 | 14.89 |
+    | [lottie](benchmark/images/read_lottie_fixed_input.svg) | 0.5016 | 0.5345 | 0.9516 | 0.6340 | 6.163 |
+    | [otfcc](benchmark/images/read_otfcc_fixed_input.svg) | 122.1 | 203.1 | 277.0 | 260.8 | 1062 |
+    | [poet](benchmark/images/read_poet_fixed_input.svg) | 1.199 | 1.295 | 4.251 | 1.375 | 15.82 |
+    | [twitter](benchmark/images/read_twitter_fixed_input.svg) | 0.2405 | 0.3079 | 0.8385 | 0.2778 | 4.887 |
+    | [twitterescaped](benchmark/images/read_twitterescaped_fixed_input.svg) | 0.3109 | 0.3711 | 1.004 | 0.4915 | 4.818 |
 
 === "再利用"
 
@@ -54,16 +54,16 @@ cpp-yyjson は [yyjson のフォーク](acknowledgements.md#yyjson)を使いま�
 
     | 入力 | cpp-yyjson | yyjson | RapidJSON | simdjson DOM |
     | --- | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/read_canada_fixed_input.svg) | 2.457 | 2.798 | 3.400 | 3.077 |
-    | [citm_catalog](benchmark/images/read_citm_catalog_fixed_input.svg) | 0.5957 | 0.8127 | 1.292 | 0.7391 |
-    | [fgo](benchmark/images/read_fgo_fixed_input.svg) | 44.95 | 49.84 | 101.1 | 65.40 |
-    | [github_events](benchmark/images/read_github_events_fixed_input.svg) | 0.01941 | 0.02890 | 0.08513 | 0.02380 |
-    | [gsoc-2018](benchmark/images/read_gsoc-2018_fixed_input.svg) | 0.9328 | 1.692 | 3.399 | 1.062 |
-    | [lottie](benchmark/images/read_lottie_fixed_input.svg) | 0.5025 | 0.5333 | 0.9669 | 0.6337 |
-    | [otfcc](benchmark/images/read_otfcc_fixed_input.svg) | 100.1 | 103.7 | 196.8 | 173.5 |
-    | [poet](benchmark/images/read_poet_fixed_input.svg) | 1.200 | 1.289 | 3.896 | 1.388 |
-    | [twitter](benchmark/images/read_twitter_fixed_input.svg) | 0.2385 | 0.3098 | 0.8076 | 0.2773 |
-    | [twitterescaped](benchmark/images/read_twitterescaped_fixed_input.svg) | 0.3090 | 0.3730 | 0.9645 | 0.4922 |
+    | [canada](benchmark/images/read_canada_fixed_input.svg) | 2.457 | 2.795 | 3.399 | 3.084 |
+    | [citm_catalog](benchmark/images/read_citm_catalog_fixed_input.svg) | 0.5951 | 0.8224 | 1.283 | 0.7411 |
+    | [fgo](benchmark/images/read_fgo_fixed_input.svg) | 44.93 | 49.81 | 100.8 | 65.37 |
+    | [github_events](benchmark/images/read_github_events_fixed_input.svg) | 0.01939 | 0.02889 | 0.08495 | 0.02385 |
+    | [gsoc-2018](benchmark/images/read_gsoc-2018_fixed_input.svg) | 0.9285 | 1.683 | 3.555 | 1.064 |
+    | [lottie](benchmark/images/read_lottie_fixed_input.svg) | 0.5023 | 0.5326 | 0.9676 | 0.6321 |
+    | [otfcc](benchmark/images/read_otfcc_fixed_input.svg) | 100.1 | 103.7 | 196.1 | 173.7 |
+    | [poet](benchmark/images/read_poet_fixed_input.svg) | 1.200 | 1.294 | 3.952 | 1.383 |
+    | [twitter](benchmark/images/read_twitter_fixed_input.svg) | 0.2377 | 0.3087 | 0.8086 | 0.2838 |
+    | [twitterescaped](benchmark/images/read_twitterescaped_fixed_input.svg) | 0.3096 | 0.3689 | 0.9928 | 0.4911 |
 
 === "コピーあり・新規作成"
 
@@ -71,16 +71,16 @@ cpp-yyjson は [yyjson のフォーク](acknowledgements.md#yyjson)を使いま�
 
     | 入力 | cpp-yyjson | yyjson | RapidJSON | simdjson DOM | On Demand |
     | --- | ---: | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/read_canada_fixed_input.svg) | 2.449 | 2.786 | 3.537 | 3.071 | 3.267 |
-    | [citm_catalog](benchmark/images/read_citm_catalog_fixed_input.svg) | 0.5941 | 0.8155 | 1.271 | 0.7456 | 0.6462 |
-    | [fgo](benchmark/images/read_fgo_fixed_input.svg) | 69.53 | 96.76 | 126.9 | 125.8 | 89.85 |
-    | [github_events](benchmark/images/read_github_events_fixed_input.svg) | 0.01900 | 0.02889 | 0.06129 | 0.02378 | 0.02261 |
-    | [gsoc-2018](benchmark/images/read_gsoc-2018_fixed_input.svg) | 0.9350 | 1.686 | 2.553 | 1.057 | 1.009 |
-    | [lottie](benchmark/images/read_lottie_fixed_input.svg) | 0.5020 | 0.5350 | 0.8108 | 0.6383 | 0.5601 |
-    | [otfcc](benchmark/images/read_otfcc_fixed_input.svg) | 142.2 | 201.3 | 265.2 | 260.3 | 173.9 |
-    | [poet](benchmark/images/read_poet_fixed_input.svg) | 1.206 | 1.299 | 2.844 | 1.374 | 1.307 |
-    | [twitter](benchmark/images/read_twitter_fixed_input.svg) | 0.2393 | 0.3114 | 0.5726 | 0.2773 | 0.2555 |
-    | [twitterescaped](benchmark/images/read_twitterescaped_fixed_input.svg) | 0.3081 | 0.3700 | 0.6882 | 0.4901 | 0.4562 |
+    | [canada](benchmark/images/read_canada_fixed_input.svg) | 2.448 | 2.784 | 3.565 | 3.082 | 3.266 |
+    | [citm_catalog](benchmark/images/read_citm_catalog_fixed_input.svg) | 0.5944 | 0.8143 | 1.277 | 0.7463 | 0.6450 |
+    | [fgo](benchmark/images/read_fgo_fixed_input.svg) | 69.29 | 96.90 | 127.0 | 126.5 | 90.08 |
+    | [github_events](benchmark/images/read_github_events_fixed_input.svg) | 0.01921 | 0.02890 | 0.06127 | 0.02390 | 0.02357 |
+    | [gsoc-2018](benchmark/images/read_gsoc-2018_fixed_input.svg) | 0.9348 | 1.686 | 2.561 | 1.059 | 1.012 |
+    | [lottie](benchmark/images/read_lottie_fixed_input.svg) | 0.5018 | 0.5354 | 0.8113 | 0.6376 | 0.5612 |
+    | [otfcc](benchmark/images/read_otfcc_fixed_input.svg) | 142.0 | 201.7 | 262.5 | 261.6 | 174.2 |
+    | [poet](benchmark/images/read_poet_fixed_input.svg) | 1.199 | 1.294 | 2.841 | 1.375 | 1.306 |
+    | [twitter](benchmark/images/read_twitter_fixed_input.svg) | 0.2365 | 0.3067 | 0.5733 | 0.2796 | 0.2570 |
+    | [twitterescaped](benchmark/images/read_twitterescaped_fixed_input.svg) | 0.3092 | 0.3735 | 0.6870 | 0.4899 | 0.4549 |
 
 === "コピーあり・再利用"
 
@@ -88,16 +88,16 @@ cpp-yyjson は [yyjson のフォーク](acknowledgements.md#yyjson)を使いま�
 
     | 入力 | cpp-yyjson | yyjson | RapidJSON | simdjson DOM | On Demand |
     | --- | ---: | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/read_canada_fixed_input.svg) | 2.453 | 2.795 | 3.601 | 3.085 | 3.278 |
-    | [citm_catalog](benchmark/images/read_citm_catalog_fixed_input.svg) | 0.6065 | 0.8145 | 1.280 | 0.7409 | 0.6408 |
-    | [fgo](benchmark/images/read_fgo_fixed_input.svg) | 45.08 | 49.74 | 78.54 | 63.35 | 52.36 |
-    | [github_events](benchmark/images/read_github_events_fixed_input.svg) | 0.01929 | 0.02899 | 0.06076 | 0.02390 | 0.02241 |
-    | [gsoc-2018](benchmark/images/read_gsoc-2018_fixed_input.svg) | 0.9274 | 1.689 | 2.542 | 1.060 | 1.011 |
-    | [lottie](benchmark/images/read_lottie_fixed_input.svg) | 0.5007 | 0.5335 | 0.8143 | 0.6362 | 0.5574 |
-    | [otfcc](benchmark/images/read_otfcc_fixed_input.svg) | 100.1 | 103.8 | 162.8 | 158.7 | 119.1 |
-    | [poet](benchmark/images/read_poet_fixed_input.svg) | 1.209 | 1.284 | 2.817 | 1.374 | 1.309 |
-    | [twitter](benchmark/images/read_twitter_fixed_input.svg) | 0.2389 | 0.3093 | 0.5706 | 0.2778 | 0.2564 |
-    | [twitterescaped](benchmark/images/read_twitterescaped_fixed_input.svg) | 0.3082 | 0.3741 | 0.6927 | 0.4889 | 0.4565 |
+    | [canada](benchmark/images/read_canada_fixed_input.svg) | 2.454 | 2.795 | 3.545 | 3.076 | 3.260 |
+    | [citm_catalog](benchmark/images/read_citm_catalog_fixed_input.svg) | 0.6011 | 0.8142 | 1.278 | 0.7426 | 0.6410 |
+    | [fgo](benchmark/images/read_fgo_fixed_input.svg) | 45.04 | 49.70 | 78.40 | 63.33 | 52.48 |
+    | [github_events](benchmark/images/read_github_events_fixed_input.svg) | 0.01928 | 0.02913 | 0.06080 | 0.02346 | 0.02268 |
+    | [gsoc-2018](benchmark/images/read_gsoc-2018_fixed_input.svg) | 0.9284 | 1.684 | 2.546 | 1.056 | 1.012 |
+    | [lottie](benchmark/images/read_lottie_fixed_input.svg) | 0.5017 | 0.5330 | 0.8171 | 0.6342 | 0.5591 |
+    | [otfcc](benchmark/images/read_otfcc_fixed_input.svg) | 100.0 | 103.9 | 162.2 | 159.2 | 118.9 |
+    | [poet](benchmark/images/read_poet_fixed_input.svg) | 1.207 | 1.283 | 2.841 | 1.377 | 1.311 |
+    | [twitter](benchmark/images/read_twitter_fixed_input.svg) | 0.2393 | 0.3096 | 0.5631 | 0.2778 | 0.2551 |
+    | [twitterescaped](benchmark/images/read_twitterescaped_fixed_input.svg) | 0.3095 | 0.3754 | 0.6819 | 0.4888 | 0.4555 |
 
 ### 呼び出し側で用意する入力バッファ（書き込み可・パディング付き・両方） { #caller-prepared-writablepadded-buffer }
 
@@ -124,37 +124,37 @@ cpp-yyjson は [yyjson のフォーク](acknowledgements.md#yyjson)を使いま�
 
     | 入力 | cpp-yyjson | yyjson | RapidJSON | simdjson DOM | On Demand |
     | --- | ---: | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/read_canada_prepared_input.svg) | 2.346 | 2.681 | 3.424 | 2.976 | 3.170 |
-    | [citm_catalog](benchmark/images/read_citm_catalog_prepared_input.svg) | 0.5179 | 0.7395 | 1.193 | 0.6661 | 0.5653 |
-    | [fgo](benchmark/images/read_fgo_prepared_input.svg) | 48.59 | 77.06 | 106.5 | 105.8 | 70.06 |
-    | [github_events](benchmark/images/read_github_events_prepared_input.svg) | 0.01807 | 0.02755 | 0.06005 | 0.02268 | 0.02118 |
-    | [gsoc-2018](benchmark/images/read_gsoc-2018_prepared_input.svg) | 0.7653 | 1.519 | 2.398 | 0.9029 | 0.8493 |
-    | [lottie](benchmark/images/read_lottie_prepared_input.svg) | 0.4915 | 0.5237 | 0.8024 | 0.6255 | 0.5501 |
-    | [otfcc](benchmark/images/read_otfcc_prepared_input.svg) | 114.2 | 175.1 | 237.4 | 232.0 | 146.7 |
-    | [poet](benchmark/images/read_poet_prepared_input.svg) | 1.043 | 1.118 | 2.677 | 1.210 | 1.139 |
-    | [twitter](benchmark/images/read_twitter_prepared_input.svg) | 0.2145 | 0.2838 | 0.5578 | 0.2519 | 0.2340 |
-    | [twitterescaped](benchmark/images/read_twitterescaped_prepared_input.svg) | 0.2883 | 0.3503 | 0.6721 | 0.4650 | 0.4358 |
+    | [canada](benchmark/images/read_canada_prepared_input.svg) | 2.344 | 2.681 | 3.465 | 2.974 | 3.158 |
+    | [citm_catalog](benchmark/images/read_citm_catalog_prepared_input.svg) | 0.5131 | 0.7341 | 1.194 | 0.6665 | 0.5661 |
+    | [fgo](benchmark/images/read_fgo_prepared_input.svg) | 48.69 | 77.23 | 106.7 | 106.2 | 70.16 |
+    | [github_events](benchmark/images/read_github_events_prepared_input.svg) | 0.01788 | 0.02754 | 0.06034 | 0.02314 | 0.02127 |
+    | [gsoc-2018](benchmark/images/read_gsoc-2018_prepared_input.svg) | 0.7721 | 1.519 | 2.390 | 0.9077 | 0.8540 |
+    | [lottie](benchmark/images/read_lottie_prepared_input.svg) | 0.4905 | 0.5230 | 0.8005 | 0.6261 | 0.5526 |
+    | [otfcc](benchmark/images/read_otfcc_prepared_input.svg) | 114.0 | 174.2 | 236.6 | 233.6 | 147.2 |
+    | [poet](benchmark/images/read_poet_prepared_input.svg) | 1.038 | 1.122 | 2.676 | 1.211 | 1.137 |
+    | [twitter](benchmark/images/read_twitter_prepared_input.svg) | 0.2140 | 0.2857 | 0.5507 | 0.2510 | 0.2322 |
+    | [twitterescaped](benchmark/images/read_twitterescaped_prepared_input.svg) | 0.2886 | 0.3520 | 0.6698 | 0.4649 | 0.4348 |
 
 === "再利用"
 
     | 入力 | cpp-yyjson | yyjson | RapidJSON | simdjson DOM | On Demand |
     | --- | ---: | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/read_canada_prepared_input.svg) | 2.344 | 2.685 | 3.499 | 2.981 | 3.169 |
-    | [citm_catalog](benchmark/images/read_citm_catalog_prepared_input.svg) | 0.5138 | 0.7317 | 1.203 | 0.6630 | 0.5633 |
-    | [fgo](benchmark/images/read_fgo_prepared_input.svg) | 42.34 | 47.22 | 75.88 | 60.52 | 49.21 |
-    | [github_events](benchmark/images/read_github_events_prepared_input.svg) | 0.01783 | 0.02762 | 0.05959 | 0.02245 | 0.02136 |
-    | [gsoc-2018](benchmark/images/read_gsoc-2018_prepared_input.svg) | 0.7679 | 1.522 | 2.388 | 0.9076 | 0.8618 |
-    | [lottie](benchmark/images/read_lottie_prepared_input.svg) | 0.4921 | 0.5240 | 0.8054 | 0.6245 | 0.5528 |
-    | [otfcc](benchmark/images/read_otfcc_prepared_input.svg) | 96.44 | 100.2 | 158.7 | 155.1 | 115.3 |
-    | [poet](benchmark/images/read_poet_prepared_input.svg) | 1.038 | 1.117 | 2.673 | 1.213 | 1.146 |
-    | [twitter](benchmark/images/read_twitter_prepared_input.svg) | 0.2145 | 0.2852 | 0.5403 | 0.2498 | 0.2304 |
-    | [twitterescaped](benchmark/images/read_twitterescaped_prepared_input.svg) | 0.2905 | 0.3522 | 0.6752 | 0.4638 | 0.4355 |
+    | [canada](benchmark/images/read_canada_prepared_input.svg) | 2.346 | 2.685 | 3.448 | 2.981 | 3.160 |
+    | [citm_catalog](benchmark/images/read_citm_catalog_prepared_input.svg) | 0.5121 | 0.7394 | 1.206 | 0.6633 | 0.5627 |
+    | [fgo](benchmark/images/read_fgo_prepared_input.svg) | 42.36 | 47.15 | 75.98 | 60.51 | 49.19 |
+    | [github_events](benchmark/images/read_github_events_prepared_input.svg) | 0.01793 | 0.02763 | 0.05963 | 0.02268 | 0.02128 |
+    | [gsoc-2018](benchmark/images/read_gsoc-2018_prepared_input.svg) | 0.7652 | 1.521 | 2.387 | 0.9056 | 0.8573 |
+    | [lottie](benchmark/images/read_lottie_prepared_input.svg) | 0.4917 | 0.5250 | 0.8064 | 0.6231 | 0.5521 |
+    | [otfcc](benchmark/images/read_otfcc_prepared_input.svg) | 96.51 | 100.4 | 158.3 | 155.4 | 115.4 |
+    | [poet](benchmark/images/read_poet_prepared_input.svg) | 1.029 | 1.118 | 2.665 | 1.214 | 1.147 |
+    | [twitter](benchmark/images/read_twitter_prepared_input.svg) | 0.2140 | 0.2855 | 0.5383 | 0.2500 | 0.2312 |
+    | [twitterescaped](benchmark/images/read_twitterescaped_prepared_input.svg) | 0.2898 | 0.3547 | 0.6656 | 0.4642 | 0.4362 |
 
 ### 読み込み時間とメモリの再利用 { #read-findings }
 
-サイズが最も大きい 2 件のドキュメント、`fgo`（48.8 MB）と `otfcc`（66.4 MB）が合計時間の大半を占めます。読み取り専用の入力では、アロケータの再利用により、cpp-yyjson での `fgo` の読み込み時間が 55.0 ms から 44.9 ms に短縮されました。新たにメモリを確保する条件で、in-situ パースのためだけに入力をコピーすると 69.5 ms かかりましたが、準備済みのバッファを使うと 48.6 ms でした。
+サイズが最も大きい 2 件のドキュメント、`fgo`（48.8 MB）と `otfcc`（66.4 MB）が合計時間の大半を占めます。読み取り専用の入力では、アロケータの再利用により、cpp-yyjson での `fgo` の読み込み時間が 55.0 ms から 44.9 ms に短縮されました。新たにメモリを確保する条件で、in-situ パースのためだけに入力をコピーすると 69.3 ms かかりましたが、準備済みのバッファを使うと 48.7 ms でした。
 
-**準備済みの入力 10 件すべてを 1 回ずつ走査**したときの所要時間を比較します。新たにメモリを確保した場合、中央値の合計は cpp-yyjson で 168.48 ms、simdjson On Demand で 223.74 ms でした。メモリを再利用した場合の合計は、それぞれ 144.46 ms と 171.50 ms でした。On Demand の所要時間は cpp-yyjson と比べて、新規確保では 1.33×、再利用では 1.19× でした。これらの比率は合計時間を比較したもので、ドキュメントごとの比率 10 件の平均ではありません。
+**準備済みの入力 10 件すべてを 1 回ずつ走査**したときの所要時間を比較します。新たにメモリを確保した場合、中央値の合計は cpp-yyjson で 168.34 ms、simdjson On Demand で 224.35 ms でした。メモリを再利用した場合の合計は、それぞれ 144.54 ms と 171.54 ms でした。On Demand の所要時間は cpp-yyjson と比べて、新規確保では 1.33×、再利用では 1.19× でした。これらの比率は合計時間を比較したもので、ドキュメントごとの比率 10 件の平均ではありません。
 
 ## 書き出し性能 { #write-performance }
 
@@ -183,16 +183,16 @@ cpp-yyjson は [yyjson のフォーク](acknowledgements.md#yyjson)を使いま�
 
     | 入力 | cpp-yyjson | yyjson | RapidJSON | nlohmann-json | simdjson |
     | --- | ---: | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/write_canada_document.svg) | 1.884 | 2.527 | 6.544 | 7.091 | 7.384 |
-    | [citm_catalog](benchmark/images/write_citm_catalog_document.svg) | 0.1831 | 0.2128 | 0.8525 | 1.263 | 0.5495 |
-    | [fgo](benchmark/images/write_fgo_document.svg) | 22.42 | 39.40 | 113.7 | 192.7 | 125.7 |
-    | [github_events](benchmark/images/write_github_events_document.svg) | 0.007002 | 0.01112 | 0.06845 | 0.1639 | 0.03227 |
-    | [gsoc-2018](benchmark/images/write_gsoc-2018_document.svg) | 0.4140 | 1.040 | 2.617 | 12.80 | 2.464 |
-    | [lottie](benchmark/images/write_lottie_document.svg) | 0.2874 | 0.3346 | 0.9156 | 1.212 | 0.8163 |
-    | [otfcc](benchmark/images/write_otfcc_document.svg) | 45.14 | 68.80 | 153.1 | 281.6 | 185.2 |
-    | [poet](benchmark/images/write_poet_document.svg) | 0.2937 | 0.4012 | 2.714 | 9.984 | 1.603 |
-    | [twitter](benchmark/images/write_twitter_document.svg) | 0.09611 | 0.1263 | 0.7876 | 1.420 | 0.3325 |
-    | [twitterescaped](benchmark/images/write_twitterescaped_document.svg) | 0.1370 | 0.1617 | 0.7825 | 1.419 | 0.3325 |
+    | [canada](benchmark/images/write_canada_document.svg) | 1.883 | 2.534 | 6.545 | 7.094 | 7.439 |
+    | [citm_catalog](benchmark/images/write_citm_catalog_document.svg) | 0.1830 | 0.2131 | 0.8422 | 1.276 | 0.5602 |
+    | [fgo](benchmark/images/write_fgo_document.svg) | 22.40 | 39.43 | 116.7 | 193.7 | 125.7 |
+    | [github_events](benchmark/images/write_github_events_document.svg) | 0.006989 | 0.01105 | 0.06863 | 0.1632 | 0.03202 |
+    | [gsoc-2018](benchmark/images/write_gsoc-2018_document.svg) | 0.4133 | 1.040 | 2.669 | 12.80 | 2.477 |
+    | [lottie](benchmark/images/write_lottie_document.svg) | 0.2867 | 0.3345 | 0.9145 | 1.216 | 0.8180 |
+    | [otfcc](benchmark/images/write_otfcc_document.svg) | 45.18 | 68.94 | 157.1 | 283.6 | 185.0 |
+    | [poet](benchmark/images/write_poet_document.svg) | 0.2946 | 0.4001 | 2.678 | 9.965 | 1.598 |
+    | [twitter](benchmark/images/write_twitter_document.svg) | 0.09602 | 0.1263 | 0.8123 | 1.406 | 0.3342 |
+    | [twitterescaped](benchmark/images/write_twitterescaped_document.svg) | 0.1372 | 0.1627 | 0.7966 | 1.405 | 0.3346 |
 
 === "メモリの再利用"
 
@@ -200,16 +200,16 @@ cpp-yyjson は [yyjson のフォーク](acknowledgements.md#yyjson)を使いま�
 
     | 入力 | cpp-yyjson | yyjson | RapidJSON |
     | --- | ---: | ---: | ---: |
-    | [canada](benchmark/images/write_canada_document.svg) | 1.882 | 2.534 | 6.520 |
-    | [citm_catalog](benchmark/images/write_citm_catalog_document.svg) | 0.1831 | 0.2125 | 0.8351 |
-    | [fgo](benchmark/images/write_fgo_document.svg) | 19.79 | 25.54 | 103.4 |
-    | [github_events](benchmark/images/write_github_events_document.svg) | 0.006961 | 0.01115 | 0.06826 |
-    | [gsoc-2018](benchmark/images/write_gsoc-2018_document.svg) | 0.4129 | 1.041 | 2.615 |
-    | [lottie](benchmark/images/write_lottie_document.svg) | 0.2870 | 0.3343 | 0.9015 |
-    | [otfcc](benchmark/images/write_otfcc_document.svg) | 41.08 | 51.80 | 148.6 |
-    | [poet](benchmark/images/write_poet_document.svg) | 0.2943 | 0.4012 | 2.741 |
-    | [twitter](benchmark/images/write_twitter_document.svg) | 0.09582 | 0.1259 | 0.7848 |
-    | [twitterescaped](benchmark/images/write_twitterescaped_document.svg) | 0.1366 | 0.1625 | 0.7885 |
+    | [canada](benchmark/images/write_canada_document.svg) | 1.884 | 2.535 | 6.522 |
+    | [citm_catalog](benchmark/images/write_citm_catalog_document.svg) | 0.1829 | 0.2127 | 0.8359 |
+    | [fgo](benchmark/images/write_fgo_document.svg) | 19.77 | 25.54 | 105.0 |
+    | [github_events](benchmark/images/write_github_events_document.svg) | 0.006968 | 0.01115 | 0.06824 |
+    | [gsoc-2018](benchmark/images/write_gsoc-2018_document.svg) | 0.4133 | 1.040 | 2.667 |
+    | [lottie](benchmark/images/write_lottie_document.svg) | 0.2867 | 0.3346 | 0.9059 |
+    | [otfcc](benchmark/images/write_otfcc_document.svg) | 41.02 | 51.79 | 142.0 |
+    | [poet](benchmark/images/write_poet_document.svg) | 0.2946 | 0.4009 | 2.734 |
+    | [twitter](benchmark/images/write_twitter_document.svg) | 0.09569 | 0.1260 | 0.7964 |
+    | [twitterescaped](benchmark/images/write_twitterescaped_document.svg) | 0.1363 | 0.1621 | 0.8133 |
 
 ### ドキュメントの構築 { #document-building }
 
@@ -238,18 +238,18 @@ cpp-yyjson は [yyjson のフォーク](acknowledgements.md#yyjson)を使いま�
 
     | ケース | cpp-yyjson | yyjson | 別の実装（ms） |
     | --- | ---: | ---: | ---: |
-    | [array_double](benchmark/images/write_array_double.svg) | 6.378 | 7.516 | 再利用：6.424 |
-    | [array_double_append](benchmark/images/write_array_double_append.svg) | 14.49 | 14.37 | 範囲：12.71 |
-    | [array_int64](benchmark/images/write_array_int64.svg) | 4.650 | 4.758 | 再利用：4.636 |
-    | [array_long_string](benchmark/images/write_array_long_string.svg) | 0.6378 | 2.515 | — |
-    | [array_long_string_copy](benchmark/images/write_array_long_string_copy.svg) | 1.476 | 2.910 | — |
-    | [array_object](benchmark/images/write_array_object.svg) | 63.03 | 108.0 | マクロ：63.08 |
-    | [array_string](benchmark/images/write_array_string.svg) | 7.679 | 8.957 | 再利用：7.697 |
-    | [array_string_copy](benchmark/images/write_array_string_copy.svg) | 19.19 | 19.65 | — |
-    | [array_tuple](benchmark/images/write_array_tuple.svg) | 45.62 | 60.47 | — |
-    | [object_append](benchmark/images/write_object_append.svg) | 27.28 | 30.65 | — |
-    | [object_append_string_copy](benchmark/images/write_object_append_string_copy.svg) | 32.40 | 35.79 | — |
-    | [object_range](benchmark/images/write_object_range.svg) | 16.10 | 30.47 | — |
+    | [array_double](benchmark/images/write_array_double.svg) | 6.362 | 7.523 | 再利用：6.406 |
+    | [array_double_append](benchmark/images/write_array_double_append.svg) | 14.47 | 14.38 | 範囲：12.69 |
+    | [array_int64](benchmark/images/write_array_int64.svg) | 4.636 | 4.765 | 再利用：4.622 |
+    | [array_long_string](benchmark/images/write_array_long_string.svg) | 0.6399 | 2.515 | — |
+    | [array_long_string_copy](benchmark/images/write_array_long_string_copy.svg) | 1.466 | 2.911 | — |
+    | [array_object](benchmark/images/write_array_object.svg) | 62.96 | 108.1 | マクロ：63.03 |
+    | [array_string](benchmark/images/write_array_string.svg) | 7.639 | 8.967 | 再利用：7.701 |
+    | [array_string_copy](benchmark/images/write_array_string_copy.svg) | 19.16 | 19.56 | — |
+    | [array_tuple](benchmark/images/write_array_tuple.svg) | 45.50 | 60.52 | — |
+    | [object_append](benchmark/images/write_object_append.svg) | 27.18 | 30.78 | — |
+    | [object_append_string_copy](benchmark/images/write_object_append_string_copy.svg) | 32.52 | 36.01 | — |
+    | [object_range](benchmark/images/write_object_range.svg) | 16.05 | 30.45 | — |
 
     4 列目は、cpp-yyjson で別の実装も測定した場合に、その結果を示します。「再利用」はアロケータを再利用する方法、「範囲」は 1 回の呼び出しで全要素を変換する方法です。`array_object` では、cpp-yyjson 列の実装はリフレクションを使い、別の実装は `VISITABLE_STRUCT` を使います。`_copy` のケースでは、文字列を借用せずにドキュメントにコピーします。
 
@@ -257,9 +257,9 @@ cpp-yyjson は [yyjson のフォーク](acknowledgements.md#yyjson)を使いま�
 
 ### 書き出し性能の比較結果 { #write-findings }
 
-*   **シリアライズ：** `gsoc-2018` の書き出しには、同梱のバックエンドで 0.414 ms、yyjson で 1.04 ms かかりました。入力の大半が座標の `canada` では、それぞれ 1.88 ms と 2.53 ms でした。同梱のバックエンドは、浮動小数点数の書き出しに [xjb の C 移植版](acknowledgements.md#xjb)を使います。
-*   **バッファの再利用：** cpp-yyjson で出力用アロケータを再利用すると、`fgo` の書き出し時間の中央値が 22.4 ms から 19.8 ms に短縮されました。`otfcc` では 45.1 ms から 41.1 ms に短縮されました。どちらも入力が大きいため、[ヒュージページの動作](benchmark-method.md#allocator)が比較結果に影響します。
-*   **構築：** double 型の値を 1 つずつ追加すると、C++ では 14.49 ms、C では 14.37 ms かかりました。範囲を渡すと、C++ の処理時間が 12.71 ms に短縮されました。短い文字列をコピーすると、借用する場合の約 2.5 倍の時間がかかりました。借用するのは、[記憶領域が引き続き有効](api-lifetimes.md#strings-that-a-mutable-document-is-built-from)な文字列に限ってください。
+*   **シリアライズ：** `gsoc-2018` の書き出しには、同梱のバックエンドで 0.413 ms、yyjson で 1.04 ms かかりました。入力の大半が座標の `canada` では、それぞれ 1.88 ms と 2.53 ms でした。同梱のバックエンドは、浮動小数点数の書き出しに [xjb の C 移植版](acknowledgements.md#xjb)を使います。
+*   **バッファの再利用：** cpp-yyjson で出力用アロケータを再利用すると、`fgo` の書き出し時間の中央値が 22.4 ms から 19.8 ms に短縮されました。`otfcc` では 45.2 ms から 41.0 ms に短縮されました。どちらも入力が大きいため、[ヒュージページの動作](benchmark-method.md#allocator)が比較結果に影響します。
+*   **構築：** double 型の値を 1 つずつ追加すると、C++ では 14.47 ms、C では 14.38 ms かかりました。範囲を渡すと、C++ の処理時間が 12.69 ms に短縮されました。短い文字列をコピーすると、借用する場合の約 2.5 倍の時間がかかりました。借用するのは、[記憶領域が引き続き有効](api-lifetimes.md#strings-that-a-mutable-document-is-built-from)な文字列に限ってください。
 
 ## 大きなドキュメントが合計時間に占める割合 { #how-much-do-the-largest-documents-matter }
 
@@ -267,11 +267,11 @@ cpp-yyjson は [yyjson のフォーク](acknowledgements.md#yyjson)を使いま�
 
 | ライブラリ | 読み込みと走査（ms） | 比率 | シリアライズ（ms） | 比率 |
 | --- | ---: | ---: | ---: | ---: |
-| cpp-yyjson | 183.38 | 1.00× | 70.87 | 1.00× |
-| yyjson | 308.82 | 1.68× | 113.02 | 1.59× |
-| RapidJSON | 419.84 | 2.29× | 282.10 | 3.98× |
-| simdjson DOM | 393.52 | 2.15× | 324.44 | 4.58× |
-| simdjson On Demand | 271.31 | 1.48× | — | — |
-| nlohmann-json | 1749.60 | 9.54× | 509.64 | 7.19× |
+| cpp-yyjson | 183.32 | 1.00× | 70.88 | 1.00× |
+| yyjson | 309.20 | 1.69× | 113.19 | 1.60× |
+| RapidJSON | 425.83 | 2.32× | 289.13 | 4.08× |
+| simdjson DOM | 394.48 | 2.15× | 324.24 | 4.57× |
+| simdjson On Demand | 271.81 | 1.48× | — | — |
+| nlohmann-json | 1750.44 | 9.55× | 512.68 | 7.23× |
 
 `fgo`（48.8 MB）と `otfcc`（66.4 MB）だけで、**cpp-yyjson の読み込み時間全体の 96.6%** を占めます。短いメッセージを扱う場合は、合計時間よりも、入力別の結果や[メッセージ 1 件の測定結果](benchmark-typed.md#data-binding-findings)が参考になります。

@@ -1,6 +1,6 @@
 # ベンチマークの測定方法と再現手順 { #benchmark-method-and-reproduction }
 
-[比較表](benchmarks.md)とグラフには、リリース版 2.6.0 で各処理にかかった**経過時間の中央値**を使っています。表とグラフに示す個々の所要時間は、有効数字 4 桁まで表示します。概要では桁数を減らすことがあります。比率は丸める前の中央値から求めています。
+[比較表](benchmarks.md)とグラフには、リリース版 2.7.0 で各処理にかかった**経過時間の中央値**を使っています。表とグラフに示す個々の所要時間は、有効数字 4 桁まで表示します。概要では桁数を減らすことがあります。比率は丸める前の中央値から求めています。
 
 ## 比較対象 { #what-is-compared }
 
@@ -12,7 +12,7 @@
 | [ドキュメントのシリアライズ](benchmark-dom.md#document-serialization) | 既存のツリー | JSON 文字列の生成 |
 | [ドキュメントの構築](benchmark-dom.md#document-building) | C++ のデータ | ドキュメントの構築とシリアライズ |
 
-**C++ オブジェクトの読み書き：** [C++ モデル](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/bench_typed.hpp)には、すべてのキーに対応するメンバがあります。結果の照合は、各ベンチマークの実行ごとに測定区間の外で 1 回行います。読み込みでは結果を基準のオブジェクトと比較します。書き出しでは出力を読み戻し、同じ基準のオブジェクトと比較します。
+**C++ オブジェクトの読み書き：** [C++ モデル](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/test/bench_typed.hpp)には、すべてのキーに対応するメンバがあります。結果の照合は、各ベンチマークの実行ごとに測定区間の外で 1 回行います。読み込みでは結果を基準のオブジェクトと比較します。書き出しでは出力を読み戻し、同じ基準のオブジェクトと比較します。
 
 各実行ファイルでは、`yyjson::read(json)` でドキュメントを構築し、`yyjson::cast<T>` で基準のオブジェクトに変換します。reflect-cpp の測定では、基準のオブジェクトの生成にも、reflect-cpp と同じ vcpkg 版の yyjson を使います。
 
@@ -30,11 +30,11 @@ Glaze は JSON と C++ オブジェクトを直接変換します。reflect-cpp 
 
 | テストスイート | 結果ファイル | 表の単位 |
 | --- | --- | --- |
-| C++ の型 | [cpp-yyjson](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/cpp_yyjson_bench_typed.log)、[Glaze](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/glaze_bench_typed.log)、[reflect-cpp](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/reflectcpp_bench_typed.log) | µs |
-| ドキュメントの読み込み | [cpp-yyjson などの C++ ライブラリの読み込み](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/cpp_yyjson_bench_read.log)、[yyjson C](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/yyjson_bench_read.log) | ms |
-| ドキュメントの書き出し | [cpp-yyjson などの C++ ライブラリの書き出し](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/cpp_yyjson_bench_write.log)、[yyjson C](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/yyjson_bench_write.log) | ms |
+| C++ の型 | [cpp-yyjson](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/test/cpp_yyjson_bench_typed.log)、[Glaze](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/test/glaze_bench_typed.log)、[reflect-cpp](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/test/reflectcpp_bench_typed.log) | µs |
+| ドキュメントの読み込み | [cpp-yyjson などの C++ ライブラリの読み込み](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/test/cpp_yyjson_bench_read.log)、[yyjson C](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/test/yyjson_bench_read.log) | ms |
+| ドキュメントの書き出し | [cpp-yyjson などの C++ ライブラリの書き出し](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/test/cpp_yyjson_bench_write.log)、[yyjson C](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/test/yyjson_bench_write.log) | ms |
 
-C++ の型とドキュメントのテストスイートでは、入力に割り当てる番号が異なります。ログの各行の末尾にあるファイル名を照合するか、[データセットと系列の対応](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/docs/benchmark/plot_benchmarks.py)を参照してください。例えば、C++ の型のテストスイートで `/7` は GitHub イベント 1 件を表します。
+C++ の型とドキュメントのテストスイートでは、入力に割り当てる番号が異なります。ログの各行の末尾にあるファイル名を照合するか、[データセットと系列の対応](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/docs/benchmark/plot_benchmarks.py)を参照してください。例えば、C++ の型のテストスイートで `/7` は GitHub イベント 1 件を表します。
 
 | 系列 | 測定対象 |
 | --- | --- |
@@ -47,13 +47,13 @@ C++ の型とドキュメントのテストスイートでは、入力に割り�
 
 ## マシンとビルド { #machine-and-build }
 
-測定には Ubuntu 26.04.1 LTS、Linux 7.0.0-44-generic 上で GCC 15.2.0 を使いました。Intel Core i9-12900K の 8 個の P コアを使い、ガバナを `performance` に設定しました。E コア、Hyper-Threading、Turbo Boost は無効にしました。cpp-yyjson のドキュメントの測定日は 2026 年 12 月 13 日、C++ の型の測定日は同 14 日です。他のライブラリは 12 月 9 日と 10 日に測定しました。
+測定には Ubuntu 26.04.1 LTS、Linux 7.0.0-44-generic 上で GCC 15.2.0 を使いました。Intel Core i9-12900K の 8 個の P コアを使い、ガバナを `performance` に設定しました。E コア、Hyper-Threading、Turbo Boost は無効にしました。すべてのライブラリで、ドキュメントの測定日は 2026 年 12 月 16 日、C++ の型の測定日は同 17 日です。
 
 ベンチマークの実行ファイルには `-O3`、`-march=x86-64-v3`、リンク時最適化を適用しました。ライブラリのコンパイル設定は次の表のとおり、実行ファイルとは異なる場合があります。vcpkg のベースラインは `cd61e1e` です。
 
 | ライブラリ | バージョン | ビルド方法 |
 | --- | --- | --- |
-| cpp-yyjson | 2.6.0 | 0.13.0 を基にした同梱の [yyjson のフォーク](acknowledgements.md#yyjson)で AVX2 とリンク時最適化を有効化 |
+| cpp-yyjson | 2.7.0 | 0.13.0 を基にした同梱の [yyjson のフォーク](acknowledgements.md#yyjson)で AVX2 とリンク時最適化を有効化 |
 | [yyjson](https://github.com/ibireme/yyjson) | 0.12.0 | ビルド済み。`-march=x86-64-v3` とリンク時最適化は未使用 |
 | [simdjson](https://github.com/simdjson/simdjson) | 4.6.4 | ビルド済みで yyjson と同じ制限あり。ベンチマークではインラインコードの `SIMDJSON_DEVELOPMENT_CHECKS` を無効化 |
 | [RapidJSON](https://github.com/Tencent/rapidjson/) | 2025-02-26 | ヘッダのみ。ベンチマークと一緒にコンパイル |
@@ -65,7 +65,7 @@ C++ の型とドキュメントのテストスイートでは、入力に割り�
 
 [Google Benchmark](https://github.com/google/benchmark) 1.9.5 を使い、ケースごとに独立したプロセスで測定します。最初に 11 回測定し、中央値の相対標準誤差の目標を 0.5% とします。次の 3 ケースでは、上限の 101 回まで繰り返しても相対標準誤差が目標値を上回りました。
 
-*   `github_events` に対する `write(t)`：0.58%
+*   `github_events` に対する `write(t)`：0.63%
 *   `twitter_status` に対する `write(t)`：0.56%
 *   `github_event` に対する `glz::write`：0.52%
 
@@ -79,7 +79,7 @@ C++ の型とドキュメントのテストスイートでは、入力に割り�
 
 ## 測定を再現する { #reproduce-the-results }
 
-他の処理を実行していないマシンと、測定専用にチェックアウトした `v2.6.0` を使ってください。[測定スクリプト](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/docs/benchmark/run_benchmarks.sh)は、その作業ツリーのログ、JSON 形式の測定結果、グラフを更新します。すべての測定を実行すると、既存の結果が置き換わります。公開している表はリリース時の測定結果で、ローカルでの測定結果ではありません。
+他の処理を実行していないマシンと、測定専用にチェックアウトした `v2.7.0` を使ってください。[測定スクリプト](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/docs/benchmark/run_benchmarks.sh)は、その作業ツリーのログ、JSON 形式の測定結果、グラフを更新します。すべての測定を実行すると、既存の結果が置き換わります。公開している表はリリース時の測定結果で、ローカルでの測定結果ではありません。
 
 Linux では、`VCPKG_ROOT` に vcpkg のインストール先を設定します。x86-64 でベンチマークの実行ファイルを使うには、x86-64-v3 対応の CPU が必要です。チェックアウトした作業ツリーのルートで、次のコマンドを実行します。
 
