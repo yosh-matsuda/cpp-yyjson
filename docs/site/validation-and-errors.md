@@ -318,6 +318,6 @@ int main()
 30 seconds
 ```
 
-In 2.6, `std::chrono::seconds` reads an integer but has no built-in writer. If you add `std::cout << yyjson::write(event);` inside `main`, GCC reports `cannot_be_written` and names `duration` in `diagnostic::field`. The exact message depends on the compiler.
+In 2.7, `std::chrono::seconds` reads an integer but has no built-in writer. If you add `std::cout << yyjson::write(event);` inside `main`, GCC reports `cannot_be_written` and names `duration` in `diagnostic::field`. The exact message depends on the compiler.
 
 To try a type that works in both directions, change the field to `int duration;`, remove `!` from the second `static_assert` and print `event.duration` instead of `event.duration.count()`. To keep the duration type, [write a caster](caster.md). The concepts check the C++ type, not a particular input.

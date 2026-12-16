@@ -182,7 +182,7 @@ Add the following to your CMake project after defining `my_app`. By default, CMa
 include(FetchContent)
 FetchContent_Declare(cpp_yyjson
     GIT_REPOSITORY https://github.com/yosh-matsuda/cpp-yyjson.git
-    GIT_TAG v2.6.0
+    GIT_TAG v2.7.0
     GIT_SHALLOW TRUE
     GIT_SUBMODULES "")
 FetchContent_MakeAvailable(cpp_yyjson)
@@ -281,6 +281,14 @@ merge_into(R"({"status":"archived"})", project);  // a JSON Merge Patch: changes
 ```
 
 The reader throws `yyjson::read_error` for invalid JSON. For valid JSON that does not fit the type, it throws `yyjson::bad_cast`. The [conversion error](https://yosh-matsuda.github.io/cpp-yyjson/rules-errors/#conversion-errors) distinguishes type mismatches from constraint violations.
+
+To send JSON to a stream or compressor in chunks, use [`write_to`](https://yosh-matsuda.github.io/cpp-yyjson/api-functions/#yyjsonwrite_to):
+
+```cpp
+yyjson::write_to(project, [](std::string_view chunk) { std::cout << chunk; });
+```
+
+The view is valid only during the callback. A later error cannot retract bytes that the callback already received. With external yyjson before 0.12.0, `write_to` builds the full output before the first callback.
 
 The [Quick start](https://yosh-matsuda.github.io/cpp-yyjson/quick-start/) shows how to read and write a struct. The guides cover [keys and fields](https://yosh-matsuda.github.io/cpp-yyjson/field-names-and-defaults/), [type conversions](https://yosh-matsuda.github.io/cpp-yyjson/cpp-type-conversions/), [error handling](https://yosh-matsuda.github.io/cpp-yyjson/validation-and-errors/) and [memory reuse](https://yosh-matsuda.github.io/cpp-yyjson/updates-and-memory-reuse/).
 
@@ -395,7 +403,7 @@ To use the upstream yyjson instead, configure with `-DCPPYYJSON_USE_BUNDLED_YYJS
 *   [How-to guides](https://yosh-matsuda.github.io/cpp-yyjson/how-to/): [Updates and memory reuse](https://yosh-matsuda.github.io/cpp-yyjson/updates-and-memory-reuse/), [Validation and errors](https://yosh-matsuda.github.io/cpp-yyjson/validation-and-errors/), [Type conversions between C++ and JSON](https://yosh-matsuda.github.io/cpp-yyjson/cpp-type-conversions/)
 *   [JSON Schema and code generation](https://yosh-matsuda.github.io/cpp-yyjson/schema-overview/): [Export a schema](https://yosh-matsuda.github.io/cpp-yyjson/schema-export/), [Generate C++ types](https://yosh-matsuda.github.io/cpp-yyjson/schema-codegen/)
 *   Reference: [Symbol index](https://yosh-matsuda.github.io/cpp-yyjson/reference/), [Conversion rules](https://yosh-matsuda.github.io/cpp-yyjson/conversions/), [Validation rules](https://yosh-matsuda.github.io/cpp-yyjson/validation/)
-*   Help: [FAQ](https://yosh-matsuda.github.io/cpp-yyjson/faq/), [Troubleshooting](https://yosh-matsuda.github.io/cpp-yyjson/troubleshooting/), [Upgrade to 2.6](https://yosh-matsuda.github.io/cpp-yyjson/upgrading/), [Earlier releases](https://yosh-matsuda.github.io/cpp-yyjson/upgrading/#upgrading-across-releases)
+*   Help: [FAQ](https://yosh-matsuda.github.io/cpp-yyjson/faq/), [Troubleshooting](https://yosh-matsuda.github.io/cpp-yyjson/troubleshooting/), [Upgrade to 2.7](https://yosh-matsuda.github.io/cpp-yyjson/upgrading/), [Earlier releases](https://yosh-matsuda.github.io/cpp-yyjson/upgrading/#upgrading-across-releases)
 
 The Markdown sources are available in [English](docs/site/index.md) and [Japanese](docs/site-ja/index.md).
 

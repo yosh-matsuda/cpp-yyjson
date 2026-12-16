@@ -1,5 +1,11 @@
 [Documentation](README.md) › Upgrading
 
+# Upgrading from 2.6 to 2.7
+
+**Regenerate headers with `cpp-yyjson-codegen` 2.7.0.** The 2.6.0 Release CLI could omit `patternProperties` constraints without a warning. A library update cannot restore missing fields or annotations in existing headers. Run the CLI again with the original schema and options for each model you use. Then rebuild the programs that include those headers. See the [commands and example](site/upgrading.md#regenerate-headers).
+
+**Rebuild all consumers with the same backend.** The bundled C API now uses `yyjson_simd.h`, `src/yyjson_simd.c` and the `yyjson_simd_` prefix. Remove the old bundled `yyjson.h` from your include path. Keep any upstream installation. The C++ namespace is still `yyjson`. For portable allocator types, use `yyjson::allocator` and `yyjson::allocator_like`. See the [C API migration table](site/api-build.md#backend-migration).
+
 # Upgrading from 2.5 to 2.6
 
 **Some schemas that generated a header in 2.5 now exceed the 100-level nesting limit.** If generation stops with `schema nesting exceeds 100 levels`, check the deepest use of each shared definition.

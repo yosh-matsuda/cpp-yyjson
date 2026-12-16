@@ -17,7 +17,7 @@ Fetch the repository with CMake and link the target `cpp_yyjson::cpp_yyjson`. It
 include(FetchContent)
 FetchContent_Declare(cpp_yyjson
     GIT_REPOSITORY https://github.com/yosh-matsuda/cpp-yyjson.git
-    GIT_TAG v2.6.0
+    GIT_TAG v2.7.0
     GIT_SHALLOW TRUE
     GIT_SUBMODULES "")
 FetchContent_MakeAvailable(cpp_yyjson)
@@ -204,6 +204,6 @@ To convert a whole object, prefer `read<T>` and `write`: they skip the document 
 *   [Converting C++ types](conversions.md) explains which types convert and how, and how to customize the JSON keys and write casters.
 *   [Validation and errors](validation.md) explains what a read checks, the read policies, the constraints and the errors that the library reports.
 *   [JSON Schema](json-schema.md) explains how to write the JSON Schema of a C++ type.
-*   [Upgrading](upgrading.md) lists changes in behavior, including [the changes from 2.5 to 2.6](upgrading.md#upgrading-from-25-to-26).
+*   [Upgrading](upgrading.md) lists changes in behavior, including [the changes from 2.6 to 2.7](upgrading.md#upgrading-from-26-to-27).
 *   The [API reference](reference.md) describes every class and function of both APIs.
 *   The [FAQ](faq.md) answers questions about behavior, threads and lifetimes.

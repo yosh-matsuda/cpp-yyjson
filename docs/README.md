@@ -19,7 +19,7 @@ cpp-yyjson is a C++20 JSON library with two APIs: the *data binding API* (`yyjso
 
 ## Upgrading
 
-*   [Upgrading](upgrading.md): changes between releases, including [schema generation in 2.6](upgrading.md#upgrading-from-25-to-26) and [conversion error messages in 2.4](upgrading.md#conversion-error-messages).
+*   [Upgrading](upgrading.md): changes between releases, including [generated headers and the bundled C API in 2.7](upgrading.md#upgrading-from-26-to-27) and [conversion error messages in 2.4](upgrading.md#conversion-error-messages).
 
 ## Reference
 

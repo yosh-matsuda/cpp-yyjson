@@ -1,7 +1,7 @@
 [project]
 site_name = "cpp-yyjson"
 site_url = "https://yosh-matsuda.github.io/cpp-yyjson/ja/"
-site_description = "cpp-yyjson 2.6 を使って C++20 で JSON を読み書きし、検証する方法を紹介します。"
+site_description = "cpp-yyjson 2.7 を使って C++20 で JSON を読み書きし、検証する方法を紹介します。"
 repo_url = "https://github.com/yosh-matsuda/cpp-yyjson"
 docs_dir = "docs/site-ja"
 site_dir = "site/ja"
@@ -109,6 +109,7 @@ nav = [
             "upgrade-24.md",
             "upgrade-241.md",
             "upgrade-25.md",
+            "upgrade-26.md",
         ] },
         "upgrading.md",
         "acknowledgements.md",

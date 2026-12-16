@@ -104,7 +104,7 @@ false
 | `json_object<T>` | `reader::const_object_ref` のみ | `object`, `object_ref`, `const_object_ref` |
 | `json_array<T>` | `reader::const_array_ref` のみ | `array`, `array_ref`, `const_array_ref` |
 
-2.6 では、所有クラスの `reader::object` と `reader::array` は `json_value` を満たしますが、対象を絞ったコンセプトは**満たしません**。転送参照の型を推論する場合は、参照と修飾子を取り除いた `std::remove_cvref_t<T>` で判定してください。caster の [`json_view`](api-casters.md#yyjsonjson_view) は DOM の型ではありません。
+2.7 では、所有クラスの `reader::object` と `reader::array` は `json_value` を満たしますが、対象を絞ったコンセプトは**満たしません**。転送参照の型を推論する場合は、参照と修飾子を取り除いた `std::remove_cvref_t<T>` で判定してください。caster の [`json_view`](api-casters.md#yyjsonjson_view) は DOM の型ではありません。
 
 ## `yyjson::field_assignable`, `yyjson::all_fields_castable`
 

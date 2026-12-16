@@ -1,10 +1,10 @@
-# Upgrade from 2.5 to 2.6 { #upgrading-from-25-to-26 }
+# Upgrade from 2.6 to 2.7 { #upgrading-from-26-to-27 }
 
-If you use `cpp-yyjson-codegen`, regenerate your headers with the same options you used in 2.5. A schema that passed in 2.5 can now fail the nesting check. If you only use the C++ library, see [Casters and direct reads](#casters-and-direct-reads).
+If you use `cpp-yyjson-codegen`, [regenerate your headers](#regenerate-headers). Check the [bundled C API changes](#backend) before you rebuild.
 
 ## Migration across releases { #upgrading-across-releases }
 
-Start with the row for your current version and follow the table down to 2.6. On the documentation site, **Next** at the bottom of each page follows the same order. Even if you skip 2.4.0, read the 2.4.1 notes to see which changes to range handling were temporary.
+Start with the row for your current version and follow the table down to 2.7. On the documentation site, **Next** at the bottom of each page follows the same order. Even if you skip 2.4.0, read the 2.4.1 notes to see which changes to range handling were temporary.
 
 | Current version | Read first | What to check |
 | --- | --- | --- |
@@ -13,49 +13,28 @@ Start with the row for your current version and follow the table down to 2.6. On
 | 2.3.0 | [2.3 → 2.4](upgrade-24.md) | Diagnostic tests, DOM operations and array sinks |
 | 2.4.0 | [2.4.0 → 2.4.1](upgrade-241.md) | Side effects in `push_back` |
 | 2.4.1 | [2.4 → 2.5](upgrade-25.md) | Numeric diagnostics and generated string alternatives |
-| 2.5.0 | [2.5 → 2.6](#schema-generation) | Shared definitions, union defaults and `allOf` |
+| 2.5.0 | [2.5 → 2.6](upgrade-26.md) | Shared definitions, union defaults and `allOf` |
+| 2.6.0 | [2.6 → 2.7](#regenerate-headers) | Generated headers and bundled C names |
 
-## C++ code generation from schemas { #schema-generation }
+## Regenerate headers { #regenerate-headers }
 
-### `schema nesting exceeds 100 levels`
+The 2.6.0 Release CLI could omit `patternProperties` constraints without a warning, even with `--warnings-as-errors`. **Updating the library alone does not repair existing headers.**
 
-The limit is still 100 levels. In 2.5, a shallow first use of a shared definition could hide a later use that exceeded the limit. In 2.6, the CLI checks more of the definition at **each use**.
+1.  [Build and install the 2.7.0 CLI](schema-codegen.md#build-the-cli).
+2.  Run it again for each model you use. Keep the original schema, model and other options. This example uses separate namespaces so you can include both headers together:
 
-1.  **Locate the failing use:** Follow the file name and JSON Pointer on standard error. If the path ends in `/$ref`, follow that reference into its definition. If it points inside a shared definition, check every path that reaches it from the root. Count the nesting at the use **and** inside the target, not the number of slashes in the pointer.
-2.  **Check the deepest branch:** In [draft-07](schema-input.md#recursive-draft-07-definitions), include string alternatives and `properties` inside [groups of required keys](schema-input.md#alternatives-of-required-keys) in shared structs. In both draft-07 and [2020-12](schema-input.md#nesting-depth), include schemas the CLI checks under `patternProperties` or `additionalProperties` even if it omits them from the header. For example, `--no-pattern` does not bypass this check.
-3.  **Reduce nesting and regenerate the header:** For example, replace a choice of distinct string constants with an [equivalent `enum`](upgrade-25.md#string-alternatives) if the alternatives have no other constraints. In 2020-12, a nonrecursive `$ref` itself adds a level, so moving a subtree into `$defs` does not reset the count. Inlining a simple reference can save a level; check for changes to generated type names.
+    ```sh
+    cpp-yyjson-codegen schema.json --namespace incoming --model=read --warnings-as-errors -o read.hpp
+    cpp-yyjson-codegen schema.json --namespace outgoing --model=write --warnings-as-errors -o write.hpp
+    ```
 
-For example, suppose a draft-07 property at level 99 refers to a shared object. Its string property is at level 100. If the CLI keeps a `oneOf` of string constants on that property, each branch reaches level 101. An equivalent `enum` on the string property keeps the depth at 100.
+3.  If the new headers contain `yyjson::pattern_properties`, supply a [`yyjson::pattern_matcher<>` specialization](rules-formats.md#pattern-matcher) before you use the models. Rebuild all programs and libraries that include the generated headers.
+4.  Test a valid value and a value that must fail. In the [two-pattern example](schema-input.md#routing-keys-to-pattern-fields), reads and validated writes must accept `{"x-name":"ok"}` and reject `{"x-name":1}`.
 
-### String defaults for a nullable alternative
+## Bundled C API { #backend }
 
-In draft-07 and 2020-12, a [union of distinct JSON types](schema-input.md#distinct-json-types) can now use a string default when one alternative combines [string constants with `null`](schema-input.md#two-branch-unions-with-null). Inline constants beside `null` must [convert to a string `enum`](schema-input.md#unions-of-string-constants). Put [`default` on the **outer union**](schema-input.md#union-defaults-and-annotations), alongside `anyOf` or `oneOf`. A default inside an alternative does not initialize the field.
+The bundled backend now uses `yyjson_simd.h`, `src/yyjson_simd.c` and the `yyjson_simd_` prefix. The C++ namespace remains `yyjson`. Remove the old bundled `yyjson.h` from your include path. Keep any upstream installation.
 
-For example, this optional property accepts `"a"`, `"b"`, `null` or a boolean:
+Use the [migration table](api-build.md#backend-migration) to replace backend-specific names. For example, use `yyjson::allocator` for the allocator type and `yyjson::allocator_like` for the concept. The old concept `yyjson::yyjson_allocator` still works.
 
-```json
-{
-  "type": "object",
-  "properties": {
-    "x": {
-      "anyOf": [
-        {"anyOf": [{"oneOf": [{"const": "a"}, {"const": "b"}]}, {"type": "null"}]},
-        {"type": "boolean"}
-      ],
-      "default": "a"
-    }
-  }
-}
-```
-
-With the [read model](schema-codegen.md#choose-a-read-or-write-model), `{}` gives `x` the value `"a"` and `{"x":null}` keeps `null`. The write model leaves `x` absent until you set it. The read model also [preserves absence](schema-input.md#missing-keys-and-defaults) when a rule such as a required-key group depends on whether the key is present. A default of `"other"` selects the string alternative but violates its constraints, so the CLI reports [`schema-quality`](schema-diagnostics.md#read-a-warning).
-
-### Closed objects in `allOf`
-
-The CLI can now combine [closed objects in `allOf`](schema-input.md#object-products-in-json-schema). Each closed object must list every property in the result. If you see `closed object excludes an allOf property`, [add the missing name](schema-diagnostics.md#fix-a-closed-object-in-allof) with `{}` or `true` where another operand already defines its constraints.
-
-## Casters and direct reads
-
-If a caster requires an object or array, call `cast<yyjson::json_object_view>()` or `cast<yyjson::json_array_view>()` on its `json_view`. These [checked views](rules-casters.md#reading-a-json-value-in-a-caster) throw `yyjson::bad_cast` for the wrong JSON kind. Keep using `as_object()` or `as_array()` if you want `std::nullopt` instead.
-
-For some root structs, `read<T>` and `read_into` can now [build a document for one field](api-functions.md#direct-reads-and-the-fallback-to-a-document) instead of the whole input. `merge_into` does not use this optimization. The reader can also report some [numeric `items` violations](rules-checks.md#the-cost-of-constraints) without a document.
+Rebuild all consumers with the same backend. To use external yyjson, configure cpp-yyjson with `-DCPPYYJSON_USE_BUNDLED_YYJSON=OFF`.

@@ -170,6 +170,10 @@ TEST(Readme, DataBinding)
     EXPECT_EQ(project, (Project{"y", Status::active, {}, {{"linux", 1}}}));
     merge_into(R"({"status":"archived"})", project);
     EXPECT_EQ(project, (Project{"y", Status::archived, {}, {{"linux", 1}}}));
+
+    std::string output;
+    yyjson::write_to(project, [&](std::string_view chunk) { output.append(chunk); });
+    EXPECT_EQ(output, R"({"name":"y","status":"archived","releases":[],"downloads":{"linux":1}})");
 }
 
 TEST(Readme, DomApi)

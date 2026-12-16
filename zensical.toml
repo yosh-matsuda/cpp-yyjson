@@ -1,7 +1,7 @@
 [project]
 site_name = "cpp-yyjson"
 site_url = "https://yosh-matsuda.github.io/cpp-yyjson/"
-site_description = "Read, write and validate JSON in C++20 with cpp-yyjson 2.6."
+site_description = "Read, write and validate JSON in C++20 with cpp-yyjson 2.7."
 repo_url = "https://github.com/yosh-matsuda/cpp-yyjson"
 docs_dir = "docs/site"
 extra_css = ["styles.css"]
@@ -108,6 +108,7 @@ nav = [
             "upgrade-24.md",
             "upgrade-241.md",
             "upgrade-25.md",
+            "upgrade-26.md",
         ] },
         "upgrading.md",
         "acknowledgements.md",

@@ -11,7 +11,7 @@ If you have an API specification, use the same tool and build steps with [OpenAP
 Start in an empty directory with Git, CMake, a C compiler and a [C++20 compiler](installation.md#requirements). These commands use a POSIX shell and a single-configuration generator such as Ninja or Unix Makefiles. They install both the library and CLI in `local` under the current directory. Run the rest of the commands from this directory in the same shell.
 
 ```sh
-git clone --depth 1 --branch v2.6.0 https://github.com/yosh-matsuda/cpp-yyjson.git
+git clone --depth 1 --branch v2.7.0 https://github.com/yosh-matsuda/cpp-yyjson.git
 cmake -S cpp-yyjson -B tools-build -DCMAKE_BUILD_TYPE=Release -DCPPYYJSON_BUILD_CODEGEN=ON -DCPPYYJSON_BUILD_TEST=OFF
 cmake --build tools-build --config Release
 cmake --install tools-build --config Release --prefix "$PWD/local"

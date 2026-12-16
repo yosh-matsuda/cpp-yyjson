@@ -4,7 +4,7 @@ See [Installation](installation.md) for a minimal consumer project. To generate 
 
 ## Compiler support
 
-Use a C++20 compiler and standard library with ranges support. The bundled backend also needs a C compiler. The 2.6.0 release covers these toolchains:
+Use a C++20 compiler and standard library with ranges support. The bundled backend also needs a C compiler. The 2.7.0 release covers these toolchains:
 
 *   GCC 13–16 and Clang 17–22
 *   AppleClang 16 (Xcode 16.2), 17 (Xcode 26.3) and 21 (Xcode 26.6)

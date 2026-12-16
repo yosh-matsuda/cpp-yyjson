@@ -7,7 +7,7 @@ hide:
 <div class="intro" markdown="1">
 <div markdown="1">
 
-**cpp-yyjson 2.6**
+**cpp-yyjson 2.7**
 { .version }
 
 # JSON for C++20
@@ -108,7 +108,7 @@ cpp-yyjson は、C 言語向けの高速な JSON ライブラリ [yyjson](https:
 
 [![7 つのドキュメントと 2 つの短いメッセージの読み込みスループット](benchmark/images/typed_read_throughput.svg){ loading=lazy width=980 height=432 }](benchmark/images/typed_read_throughput.svg)
 
-cpp-yyjson 2.6.0 · Intel Core i9-12900K · GCC 15.2 · [測定方法](benchmark-method.md)
+cpp-yyjson 2.7.0 · Intel Core i9-12900K · GCC 15.2 · [測定方法](benchmark-method.md)
 
 [読み書きの性能を比較する](benchmarks.md) · [性能のチューニング](performance.md) · [読み込みにドキュメントが必要な条件](read-paths.md)
 
@@ -116,4 +116,4 @@ cpp-yyjson 2.6.0 · Intel Core i9-12900K · GCC 15.2 · [測定方法](benchmark
 
 [クイックスタート](quick-start.md) · [目的別ガイド](how-to.md) · [JSON Schema とコード生成](schema-overview.md) · [API リファレンス](reference.md)
 
-[FAQ](faq.md) · [トラブルシューティング](troubleshooting.md) · [2.6 へのアップグレード](upgrading.md) · [使用ライブラリとライセンス](acknowledgements.md)
+[FAQ](faq.md) · [トラブルシューティング](troubleshooting.md) · [2.7 へのアップグレード](upgrading.md) · [使用ライブラリとライセンス](acknowledgements.md)

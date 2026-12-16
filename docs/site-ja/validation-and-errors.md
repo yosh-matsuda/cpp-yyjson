@@ -318,6 +318,6 @@ int main()
 30 seconds
 ```
 
-2.6 では、`std::chrono::seconds` に整数を読み込めますが、この型の書き出し機能は組み込まれていません。`main` に `std::cout << yyjson::write(event);` を追加すると、GCC は `cannot_be_written` を報告し、`diagnostic::field` に `duration` を表示します。具体的なメッセージはコンパイラによって異なります。
+2.7 では、`std::chrono::seconds` に整数を読み込めますが、この型の書き出し機能は組み込まれていません。`main` に `std::cout << yyjson::write(event);` を追加すると、GCC は `cannot_be_written` を報告し、`diagnostic::field` に `duration` を表示します。具体的なメッセージはコンパイラによって異なります。
 
 読み込みと書き出しの両方に対応する型を試すには、フィールドを `int duration;` に変更し、2 番目の `static_assert` から `!` を削除し、`event.duration.count()` の代わりに `event.duration` を出力します。時間の長さを表す型をそのまま使うには、[caster を作成します](caster.md)。コンセプトがチェックするのは、個々の入力ではなく C++ の型です。

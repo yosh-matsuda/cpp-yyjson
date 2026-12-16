@@ -105,6 +105,6 @@ CLI はオプションです。ソースからビルドする際に [`CPPYYJSON_
 | 終了コード `1`：JSON のパースエラー | CLI が読み込めるのは JSON だけです。先に [YAML 1.2 パーサで YAML を変換します](schema-codegen.md#convert-yaml-to-json)。 |
 | 終了コード `1`：ルートで `expected an object schema` | [使用する方言で指定できるルートの形式](codegen-cli.md#supported-input-and-limits)を確認します。一部の文字列の選択肢には対応していますが、`{"type":"string"}` 単独では失敗します。単一の JSON 文字列には、`yyjson::read<std::string>(text)` を直接使います。 |
 | 終了コード `1`：未対応のスキーマまたは未解決の `$ref` | [対応するスキーマの形式](schema-codegen.md)と[参照規則](schema-cmake.md#references-to-other-files)を確認します。2020-12 と OpenAPI では、参照元ドキュメントのディレクトリを基準に相対パスを解決し、外部参照にはファイル入力を使います。draft-07 では `--resource URI FILE` で[外部リソースを登録します](schema-input.md#register-draft-07-resources)。 |
-| 終了コード `1`：`schema nesting exceeds 100 levels` | [参照先のスキーマも含めて、ネストが最も深い箇所をたどります](upgrading.md#schema-nesting-exceeds-100-levels)。C++ の読み込み側の再帰上限を変更しても、ジェネレータの上限は変わりません。 |
+| 終了コード `1`：`schema nesting exceeds 100 levels` | [参照先のスキーマも含めて、ネストが最も深い箇所をたどります](upgrade-26.md#schema-nesting-exceeds-100-levels)。C++ の読み込み側の再帰上限を変更しても、ジェネレータの上限は変わりません。 |
 | 終了コード `1`：`closed object excludes an allOf property` | 他のオペランドでそのプロパティの型を定義していても、[閉じたオペランドすべてにプロパティを列挙します](schema-diagnostics.md#fix-a-closed-object-in-allof)。 |
 | 終了コード `1`：`warning [category]` ではなく `error [category]` | `--warnings-as-errors` または CMake の `WARNINGS_AS_ERRORS` が有効かどうかを調べます。選択したモデルの[警告を確認します](schema-diagnostics.md#read-a-warning)。`yyjson::strict` が影響するのは実行時の読み込みだけです。 |

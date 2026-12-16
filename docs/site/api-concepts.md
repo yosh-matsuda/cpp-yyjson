@@ -104,7 +104,7 @@ false
 | `json_object<T>` | Exactly `reader::const_object_ref` | `object`, `object_ref`, `const_object_ref` |
 | `json_array<T>` | Exactly `reader::const_array_ref` | `array`, `array_ref`, `const_array_ref` |
 
-In 2.6 the owning `reader::object` and `reader::array` satisfy `json_value` but **not** the narrower concepts. If you deduce a forwarding reference, test `std::remove_cvref_t<T>` to strip references and qualifiers. A caster's [`json_view`](api-casters.md#yyjsonjson_view) is not a DOM type.
+In 2.7 the owning `reader::object` and `reader::array` satisfy `json_value` but **not** the narrower concepts. If you deduce a forwarding reference, test `std::remove_cvref_t<T>` to strip references and qualifiers. A caster's [`json_view`](api-casters.md#yyjsonjson_view) is not a DOM type.
 
 ## `yyjson::field_assignable`, `yyjson::all_fields_castable`
 

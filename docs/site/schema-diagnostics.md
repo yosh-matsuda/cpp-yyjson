@@ -93,7 +93,7 @@ The diagnostic now says `error [unknown-keyword]`. The command exits with status
 
 | Symptom | Next step |
 | --- | --- |
-| The model accepts a value that violates `patternProperties` | Check the generated header for `pattern_properties` annotations. In the [two-pattern example](schema-input.md#routing-keys-to-pattern-fields), the 2.6.0 Release CLI built with GCC 15.2.0 on Linux omitted both annotations. It exited successfully without a warning. |
+| The model accepts a value that violates `patternProperties` | Check the generated header for `pattern_properties` annotations. The 2.6.0 Release CLI omitted both annotations in the [two-pattern example](schema-input.md#routing-keys-to-pattern-fields). [Regenerate the header with 2.7.0 and rebuild](upgrading.md#regenerate-headers). |
 | `OpenAPI documents require --input=openapi` | [Use OpenAPI mode](schema-codegen.md#openapi-component-schemas) and omit `--root-name`. For a JSON parse error on YAML, [convert it first](schema-codegen.md#convert-yaml-to-json). |
 | A `$ref` cannot be resolved | [Check the referring directory or draft-07 URI registration](schema-codegen.md#resolve-references-across-files). |
 | `schema nesting exceeds 100 levels` | [Check the depth of the generated types](codegen-cli.md#supported-input-and-limits). Moving a nested schema into a referenced definition does not reset the 2020-12 depth count. |

@@ -39,7 +39,7 @@ int main()
 
 ## 2. Build and run
 
-Save this as `CMakeLists.txt` next to `main.cpp`. CMake fetches cpp-yyjson 2.6.0 and builds its bundled C backend. Linking the target also enables C++20.
+Save this as `CMakeLists.txt` next to `main.cpp`. CMake fetches cpp-yyjson 2.7.0 and builds its bundled C backend. Linking the target also enables C++20.
 
 ```cmake
 cmake_minimum_required(VERSION 3.16)
@@ -49,7 +49,7 @@ include(FetchContent)
 FetchContent_Declare(cpp_yyjson
     GIT_REPOSITORY
         https://github.com/yosh-matsuda/cpp-yyjson.git
-    GIT_TAG v2.6.0
+    GIT_TAG v2.7.0
     GIT_SHALLOW TRUE
     GIT_SUBMODULES "")
 FetchContent_MakeAvailable(cpp_yyjson)

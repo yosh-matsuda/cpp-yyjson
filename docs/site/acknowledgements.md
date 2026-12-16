@@ -12,6 +12,6 @@ The bundled yyjson uses C ports of `xjb32` and `xjb64` from [xjb](https://github
 
 ## Licenses
 
-*   cpp-yyjson: [MIT License](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/LICENSE)
-*   yyjson: [MIT License and copyright notice](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/include/yyjson.h#L1-L23)
-*   xjb: [Apache License 2.0](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/LICENSE-xjb) and [porting notes](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/src/yyjson.c#L8681-L8690)
+*   cpp-yyjson: [MIT License](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/LICENSE)
+*   yyjson: [MIT License and copyright notice](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/include/yyjson_simd.h#L1-L23)
+*   xjb: [Apache License 2.0](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/LICENSE-xjb) and [porting notes](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/src/yyjson_simd.c#L8681-L8690)

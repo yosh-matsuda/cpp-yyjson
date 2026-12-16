@@ -20,7 +20,7 @@ CMake 3.16 以降と、Ranges に対応した C++20 コンパイラを使って�
     include(FetchContent)
     FetchContent_Declare(cpp_yyjson
         GIT_REPOSITORY https://github.com/yosh-matsuda/cpp-yyjson.git
-        GIT_TAG v2.6.0
+        GIT_TAG v2.7.0
         GIT_SHALLOW TRUE
         GIT_SUBMODULES "")
     FetchContent_MakeAvailable(cpp_yyjson)

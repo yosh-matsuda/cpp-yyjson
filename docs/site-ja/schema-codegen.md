@@ -11,7 +11,7 @@ API 仕様書がある場合は、[OpenAPI コンポーネントのスキーマ]
 Git、CMake、C コンパイラ、[C++20 コンパイラ](installation.md#requirements)を用意し、空のディレクトリで作業を始めます。次のコマンドでは、POSIX シェルと、Ninja や Unix Makefiles などの単一構成ジェネレータを使います。ライブラリと CLI の両方を、カレントディレクトリ直下の `local` にインストールします。以降のコマンドも、同じシェルで作業を始めたディレクトリから実行します。
 
 ```sh
-git clone --depth 1 --branch v2.6.0 https://github.com/yosh-matsuda/cpp-yyjson.git
+git clone --depth 1 --branch v2.7.0 https://github.com/yosh-matsuda/cpp-yyjson.git
 cmake -S cpp-yyjson -B tools-build -DCMAKE_BUILD_TYPE=Release -DCPPYYJSON_BUILD_CODEGEN=ON -DCPPYYJSON_BUILD_TEST=OFF
 cmake --build tools-build --config Release
 cmake --install tools-build --config Release --prefix "$PWD/local"
