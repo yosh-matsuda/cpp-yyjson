@@ -38679,39 +38679,30 @@ namespace yyjson
                 if (last_ - s < 32) [[unlikely]]
                     return false;
 #if defined(__AVX2__)
-                const auto x = _mm256_sub_epi8(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(s)),
-                                               _mm256_set1_epi8('0'));
+                const auto x =
+                    _mm256_sub_epi8(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(s)), _mm256_set1_epi8('0'));
                 const auto other = ~static_cast<std::uint64_t>(static_cast<std::uint32_t>(
                     _mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_min_epu8(x, _mm256_set1_epi8(9)), x))));
-                const auto points = static_cast<std::uint64_t>(static_cast<std::uint32_t>(
-                    _mm256_movemask_epi8(_mm256_cmpeq_epi8(x, _mm256_set1_epi8('.' - '0')))));
 #else
                 const auto classify16 = [](const char* p) {
                     const auto x =
                         _mm_sub_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p)), _mm_set1_epi8('0'));
-                    return std::pair{static_cast<std::uint32_t>(
-                                         _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_min_epu8(x, _mm_set1_epi8(9)), x))),
-                                     static_cast<std::uint32_t>(
-                                         _mm_movemask_epi8(_mm_cmpeq_epi8(x, _mm_set1_epi8('.' - '0'))))};
+                    return static_cast<std::uint32_t>(
+                        _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_min_epu8(x, _mm_set1_epi8(9)), x)));
                 };
-                const auto [digits_lo, points_lo] = classify16(s);
-                const auto [digits_hi, points_hi] = classify16(s + 16);
-                const auto other = ~static_cast<std::uint64_t>(digits_lo | digits_hi << 16);
-                const auto points = static_cast<std::uint64_t>(points_lo | points_hi << 16);
+                const auto other = ~static_cast<std::uint64_t>(classify16(s) | classify16(s + 16) << 16);
 #endif
-                // The end of the number, taken without waiting for the lengths of its parts, which are only
-                // checked; the first character is the sign or a digit.
-                const auto end = std::countr_zero(other & ~points & ~std::uint64_t{1});
+                // Skip the first byte so the delimiter does not depend on the sign or either digit count.
+                const auto marks = other & ~std::uint64_t{1};
+                const auto end = std::countr_zero(marks & (marks - 1));
                 const auto i0 = static_cast<int>(*s == '-');
                 const auto n1 = std::countr_zero(other >> i0);
                 const auto f0 = i0 + n1 + 1;
-                const auto n2 = std::countr_zero(other >> f0);
-                // `end` is never before `f0 + n2`, and a second point puts it after.  Testing equality instead
-                // would let GCC take `f0 + n2` for `end`, which waits for the lengths again.
+                const auto n2 = end - f0;
                 constexpr auto max_fraction = ToFloat ? 16u : 18u;
                 if (static_cast<unsigned>(n1) - 1u >= 8u || s[f0 - 1] != '.' ||
-                    static_cast<unsigned>(n2) - 1u >= max_fraction || n1 + n2 > 19 || (s[f0 + n2] | 0x20) == 'e' ||
-                    (n1 > 1 && s[i0] == '0') || end > f0 + n2) [[unlikely]]
+                    static_cast<unsigned>(n2) - 1u >= max_fraction || n1 + n2 > 19 || (s[end] | 0x20) == 'e' ||
+                    (n1 > 1 && s[i0] == '0') || s[end] == '.') [[unlikely]]
                     return false;
                 const auto load = [](const char* p) {
                     auto w = std::uint64_t{0};

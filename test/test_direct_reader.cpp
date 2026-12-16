@@ -237,7 +237,8 @@ TEST(DirectReader, LongFractions)
             EXPECT_EQ(std::bit_cast<std::uint32_t>(f), std::bit_cast<std::uint32_t>(static_cast<float>(expected)));
     }
     for (const auto* text : {"01.23456789012345678", "-.123456789012345678", "1.23456789012345678.9",
-                             "1.234567890123456789e+", "0.12345678901234567x"})
+                             "1.234567890123456789e+", "0.12345678901234567x", "+1.23456789012345678",
+                             "-1..23456789012345678", "1.23456789012345678.", "1234567890123456789012345678901."})
     {
         const auto json = std::string("[") + text + "," + std::string(32, ' ') + "0]";
         EXPECT_THROW(static_cast<void>(yyjson::read<std::vector<double>>(json)), yyjson::read_error) << text;
