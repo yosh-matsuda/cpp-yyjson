@@ -38715,18 +38715,15 @@ namespace yyjson
                 auto v = std::uint64_t{convert_digits8(load(s + i0) << (64 - 8 * n1))};
                 if (n2 <= 8)
                     v = v * pow10_u32[n2] + convert_digits8(load(s + f0) << (64 - 8 * n2));
+                else if (ToFloat || n2 <= 16)
+                    v = (v * 100000000 + convert_digits8(load(s + f0))) * pow10_u32[n2 - 8] +
+                        convert_digits8(load(s + f0 + 8) << (128 - 8 * n2));
                 else
                 {
                     v = v * 100000000 + convert_digits8(load(s + f0));
-                    const auto next = load(s + f0 + 8);
-                    if (n2 <= 16)
-                        v = v * pow10_u32[n2 - 8] + convert_digits8(next << (128 - 8 * n2));
-                    else
-                    {
-                        v = v * 100000000 + convert_digits8(next);
-                        v = v * 10 + static_cast<std::uint64_t>(s[f0 + 16] - '0');
-                        if (n2 == 18) v = v * 10 + static_cast<std::uint64_t>(s[f0 + 17] - '0');
-                    }
+                    v = v * 100000000 + convert_digits8(load(s + f0 + 8));
+                    v = v * 10 + static_cast<std::uint64_t>(s[f0 + 16] - '0');
+                    if (n2 == 18) v = v * 10 + static_cast<std::uint64_t>(s[f0 + 17] - '0');
                 }
                 d = 0.0;
                 if (v != 0)
