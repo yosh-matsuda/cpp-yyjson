@@ -217,6 +217,34 @@ TEST(DirectReader, Numbers)
     }
 }
 
+TEST(DirectReader, LongFractions)
+{
+    for (const auto* text :
+         {"0.1234567890123456", "0.27443502998418484", "0.09007199254740992", "0.09007199254740993",
+          "99.99999999999999999", "-0.00000000000000000", "-0.000000000000000000", "0.000000000000000001",
+          "-9.223372036854775808", "9.999999999999999999", "1.000000000000000111", "1.000000000000000112",
+          "12.345678901234567890", "0.1234567890123456789", "1.23456789012345678e5", "-1.234567890123456789E-2"})
+    {
+        SCOPED_TRACE(text);
+        const auto expected = std::strtod(text, nullptr);
+        const auto json = std::string("[") + text + "," + std::string(32, ' ') + text + "]";
+        const auto doubles = yyjson::read<std::vector<double>>(json);
+        const auto floats = yyjson::read<std::vector<float>>(json);
+        ASSERT_EQ(doubles.size(), 2u);
+        ASSERT_EQ(floats.size(), 2u);
+        for (const auto d : doubles) EXPECT_EQ(std::bit_cast<std::uint64_t>(d), std::bit_cast<std::uint64_t>(expected));
+        for (const auto f : floats)
+            EXPECT_EQ(std::bit_cast<std::uint32_t>(f), std::bit_cast<std::uint32_t>(static_cast<float>(expected)));
+    }
+    for (const auto* text : {"01.23456789012345678", "-.123456789012345678", "1.23456789012345678.9",
+                             "1.234567890123456789e+", "0.12345678901234567x"})
+    {
+        const auto json = std::string("[") + text + "," + std::string(32, ' ') + "0]";
+        EXPECT_THROW(static_cast<void>(yyjson::read<std::vector<double>>(json)), yyjson::read_error) << text;
+        EXPECT_THROW(static_cast<void>(yyjson::read<std::vector<float>>(json)), yyjson::read_error) << text;
+    }
+}
+
 TEST(DirectReader, FloatsNearHalfway)
 {
     // a `float` is the double nearest to the number rounded to `float`, also for numbers of many digits that lie

@@ -38663,7 +38663,7 @@ namespace yyjson
 
 #if defined(__AVX2__) || defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
 #define CPPYYJSON_READ_DECIMAL 1
-            // Reads into `d` the number at `cur_` if it has a point, no exponent and at most 8 + 16 digits, 19 in all.
+            // The decimal needs a point, no exponent, at most 8 integer digits and at most 19 digits in all.
             // One load of 32 characters gives every position, so the end of the number does not wait for its digits.
             // With `ToFloat`, `d` need only round to the same `float` as the double nearest to the number.
             template <bool ToFloat = false>
@@ -38702,9 +38702,10 @@ namespace yyjson
                 const auto n2 = std::countr_zero(other >> f0);
                 // `end` is never before `f0 + n2`, and a second point puts it after.  Testing equality instead
                 // would let GCC take `f0 + n2` for `end`, which waits for the lengths again.
-                if (static_cast<unsigned>(n1) - 1u >= 8u || s[f0 - 1] != '.' || static_cast<unsigned>(n2) - 1u >= 16u ||
-                    n1 + n2 > 19 ||
-                    (s[f0 + n2] | 0x20) == 'e' || (n1 > 1 && s[i0] == '0') || end > f0 + n2) [[unlikely]]
+                constexpr auto max_fraction = ToFloat ? 16u : 18u;
+                if (static_cast<unsigned>(n1) - 1u >= 8u || s[f0 - 1] != '.' ||
+                    static_cast<unsigned>(n2) - 1u >= max_fraction || n1 + n2 > 19 || (s[f0 + n2] | 0x20) == 'e' ||
+                    (n1 > 1 && s[i0] == '0') || end > f0 + n2) [[unlikely]]
                     return false;
                 const auto load = [](const char* p) {
                     auto w = std::uint64_t{0};
@@ -38715,8 +38716,18 @@ namespace yyjson
                 if (n2 <= 8)
                     v = v * pow10_u32[n2] + convert_digits8(load(s + f0) << (64 - 8 * n2));
                 else
-                    v = (v * 100000000 + convert_digits8(load(s + f0))) * pow10_u32[n2 - 8] +
-                        convert_digits8(load(s + f0 + 8) << (128 - 8 * n2));
+                {
+                    v = v * 100000000 + convert_digits8(load(s + f0));
+                    const auto next = load(s + f0 + 8);
+                    if (n2 <= 16)
+                        v = v * pow10_u32[n2 - 8] + convert_digits8(next << (128 - 8 * n2));
+                    else
+                    {
+                        v = v * 100000000 + convert_digits8(next);
+                        v = v * 10 + static_cast<std::uint64_t>(s[f0 + 16] - '0');
+                        if (n2 == 18) v = v * 10 + static_cast<std::uint64_t>(s[f0 + 17] - '0');
+                    }
+                }
                 d = 0.0;
                 if (v != 0)
                 {
