@@ -375,7 +375,7 @@ TEST(Constraints, RawEqualities)
     EXPECT_EQ(e.path(), "/unique/1");
 }
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 TEST(Constraints, RawExtendedNumbers)
 {
     // a raw number in the syntax of JSON5 compares as the number that JSON5 reads

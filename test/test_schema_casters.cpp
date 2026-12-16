@@ -35,7 +35,7 @@ TEST(Schema, Casters)
     EXPECT_EQ(definition<casters::BothDefaults>(false),
               json::parse(R"({"type":"object","properties":{"b":{"type":"string"},"v":{"type":"array","items":)"
                           R"({"type":"integer","minimum":-2147483648,"maximum":2147483647},"default":[4]}}})"));
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     // a caster that reads a `json_view` reads any JSON, which the keywords of its field check
     check<casters::Post>({R"({"tags":["a","b","c"]})", R"({"tags":"cpp20"})", R"({"tags":["cpp20"]})",
                           R"({"tags":"cpp"})", R"({"tags":["ab","cd"]})", R"({"tags":null})", R"({"tags":{}})"});

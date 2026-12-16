@@ -246,7 +246,7 @@ bad_cast: expected an integer, got a string
 
 Add the missing `}` to the first input and remove the quotes around `443` in the second. Both now match the third input, `{"port":443}`, and print `443`.
 
-A `read_error` can also report an allocation failure. Check `e.code() == YYJSON_READ_ERROR_MEMORY_ALLOCATION` before attributing the failure to the input. For a `bad_cast`, `e.kind() == yyjson::error_kind::type` identifies a type mismatch.
+A `read_error` can also report an allocation failure. Check `e.code() == yyjson::ReadErrorCode::MemoryAllocation` before attributing the failure to the input. For a `bad_cast`, `e.kind() == yyjson::error_kind::type` identifies a type mismatch.
 
 ## Locate a bad value
 

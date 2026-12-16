@@ -120,7 +120,7 @@ Both programs check the result or the expected diagnostic. They report peak RSS 
 
 `count_read_paths` uses linker probes instead of timing:
 
-*   `initial_dom` records whether the type selected a whole document before reading. `attempts` counts calls to `yyjson_read_opts`, including retries and diagnostic reads.
+*   `initial_dom` records whether the type selected a whole document before reading. `attempts` counts calls to `yyjson_simd_read_opts`, including retries and diagnostic reads.
 *   `requested_bytes` sums the input lengths, which can overlap. `failed_offsets` sums the reported offsets of failed attempts.
 *   `documents` counts successful parses. `largest_dom_bytes` is the largest number of input bytes consumed by a single successful parse. Compare it with `input_bytes` to distinguish a field from the whole document. A whole document with `initial_dom=0` can indicate a retry.
 *   `allocations` and `allocation_bytes` count requests to `malloc`, `calloc`, `realloc` and ordinary throwing `new` and `new[]` during the read. They exclude calls inside shared libraries and count the full requested size of each reallocation, not the change in live memory.

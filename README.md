@@ -205,12 +205,14 @@ Keep `target_link_libraries` in both cases. Only `FetchContent` and `add_subdire
 
 ### External yyjson and manual builds
 
-To use upstream yyjson with CMake, install it (for example, with `vcpkg install yyjson`) and configure cpp-yyjson with `-DCPPYYJSON_USE_BUNDLED_YYJSON=OFF`. The vcpkg command installs the C library. cpp-yyjson itself has no vcpkg or Conan package.
+From 2.7, the bundled SIMD backend can coexist with upstream yyjson. Keep the default if another library uses yyjson. To use upstream yyjson for cpp-yyjson too, install it and configure cpp-yyjson with `-DCPPYYJSON_USE_BUNDLED_YYJSON=OFF`.
 
 Without CMake, copy `cpp_yyjson.hpp` and `field_reflection.hpp` from `include`. For [JSON Schema](https://yosh-matsuda.github.io/cpp-yyjson/schema-overview/) output, also copy `cpp_yyjson_schema.hpp`. With MSVC, enable `/Zc:preprocessor`. Choose one backend:
 
-*   **Bundled:** Copy `include/yyjson.h`, compile `src/yyjson.c` as C and link the resulting object file into your program.
-*   **External:** Use the installed yyjson headers and link your program against that library.
+*   **Bundled:** Copy `include/yyjson_simd.h`, compile `src/yyjson_simd.c` as C and link the resulting object file into your program.
+*   **External:** Define `CPPYYJSON_USE_BUNDLED_YYJSON=0` for every translation unit that uses cpp-yyjson. Use the installed yyjson headers and link your program against that library.
+
+When upgrading from 2.6, remove only the old bundled copy of `yyjson.h` from your include path. Rebuild all consumers with the same backend. Use `yyjson::allocator` for its allocator type and `CPPYYJSON_BACKEND_VERSION_HEX` for its version.
 
 ### Requirements
 
@@ -231,8 +233,8 @@ On `windows-2022`, MSVC 19.44 (STL 14.44.35207) reported C2131 during constant e
 | `CPPYYJSON_ENABLE_AVX2` | `OFF`, but `ON` when `CPPYYJSON_BUILD_BENCH=ON` on x86-64 | `ON` compiles the backend with AVX2 in addition to SSE2; the binary then requires an AVX2-capable CPU. |
 | `CPPYYJSON_USE_BUNDLED_YYJSON` | `ON` | `OFF` uses an external yyjson package instead of the bundled backend. |
 | `CPPYYJSON_BUILD_CODEGEN` | `OFF` | `ON` builds the optional [`cpp-yyjson-codegen` CLI](https://yosh-matsuda.github.io/cpp-yyjson/schema-codegen/#build-the-cli) for JSON Schema and OpenAPI input. |
-| `CPPYYJSON_READER_DEPTH_LIMIT`, `CPPYYJSON_WRITER_DEPTH_LIMIT` | Empty (no limit) | Set the yyjson [compile-time options](https://ibireme.github.io/yyjson/doc/doxygen/html/building-and-testing.html#compile-time-options) `YYJSON_READER_DEPTH_LIMIT` and `YYJSON_WRITER_DEPTH_LIMIT` of the bundled backend. With `CPPYYJSON_USE_BUNDLED_YYJSON=OFF`, these options stop the configuration with an error. |
-| `CPPYYJSON_DISABLE_FILE` | `OFF` | `ON` sets the yyjson compile-time option `YYJSON_DISABLE_FILE` of the bundled backend. With `CPPYYJSON_USE_BUNDLED_YYJSON=OFF`, this option stops the configuration with an error. |
+| `CPPYYJSON_READER_DEPTH_LIMIT`, `CPPYYJSON_WRITER_DEPTH_LIMIT` | Empty (no limit) | Set the yyjson [compile-time options](https://ibireme.github.io/yyjson/doc/doxygen/html/building-and-testing.html#compile-time-options) `YYJSON_SIMD_READER_DEPTH_LIMIT` and `YYJSON_SIMD_WRITER_DEPTH_LIMIT` of the bundled backend. With `CPPYYJSON_USE_BUNDLED_YYJSON=OFF`, these options stop the configuration with an error. |
+| `CPPYYJSON_DISABLE_FILE` | `OFF` | `ON` sets the yyjson compile-time option `YYJSON_SIMD_DISABLE_FILE` of the bundled backend. With `CPPYYJSON_USE_BUNDLED_YYJSON=OFF`, this option stops the configuration with an error. |
 | `CPPYYJSON_DISABLE_HUGE_PAGES` | `OFF` | `ON` turns off the huge pages of the bundled backend. With `CPPYYJSON_USE_BUNDLED_YYJSON=OFF`, this option stops the configuration with an error. |
 | `CPPYYJSON_RECURSION_DEPTH_LIMIT` | Empty (256) | Limits how deeply values of [recursive types](https://yosh-matsuda.github.io/cpp-yyjson/rules-recursive/#recursive-types) are read. `0` removes the limit. |
 
@@ -369,7 +371,7 @@ The simdjson read uses On Demand for a single forward pass. The write uses `simd
 
 ## Bundled backend
 
-cpp-yyjson bundles a [fork of yyjson 0.13.0](https://github.com/yosh-matsuda/yyjson/tree/simd). It preserves the upstream API, accepted input and output, and passes the upstream test suite.
+cpp-yyjson bundles the [prefixed build of the yyjson 0.13.0 fork](https://github.com/yosh-matsuda/yyjson/tree/7aa78853dbe96c57e1a9ce46158750fc812f7033/simd). Its C functions and types use `yyjson_simd_` instead of `yyjson_`. The C++ namespace remains `yyjson`.
 
 The [DOM benchmark](#dom-api-vs-other-libraries) compared the bundled fork with AVX2 against the prebuilt yyjson 0.12.0 from vcpkg. The speed-ups include upstream changes between 0.12.0 and 0.13.0 and differences in build settings. They do not isolate the effect of each optimization.
 
@@ -399,7 +401,7 @@ The Markdown sources are available in [English](docs/site/index.md) and [Japanes
 
 ## License
 
-cpp-yyjson uses the [MIT License](LICENSE). The bundled backend in `src/yyjson.c` and `include/yyjson.h` derives from [yyjson](https://github.com/ibireme/yyjson), also under the MIT License. Its floating-point formatter is a C port of [xjb](https://github.com/xjb714/xjb), under the [Apache License 2.0](LICENSE-xjb).
+cpp-yyjson uses the [MIT License](LICENSE). The bundled backend in `src/yyjson_simd.c` and `include/yyjson_simd.h` derives from [yyjson](https://github.com/ibireme/yyjson), also under the MIT License. Its floating-point formatter is a C port of [xjb](https://github.com/xjb714/xjb), under the [Apache License 2.0](LICENSE-xjb).
 
 ## Author
 

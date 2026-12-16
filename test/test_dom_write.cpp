@@ -20,6 +20,17 @@ TEST(Format, JsonObjects)
     EXPECT_EQ(R"({"writer":true})", std::format("{}", writer_object));
 }
 
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
+TEST(Writer, FixedPrecision)
+{
+    constexpr auto flag = yyjson::write_fp_to_fixed(2);
+    EXPECT_EQ(yyjson::write(1.234, flag), "1.23");
+    EXPECT_EQ(yyjson::read("1.234").write(flag), "1.23");
+    EXPECT_THROW((void)yyjson::write_fp_to_fixed(0), std::invalid_argument);
+    EXPECT_THROW((void)yyjson::write_fp_to_fixed(16), std::invalid_argument);
+}
+#endif
+
 TEST(Writer, Constructor)
 {
     using namespace yyjson::writer;  // NOLINT

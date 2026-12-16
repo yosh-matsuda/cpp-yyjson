@@ -347,7 +347,7 @@ TEST(DirectWriter, Buffer)
     }
     catch (const write_error& e)
     {
-        EXPECT_EQ(e.code(), YYJSON_WRITE_ERROR_NAN_OR_INF);
+        EXPECT_EQ(e.code(), yyjson::WriteErrorCode::NanOrInf);
     }
     EXPECT_TRUE(out.empty());
     auto grown = std::vector<double>(1000, 1.5);
@@ -457,7 +457,7 @@ TEST(Writer, FloatDigits)
 {
     using namespace yyjson;
 
-#if YYJSON_VERSION_HEX >= 0x000B00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
     // a `float` has the shortest digits that read back as the same `float`, a `double` those of the `double`
     EXPECT_EQ(write(0.1F), "0.1");
     EXPECT_EQ(value(0.1F).write(), "0.1");

@@ -193,7 +193,7 @@ target_link_libraries(
                                         GTest::gtest GTest::gtest_main)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CPPYYJSON_USE_BUNDLED_YYJSON)
   target_sources("${PROJECT_NAME}_test_schema" PRIVATE read_probe.cpp)
-  target_link_options("${PROJECT_NAME}_test_schema" PRIVATE "LINKER:--wrap=yyjson_read_opts")
+  target_link_options("${PROJECT_NAME}_test_schema" PRIVATE "LINKER:--wrap=yyjson_simd_read_opts")
   set_source_files_properties(test_array_sink_failure.cpp PROPERTIES COMPILE_DEFINITIONS CPPYYJSON_TEST_PARSER_BYTES)
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|aarch64)$" AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     add_executable(bench_read_paths EXCLUDE_FROM_ALL bench_read_paths.cpp)
@@ -202,7 +202,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CPPYYJSON_USE_BUNDLED_YYJSON)
     target_link_libraries(count_read_paths PRIVATE ${PROJECT_NAME})
     target_compile_definitions(count_read_paths PRIVATE CPPYYJSON_TEST_PARSER_BYTES)
     target_link_options(count_read_paths PRIVATE
-      "LINKER:--wrap=yyjson_read_opts,--wrap=malloc,--wrap=realloc,--wrap=calloc,--wrap=_Znwm,--wrap=_Znam")
+      "LINKER:--wrap=yyjson_simd_read_opts,--wrap=malloc,--wrap=realloc,--wrap=calloc,--wrap=_Znwm,--wrap=_Znam")
   endif()
 endif()
 target_compile_options("${PROJECT_NAME}_test_schema"
@@ -250,11 +250,11 @@ target_compile_definitions(
 # the depth limit configures the backend as well, which is compiled here with it
 if(CPPYYJSON_USE_BUNDLED_YYJSON)
   add_executable("${PROJECT_NAME}_test_depth_limit" test_depth_limit.cpp
-                                                    ../src/yyjson.c)
+                                                    ../src/yyjson_simd.c)
   target_include_directories("${PROJECT_NAME}_test_depth_limit"
                              SYSTEM PRIVATE ../include)
   target_compile_definitions("${PROJECT_NAME}_test_depth_limit"
-                             PRIVATE YYJSON_READER_DEPTH_LIMIT=4)
+                             PRIVATE YYJSON_SIMD_READER_DEPTH_LIMIT=4)
   target_compile_options(
     "${PROJECT_NAME}_test_depth_limit"
     PRIVATE $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:preprocessor>)
@@ -334,10 +334,7 @@ if(CPPYYJSON_BUILD_BENCH)
   target_compile_features(yyjson_bench_write PRIVATE cxx_std_20)
   target_compile_definitions(yyjson_bench_write PRIVATE CPPYYJSON_RAW_YYJSON_BENCHMARKS)
 
-  # reflect-cpp benchmarks.  reflect-cpp reads and writes JSON through the yyjson
-  # of vcpkg, which defines the same symbols as the bundled backend, so its
-  # executable compiles cpp-yyjson, the reference its results are checked
-  # against, on that yyjson as well, as CPPYYJSON_USE_BUNDLED_YYJSON=OFF does.
+  # Keep the reference conversion on the same upstream yyjson as reflect-cpp.
   find_package(reflectcpp CONFIG REQUIRED)
   add_executable(reflectcpp_bench_typed bench_typed.cpp)
   target_link_libraries(reflectcpp_bench_typed PRIVATE benchmark::benchmark
@@ -345,12 +342,9 @@ if(CPPYYJSON_BUILD_BENCH)
   target_compile_features(reflectcpp_bench_typed PRIVATE cxx_std_20)
   target_compile_definitions(reflectcpp_bench_typed PRIVATE CPPYYJSON_REFLECTCPP_BENCHMARKS)
 
-  get_target_property(YYJSON_INCLUDE_DIRECTORIES yyjson::yyjson INTERFACE_INCLUDE_DIRECTORIES)
   foreach(target yyjson_bench_read yyjson_bench_write reflectcpp_bench_typed)
-    target_include_directories(
-      ${target}
-      SYSTEM BEFORE PRIVATE "$<BUILD_INTERFACE:${YYJSON_INCLUDE_DIRECTORIES}>"
-                            "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(${target} PRIVATE CPPYYJSON_USE_BUNDLED_YYJSON=0)
+    target_include_directories(${target} SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/include")
   endforeach()
 
   # The benchmark sources are shared between the cpp-yyjson and the upstream

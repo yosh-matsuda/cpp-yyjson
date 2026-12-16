@@ -161,7 +161,7 @@ namespace
         };
         auto indices = std::array{first(yyjson::read(json).template cast<V>()), first(yyjson::read<V>(json)),
                                   std::size_t{9}};
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         if (const auto direct = read_root_directly(json, yyjson::ReadFlag::NoFlag, [&](auto& reader) {
                 return std::to_string(first(reader.template read_root<V>()));
             }))
@@ -289,7 +289,7 @@ namespace derived
         Word() = default;
         Word(std::string_view s) : std::string_view(s) {}
     };
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     struct JsonViews : std::vector<yyjson::json_view>
     {
     };
@@ -436,7 +436,7 @@ TEST(DerivedRanges, BorrowedStrings)
     static_assert(!yyjson::readable<RegisteredViews>);
     static_assert(!yyjson::readable<Word>);
     static_assert(!yyjson::readable<BorrowedList>);
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     static_assert(yyjson::readable<JsonViews> == yyjson::readable<std::vector<yyjson::json_view>>);
     static_assert(yyjson::detail::holds_json_view<JsonViews>);
 #endif

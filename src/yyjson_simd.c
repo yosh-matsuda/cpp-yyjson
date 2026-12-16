@@ -20,7 +20,7 @@
  SOFTWARE.
  *============================================================================*/
 
-#include "yyjson.h"
+#include "yyjson_simd.h"
 
 
 
@@ -34,7 +34,7 @@
 #   pragma clang diagnostic ignored "-Wunused-label"
 #   pragma clang diagnostic ignored "-Wunused-macros"
 #   pragma clang diagnostic ignored "-Wunused-variable"
-#elif YYJSON_IS_REAL_GCC && yyjson_gcc_available(4, 2, 0)
+#elif YYJSON_SIMD_IS_REAL_GCC && yyjson_simd_gcc_available(4, 2, 0)
 #   pragma GCC diagnostic ignored "-Wunused-function"
 #   pragma GCC diagnostic ignored "-Wunused-parameter"
 #   pragma GCC diagnostic ignored "-Wunused-label"
@@ -55,8 +55,8 @@
  * MARK: - Version (Public)
  *============================================================================*/
 
-uint32_t yyjson_version(void) {
-    return YYJSON_VERSION_HEX;
+uint32_t yyjson_simd_version(void) {
+    return YYJSON_SIMD_VERSION_HEX;
 }
 
 
@@ -66,7 +66,7 @@ uint32_t yyjson_version(void) {
  *============================================================================*/
 
 /* msvc intrinsic */
-#if YYJSON_MSC_VER >= 1400
+#if YYJSON_SIMD_MSC_VER >= 1400
 #   include <intrin.h>
 #   if defined(_M_AMD64) || defined(_M_ARM64)
 #       define MSC_HAS_BIT_SCAN_64 1
@@ -96,60 +96,60 @@ uint32_t yyjson_version(void) {
 #endif
 
 /* gcc builtin */
-#if yyjson_has_builtin(__builtin_clzll) || yyjson_gcc_available(3, 4, 0)
+#if yyjson_simd_has_builtin(__builtin_clzll) || yyjson_simd_gcc_available(3, 4, 0)
 #   define GCC_HAS_CLZLL 1
 #else
 #   define GCC_HAS_CLZLL 0
 #endif
 
-#if yyjson_has_builtin(__builtin_ctzll) || yyjson_gcc_available(3, 4, 0)
+#if yyjson_simd_has_builtin(__builtin_ctzll) || yyjson_simd_gcc_available(3, 4, 0)
 #   define GCC_HAS_CTZLL 1
 #else
 #   define GCC_HAS_CTZLL 0
 #endif
 
 /* SIMD support: enabled only when the compiler targets an available ISA. */
-#undef YYJSON_HAS_SIMD_SSE2
-#if !YYJSON_FREESTANDING && \
-    !YYJSON_DISABLE_SIMD && \
-    (!defined(YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS) || \
-    !YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS) && \
+#undef YYJSON_SIMD_HAS_SIMD_SSE2
+#if !YYJSON_SIMD_FREESTANDING && \
+    !YYJSON_SIMD_DISABLE_SIMD && \
+    (!defined(YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS) || \
+    !YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS) && \
     (defined(__SSE2__) || defined(_M_X64) || \
     (defined(_M_IX86_FP) && _M_IX86_FP >= 2))
-#   define YYJSON_HAS_SIMD_SSE2 1
+#   define YYJSON_SIMD_HAS_SIMD_SSE2 1
 #else
-#   define YYJSON_HAS_SIMD_SSE2 0
+#   define YYJSON_SIMD_HAS_SIMD_SSE2 0
 #endif
 
-#undef YYJSON_HAS_SIMD_AVX2
-#if YYJSON_HAS_SIMD_SSE2 && defined(__AVX2__)
-#   define YYJSON_HAS_SIMD_AVX2 1
+#undef YYJSON_SIMD_HAS_SIMD_AVX2
+#if YYJSON_SIMD_HAS_SIMD_SSE2 && defined(__AVX2__)
+#   define YYJSON_SIMD_HAS_SIMD_AVX2 1
 #else
-#   define YYJSON_HAS_SIMD_AVX2 0
+#   define YYJSON_SIMD_HAS_SIMD_AVX2 0
 #endif
 
-#if YYJSON_HAS_SIMD_SSE2
+#if YYJSON_SIMD_HAS_SIMD_SSE2
 #   include <emmintrin.h>
 #endif
-#if YYJSON_HAS_SIMD_AVX2
+#if YYJSON_SIMD_HAS_SIMD_AVX2
 #   include <immintrin.h>
 #endif
 
 /* int128 type */
-#ifndef YYJSON_HAS_INT128
+#ifndef YYJSON_SIMD_HAS_INT128
 #   if defined(__SIZEOF_INT128__) && (__SIZEOF_INT128__ == 16) && \
     (defined(__GNUC__) || defined(__clang__) || defined(__INTEL_COMPILER)) && \
     (!defined(__EMSCRIPTEN__) && !defined(__wasm__))
-#       define YYJSON_HAS_INT128 1
+#       define YYJSON_SIMD_HAS_INT128 1
 #   else
-#       define YYJSON_HAS_INT128 0
+#       define YYJSON_SIMD_HAS_INT128 0
 #   endif
 #endif
 
 /* IEEE 754 floating-point binary representation */
-#ifndef YYJSON_HAS_IEEE_754
+#ifndef YYJSON_SIMD_HAS_IEEE_754
 #   if defined(__STDC_IEC_559__) || defined(__STDC_IEC_60559_BFP__)
-#       define YYJSON_HAS_IEEE_754 1
+#       define YYJSON_SIMD_HAS_IEEE_754 1
 #   elif FLT_RADIX == 2 && \
     FLT_MANT_DIG == 24 && FLT_DIG == 6 && \
     FLT_MIN_EXP == -125 && FLT_MAX_EXP == 128 && \
@@ -157,15 +157,15 @@ uint32_t yyjson_version(void) {
     DBL_MANT_DIG == 53 && DBL_DIG == 15 && \
     DBL_MIN_EXP == -1021 && DBL_MAX_EXP == 1024 && \
     DBL_MIN_10_EXP == -307 && DBL_MAX_10_EXP == 308
-#       define YYJSON_HAS_IEEE_754 1
+#       define YYJSON_SIMD_HAS_IEEE_754 1
 #   else
-#       define YYJSON_HAS_IEEE_754 0
-#       undef  YYJSON_DISABLE_FAST_FP_CONV
-#       define YYJSON_DISABLE_FAST_FP_CONV 1
+#       define YYJSON_SIMD_HAS_IEEE_754 0
+#       undef  YYJSON_SIMD_DISABLE_FAST_FP_CONV
+#       define YYJSON_SIMD_DISABLE_FAST_FP_CONV 1
 #   endif
 #endif
 
-#if YYJSON_DISABLE_FAST_FP_CONV && YYJSON_FREESTANDING
+#if YYJSON_SIMD_DISABLE_FAST_FP_CONV && YYJSON_SIMD_FREESTANDING
 #   error DISABLE_FAST_FP_CONV and FREESTANDING cannot be used together
 #endif
 
@@ -219,20 +219,20 @@ uint32_t yyjson_version(void) {
 #endif
 
 #if defined(FLT_EVAL_METHOD) && FLT_EVAL_METHOD != 0 && FLT_EVAL_METHOD != 1
-#    define YYJSON_DOUBLE_MATH_CORRECT 0
+#    define YYJSON_SIMD_DOUBLE_MATH_CORRECT 0
 #elif defined(i386) || defined(__i386) || defined(__i386__) || \
     defined(_X86_) || defined(__X86__) || defined(_M_IX86) || \
     defined(__I86__) || defined(__IA32__) || defined(__THW_INTEL)
 #   if (defined(_MSC_VER) && defined(_M_IX86_FP) && _M_IX86_FP == 2) || \
         (defined(__SSE2_MATH__) && __SSE2_MATH__)
-#       define YYJSON_DOUBLE_MATH_CORRECT 1
+#       define YYJSON_SIMD_DOUBLE_MATH_CORRECT 1
 #   else
-#       define YYJSON_DOUBLE_MATH_CORRECT 0
+#       define YYJSON_SIMD_DOUBLE_MATH_CORRECT 0
 #   endif
 #elif defined(__mc68000__) || defined(__pnacl__) || defined(__native_client__)
-#   define YYJSON_DOUBLE_MATH_CORRECT 0
+#   define YYJSON_SIMD_DOUBLE_MATH_CORRECT 0
 #else
-#   define YYJSON_DOUBLE_MATH_CORRECT 1
+#   define YYJSON_SIMD_DOUBLE_MATH_CORRECT 1
 #endif
 
 /*
@@ -240,39 +240,39 @@ uint32_t yyjson_version(void) {
  YYJSON_ENDIAN == YYJSON_BIG_ENDIAN
  YYJSON_ENDIAN == YYJSON_LITTLE_ENDIAN
  */
-#define YYJSON_BIG_ENDIAN       4321
-#define YYJSON_LITTLE_ENDIAN    1234
+#define YYJSON_SIMD_BIG_ENDIAN       4321
+#define YYJSON_SIMD_LITTLE_ENDIAN    1234
 
-#if yyjson_has_include(<sys/types.h>)
+#if yyjson_simd_has_include(<sys/types.h>)
 #    include <sys/types.h> /* POSIX */
 #endif
-#if yyjson_has_include(<endian.h>)
+#if yyjson_simd_has_include(<endian.h>)
 #    include <endian.h> /* Linux */
-#elif yyjson_has_include(<sys/endian.h>)
+#elif yyjson_simd_has_include(<sys/endian.h>)
 #    include <sys/endian.h> /* BSD, Android */
-#elif yyjson_has_include(<machine/endian.h>)
+#elif yyjson_simd_has_include(<machine/endian.h>)
 #    include <machine/endian.h> /* BSD, Darwin */
 #endif
 
 #if defined(BYTE_ORDER) && BYTE_ORDER
 #   if defined(BIG_ENDIAN) && (BYTE_ORDER == BIG_ENDIAN)
-#       define YYJSON_ENDIAN YYJSON_BIG_ENDIAN
+#       define YYJSON_SIMD_ENDIAN YYJSON_SIMD_BIG_ENDIAN
 #   elif defined(LITTLE_ENDIAN) && (BYTE_ORDER == LITTLE_ENDIAN)
-#       define YYJSON_ENDIAN YYJSON_LITTLE_ENDIAN
+#       define YYJSON_SIMD_ENDIAN YYJSON_SIMD_LITTLE_ENDIAN
 #   endif
 #elif defined(__BYTE_ORDER) && __BYTE_ORDER
 #   if defined(__BIG_ENDIAN) && (__BYTE_ORDER == __BIG_ENDIAN)
-#       define YYJSON_ENDIAN YYJSON_BIG_ENDIAN
+#       define YYJSON_SIMD_ENDIAN YYJSON_SIMD_BIG_ENDIAN
 #   elif defined(__LITTLE_ENDIAN) && (__BYTE_ORDER == __LITTLE_ENDIAN)
-#       define YYJSON_ENDIAN YYJSON_LITTLE_ENDIAN
+#       define YYJSON_SIMD_ENDIAN YYJSON_SIMD_LITTLE_ENDIAN
 #   endif
 #elif defined(__BYTE_ORDER__) && __BYTE_ORDER__
 #   if defined(__ORDER_BIG_ENDIAN__) && \
         (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
-#       define YYJSON_ENDIAN YYJSON_BIG_ENDIAN
+#       define YYJSON_SIMD_ENDIAN YYJSON_SIMD_BIG_ENDIAN
 #   elif defined(__ORDER_LITTLE_ENDIAN__) && \
         (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
-#       define YYJSON_ENDIAN YYJSON_LITTLE_ENDIAN
+#       define YYJSON_SIMD_ENDIAN YYJSON_SIMD_LITTLE_ENDIAN
 #   endif
 #elif (defined(__LITTLE_ENDIAN__) && __LITTLE_ENDIAN__ == 1) || \
     defined(__i386) || defined(__i386__) || \
@@ -286,14 +286,14 @@ uint32_t yyjson_version(void) {
     defined(_MIPSEL) || defined(__MIPSEL) || defined(__MIPSEL__) || \
     defined(__EMSCRIPTEN__) || defined(__wasm__) || \
     defined(__loongarch__)
-#   define YYJSON_ENDIAN YYJSON_LITTLE_ENDIAN
+#   define YYJSON_SIMD_ENDIAN YYJSON_SIMD_LITTLE_ENDIAN
 #elif (defined(__BIG_ENDIAN__) && __BIG_ENDIAN__ == 1) || \
     defined(__ARMEB__) || defined(__THUMBEB__) || defined(__AARCH64EB__) || \
     defined(_MIPSEB) || defined(__MIPSEB) || defined(__MIPSEB__) || \
     defined(__or1k__) || defined(__OR1K__)
-#   define YYJSON_ENDIAN YYJSON_BIG_ENDIAN
+#   define YYJSON_SIMD_ENDIAN YYJSON_SIMD_BIG_ENDIAN
 #else
-#   define YYJSON_ENDIAN 0 /* unknown endian, detect at run-time */
+#   define YYJSON_SIMD_ENDIAN 0 /* unknown endian, detect at run-time */
 #endif
 
 /*
@@ -315,22 +315,22 @@ uint32_t yyjson_version(void) {
  so manual configuration is usually unnecessary. If unsure, you can check the
  generated assembly or run benchmarks to make an informed decision.
  */
-#ifndef YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS
+#ifndef YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS
 #   if defined(__ia64) || defined(_IA64) || defined(__IA64__) ||  \
         defined(__ia64__) || defined(_M_IA64) || defined(__itanium__)
-#       define YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS 1 /* Itanium */
+#       define YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS 1 /* Itanium */
 #   elif (defined(__arm__) || defined(__arm64__) || defined(__aarch64__)) && \
         (defined(__GNUC__) || defined(__clang__)) && \
         (!defined(__ARM_FEATURE_UNALIGNED) || !__ARM_FEATURE_UNALIGNED)
-#       define YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS 1 /* ARM */
+#       define YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS 1 /* ARM */
 #   elif defined(__sparc) || defined(__sparc__)
-#       define YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS 1 /* SPARC */
+#       define YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS 1 /* SPARC */
 #   elif defined(__mips) || defined(__mips__) || defined(__MIPS__)
-#       define YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS 1 /* MIPS */
+#       define YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS 1 /* MIPS */
 #   elif defined(__m68k__) || defined(M68000)
-#       define YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS 1 /* M68K */
+#       define YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS 1 /* M68K */
 #   else
-#       define YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS 0
+#       define YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS 0
 #   endif
 #endif
 
@@ -350,28 +350,28 @@ uint32_t yyjson_version(void) {
  memory growths and degrade performance. Currently, these ratios are generated
  with some commonly used JSON datasets.
  */
-#define YYJSON_READER_ESTIMATED_PRETTY_RATIO 16
-#define YYJSON_READER_ESTIMATED_MINIFY_RATIO 6
-#define YYJSON_WRITER_ESTIMATED_PRETTY_RATIO 32
-#define YYJSON_WRITER_ESTIMATED_MINIFY_RATIO 18
+#define YYJSON_SIMD_READER_ESTIMATED_PRETTY_RATIO 16
+#define YYJSON_SIMD_READER_ESTIMATED_MINIFY_RATIO 6
+#define YYJSON_SIMD_WRITER_ESTIMATED_PRETTY_RATIO 32
+#define YYJSON_SIMD_WRITER_ESTIMATED_MINIFY_RATIO 18
 
 /* The initial and maximum size of the memory pool's chunk in yyjson_mut_doc. */
-#define YYJSON_MUT_DOC_STR_POOL_INIT_SIZE   0x100
-#define YYJSON_MUT_DOC_STR_POOL_MAX_SIZE    0x10000000
-#define YYJSON_MUT_DOC_VAL_POOL_INIT_SIZE   (0x10 * sizeof(yyjson_mut_val))
-#define YYJSON_MUT_DOC_VAL_POOL_MAX_SIZE    (0x1000000 * sizeof(yyjson_mut_val))
+#define YYJSON_SIMD_MUT_DOC_STR_POOL_INIT_SIZE   0x100
+#define YYJSON_SIMD_MUT_DOC_STR_POOL_MAX_SIZE    0x10000000
+#define YYJSON_SIMD_MUT_DOC_VAL_POOL_INIT_SIZE   (0x10 * sizeof(yyjson_simd_mut_val))
+#define YYJSON_SIMD_MUT_DOC_VAL_POOL_MAX_SIZE    (0x1000000 * sizeof(yyjson_simd_mut_val))
 
 /* The minimum size of the dynamic allocator's chunk. */
-#define YYJSON_ALC_DYN_MIN_SIZE             0x1000
+#define YYJSON_SIMD_ALC_DYN_MIN_SIZE             0x1000
 
 /* Default value for compile-time options. */
 
-#ifndef YYJSON_READER_DEPTH_LIMIT
-#define YYJSON_READER_DEPTH_LIMIT 0
+#ifndef YYJSON_SIMD_READER_DEPTH_LIMIT
+#define YYJSON_SIMD_READER_DEPTH_LIMIT 0
 #endif
 
-#ifndef YYJSON_WRITER_DEPTH_LIMIT
-#define YYJSON_WRITER_DEPTH_LIMIT 0
+#ifndef YYJSON_SIMD_WRITER_DEPTH_LIMIT
+#define YYJSON_SIMD_WRITER_DEPTH_LIMIT 0
 #endif
 
 /*==============================================================================
@@ -399,21 +399,21 @@ uint32_t yyjson_version(void) {
 
 /* Macros used to provide branch prediction information for compiler. */
 #undef  likely
-#define likely(x)       yyjson_likely(x)
+#define likely(x)       yyjson_simd_likely(x)
 #undef  unlikely
-#define unlikely(x)     yyjson_unlikely(x)
+#define unlikely(x)     yyjson_simd_unlikely(x)
 
 /* Macros used to provide inline information for compiler. */
 #undef  static_inline
-#define static_inline   static yyjson_inline
+#define static_inline   static yyjson_simd_inline
 #undef  static_noinline
-#define static_noinline static yyjson_noinline
+#define static_noinline static yyjson_simd_noinline
 
 /* Macros for min and max. */
-#undef  yyjson_min
-#define yyjson_min(x, y) ((x) < (y) ? (x) : (y))
-#undef  yyjson_max
-#define yyjson_max(x, y) ((x) > (y) ? (x) : (y))
+#undef  yyjson_simd_min
+#define yyjson_simd_min(x, y) ((x) < (y) ? (x) : (y))
+#undef  yyjson_simd_max
+#define yyjson_simd_max(x, y) ((x) > (y) ? (x) : (y))
 
 /* Used to write u64 literal for C89 which doesn't support "ULL" suffix. */
 #undef  U64
@@ -422,7 +422,7 @@ uint32_t yyjson_version(void) {
 #define U32(hi) ((u32)(hi##UL))
 
 /* Used to cast away (remove) const qualifier. */
-#define constcast yyjson_constcast
+#define constcast yyjson_simd_constcast
 
 /*
  Compiler barriers for single variables.
@@ -435,7 +435,7 @@ uint32_t yyjson_version(void) {
  precise control over memory access patterns is required.
  These barriers are not needed when using Clang or MSVC.
  */
-#if YYJSON_IS_REAL_GCC
+#if YYJSON_SIMD_IS_REAL_GCC
 #   define gcc_load_barrier(val)   __asm__ volatile(""::"m"(val))
 #   define gcc_store_barrier(val)  __asm__ volatile("":"=m"(val))
 #   define gcc_full_barrier(val)   __asm__ volatile("":"=m"(val):"m"(val))
@@ -591,7 +591,7 @@ typedef uint64_t    u64;
 typedef size_t      usize;
 
 /** 128-bit integer, used by floating-point number reader and writer. */
-#if YYJSON_HAS_INT128
+#if YYJSON_SIMD_HAS_INT128
 __extension__ typedef __int128          i128;
 __extension__ typedef unsigned __int128 u128;
 #endif
@@ -618,7 +618,7 @@ typedef union v64_uni { v64 v; u64 u; } v64_uni;
 
 /** Same as `memcpy(dst, src, 2)`, no overlap. */
 static_inline void byte_copy_2(void *dst, const void *src) {
-#if !YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS
+#if !YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS
     memcpy(dst, src, 2);
 #else
     repeat2_incr(byte_move_idx)
@@ -627,7 +627,7 @@ static_inline void byte_copy_2(void *dst, const void *src) {
 
 /** Same as `memcpy(dst, src, 4)`, no overlap. */
 static_inline void byte_copy_4(void *dst, const void *src) {
-#if !YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS
+#if !YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS
     memcpy(dst, src, 4);
 #else
     repeat4_incr(byte_move_idx)
@@ -636,7 +636,7 @@ static_inline void byte_copy_4(void *dst, const void *src) {
 
 /** Same as `memcpy(dst, src, 8)`, no overlap. */
 static_inline void byte_copy_8(void *dst, const void *src) {
-#if !YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS
+#if !YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS
     memcpy(dst, src, 8);
 #else
     repeat8_incr(byte_move_idx)
@@ -645,7 +645,7 @@ static_inline void byte_copy_8(void *dst, const void *src) {
 
 /** Same as `memcpy(dst, src, 16)`, no overlap. */
 static_inline void byte_copy_16(void *dst, const void *src) {
-#if !YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS
+#if !YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS
     memcpy(dst, src, 16);
 #else
     repeat16_incr(byte_move_idx)
@@ -654,7 +654,7 @@ static_inline void byte_copy_16(void *dst, const void *src) {
 
 /** Same as `memmove(dst, src, 2)`, allows overlap. */
 static_inline void byte_move_2(void *dst, const void *src) {
-#if !YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS
+#if !YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS
     u16 tmp;
     memcpy(&tmp, src, 2);
     memcpy(dst, &tmp, 2);
@@ -667,7 +667,7 @@ static_inline void byte_move_2(void *dst, const void *src) {
 
 /** Same as `memmove(dst, src, 4)`, allows overlap. */
 static_inline void byte_move_4(void *dst, const void *src) {
-#if !YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS
+#if !YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS
     u32 tmp;
     memcpy(&tmp, src, 4);
     memcpy(dst, &tmp, 4);
@@ -680,7 +680,7 @@ static_inline void byte_move_4(void *dst, const void *src) {
 
 /** Same as `memmove(dst, src, 8)`, allows overlap. */
 static_inline void byte_move_8(void *dst, const void *src) {
-#if !YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS
+#if !YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS
     u64 tmp;
     memcpy(&tmp, src, 8);
     memcpy(dst, &tmp, 8);
@@ -693,7 +693,7 @@ static_inline void byte_move_8(void *dst, const void *src) {
 
 /** Same as `memmove(dst, src, 16)`, allows overlap. */
 static_inline void byte_move_16(void *dst, const void *src) {
-#if !YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS
+#if !YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS
     char *pdst = (char *)dst;
     const char *psrc = (const char *)src;
     u64 tmp1, tmp2;
@@ -720,7 +720,7 @@ static_inline void byte_move_forward(void *dst, void *src, usize n) {
 
 /** Same as `memcmp(buf, pat, 2) == 0`. */
 static_inline bool byte_match_2(void *buf, const char *pat) {
-#if !YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS
+#if !YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS
     v16_uni u1, u2;
     memcpy(&u1, buf, 2);
     memcpy(&u2, pat, 2);
@@ -733,7 +733,7 @@ static_inline bool byte_match_2(void *buf, const char *pat) {
 
 /** Same as `memcmp(buf, pat, 4) == 0`. */
 static_inline bool byte_match_4(void *buf, const char *pat) {
-#if !YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS
+#if !YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS
     v32_uni u1, u2;
     memcpy(&u1, buf, 4);
     memcpy(&u2, pat, 4);
@@ -749,7 +749,7 @@ static_inline bool byte_match_4(void *buf, const char *pat) {
 /** Loads 2 bytes from `src` as a u16 (native-endian). */
 static_inline u16 byte_load_2(const void *src) {
     v16_uni uni;
-#if !YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS
+#if !YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS
     memcpy(&uni, src, 2);
 #else
     uni.v.c[0] = ((const char *)src)[0];
@@ -761,7 +761,7 @@ static_inline u16 byte_load_2(const void *src) {
 /** Loads 3 bytes from `src` as a u32 (native-endian). */
 static_inline u32 byte_load_3(const void *src) {
     v32_uni uni;
-#if !YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS
+#if !YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS
     memcpy(&uni, src, 2);
     uni.v.c[2] = ((const char *)src)[2];
     uni.v.c[3] = 0;
@@ -777,7 +777,7 @@ static_inline u32 byte_load_3(const void *src) {
 /** Loads 4 bytes from `src` as a u32 (native-endian). */
 static_inline u32 byte_load_4(const void *src) {
     v32_uni uni;
-#if !YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS
+#if !YYJSON_SIMD_DISABLE_UNALIGNED_MEMORY_ACCESS
     memcpy(&uni, src, 4);
 #else
     uni.v.c[0] = ((const char *)src)[0];
@@ -1174,7 +1174,7 @@ static const u8 hex_conv_table[256] = {
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0
 };
 
-#if !YYJSON_DISABLE_READER
+#if !YYJSON_SIMD_DISABLE_READER
 /**
  This table is used to convert a two-character escape sequence to a byte.
  The character following the backslash is mapped to the byte it produces;
@@ -1252,11 +1252,11 @@ static_inline bool char_is_hex(u8 c) {
  *============================================================================*/
 
 /* Macro for concatenating four u8 into a u32 and keeping the byte order. */
-#if YYJSON_ENDIAN == YYJSON_LITTLE_ENDIAN
+#if YYJSON_SIMD_ENDIAN == YYJSON_SIMD_LITTLE_ENDIAN
 #   define utf8_seq_def(name, a, b, c, d) \
         static const u32 utf8_seq_##name = 0x##d##c##b##a##UL;
 #   define utf8_seq(name) utf8_seq_##name
-#elif YYJSON_ENDIAN == YYJSON_BIG_ENDIAN
+#elif YYJSON_SIMD_ENDIAN == YYJSON_SIMD_BIG_ENDIAN
 #   define utf8_seq_def(name, a, b, c, d) \
         static const u32 utf8_seq_##name = 0x##a##b##c##d##UL;
 #   define utf8_seq(name) utf8_seq_##name
@@ -1343,12 +1343,12 @@ utf8_seq_def(b4_req2, 03, 30, 00, 00)
  * These data are used by the floating-point number reader and writer.
  *============================================================================*/
 
-#if !YYJSON_DISABLE_FAST_FP_CONV
+#if !YYJSON_SIMD_DISABLE_FAST_FP_CONV
 
 /** Maximum pow10 exponent that can be represented exactly as a float64. */
 #define F64_POW10_MAX_EXACT_EXP 22
 
-#if YYJSON_DOUBLE_MATH_CORRECT
+#if YYJSON_SIMD_DOUBLE_MATH_CORRECT
 /** Cached pow10 table. */
 static const f64 f64_pow10_table[F64_POW10_MAX_EXACT_EXP + 1] = {
     1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12,
@@ -2113,7 +2113,7 @@ static_inline u32 f32_to_bits(f32 f) {
 
 /** Get 'infinity' bits with sign. */
 static_inline u64 f64_bits_inf(bool sign) {
-#if YYJSON_HAS_IEEE_754
+#if YYJSON_SIMD_HAS_IEEE_754
     return F64_BITS_INF | ((u64)sign << 63);
 #else
     return f64_to_bits(sign ? (f64)-INFINITY : (f64)INFINITY);
@@ -2122,7 +2122,7 @@ static_inline u64 f64_bits_inf(bool sign) {
 
 /** Returns whether the double value is infinity (not NaN). */
 static_inline bool f64_is_inf(f64 val) {
-#if YYJSON_HAS_IEEE_754
+#if YYJSON_SIMD_HAS_IEEE_754
     return (f64_to_bits(val) & F64_EXP_MASK) == F64_BITS_INF;
 #else
     return val >= (f64)INFINITY || val <= (f64)-INFINITY;
@@ -2131,7 +2131,7 @@ static_inline bool f64_is_inf(f64 val) {
 
 /** Get 'nan' bits with sign. */
 static_inline u64 f64_bits_nan(bool sign) {
-#if YYJSON_HAS_IEEE_754
+#if YYJSON_SIMD_HAS_IEEE_754
     return F64_BITS_NAN | ((u64)sign << 63);
 #else
     return f64_to_bits(sign ? (f64)-NAN : (f64)NAN);
@@ -2139,9 +2139,9 @@ static_inline u64 f64_bits_nan(bool sign) {
 }
 
 /** Casting double to float, allow overflow. */
-#if yyjson_has_attribute(no_sanitize)
+#if yyjson_simd_has_attribute(no_sanitize)
 __attribute__((no_sanitize("undefined")))
-#elif yyjson_gcc_available(4, 9, 0)
+#elif yyjson_simd_gcc_available(4, 9, 0)
 __attribute__((__no_sanitize_undefined__))
 #endif
 static_inline f32 f64_to_f32(f64 val) {
@@ -2208,7 +2208,7 @@ static_inline u32 u64_tz_bits(u64 v) {
 #endif
 }
 
-#if YYJSON_HAS_SIMD_SSE2
+#if YYJSON_SIMD_HAS_SIMD_SSE2
 
 /** A pair of read/write positions in a string. */
 typedef struct { u8 *src; u8 *dst; } str_pos_pair;
@@ -2222,20 +2222,20 @@ typedef struct { u8 *src; u8 *dst; } str_pos_pair;
  so no separate `src <= eof` branch is required.
  */
 #define simd_chunk_fits(src, eof, size) \
-    ((eof) - (src) >= (ptrdiff_t)((size) - YYJSON_PADDING_SIZE))
+    ((eof) - (src) >= (ptrdiff_t)((size) - YYJSON_SIMD_PADDING_SIZE))
 
 /** Returns the last position a SIMD chunk of `size` bytes may be loaded at.
     Only valid when `simd_chunk_fits()` holds, which keeps the result inside
     the input buffer. Hoisting it out of a scan loop turns the bound check
     into a single compare against a loop-invariant pointer. */
 #define simd_chunk_last(eof, size) \
-    ((eof) - (ptrdiff_t)((size) - YYJSON_PADDING_SIZE))
+    ((eof) - (ptrdiff_t)((size) - YYJSON_SIMD_PADDING_SIZE))
 
 /** Returns a bitmask of bytes that end a double-quoted ASCII run:
     the quote, the backslash, a control character or a non-ASCII byte.
     Bytes >= 0x80 are negative as signed, so a single signed compare covers
     both control characters and non-ASCII bytes. */
-#if YYJSON_HAS_SIMD_AVX2
+#if YYJSON_SIMD_HAS_SIMD_AVX2
 static_inline u32 str_stop_mask_avx2(__m256i chunk) {
     /*
      The quote and the backslash are matched with a byte shuffle instead of two
@@ -2287,7 +2287,7 @@ static_inline u32 str_stop_mask_sse2(__m128i chunk) {
  code makes the whole string parser measurably slower.
  */
 static_inline u8 *str_ascii_skip_chunks(u8 *src, u8 *eof) {
-#if YYJSON_HAS_SIMD_AVX2
+#if YYJSON_SIMD_HAS_SIMD_AVX2
     if (simd_chunk_fits(src, eof, 32)) {
         u8 *last = simd_chunk_last(eof, 32);
         do {
@@ -2296,7 +2296,7 @@ static_inline u8 *str_ascii_skip_chunks(u8 *src, u8 *eof) {
             u32 mask = str_stop_mask_avx2(chunk);
             if (mask) {
                 keep_branch();
-#if YYJSON_IS_REAL_GCC
+#if YYJSON_SIMD_IS_REAL_GCC
                 /* Narrow the hit down to the 16-byte half that holds it,
                    which starts the caller's next chunk test right at it.
                    Testing the mask that was computed anyway keeps this
@@ -2331,7 +2331,7 @@ static_inline u8 *str_ascii_skip_chunks(u8 *src, u8 *eof) {
     The positions are returned by value to keep them in the caller's registers. */
 static_inline str_pos_pair str_ascii_copy_chunks(u8 *src, u8 *dst, u8 *eof) {
     str_pos_pair pos;
-#if YYJSON_HAS_SIMD_AVX2
+#if YYJSON_SIMD_HAS_SIMD_AVX2
     if (simd_chunk_fits(src, eof, 32)) {
         u8 *last = simd_chunk_last(eof, 32);
         do {
@@ -2340,7 +2340,7 @@ static_inline str_pos_pair str_ascii_copy_chunks(u8 *src, u8 *dst, u8 *eof) {
             u32 mask = str_stop_mask_avx2(chunk);
             if (mask) {
                 keep_branch();
-#if YYJSON_IS_REAL_GCC
+#if YYJSON_SIMD_IS_REAL_GCC
                 /* See the matching comment in str_ascii_skip_chunks(). */
                 if (!(mask & 0xFFFF)) {
                     _mm_storeu_si128((__m128i *)(void *)dst,
@@ -2379,7 +2379,7 @@ static_inline str_pos_pair str_ascii_copy_chunks(u8 *src, u8 *dst, u8 *eof) {
 /** Multiplies two 64-bit unsigned integers (a * b),
     returns the 128-bit result as 'hi' and 'lo'. */
 static_inline void u128_mul(u64 a, u64 b, u64 *hi, u64 *lo) {
-#if YYJSON_HAS_INT128
+#if YYJSON_SIMD_HAS_INT128
     u128 m = (u128)a * b;
     *hi = (u64)(m >> 64);
     *lo = (u64)(m);
@@ -2402,7 +2402,7 @@ static_inline void u128_mul(u64 a, u64 b, u64 *hi, u64 *lo) {
 /** Multiplies two 64-bit unsigned integers and add a value (a * b + c),
     returns the 128-bit result as 'hi' and 'lo'. */
 static_inline void u128_mul_add(u64 a, u64 b, u64 c, u64 *hi, u64 *lo) {
-#if YYJSON_HAS_INT128
+#if YYJSON_SIMD_HAS_INT128
     u128 m = (u128)a * b + c;
     *hi = (u64)(m >> 64);
     *lo = (u64)(m);
@@ -2423,18 +2423,18 @@ static_inline void u128_mul_add(u64 a, u64 b, u64 c, u64 *hi, u64 *lo) {
  * These functions are used to read and write JSON files.
  *============================================================================*/
 
-#if !YYJSON_FREESTANDING && !YYJSON_DISABLE_FILE
+#if !YYJSON_SIMD_FREESTANDING && !YYJSON_SIMD_DISABLE_FILE
 
-#define YYJSON_FOPEN_E
+#define YYJSON_SIMD_FOPEN_E
 #if !defined(_MSC_VER) && defined(__GLIBC__) && defined(__GLIBC_PREREQ)
 #   if __GLIBC_PREREQ(2, 7)
-#       undef YYJSON_FOPEN_E
-#       define YYJSON_FOPEN_E "e" /* glibc extension to enable O_CLOEXEC */
+#       undef YYJSON_SIMD_FOPEN_E
+#       define YYJSON_SIMD_FOPEN_E "e" /* glibc extension to enable O_CLOEXEC */
 #   endif
 #endif
 
 static_inline FILE *fopen_safe(const char *path, const char *mode) {
-#if YYJSON_MSC_VER >= 1400
+#if YYJSON_SIMD_MSC_VER >= 1400
     FILE *file = NULL;
     if (fopen_s(&file, path, mode) != 0) return NULL;
     return file;
@@ -2444,15 +2444,15 @@ static_inline FILE *fopen_safe(const char *path, const char *mode) {
 }
 
 static_inline FILE *fopen_readonly(const char *path) {
-    return fopen_safe(path, "rb" YYJSON_FOPEN_E);
+    return fopen_safe(path, "rb" YYJSON_SIMD_FOPEN_E);
 }
 
 static_inline FILE *fopen_writeonly(const char *path) {
-    return fopen_safe(path, "wb" YYJSON_FOPEN_E);
+    return fopen_safe(path, "wb" YYJSON_SIMD_FOPEN_E);
 }
 
 static_inline usize fread_safe(void *buf, usize size, FILE *file) {
-#if YYJSON_MSC_VER >= 1400
+#if YYJSON_SIMD_MSC_VER >= 1400
     return fread_s(buf, size, 1, size, file);
 #else
     return fread(buf, 1, size, file);
@@ -2525,7 +2525,7 @@ static void null_free(void *ctx, void *ptr) {
     return;
 }
 
-static const yyjson_alc YYJSON_NULL_ALC = {
+static const yyjson_simd_alc YYJSON_SIMD_NULL_ALC = {
     null_malloc, null_realloc, null_free, NULL
 };
 
@@ -2536,16 +2536,16 @@ static const yyjson_alc YYJSON_NULL_ALC = {
  * This is a simple libc memory allocator wrapper.
  *============================================================================*/
 
-#if defined(YYJSON_CUSTOM_ALC)
+#if defined(YYJSON_SIMD_CUSTOM_ALC)
 
 /* user-provided via macro */
-extern const yyjson_alc YYJSON_CUSTOM_ALC;
-#define YYJSON_DEFAULT_ALC YYJSON_CUSTOM_ALC
+extern const yyjson_simd_alc YYJSON_SIMD_CUSTOM_ALC;
+#define YYJSON_SIMD_DEFAULT_ALC YYJSON_SIMD_CUSTOM_ALC
 
-#elif YYJSON_FREESTANDING
+#elif YYJSON_SIMD_FREESTANDING
 
 /* null allocator */
-static const yyjson_alc YYJSON_DEFAULT_ALC = {
+static const yyjson_simd_alc YYJSON_SIMD_DEFAULT_ALC = {
     null_malloc, null_realloc, null_free, NULL
 };
 
@@ -2557,16 +2557,16 @@ static const yyjson_alc YYJSON_DEFAULT_ALC = {
  libcs may place a large block next to other allocations and are left alone.
  See YYJSON_DISABLE_HUGE_PAGES.
  */
-#if !YYJSON_DISABLE_HUGE_PAGES && defined(__linux__) && defined(__GLIBC__) && \
-    yyjson_has_include(<sys/mman.h>) && yyjson_has_include(<unistd.h>)
+#if !YYJSON_SIMD_DISABLE_HUGE_PAGES && defined(__linux__) && defined(__GLIBC__) && \
+    yyjson_simd_has_include(<sys/mman.h>) && yyjson_simd_has_include(<unistd.h>)
 #include <sys/mman.h>
 #include <unistd.h>
 #if defined(MADV_HUGEPAGE)
-#define YYJSON_HUGE_PAGE_ADVICE 1
+#define YYJSON_SIMD_HUGE_PAGE_ADVICE 1
 #endif
 #endif
 
-#if defined(YYJSON_HUGE_PAGE_ADVICE)
+#if defined(YYJSON_SIMD_HUGE_PAGE_ADVICE)
 #define HUGE_PAGE_MIN_BLOCK ((usize)32 << 20)
 
 static void huge_page_advise(void *ptr, usize size) {
@@ -2590,7 +2590,7 @@ static void huge_page_advise(void *ptr, usize size) {
 
 /* default libc allocator */
 static void *default_malloc(void *ctx, usize size) {
-#if defined(YYJSON_HUGE_PAGE_ADVICE)
+#if defined(YYJSON_SIMD_HUGE_PAGE_ADVICE)
     void *ptr = malloc(size);
     if (ptr && size >= HUGE_PAGE_MIN_BLOCK) huge_page_advise(ptr, size);
     return ptr;
@@ -2599,7 +2599,7 @@ static void *default_malloc(void *ctx, usize size) {
 #endif
 }
 static void *default_realloc(void *ctx, void *ptr, usize old_size, usize size) {
-#if defined(YYJSON_HUGE_PAGE_ADVICE)
+#if defined(YYJSON_SIMD_HUGE_PAGE_ADVICE)
     ptr = realloc(ptr, size);
     if (ptr && size >= HUGE_PAGE_MIN_BLOCK) huge_page_advise(ptr, size);
     return ptr;
@@ -2610,7 +2610,7 @@ static void *default_realloc(void *ctx, void *ptr, usize old_size, usize size) {
 static void default_free(void *ctx, void *ptr) {
     free(ptr);
 }
-static const yyjson_alc YYJSON_DEFAULT_ALC = {
+static const yyjson_simd_alc YYJSON_SIMD_DEFAULT_ALC = {
     default_malloc, default_realloc, default_free, NULL
 };
 
@@ -2748,12 +2748,12 @@ static void *pool_realloc(void *ctx_ptr, void *ptr,
     }
 }
 
-bool yyjson_alc_pool_init(yyjson_alc *alc, void *buf, usize size) {
+bool yyjson_simd_alc_pool_init(yyjson_simd_alc *alc, void *buf, usize size) {
     pool_chunk *chunk;
     pool_ctx *ctx;
 
     if (unlikely(!alc)) return false;
-    *alc = YYJSON_NULL_ALC;
+    *alc = YYJSON_SIMD_NULL_ALC;
     if (size < sizeof(pool_ctx) * 4) return false;
     ctx = (pool_ctx *)mem_align_up(buf, sizeof(pool_ctx));
     if (unlikely(!ctx)) return false;
@@ -2799,7 +2799,7 @@ typedef struct {
 /** align up the input size to chunk size */
 static_inline bool dyn_size_align(usize *size) {
     usize alc_size = *size + sizeof(dyn_chunk);
-    alc_size = size_align_up(alc_size, YYJSON_ALC_DYN_MIN_SIZE);
+    alc_size = size_align_up(alc_size, YYJSON_SIMD_ALC_DYN_MIN_SIZE);
     if (unlikely(alc_size < *size)) return false; /* overflow */
     *size = alc_size;
     return true;
@@ -2826,7 +2826,7 @@ static_inline void dyn_chunk_list_add(dyn_chunk *list, dyn_chunk *chunk) {
 
 static void *dyn_malloc(void *ctx_ptr, usize size) {
     /* assert(size != 0) */
-    const yyjson_alc def = YYJSON_DEFAULT_ALC;
+    const yyjson_simd_alc def = YYJSON_SIMD_DEFAULT_ALC;
     dyn_ctx *ctx = (dyn_ctx *)ctx_ptr;
     dyn_chunk *chunk, *prev;
     if (unlikely(!dyn_size_align(&size))) return NULL;
@@ -2865,7 +2865,7 @@ static void *dyn_malloc(void *ctx_ptr, usize size) {
 static void *dyn_realloc(void *ctx_ptr, void *ptr,
                           usize old_size, usize size) {
     /* assert(ptr != NULL && size != 0 && old_size < size) */
-    const yyjson_alc def = YYJSON_DEFAULT_ALC;
+    const yyjson_simd_alc def = YYJSON_SIMD_DEFAULT_ALC;
     dyn_ctx *ctx = (dyn_ctx *)ctx_ptr;
     dyn_chunk *new_chunk, *chunk = (dyn_chunk *)ptr - 1;
     if (unlikely(!dyn_size_align(&size))) return NULL;
@@ -2896,12 +2896,12 @@ static void dyn_free(void *ctx_ptr, void *ptr) {
     }
 }
 
-yyjson_alc *yyjson_alc_dyn_new(void) {
-    const yyjson_alc def = YYJSON_DEFAULT_ALC;
-    usize hdr_len = sizeof(yyjson_alc) + sizeof(dyn_ctx);
-    yyjson_alc *alc;
+yyjson_simd_alc *yyjson_simd_alc_dyn_new(void) {
+    const yyjson_simd_alc def = YYJSON_SIMD_DEFAULT_ALC;
+    usize hdr_len = sizeof(yyjson_simd_alc) + sizeof(dyn_ctx);
+    yyjson_simd_alc *alc;
     dyn_ctx *ctx;
-    alc = (yyjson_alc *)def.malloc(def.ctx, hdr_len);
+    alc = (yyjson_simd_alc *)def.malloc(def.ctx, hdr_len);
     if (unlikely(!alc)) return NULL;
     ctx = (dyn_ctx *)(void *)(alc + 1);
     alc->malloc = dyn_malloc;
@@ -2912,8 +2912,8 @@ yyjson_alc *yyjson_alc_dyn_new(void) {
     return alc;
 }
 
-void yyjson_alc_dyn_free(yyjson_alc *alc) {
-    const yyjson_alc def = YYJSON_DEFAULT_ALC;
+void yyjson_simd_alc_dyn_free(yyjson_simd_alc *alc) {
+    const yyjson_simd_alc def = YYJSON_SIMD_DEFAULT_ALC;
     dyn_ctx *ctx;
     dyn_chunk *chunk, *next;
     if (unlikely(!alc)) return;
@@ -2937,9 +2937,9 @@ void yyjson_alc_dyn_free(yyjson_alc *alc) {
  * JSON documents and values. They are widely used throughout this library.
  *============================================================================*/
 
-static_inline void unsafe_yyjson_str_pool_release(yyjson_str_pool *pool,
-                                                  yyjson_alc *alc) {
-    yyjson_str_chunk *chunk = pool->chunks, *next;
+static_inline void unsafe_yyjson_simd_str_pool_release(yyjson_simd_str_pool *pool,
+                                                  yyjson_simd_alc *alc) {
+    yyjson_simd_str_chunk *chunk = pool->chunks, *next;
     while (chunk) {
         next = chunk->next;
         alc->free(alc->ctx, chunk);
@@ -2947,9 +2947,9 @@ static_inline void unsafe_yyjson_str_pool_release(yyjson_str_pool *pool,
     }
 }
 
-static_inline void unsafe_yyjson_val_pool_release(yyjson_val_pool *pool,
-                                                  yyjson_alc *alc) {
-    yyjson_val_chunk *chunk = pool->chunks, *next;
+static_inline void unsafe_yyjson_simd_val_pool_release(yyjson_simd_val_pool *pool,
+                                                  yyjson_simd_alc *alc) {
+    yyjson_simd_val_chunk *chunk = pool->chunks, *next;
     while (chunk) {
         next = chunk->next;
         alc->free(alc->ctx, chunk);
@@ -2957,170 +2957,170 @@ static_inline void unsafe_yyjson_val_pool_release(yyjson_val_pool *pool,
     }
 }
 
-bool unsafe_yyjson_str_pool_grow(yyjson_str_pool *pool,
-                                 const yyjson_alc *alc, usize len) {
-    yyjson_str_chunk *chunk;
+bool unsafe_yyjson_simd_str_pool_grow(yyjson_simd_str_pool *pool,
+                                 const yyjson_simd_alc *alc, usize len) {
+    yyjson_simd_str_chunk *chunk;
     usize size, max_len;
 
     /* create a new chunk */
-    max_len = USIZE_MAX - sizeof(yyjson_str_chunk);
+    max_len = USIZE_MAX - sizeof(yyjson_simd_str_chunk);
     if (unlikely(len > max_len)) return false;
-    size = len + sizeof(yyjson_str_chunk);
-    size = yyjson_max(pool->chunk_size, size);
-    chunk = (yyjson_str_chunk *)alc->malloc(alc->ctx, size);
+    size = len + sizeof(yyjson_simd_str_chunk);
+    size = yyjson_simd_max(pool->chunk_size, size);
+    chunk = (yyjson_simd_str_chunk *)alc->malloc(alc->ctx, size);
     if (unlikely(!chunk)) return false;
 
     /* insert the new chunk as the head of the linked list */
     chunk->next = pool->chunks;
     chunk->chunk_size = size;
     pool->chunks = chunk;
-    pool->cur = (char *)chunk + sizeof(yyjson_str_chunk);
+    pool->cur = (char *)chunk + sizeof(yyjson_simd_str_chunk);
     pool->end = (char *)chunk + size;
 
     /* the next chunk is twice the size of the current one */
-    size = yyjson_min(pool->chunk_size * 2, pool->chunk_size_max);
+    size = yyjson_simd_min(pool->chunk_size * 2, pool->chunk_size_max);
     if (size < pool->chunk_size) size = pool->chunk_size_max; /* overflow */
     pool->chunk_size = size;
     return true;
 }
 
-bool unsafe_yyjson_val_pool_grow(yyjson_val_pool *pool,
-                                 const yyjson_alc *alc, usize count) {
-    yyjson_val_chunk *chunk;
+bool unsafe_yyjson_simd_val_pool_grow(yyjson_simd_val_pool *pool,
+                                 const yyjson_simd_alc *alc, usize count) {
+    yyjson_simd_val_chunk *chunk;
     usize size, max_count;
 
     /* create a new chunk */
-    max_count = USIZE_MAX / sizeof(yyjson_mut_val) - 1;
+    max_count = USIZE_MAX / sizeof(yyjson_simd_mut_val) - 1;
     if (unlikely(count > max_count)) return false;
-    size = (count + 1) * sizeof(yyjson_mut_val);
-    size = yyjson_max(pool->chunk_size, size);
-    chunk = (yyjson_val_chunk *)alc->malloc(alc->ctx, size);
+    size = (count + 1) * sizeof(yyjson_simd_mut_val);
+    size = yyjson_simd_max(pool->chunk_size, size);
+    chunk = (yyjson_simd_val_chunk *)alc->malloc(alc->ctx, size);
     if (unlikely(!chunk)) return false;
 
     /* insert the new chunk as the head of the linked list */
     chunk->next = pool->chunks;
     chunk->chunk_size = size;
     pool->chunks = chunk;
-    pool->cur = (yyjson_mut_val *)(void *)((u8 *)chunk) + 1;
-    pool->end = (yyjson_mut_val *)(void *)((u8 *)chunk + size);
+    pool->cur = (yyjson_simd_mut_val *)(void *)((u8 *)chunk) + 1;
+    pool->end = (yyjson_simd_mut_val *)(void *)((u8 *)chunk + size);
 
     /* the next chunk is twice the size of the current one */
-    size = yyjson_min(pool->chunk_size * 2, pool->chunk_size_max);
+    size = yyjson_simd_min(pool->chunk_size * 2, pool->chunk_size_max);
     if (size < pool->chunk_size) size = pool->chunk_size_max; /* overflow */
     pool->chunk_size = size;
     return true;
 }
 
-bool yyjson_mut_doc_set_str_pool_size(yyjson_mut_doc *doc, size_t len) {
-    usize max_size = USIZE_MAX - sizeof(yyjson_str_chunk);
+bool yyjson_simd_mut_doc_set_str_pool_size(yyjson_simd_mut_doc *doc, size_t len) {
+    usize max_size = USIZE_MAX - sizeof(yyjson_simd_str_chunk);
     if (!doc || !len || len > max_size) return false;
-    doc->str_pool.chunk_size = len + sizeof(yyjson_str_chunk);
+    doc->str_pool.chunk_size = len + sizeof(yyjson_simd_str_chunk);
     return true;
 }
 
-bool yyjson_mut_doc_set_val_pool_size(yyjson_mut_doc *doc, size_t count) {
-    usize max_count = USIZE_MAX / sizeof(yyjson_mut_val) - 1;
+bool yyjson_simd_mut_doc_set_val_pool_size(yyjson_simd_mut_doc *doc, size_t count) {
+    usize max_count = USIZE_MAX / sizeof(yyjson_simd_mut_val) - 1;
     if (!doc || !count || count > max_count) return false;
-    doc->val_pool.chunk_size = (count + 1) * sizeof(yyjson_mut_val);
+    doc->val_pool.chunk_size = (count + 1) * sizeof(yyjson_simd_mut_val);
     return true;
 }
 
-void yyjson_mut_doc_free(yyjson_mut_doc *doc) {
+void yyjson_simd_mut_doc_free(yyjson_simd_mut_doc *doc) {
     if (doc) {
-        yyjson_alc alc = doc->alc;
+        yyjson_simd_alc alc = doc->alc;
         memset(&doc->alc, 0, sizeof(alc));
-        unsafe_yyjson_str_pool_release(&doc->str_pool, &alc);
-        unsafe_yyjson_val_pool_release(&doc->val_pool, &alc);
+        unsafe_yyjson_simd_str_pool_release(&doc->str_pool, &alc);
+        unsafe_yyjson_simd_val_pool_release(&doc->val_pool, &alc);
         alc.free(alc.ctx, doc);
     }
 }
 
-yyjson_mut_doc *yyjson_mut_doc_new(const yyjson_alc *alc) {
-    yyjson_mut_doc *doc;
-    if (!alc) alc = &YYJSON_DEFAULT_ALC;
-    doc = (yyjson_mut_doc *)alc->malloc(alc->ctx, sizeof(yyjson_mut_doc));
+yyjson_simd_mut_doc *yyjson_simd_mut_doc_new(const yyjson_simd_alc *alc) {
+    yyjson_simd_mut_doc *doc;
+    if (!alc) alc = &YYJSON_SIMD_DEFAULT_ALC;
+    doc = (yyjson_simd_mut_doc *)alc->malloc(alc->ctx, sizeof(yyjson_simd_mut_doc));
     if (!doc) return NULL;
-    memset(doc, 0, sizeof(yyjson_mut_doc));
+    memset(doc, 0, sizeof(yyjson_simd_mut_doc));
 
     doc->alc = *alc;
-    doc->str_pool.chunk_size = YYJSON_MUT_DOC_STR_POOL_INIT_SIZE;
-    doc->str_pool.chunk_size_max = YYJSON_MUT_DOC_STR_POOL_MAX_SIZE;
-    doc->val_pool.chunk_size = YYJSON_MUT_DOC_VAL_POOL_INIT_SIZE;
-    doc->val_pool.chunk_size_max = YYJSON_MUT_DOC_VAL_POOL_MAX_SIZE;
+    doc->str_pool.chunk_size = YYJSON_SIMD_MUT_DOC_STR_POOL_INIT_SIZE;
+    doc->str_pool.chunk_size_max = YYJSON_SIMD_MUT_DOC_STR_POOL_MAX_SIZE;
+    doc->val_pool.chunk_size = YYJSON_SIMD_MUT_DOC_VAL_POOL_INIT_SIZE;
+    doc->val_pool.chunk_size_max = YYJSON_SIMD_MUT_DOC_VAL_POOL_MAX_SIZE;
     return doc;
 }
 
-yyjson_mut_doc *yyjson_doc_mut_copy(const yyjson_doc *doc,
-                                    const yyjson_alc *alc) {
-    yyjson_mut_doc *m_doc;
-    yyjson_mut_val *m_val;
+yyjson_simd_mut_doc *yyjson_simd_doc_mut_copy(const yyjson_simd_doc *doc,
+                                    const yyjson_simd_alc *alc) {
+    yyjson_simd_mut_doc *m_doc;
+    yyjson_simd_mut_val *m_val;
 
     if (!doc || !doc->root) return NULL;
-    m_doc = yyjson_mut_doc_new(alc);
+    m_doc = yyjson_simd_mut_doc_new(alc);
     if (!m_doc) return NULL;
-    m_val = yyjson_val_mut_copy(m_doc, doc->root);
+    m_val = yyjson_simd_val_mut_copy(m_doc, doc->root);
     if (!m_val) {
-        yyjson_mut_doc_free(m_doc);
+        yyjson_simd_mut_doc_free(m_doc);
         return NULL;
     }
-    yyjson_mut_doc_set_root(m_doc, m_val);
+    yyjson_simd_mut_doc_set_root(m_doc, m_val);
     return m_doc;
 }
 
-yyjson_mut_doc *yyjson_mut_doc_mut_copy(const yyjson_mut_doc *doc,
-                                        const yyjson_alc *alc) {
-    yyjson_mut_doc *m_doc;
-    yyjson_mut_val *m_val;
+yyjson_simd_mut_doc *yyjson_simd_mut_doc_mut_copy(const yyjson_simd_mut_doc *doc,
+                                        const yyjson_simd_alc *alc) {
+    yyjson_simd_mut_doc *m_doc;
+    yyjson_simd_mut_val *m_val;
 
     if (!doc) return NULL;
-    if (!doc->root) return yyjson_mut_doc_new(alc);
+    if (!doc->root) return yyjson_simd_mut_doc_new(alc);
 
-    m_doc = yyjson_mut_doc_new(alc);
+    m_doc = yyjson_simd_mut_doc_new(alc);
     if (!m_doc) return NULL;
-    m_val = yyjson_mut_val_mut_copy(m_doc, doc->root);
+    m_val = yyjson_simd_mut_val_mut_copy(m_doc, doc->root);
     if (!m_val) {
-        yyjson_mut_doc_free(m_doc);
+        yyjson_simd_mut_doc_free(m_doc);
         return NULL;
     }
-    yyjson_mut_doc_set_root(m_doc, m_val);
+    yyjson_simd_mut_doc_set_root(m_doc, m_val);
     return m_doc;
 }
 
-yyjson_mut_val *yyjson_val_mut_copy(yyjson_mut_doc *m_doc,
-                                    const yyjson_val *i_vals) {
+yyjson_simd_mut_val *yyjson_simd_val_mut_copy(yyjson_simd_mut_doc *m_doc,
+                                    const yyjson_simd_val *i_vals) {
     /*
      The immutable object or array stores all sub-values in a contiguous memory,
      We copy them to another contiguous memory as mutable values,
      then reconnect the mutable values with the original relationship.
      */
     usize i_vals_len;
-    yyjson_mut_val *m_vals, *m_val;
-    yyjson_val *i_val, *i_end;
+    yyjson_simd_mut_val *m_vals, *m_val;
+    yyjson_simd_val *i_val, *i_end;
 
     if (!m_doc || !i_vals) return NULL;
-    i_end = unsafe_yyjson_get_next(i_vals);
-    i_vals_len = (usize)(unsafe_yyjson_get_next(i_vals) - i_vals);
-    m_vals = unsafe_yyjson_mut_val(m_doc, i_vals_len);
+    i_end = unsafe_yyjson_simd_get_next(i_vals);
+    i_vals_len = (usize)(unsafe_yyjson_simd_get_next(i_vals) - i_vals);
+    m_vals = unsafe_yyjson_simd_mut_val(m_doc, i_vals_len);
     if (!m_vals) return NULL;
-    i_val = constcast(yyjson_val *)i_vals;
+    i_val = constcast(yyjson_simd_val *)i_vals;
     m_val = m_vals;
 
     for (; i_val < i_end; i_val++, m_val++) {
-        yyjson_type type = unsafe_yyjson_get_type(i_val);
+        yyjson_simd_type type = unsafe_yyjson_simd_get_type(i_val);
         m_val->tag = i_val->tag;
         m_val->uni.u64 = i_val->uni.u64;
-        if (type == YYJSON_TYPE_STR || type == YYJSON_TYPE_RAW) {
+        if (type == YYJSON_SIMD_TYPE_STR || type == YYJSON_SIMD_TYPE_RAW) {
             const char *str = i_val->uni.str;
-            usize str_len = unsafe_yyjson_get_len(i_val);
-            m_val->uni.str = unsafe_yyjson_mut_strncpy(m_doc, str, str_len);
+            usize str_len = unsafe_yyjson_simd_get_len(i_val);
+            m_val->uni.str = unsafe_yyjson_simd_mut_strncpy(m_doc, str, str_len);
             if (!m_val->uni.str) return NULL;
-        } else if (type == YYJSON_TYPE_ARR) {
-            usize len = unsafe_yyjson_get_len(i_val);
+        } else if (type == YYJSON_SIMD_TYPE_ARR) {
+            usize len = unsafe_yyjson_simd_get_len(i_val);
             if (len > 0) {
-                yyjson_val *ii_val = i_val + 1, *ii_next;
-                yyjson_mut_val *mm_val = m_val + 1, *mm_ctn = m_val, *mm_next;
+                yyjson_simd_val *ii_val = i_val + 1, *ii_next;
+                yyjson_simd_mut_val *mm_val = m_val + 1, *mm_ctn = m_val, *mm_next;
                 while (len-- > 1) {
-                    ii_next = unsafe_yyjson_get_next(ii_val);
+                    ii_next = unsafe_yyjson_simd_get_next(ii_val);
                     mm_next = mm_val + (ii_next - ii_val);
                     mm_val->next = mm_next;
                     ii_val = ii_next;
@@ -3129,14 +3129,14 @@ yyjson_mut_val *yyjson_val_mut_copy(yyjson_mut_doc *m_doc,
                 mm_val->next = mm_ctn + 1;
                 mm_ctn->uni.ptr = mm_val;
             }
-        } else if (type == YYJSON_TYPE_OBJ) {
-            usize len = unsafe_yyjson_get_len(i_val);
+        } else if (type == YYJSON_SIMD_TYPE_OBJ) {
+            usize len = unsafe_yyjson_simd_get_len(i_val);
             if (len > 0) {
-                yyjson_val *ii_key = i_val + 1, *ii_nextkey;
-                yyjson_mut_val *mm_key = m_val + 1, *mm_ctn = m_val;
-                yyjson_mut_val *mm_nextkey;
+                yyjson_simd_val *ii_key = i_val + 1, *ii_nextkey;
+                yyjson_simd_mut_val *mm_key = m_val + 1, *mm_ctn = m_val;
+                yyjson_simd_mut_val *mm_nextkey;
                 while (len-- > 1) {
-                    ii_nextkey = unsafe_yyjson_get_next(ii_key + 1);
+                    ii_nextkey = unsafe_yyjson_simd_get_next(ii_key + 1);
                     mm_nextkey = mm_key + (ii_nextkey - ii_key);
                     mm_key->next = mm_key + 1;
                     mm_key->next->next = mm_nextkey;
@@ -3152,8 +3152,8 @@ yyjson_mut_val *yyjson_val_mut_copy(yyjson_mut_doc *m_doc,
     return m_vals;
 }
 
-static yyjson_mut_val *unsafe_yyjson_mut_val_mut_copy(
-    yyjson_mut_doc *m_doc, const yyjson_mut_val *m_vals) {
+static yyjson_simd_mut_val *unsafe_yyjson_simd_mut_val_mut_copy(
+    yyjson_simd_mut_doc *m_doc, const yyjson_simd_mut_val *m_vals) {
     /*
      The mutable object or array stores all sub-values in a circular linked
      list, so we can traverse them in the same loop. The traversal starts from
@@ -3161,33 +3161,33 @@ static yyjson_mut_val *unsafe_yyjson_mut_val_mut_copy(
      second to last item, which needs to be linked to the last item to close the
      circle.
      */
-    yyjson_mut_val *m_val = unsafe_yyjson_mut_val(m_doc, 1);
+    yyjson_simd_mut_val *m_val = unsafe_yyjson_simd_mut_val(m_doc, 1);
     if (unlikely(!m_val)) return NULL;
     m_val->tag = m_vals->tag;
 
-    switch (unsafe_yyjson_get_type(m_vals)) {
-        case YYJSON_TYPE_OBJ:
-        case YYJSON_TYPE_ARR:
-            if (unsafe_yyjson_get_len(m_vals) > 0) {
-                yyjson_mut_val *last = (yyjson_mut_val *)m_vals->uni.ptr;
-                yyjson_mut_val *next = last->next, *prev;
-                prev = unsafe_yyjson_mut_val_mut_copy(m_doc, last);
+    switch (unsafe_yyjson_simd_get_type(m_vals)) {
+        case YYJSON_SIMD_TYPE_OBJ:
+        case YYJSON_SIMD_TYPE_ARR:
+            if (unsafe_yyjson_simd_get_len(m_vals) > 0) {
+                yyjson_simd_mut_val *last = (yyjson_simd_mut_val *)m_vals->uni.ptr;
+                yyjson_simd_mut_val *next = last->next, *prev;
+                prev = unsafe_yyjson_simd_mut_val_mut_copy(m_doc, last);
                 if (!prev) return NULL;
                 m_val->uni.ptr = (void *)prev;
                 while (next != last) {
-                    prev->next = unsafe_yyjson_mut_val_mut_copy(m_doc, next);
+                    prev->next = unsafe_yyjson_simd_mut_val_mut_copy(m_doc, next);
                     if (!prev->next) return NULL;
                     prev = prev->next;
                     next = next->next;
                 }
-                prev->next = (yyjson_mut_val *)m_val->uni.ptr;
+                prev->next = (yyjson_simd_mut_val *)m_val->uni.ptr;
             }
             break;
-        case YYJSON_TYPE_RAW:
-        case YYJSON_TYPE_STR: {
+        case YYJSON_SIMD_TYPE_RAW:
+        case YYJSON_SIMD_TYPE_STR: {
             const char *str = m_vals->uni.str;
-            usize str_len = unsafe_yyjson_get_len(m_vals);
-            m_val->uni.str = unsafe_yyjson_mut_strncpy(m_doc, str, str_len);
+            usize str_len = unsafe_yyjson_simd_get_len(m_vals);
+            m_val->uni.str = unsafe_yyjson_simd_mut_strncpy(m_doc, str, str_len);
             if (!m_val->uni.str) return NULL;
             break;
         }
@@ -3198,47 +3198,47 @@ static yyjson_mut_val *unsafe_yyjson_mut_val_mut_copy(
     return m_val;
 }
 
-yyjson_mut_val *yyjson_mut_val_mut_copy(yyjson_mut_doc *doc,
-                                        const yyjson_mut_val *val) {
-    if (doc && val) return unsafe_yyjson_mut_val_mut_copy(doc, val);
+yyjson_simd_mut_val *yyjson_simd_mut_val_mut_copy(yyjson_simd_mut_doc *doc,
+                                        const yyjson_simd_mut_val *val) {
+    if (doc && val) return unsafe_yyjson_simd_mut_val_mut_copy(doc, val);
     return NULL;
 }
 
 /* Count the number of values and the total length of the strings. */
-static void yyjson_mut_stat(const yyjson_mut_val *val,
+static void yyjson_simd_mut_stat(const yyjson_simd_mut_val *val,
                             usize *val_sum, usize *str_sum) {
-    yyjson_type type = unsafe_yyjson_get_type(val);
+    yyjson_simd_type type = unsafe_yyjson_simd_get_type(val);
     *val_sum += 1;
-    if (type == YYJSON_TYPE_ARR || type == YYJSON_TYPE_OBJ) {
-        yyjson_mut_val *child = (yyjson_mut_val *)val->uni.ptr;
-        usize len = unsafe_yyjson_get_len(val), i;
-        len <<= (u8)(type == YYJSON_TYPE_OBJ);
+    if (type == YYJSON_SIMD_TYPE_ARR || type == YYJSON_SIMD_TYPE_OBJ) {
+        yyjson_simd_mut_val *child = (yyjson_simd_mut_val *)val->uni.ptr;
+        usize len = unsafe_yyjson_simd_get_len(val), i;
+        len <<= (u8)(type == YYJSON_SIMD_TYPE_OBJ);
         *val_sum += len;
         for (i = 0; i < len; i++) {
-            yyjson_type stype = unsafe_yyjson_get_type(child);
-            if (stype == YYJSON_TYPE_STR || stype == YYJSON_TYPE_RAW) {
-                *str_sum += unsafe_yyjson_get_len(child) + 1;
-            } else if (stype == YYJSON_TYPE_ARR || stype == YYJSON_TYPE_OBJ) {
-                yyjson_mut_stat(child, val_sum, str_sum);
+            yyjson_simd_type stype = unsafe_yyjson_simd_get_type(child);
+            if (stype == YYJSON_SIMD_TYPE_STR || stype == YYJSON_SIMD_TYPE_RAW) {
+                *str_sum += unsafe_yyjson_simd_get_len(child) + 1;
+            } else if (stype == YYJSON_SIMD_TYPE_ARR || stype == YYJSON_SIMD_TYPE_OBJ) {
+                yyjson_simd_mut_stat(child, val_sum, str_sum);
                 *val_sum -= 1;
             }
             child = child->next;
         }
-    } else if (type == YYJSON_TYPE_STR || type == YYJSON_TYPE_RAW) {
-        *str_sum += unsafe_yyjson_get_len(val) + 1;
+    } else if (type == YYJSON_SIMD_TYPE_STR || type == YYJSON_SIMD_TYPE_RAW) {
+        *str_sum += unsafe_yyjson_simd_get_len(val) + 1;
     }
 }
 
 /* Copy mutable values to immutable value pool. */
-static usize yyjson_imut_copy(yyjson_val **val_ptr, char **buf_ptr,
-                              const yyjson_mut_val *mval) {
-    yyjson_val *val = *val_ptr;
-    yyjson_type type = unsafe_yyjson_get_type(mval);
-    if (type == YYJSON_TYPE_ARR || type == YYJSON_TYPE_OBJ) {
-        yyjson_mut_val *child = (yyjson_mut_val *)mval->uni.ptr;
-        usize len = unsafe_yyjson_get_len(mval), i;
+static usize yyjson_simd_imut_copy(yyjson_simd_val **val_ptr, char **buf_ptr,
+                              const yyjson_simd_mut_val *mval) {
+    yyjson_simd_val *val = *val_ptr;
+    yyjson_simd_type type = unsafe_yyjson_simd_get_type(mval);
+    if (type == YYJSON_SIMD_TYPE_ARR || type == YYJSON_SIMD_TYPE_OBJ) {
+        yyjson_simd_mut_val *child = (yyjson_simd_mut_val *)mval->uni.ptr;
+        usize len = unsafe_yyjson_simd_get_len(mval), i;
         usize val_sum = 1;
-        if (type == YYJSON_TYPE_OBJ) {
+        if (type == YYJSON_SIMD_TYPE_OBJ) {
             if (len) child = child->next->next;
             len <<= 1;
         } else {
@@ -3246,15 +3246,15 @@ static usize yyjson_imut_copy(yyjson_val **val_ptr, char **buf_ptr,
         }
         *val_ptr = val + 1;
         for (i = 0; i < len; i++) {
-            val_sum += yyjson_imut_copy(val_ptr, buf_ptr, child);
+            val_sum += yyjson_simd_imut_copy(val_ptr, buf_ptr, child);
             child = child->next;
         }
         val->tag = mval->tag;
-        val->uni.ofs = val_sum * sizeof(yyjson_val);
+        val->uni.ofs = val_sum * sizeof(yyjson_simd_val);
         return val_sum;
-    } else if (type == YYJSON_TYPE_STR || type == YYJSON_TYPE_RAW) {
+    } else if (type == YYJSON_SIMD_TYPE_STR || type == YYJSON_SIMD_TYPE_RAW) {
         char *buf = *buf_ptr;
-        usize len = unsafe_yyjson_get_len(mval);
+        usize len = unsafe_yyjson_simd_get_len(mval);
         memcpy((void *)buf, (const void *)mval->uni.str, len);
         buf[len] = '\0';
         val->tag = mval->tag;
@@ -3270,34 +3270,34 @@ static usize yyjson_imut_copy(yyjson_val **val_ptr, char **buf_ptr,
     }
 }
 
-yyjson_doc *yyjson_mut_doc_imut_copy(const yyjson_mut_doc *mdoc,
-                                     const yyjson_alc *alc) {
+yyjson_simd_doc *yyjson_simd_mut_doc_imut_copy(const yyjson_simd_mut_doc *mdoc,
+                                     const yyjson_simd_alc *alc) {
     if (!mdoc) return NULL;
-    return yyjson_mut_val_imut_copy(mdoc->root, alc);
+    return yyjson_simd_mut_val_imut_copy(mdoc->root, alc);
 }
 
-yyjson_doc *yyjson_mut_val_imut_copy(const yyjson_mut_val *mval,
-                                     const yyjson_alc *alc) {
+yyjson_simd_doc *yyjson_simd_mut_val_imut_copy(const yyjson_simd_mut_val *mval,
+                                     const yyjson_simd_alc *alc) {
     usize val_num = 0, str_sum = 0, hdr_size, buf_size;
-    yyjson_doc *doc = NULL;
-    yyjson_val *val_hdr = NULL;
+    yyjson_simd_doc *doc = NULL;
+    yyjson_simd_val *val_hdr = NULL;
 
     /* This value should be NULL here. Setting a non-null value suppresses
        warning from the clang analyzer. */
     char *str_hdr = (char *)(void *)&str_sum;
     if (!mval) return NULL;
-    if (!alc) alc = &YYJSON_DEFAULT_ALC;
+    if (!alc) alc = &YYJSON_SIMD_DEFAULT_ALC;
 
     /* traverse the input value to get pool size */
-    yyjson_mut_stat(mval, &val_num, &str_sum);
+    yyjson_simd_mut_stat(mval, &val_num, &str_sum);
 
     /* create doc and val pool */
-    hdr_size = size_align_up(sizeof(yyjson_doc), sizeof(yyjson_val));
-    buf_size = hdr_size + val_num * sizeof(yyjson_val);
-    doc = (yyjson_doc *)alc->malloc(alc->ctx, buf_size);
+    hdr_size = size_align_up(sizeof(yyjson_simd_doc), sizeof(yyjson_simd_val));
+    buf_size = hdr_size + val_num * sizeof(yyjson_simd_val);
+    doc = (yyjson_simd_doc *)alc->malloc(alc->ctx, buf_size);
     if (!doc) return NULL;
-    memset(doc, 0, sizeof(yyjson_doc));
-    val_hdr = (yyjson_val *)(void *)((char *)(void *)doc + hdr_size);
+    memset(doc, 0, sizeof(yyjson_simd_doc));
+    val_hdr = (yyjson_simd_val *)(void *)((char *)(void *)doc + hdr_size);
     doc->root = val_hdr;
     doc->alc = *alc;
 
@@ -3312,81 +3312,81 @@ yyjson_doc *yyjson_mut_val_imut_copy(const yyjson_mut_val *mval,
     }
 
     /* copy vals and strs */
-    doc->val_read = yyjson_imut_copy(&val_hdr, &str_hdr, mval);
+    doc->val_read = yyjson_simd_imut_copy(&val_hdr, &str_hdr, mval);
     doc->dat_read = str_sum + 1;
     return doc;
 }
 
-static_inline bool unsafe_yyjson_num_equals(const void *lhs, const void *rhs) {
-    const yyjson_val_uni *luni = &((const yyjson_val *)lhs)->uni;
-    const yyjson_val_uni *runi = &((const yyjson_val *)rhs)->uni;
-    yyjson_subtype lt = unsafe_yyjson_get_subtype(lhs);
-    yyjson_subtype rt = unsafe_yyjson_get_subtype(rhs);
+static_inline bool unsafe_yyjson_simd_num_equals(const void *lhs, const void *rhs) {
+    const yyjson_simd_val_uni *luni = &((const yyjson_simd_val *)lhs)->uni;
+    const yyjson_simd_val_uni *runi = &((const yyjson_simd_val *)rhs)->uni;
+    yyjson_simd_subtype lt = unsafe_yyjson_simd_get_subtype(lhs);
+    yyjson_simd_subtype rt = unsafe_yyjson_simd_get_subtype(rhs);
     if (lt == rt) return luni->u64 == runi->u64;
-    if (lt == YYJSON_SUBTYPE_SINT && rt == YYJSON_SUBTYPE_UINT) {
+    if (lt == YYJSON_SIMD_SUBTYPE_SINT && rt == YYJSON_SIMD_SUBTYPE_UINT) {
         return luni->i64 >= 0 && luni->u64 == runi->u64;
     }
-    if (lt == YYJSON_SUBTYPE_UINT && rt == YYJSON_SUBTYPE_SINT) {
+    if (lt == YYJSON_SIMD_SUBTYPE_UINT && rt == YYJSON_SIMD_SUBTYPE_SINT) {
         return runi->i64 >= 0 && luni->u64 == runi->u64;
     }
     return false;
 }
 
-static_inline bool unsafe_yyjson_str_equals(const void *lhs, const void *rhs) {
-    usize len = unsafe_yyjson_get_len(lhs);
-    if (len != unsafe_yyjson_get_len(rhs)) return false;
-    return !memcmp(unsafe_yyjson_get_str(lhs),
-                   unsafe_yyjson_get_str(rhs), len);
+static_inline bool unsafe_yyjson_simd_str_equals(const void *lhs, const void *rhs) {
+    usize len = unsafe_yyjson_simd_get_len(lhs);
+    if (len != unsafe_yyjson_simd_get_len(rhs)) return false;
+    return !memcmp(unsafe_yyjson_simd_get_str(lhs),
+                   unsafe_yyjson_simd_get_str(rhs), len);
 }
 
-bool unsafe_yyjson_equals(const yyjson_val *lhs, const yyjson_val *rhs) {
-    yyjson_type type = unsafe_yyjson_get_type(lhs);
-    if (type != unsafe_yyjson_get_type(rhs)) return false;
+bool unsafe_yyjson_simd_equals(const yyjson_simd_val *lhs, const yyjson_simd_val *rhs) {
+    yyjson_simd_type type = unsafe_yyjson_simd_get_type(lhs);
+    if (type != unsafe_yyjson_simd_get_type(rhs)) return false;
 
     switch (type) {
-        case YYJSON_TYPE_OBJ: {
-            usize len = unsafe_yyjson_get_len(lhs);
-            if (len != unsafe_yyjson_get_len(rhs)) return false;
+        case YYJSON_SIMD_TYPE_OBJ: {
+            usize len = unsafe_yyjson_simd_get_len(lhs);
+            if (len != unsafe_yyjson_simd_get_len(rhs)) return false;
             if (len > 0) {
-                yyjson_obj_iter iter;
-                yyjson_obj_iter_init(rhs, &iter);
-                lhs = unsafe_yyjson_get_first(lhs);
+                yyjson_simd_obj_iter iter;
+                yyjson_simd_obj_iter_init(rhs, &iter);
+                lhs = unsafe_yyjson_simd_get_first(lhs);
                 while (len-- > 0) {
-                    rhs = yyjson_obj_iter_getn(&iter, lhs->uni.str,
-                                               unsafe_yyjson_get_len(lhs));
+                    rhs = yyjson_simd_obj_iter_getn(&iter, lhs->uni.str,
+                                               unsafe_yyjson_simd_get_len(lhs));
                     if (!rhs) return false;
-                    if (!unsafe_yyjson_equals(lhs + 1, rhs)) return false;
-                    lhs = unsafe_yyjson_get_next(lhs + 1);
+                    if (!unsafe_yyjson_simd_equals(lhs + 1, rhs)) return false;
+                    lhs = unsafe_yyjson_simd_get_next(lhs + 1);
                 }
             }
             /* yyjson allows duplicate keys, so the check may be inaccurate */
             return true;
         }
 
-        case YYJSON_TYPE_ARR: {
-            usize len = unsafe_yyjson_get_len(lhs);
-            if (len != unsafe_yyjson_get_len(rhs)) return false;
+        case YYJSON_SIMD_TYPE_ARR: {
+            usize len = unsafe_yyjson_simd_get_len(lhs);
+            if (len != unsafe_yyjson_simd_get_len(rhs)) return false;
             if (len > 0) {
-                lhs = unsafe_yyjson_get_first(lhs);
-                rhs = unsafe_yyjson_get_first(rhs);
+                lhs = unsafe_yyjson_simd_get_first(lhs);
+                rhs = unsafe_yyjson_simd_get_first(rhs);
                 while (len-- > 0) {
-                    if (!unsafe_yyjson_equals(lhs, rhs)) return false;
-                    lhs = unsafe_yyjson_get_next(lhs);
-                    rhs = unsafe_yyjson_get_next(rhs);
+                    if (!unsafe_yyjson_simd_equals(lhs, rhs)) return false;
+                    lhs = unsafe_yyjson_simd_get_next(lhs);
+                    rhs = unsafe_yyjson_simd_get_next(rhs);
                 }
             }
             return true;
         }
 
-        case YYJSON_TYPE_NUM:
-            return unsafe_yyjson_num_equals(lhs, rhs);
+        case YYJSON_SIMD_TYPE_NUM:
+            return unsafe_yyjson_simd_num_equals(lhs, rhs);
 
-        case YYJSON_TYPE_RAW:
-        case YYJSON_TYPE_STR:
-            return unsafe_yyjson_str_equals(lhs, rhs);
+        case YYJSON_SIMD_TYPE_RAW:
+        case YYJSON_SIMD_TYPE_STR:
+            return unsafe_yyjson_simd_str_equals(lhs, rhs);
 
-        case YYJSON_TYPE_NULL:
-        case YYJSON_TYPE_BOOL:
+        case YYJSON_SIMD_TYPE_NULL:
+        case YYJSON_SIMD_TYPE_BOOL:
             return lhs->tag == rhs->tag;
 
         default:
@@ -3394,24 +3394,24 @@ bool unsafe_yyjson_equals(const yyjson_val *lhs, const yyjson_val *rhs) {
     }
 }
 
-bool unsafe_yyjson_mut_equals(const yyjson_mut_val *lhs,
-                              const yyjson_mut_val *rhs) {
-    yyjson_type type = unsafe_yyjson_get_type(lhs);
-    if (type != unsafe_yyjson_get_type(rhs)) return false;
+bool unsafe_yyjson_simd_mut_equals(const yyjson_simd_mut_val *lhs,
+                              const yyjson_simd_mut_val *rhs) {
+    yyjson_simd_type type = unsafe_yyjson_simd_get_type(lhs);
+    if (type != unsafe_yyjson_simd_get_type(rhs)) return false;
 
     switch (type) {
-        case YYJSON_TYPE_OBJ: {
-            usize len = unsafe_yyjson_get_len(lhs);
-            if (len != unsafe_yyjson_get_len(rhs)) return false;
+        case YYJSON_SIMD_TYPE_OBJ: {
+            usize len = unsafe_yyjson_simd_get_len(lhs);
+            if (len != unsafe_yyjson_simd_get_len(rhs)) return false;
             if (len > 0) {
-                yyjson_mut_obj_iter iter;
-                yyjson_mut_obj_iter_init(constcast(yyjson_mut_val *)rhs, &iter);
-                lhs = (yyjson_mut_val *)lhs->uni.ptr;
+                yyjson_simd_mut_obj_iter iter;
+                yyjson_simd_mut_obj_iter_init(constcast(yyjson_simd_mut_val *)rhs, &iter);
+                lhs = (yyjson_simd_mut_val *)lhs->uni.ptr;
                 while (len-- > 0) {
-                    rhs = yyjson_mut_obj_iter_getn(&iter, lhs->uni.str,
-                                                   unsafe_yyjson_get_len(lhs));
+                    rhs = yyjson_simd_mut_obj_iter_getn(&iter, lhs->uni.str,
+                                                   unsafe_yyjson_simd_get_len(lhs));
                     if (!rhs) return false;
-                    if (!unsafe_yyjson_mut_equals(lhs->next, rhs)) return false;
+                    if (!unsafe_yyjson_simd_mut_equals(lhs->next, rhs)) return false;
                     lhs = lhs->next->next;
                 }
             }
@@ -3419,14 +3419,14 @@ bool unsafe_yyjson_mut_equals(const yyjson_mut_val *lhs,
             return true;
         }
 
-        case YYJSON_TYPE_ARR: {
-            usize len = unsafe_yyjson_get_len(lhs);
-            if (len != unsafe_yyjson_get_len(rhs)) return false;
+        case YYJSON_SIMD_TYPE_ARR: {
+            usize len = unsafe_yyjson_simd_get_len(lhs);
+            if (len != unsafe_yyjson_simd_get_len(rhs)) return false;
             if (len > 0) {
-                lhs = (yyjson_mut_val *)lhs->uni.ptr;
-                rhs = (yyjson_mut_val *)rhs->uni.ptr;
+                lhs = (yyjson_simd_mut_val *)lhs->uni.ptr;
+                rhs = (yyjson_simd_mut_val *)rhs->uni.ptr;
                 while (len-- > 0) {
-                    if (!unsafe_yyjson_mut_equals(lhs, rhs)) return false;
+                    if (!unsafe_yyjson_simd_mut_equals(lhs, rhs)) return false;
                     lhs = lhs->next;
                     rhs = rhs->next;
                 }
@@ -3434,15 +3434,15 @@ bool unsafe_yyjson_mut_equals(const yyjson_mut_val *lhs,
             return true;
         }
 
-        case YYJSON_TYPE_NUM:
-            return unsafe_yyjson_num_equals(lhs, rhs);
+        case YYJSON_SIMD_TYPE_NUM:
+            return unsafe_yyjson_simd_num_equals(lhs, rhs);
 
-        case YYJSON_TYPE_RAW:
-        case YYJSON_TYPE_STR:
-            return unsafe_yyjson_str_equals(lhs, rhs);
+        case YYJSON_SIMD_TYPE_RAW:
+        case YYJSON_SIMD_TYPE_STR:
+            return unsafe_yyjson_simd_str_equals(lhs, rhs);
 
-        case YYJSON_TYPE_NULL:
-        case YYJSON_TYPE_BOOL:
+        case YYJSON_SIMD_TYPE_NULL:
+        case YYJSON_SIMD_TYPE_BOOL:
             return lhs->tag == rhs->tag;
 
         default:
@@ -3450,7 +3450,7 @@ bool unsafe_yyjson_mut_equals(const yyjson_mut_val *lhs,
     }
 }
 
-bool yyjson_locate_pos(const char *str, size_t len, size_t pos,
+bool yyjson_simd_locate_pos(const char *str, size_t len, size_t pos,
                        size_t *line, size_t *col, size_t *chr) {
     usize line_sum = 0, line_pos = 0, chr_sum = 0;
     const u8 *cur = (const u8 *)str;
@@ -3488,16 +3488,16 @@ bool yyjson_locate_pos(const char *str, size_t len, size_t pos,
 
 
 
-#if !YYJSON_DISABLE_READER /* reader begin */
+#if !YYJSON_SIMD_DISABLE_READER /* reader begin */
 
 /* Check read flag, avoids `always false` warning when disabled. */
-#define has_flg(_flg) unlikely(has_rflag(flg, YYJSON_READ_##_flg, 0))
-#define has_allow(_flg) unlikely(has_rflag(flg, YYJSON_READ_ALLOW_##_flg, 1))
-#define YYJSON_READ_ALLOW_TRIVIA (YYJSON_READ_ALLOW_COMMENTS | \
-                                  YYJSON_READ_ALLOW_EXT_WHITESPACE)
-static_inline bool has_rflag(yyjson_read_flag flg, yyjson_read_flag chk,
+#define has_flg(_flg) unlikely(has_rflag(flg, YYJSON_SIMD_READ_##_flg, 0))
+#define has_allow(_flg) unlikely(has_rflag(flg, YYJSON_SIMD_READ_ALLOW_##_flg, 1))
+#define YYJSON_SIMD_READ_ALLOW_TRIVIA (YYJSON_SIMD_READ_ALLOW_COMMENTS | \
+                                  YYJSON_SIMD_READ_ALLOW_EXT_WHITESPACE)
+static_inline bool has_rflag(yyjson_simd_read_flag flg, yyjson_simd_read_flag chk,
                              bool non_standard) {
-#if YYJSON_DISABLE_NON_STANDARD
+#if YYJSON_SIMD_DISABLE_NON_STANDARD
     if (non_standard) return false;
 #endif
     return (flg & chk) != 0;
@@ -3511,10 +3511,10 @@ static_inline bool has_rflag(yyjson_read_flag flg, yyjson_read_flag chk,
  *============================================================================*/
 
 /** Read `true` literal, `*ptr[0]` should be `t`. */
-static_inline bool read_true(u8 **ptr, yyjson_val *val) {
+static_inline bool read_true(u8 **ptr, yyjson_simd_val *val) {
     u8 *cur = *ptr;
     if (likely(byte_match_4(cur, "true"))) {
-        val->tag = YYJSON_TYPE_BOOL | YYJSON_SUBTYPE_TRUE;
+        val->tag = YYJSON_SIMD_TYPE_BOOL | YYJSON_SIMD_SUBTYPE_TRUE;
         *ptr = cur + 4;
         return true;
     }
@@ -3522,10 +3522,10 @@ static_inline bool read_true(u8 **ptr, yyjson_val *val) {
 }
 
 /** Read `false` literal, `*ptr[0]` should be `f`. */
-static_inline bool read_false(u8 **ptr, yyjson_val *val) {
+static_inline bool read_false(u8 **ptr, yyjson_simd_val *val) {
     u8 *cur = *ptr;
     if (likely(byte_match_4(cur + 1, "alse"))) {
-        val->tag = YYJSON_TYPE_BOOL | YYJSON_SUBTYPE_FALSE;
+        val->tag = YYJSON_SIMD_TYPE_BOOL | YYJSON_SIMD_SUBTYPE_FALSE;
         *ptr = cur + 5;
         return true;
     }
@@ -3533,10 +3533,10 @@ static_inline bool read_false(u8 **ptr, yyjson_val *val) {
 }
 
 /** Read `null` literal, `*ptr[0]` should be `n`. */
-static_inline bool read_null(u8 **ptr, yyjson_val *val) {
+static_inline bool read_null(u8 **ptr, yyjson_simd_val *val) {
     u8 *cur = *ptr;
     if (likely(byte_match_4(cur, "null"))) {
-        val->tag = YYJSON_TYPE_NULL;
+        val->tag = YYJSON_SIMD_TYPE_NULL;
         *ptr = cur + 4;
         return true;
     }
@@ -3545,7 +3545,7 @@ static_inline bool read_null(u8 **ptr, yyjson_val *val) {
 
 /** Read `Inf` or `Infinity` literal (ignoring case). */
 static_inline bool read_inf(u8 **ptr, u8 **pre,
-                            yyjson_read_flag flg, yyjson_val *val) {
+                            yyjson_simd_read_flag flg, yyjson_simd_val *val) {
     u8 *hdr = *ptr;
     u8 *cur = *ptr;
     u8 **end = ptr;
@@ -3571,10 +3571,10 @@ static_inline bool read_inf(u8 **ptr, u8 **pre,
         if (has_flg(NUMBER_AS_RAW)) {
             **pre = '\0'; /* add null-terminator for previous raw string */
             *pre = cur; /* save end position for current raw string */
-            val->tag = ((u64)(cur - hdr) << YYJSON_TAG_BIT) | YYJSON_TYPE_RAW;
+            val->tag = ((u64)(cur - hdr) << YYJSON_SIMD_TAG_BIT) | YYJSON_SIMD_TYPE_RAW;
             val->uni.str = (const char *)hdr;
         } else {
-            val->tag = YYJSON_TYPE_NUM | YYJSON_SUBTYPE_REAL;
+            val->tag = YYJSON_SIMD_TYPE_NUM | YYJSON_SIMD_SUBTYPE_REAL;
             val->uni.u64 = f64_bits_inf(sign);
         }
         return true;
@@ -3584,7 +3584,7 @@ static_inline bool read_inf(u8 **ptr, u8 **pre,
 
 /** Read `NaN` literal (ignoring case). */
 static_inline bool read_nan(u8 **ptr, u8 **pre,
-                            yyjson_read_flag flg, yyjson_val *val) {
+                            yyjson_simd_read_flag flg, yyjson_simd_val *val) {
     u8 *hdr = *ptr;
     u8 *cur = *ptr;
     u8 **end = ptr;
@@ -3599,10 +3599,10 @@ static_inline bool read_nan(u8 **ptr, u8 **pre,
         if (has_flg(NUMBER_AS_RAW)) {
             **pre = '\0'; /* add null-terminator for previous raw string */
             *pre = cur; /* save end position for current raw string */
-            val->tag = ((u64)(cur - hdr) << YYJSON_TAG_BIT) | YYJSON_TYPE_RAW;
+            val->tag = ((u64)(cur - hdr) << YYJSON_SIMD_TAG_BIT) | YYJSON_SIMD_TYPE_RAW;
             val->uni.str = (const char *)hdr;
         } else {
-            val->tag = YYJSON_TYPE_NUM | YYJSON_SUBTYPE_REAL;
+            val->tag = YYJSON_SIMD_TYPE_NUM | YYJSON_SIMD_SUBTYPE_REAL;
             val->uni.u64 = f64_bits_nan(sign);
         }
         return true;
@@ -3612,22 +3612,22 @@ static_inline bool read_nan(u8 **ptr, u8 **pre,
 
 /** Read `Inf`, `Infinity` or `NaN` literal (ignoring case). */
 static_inline bool read_inf_or_nan(u8 **ptr, u8 **pre,
-                                   yyjson_read_flag flg, yyjson_val *val) {
+                                   yyjson_simd_read_flag flg, yyjson_simd_val *val) {
     if (read_inf(ptr, pre, flg, val)) return true;
     if (read_nan(ptr, pre, flg, val)) return true;
     return false;
 }
 
 /** Read a JSON number as raw string. */
-static_noinline bool read_num_raw(u8 **ptr, u8 **pre, yyjson_read_flag flg,
-                                  yyjson_val *val, const char **msg,
+static_noinline bool read_num_raw(u8 **ptr, u8 **pre, yyjson_simd_read_flag flg,
+                                  yyjson_simd_val *val, const char **msg,
                                   bool padded) {
 #define return_err(_pos, _msg) do { \
     *msg = _msg; *end = _pos; return false; \
 } while (false)
 
 #define return_raw() do { \
-    val->tag = ((u64)(cur - hdr) << YYJSON_TAG_BIT) | YYJSON_TYPE_RAW; \
+    val->tag = ((u64)(cur - hdr) << YYJSON_SIMD_TAG_BIT) | YYJSON_SIMD_TYPE_RAW; \
     val->uni.str = (const char *)hdr; \
     **pre = '\0'; *pre = cur; *end = cur; return true; \
 } while (false)
@@ -3704,8 +3704,8 @@ read_double:
 }
 
 /** Read a hex number. */
-static_noinline bool read_num_hex(u8 **ptr, u8 **pre, yyjson_read_flag flg,
-                                  yyjson_val *val, const char **msg) {
+static_noinline bool read_num_hex(u8 **ptr, u8 **pre, yyjson_simd_read_flag flg,
+                                  yyjson_simd_val *val, const char **msg) {
     u8 *hdr = *ptr;
     u8 *cur = *ptr;
     u8 **end = ptr;
@@ -3740,14 +3740,14 @@ static_noinline bool read_num_hex(u8 **ptr, u8 **pre, yyjson_read_flag flg,
             cur += 16;
             while (char_is_hex(*cur)) cur++;
             **pre = '\0';
-            val->tag = ((u64)(cur - hdr) << YYJSON_TAG_BIT) | YYJSON_TYPE_RAW;
+            val->tag = ((u64)(cur - hdr) << YYJSON_SIMD_TAG_BIT) | YYJSON_SIMD_TYPE_RAW;
             val->uni.str = (const char *)hdr;
             *pre = cur; *end = cur;
             return true;
         }
     }
 
-    val->tag = YYJSON_TYPE_NUM | (u64)((u8)sign << 3);
+    val->tag = YYJSON_SIMD_TYPE_NUM | (u64)((u8)sign << 3);
     val->uni.u64 = (u64)(sign ? (u64)(~(sig) + 1) : (u64)(sig));
     *end = cur + i;
     return true;
@@ -3764,7 +3764,7 @@ static_noinline bool read_num_hex(u8 **ptr, u8 **pre, yyjson_read_flag flg,
                or if a multi-line comment is unterminated;
                in the latter case, `ptr` will be set to `eof`.
  */
-static_noinline bool skip_trivia(u8 **ptr, u8 *eof, yyjson_read_flag flg) {
+static_noinline bool skip_trivia(u8 **ptr, u8 *eof, yyjson_simd_read_flag flg) {
     u8 *hdr = *ptr, *cur = *ptr;
     usize len;
 
@@ -3875,19 +3875,19 @@ static bool is_truncated_str(u8 *cur, u8 *eof, const char *str,
  Returns true if the input is valid but truncated.
  */
 static_noinline bool is_truncated_end(u8 *hdr, u8 *cur, u8 *eof,
-                                      yyjson_read_code code,
-                                      yyjson_read_flag flg) {
+                                      yyjson_simd_read_code code,
+                                      yyjson_simd_read_flag flg) {
     if (cur >= eof) return true;
-    if (code == YYJSON_READ_ERROR_LITERAL) {
+    if (code == YYJSON_SIMD_READ_ERROR_LITERAL) {
         if (is_truncated_str(cur, eof, "true", true) ||
             is_truncated_str(cur, eof, "false", true) ||
             is_truncated_str(cur, eof, "null", true)) {
             return true;
         }
     }
-    if (code == YYJSON_READ_ERROR_UNEXPECTED_CHARACTER ||
-        code == YYJSON_READ_ERROR_INVALID_NUMBER ||
-        code == YYJSON_READ_ERROR_LITERAL) {
+    if (code == YYJSON_SIMD_READ_ERROR_UNEXPECTED_CHARACTER ||
+        code == YYJSON_SIMD_READ_ERROR_INVALID_NUMBER ||
+        code == YYJSON_SIMD_READ_ERROR_LITERAL) {
         if (has_allow(INF_AND_NAN)) {
             if (*cur == '-') cur++;
             if (is_truncated_str(cur, eof, "infinity", false) ||
@@ -3896,7 +3896,7 @@ static_noinline bool is_truncated_end(u8 *hdr, u8 *cur, u8 *eof,
             }
         }
     }
-    if (code == YYJSON_READ_ERROR_UNEXPECTED_CONTENT) {
+    if (code == YYJSON_SIMD_READ_ERROR_UNEXPECTED_CONTENT) {
         if (has_allow(INF_AND_NAN)) {
             if (hdr + 3 <= cur &&
                 is_truncated_str(cur - 3, eof, "infinity", false)) {
@@ -3904,7 +3904,7 @@ static_noinline bool is_truncated_end(u8 *hdr, u8 *cur, u8 *eof,
             }
         }
     }
-    if (code == YYJSON_READ_ERROR_INVALID_STRING) {
+    if (code == YYJSON_SIMD_READ_ERROR_INVALID_STRING) {
         usize len = (usize)(eof - cur);
 
         /* unicode escape sequence */
@@ -3946,17 +3946,17 @@ static_noinline bool is_truncated_end(u8 *hdr, u8 *cur, u8 *eof,
         }
     }
     if (has_allow(COMMENTS)) {
-        if (code == YYJSON_READ_ERROR_INVALID_COMMENT) {
+        if (code == YYJSON_SIMD_READ_ERROR_INVALID_COMMENT) {
             /* unclosed multiline comment */
             return true;
         }
-        if (code == YYJSON_READ_ERROR_UNEXPECTED_CHARACTER &&
+        if (code == YYJSON_SIMD_READ_ERROR_UNEXPECTED_CHARACTER &&
             *cur == '/' && cur + 1 == eof) {
             /* truncated beginning of comment */
             return true;
         }
     }
-    if (code == YYJSON_READ_ERROR_UNEXPECTED_CHARACTER &&
+    if (code == YYJSON_SIMD_READ_ERROR_UNEXPECTED_CHARACTER &&
         has_allow(BOM)) {
         /* truncated UTF-8 BOM */
         usize len = (usize)(eof - cur);
@@ -3969,7 +3969,7 @@ static_noinline bool is_truncated_end(u8 *hdr, u8 *cur, u8 *eof,
 
 
 
-#if !YYJSON_DISABLE_FAST_FP_CONV /* FP_READER */
+#if !YYJSON_SIMD_DISABLE_FAST_FP_CONV /* FP_READER */
 
 /*==============================================================================
  * MARK: - BigInt For Floating Point Number Reader (Private)
@@ -4260,8 +4260,8 @@ static_inline bool read_dec_4(const u8 *ptr, u32 *val) {
     number is infinite, the return value is based on flag.
  3. This function (with inline attribute) may generate a lot of instructions.
  */
-static_inline bool read_num(u8 **ptr, u8 **pre, yyjson_read_flag flg,
-                            yyjson_val *val, const char **msg, bool padded) {
+static_inline bool read_num(u8 **ptr, u8 **pre, yyjson_simd_read_flag flg,
+                            yyjson_simd_val *val, const char **msg, bool padded) {
 #define return_err(_pos, _msg) do { \
     *msg = _msg; \
     *end = _pos; \
@@ -4269,25 +4269,25 @@ static_inline bool read_num(u8 **ptr, u8 **pre, yyjson_read_flag flg,
 } while (false)
 
 #define return_0() do { \
-    val->tag = YYJSON_TYPE_NUM | (u8)((u8)sign << 3); \
+    val->tag = YYJSON_SIMD_TYPE_NUM | (u8)((u8)sign << 3); \
     val->uni.u64 = 0; \
     *end = cur; return true; \
 } while (false)
 
 #define return_i64(_v) do { \
-    val->tag = YYJSON_TYPE_NUM | (u8)((u8)sign << 3); \
+    val->tag = YYJSON_SIMD_TYPE_NUM | (u8)((u8)sign << 3); \
     val->uni.u64 = (u64)(sign ? (u64)(~(_v) + 1) : (u64)(_v)); \
     *end = cur; return true; \
 } while (false)
 
 #define return_f64(_v) do { \
-    val->tag = YYJSON_TYPE_NUM | YYJSON_SUBTYPE_REAL; \
+    val->tag = YYJSON_SIMD_TYPE_NUM | YYJSON_SIMD_SUBTYPE_REAL; \
     val->uni.f64 = sign ? -(f64)(_v) : (f64)(_v); \
     *end = cur; return true; \
 } while (false)
 
 #define return_f64_bin(_v) do { \
-    val->tag = YYJSON_TYPE_NUM | YYJSON_SUBTYPE_REAL; \
+    val->tag = YYJSON_SIMD_TYPE_NUM | YYJSON_SIMD_SUBTYPE_REAL; \
     val->uni.u64 = ((u64)sign << 63) | (u64)(_v); \
     *end = cur; return true; \
 } while (false)
@@ -4300,7 +4300,7 @@ static_inline bool read_num(u8 **ptr, u8 **pre, yyjson_read_flag flg,
 
 #define return_raw() do { \
     **pre = '\0'; /* add null-terminator for previous raw string */ \
-    val->tag = ((u64)(cur - hdr) << YYJSON_TAG_BIT) | YYJSON_TYPE_RAW; \
+    val->tag = ((u64)(cur - hdr) << YYJSON_SIMD_TAG_BIT) | YYJSON_SIMD_TYPE_RAW; \
     val->uni.str = (const char *)hdr; \
     *pre = cur; *end = cur; return true; \
 } while (false)
@@ -4414,7 +4414,7 @@ leading_dot:
         /* this number is an integer consisting of 19 digits */
         if (sign && (sig > ((u64)1 << 63))) { /* overflow */
             if (has_flg(BIGNUM_AS_RAW)) return_raw();
-            return_f64(unsafe_yyjson_u64_to_f64(sig));
+            return_f64(unsafe_yyjson_simd_u64_to_f64(sig));
         }
         return_i64(sig);
     }
@@ -4498,7 +4498,7 @@ digi_intg_more:
                 /* convert to double if overflow */
                 if (sign) {
                     if (has_flg(BIGNUM_AS_RAW)) return_raw();
-                    return_f64(unsafe_yyjson_u64_to_f64(sig));
+                    return_f64(unsafe_yyjson_simd_u64_to_f64(sig));
                 }
                 return_i64(sig);
             }
@@ -4626,7 +4626,7 @@ digi_finish:
      We don't check all available inputs here, because that would make the code
      more complicated, and not friendly to branch predictor.
      */
-#if YYJSON_DOUBLE_MATH_CORRECT
+#if YYJSON_SIMD_DOUBLE_MATH_CORRECT
     if (sig < ((u64)1 << 53) &&
         exp >= -F64_POW10_MAX_EXACT_EXP &&
         exp <= +F64_POW10_MAX_EXACT_EXP) {
@@ -4926,8 +4926,8 @@ digi_finish:
  This is a fallback function if the custom number reader is disabled.
  This function use libc's strtod() to read floating-point number.
  */
-static_inline bool read_num(u8 **ptr, u8 **pre, yyjson_read_flag flg,
-                            yyjson_val *val, const char **msg, bool padded) {
+static_inline bool read_num(u8 **ptr, u8 **pre, yyjson_simd_read_flag flg,
+                            yyjson_simd_val *val, const char **msg, bool padded) {
 #define return_err(_pos, _msg) do { \
     *msg = _msg; \
     *end = _pos; \
@@ -4935,25 +4935,25 @@ static_inline bool read_num(u8 **ptr, u8 **pre, yyjson_read_flag flg,
 } while (false)
 
 #define return_0() do { \
-    val->tag = YYJSON_TYPE_NUM | (u64)((u8)sign << 3); \
+    val->tag = YYJSON_SIMD_TYPE_NUM | (u64)((u8)sign << 3); \
     val->uni.u64 = 0; \
     *end = cur; return true; \
 } while (false)
 
 #define return_i64(_v) do { \
-    val->tag = YYJSON_TYPE_NUM | (u64)((u8)sign << 3); \
+    val->tag = YYJSON_SIMD_TYPE_NUM | (u64)((u8)sign << 3); \
     val->uni.u64 = (u64)(sign ? (u64)(~(_v) + 1) : (u64)(_v)); \
     *end = cur; return true; \
 } while (false)
 
 #define return_f64(_v) do { \
-    val->tag = YYJSON_TYPE_NUM | YYJSON_SUBTYPE_REAL; \
+    val->tag = YYJSON_SIMD_TYPE_NUM | YYJSON_SIMD_SUBTYPE_REAL; \
     val->uni.f64 = sign ? -(f64)(_v) : (f64)(_v); \
     *end = cur; return true; \
 } while (false)
 
 #define return_f64_bin(_v) do { \
-    val->tag = YYJSON_TYPE_NUM | YYJSON_SUBTYPE_REAL; \
+    val->tag = YYJSON_SIMD_TYPE_NUM | YYJSON_SIMD_SUBTYPE_REAL; \
     val->uni.u64 = ((u64)sign << 63) | (u64)(_v); \
     *end = cur; return true; \
 } while (false)
@@ -4965,7 +4965,7 @@ static_inline bool read_num(u8 **ptr, u8 **pre, yyjson_read_flag flg,
 } while (false)
 
 #define return_raw() do { \
-    val->tag = ((u64)(cur - hdr) << YYJSON_TAG_BIT) | YYJSON_TYPE_RAW; \
+    val->tag = ((u64)(cur - hdr) << YYJSON_SIMD_TAG_BIT) | YYJSON_SIMD_TYPE_RAW; \
     val->uni.str = (const char *)hdr; \
     **pre = '\0'; *pre = cur; *end = cur; return true; \
 } while (false)
@@ -5037,7 +5037,7 @@ static_inline bool read_num(u8 **ptr, u8 **pre, yyjson_read_flag flg,
             cur++;
             if (sign) {
                 if (has_flg(BIGNUM_AS_RAW)) return_raw();
-                return_f64(unsafe_yyjson_u64_to_f64(sig));
+                return_f64(unsafe_yyjson_simd_u64_to_f64(sig));
             }
             return_i64(sig);
         }
@@ -5049,7 +5049,7 @@ intg_end:
         /* this number is an integer consisting of 1 to 19 digits */
         if (sign && (sig > ((u64)1 << 63))) {
             if (has_flg(BIGNUM_AS_RAW)) return_raw();
-            return_f64(unsafe_yyjson_u64_to_f64(sig));
+            return_f64(unsafe_yyjson_simd_u64_to_f64(sig));
         }
         return_i64(sig);
     }
@@ -5114,7 +5114,7 @@ read_double:
     if (unlikely(f64_is_inf(val->uni.f64))) {
         return_inf();
     }
-    val->tag = YYJSON_TYPE_NUM | YYJSON_SUBTYPE_REAL;
+    val->tag = YYJSON_SIMD_TYPE_NUM | YYJSON_SIMD_SUBTYPE_REAL;
     *end = cur;
     return true;
 
@@ -5189,10 +5189,10 @@ static_inline bool read_uni_esc(u8 **src_ptr, u8 **dst_ptr, const char **msg) {
 #undef return_err
 }
 
-#if YYJSON_HAS_SIMD_SSE2
+#if YYJSON_SIMD_HAS_SIMD_SSE2
 static_inline bool read_str_copy(u8 quo, u8 *hdr, u8 **end, u8 *src,
-                                 u8 *dst, u8 *eof, yyjson_read_flag flg,
-                                 yyjson_val *val, const char **msg,
+                                 u8 *dst, u8 *eof, yyjson_simd_read_flag flg,
+                                 yyjson_simd_val *val, const char **msg,
                                  u8 *con[2], bool resume);
 #endif
 
@@ -5207,8 +5207,8 @@ static_inline bool read_str_copy(u8 quo, u8 *hdr, u8 **end, u8 *src,
  @param con Continuation for incremental parsing.
  @return Whether success.
  */
-static_inline bool read_str_opt(u8 quo, u8 **ptr, u8 *eof, yyjson_read_flag flg,
-                                yyjson_val *val, const char **msg, u8 *con[2]) {
+static_inline bool read_str_opt(u8 quo, u8 **ptr, u8 *eof, yyjson_simd_read_flag flg,
+                                yyjson_simd_val *val, const char **msg, u8 *con[2]) {
     /*
      GCC may sometimes load variables into registers too early, causing
      unnecessary instructions and performance degradation. This inline assembly
@@ -5234,7 +5234,7 @@ static_inline bool read_str_opt(u8 quo, u8 **ptr, u8 *eof, yyjson_read_flag flg,
     if (con && unlikely(con[0])) {
         src = con[0];
         dst = con[1];
-#if YYJSON_HAS_SIMD_SSE2
+#if YYJSON_SIMD_HAS_SIMD_SSE2
         if (dst) return read_str_copy(quo, hdr, end, src, dst, eof, flg,
                                       val, msg, con, true);
 #else
@@ -5257,7 +5257,7 @@ skip_ascii:
      })
      */
     if (quo == '"') {
-#if YYJSON_HAS_SIMD_SSE2
+#if YYJSON_SIMD_HAS_SIMD_SSE2
     /*
      With SIMD, the first chunk of the string is tested at once and the exact
      stop position is dispatched through a jump table. Every case advances
@@ -5266,7 +5266,7 @@ skip_ascii:
      result of `count_trailing_zeros(mask)`. This replaces a load, a table
      lookup and a branch per byte with a few instructions per string.
      */
-#if YYJSON_HAS_SIMD_AVX2
+#if YYJSON_SIMD_HAS_SIMD_AVX2
 #define str_head_size 32
 #define str_head_mask(src) str_stop_mask_avx2( \
     _mm256_loadu_si256((const __m256i *)(const void *)(src)))
@@ -5308,7 +5308,7 @@ skip_ascii:
     /* With SIMD, only the tail of the input where no chunk fits gets here. */
     repeat16_incr(expr_jump)
     src += 16;
-#if YYJSON_HAS_SIMD_SSE2
+#if YYJSON_SIMD_HAS_SIMD_SSE2
     /*
      The head test above did not fit, so this scan fails its bound check at
      once. It is kept because GCC lays out the string parser worse without it.
@@ -5342,8 +5342,8 @@ skip_ascii:
 skip_ascii_end:
     gcc_store_barrier(*src);
     if (likely(*src == quo)) {
-        val->tag = ((u64)(src - hdr) << YYJSON_TAG_BIT) | YYJSON_TYPE_STR |
-                        (quo == '"' ? YYJSON_SUBTYPE_NOESC : 0);
+        val->tag = ((u64)(src - hdr) << YYJSON_SIMD_TAG_BIT) | YYJSON_SIMD_TYPE_STR |
+                        (quo == '"' ? YYJSON_SIMD_SUBTYPE_NOESC : 0);
         val->uni.str = (const char *)hdr;
         *src = '\0';
         *end = src + 1;
@@ -5361,7 +5361,7 @@ skip_utf8:
          loop, which is more friendly to branch prediction.
          */
         pos = src;
-#if YYJSON_DISABLE_UTF8_VALIDATION
+#if YYJSON_SIMD_DISABLE_UTF8_VALIDATION
         while (true) repeat8({
             if (likely((*src & 0xF0) == 0xE0)) src += 3;
             else break;
@@ -5398,7 +5398,7 @@ skip_utf8:
         goto skip_ascii;
     }
 
-#if YYJSON_HAS_SIMD_SSE2
+#if YYJSON_SIMD_HAS_SIMD_SSE2
     return read_str_copy(quo, hdr, end, src, src, eof, flg, val, msg, con,
                          false);
 #undef return_err
@@ -5406,8 +5406,8 @@ skip_utf8:
 
 /** Read the remainder of a JSON string that contains escaped characters. */
 static_inline bool read_str_copy(u8 quo, u8 *hdr, u8 **end, u8 *src,
-                                 u8 *dst, u8 *eof, yyjson_read_flag flg,
-                                 yyjson_val *val, const char **msg,
+                                 u8 *dst, u8 *eof, yyjson_simd_read_flag flg,
+                                 yyjson_simd_val *val, const char **msg,
                                  u8 *con[2], bool resume) {
 #define return_err(_end, _msg) do { \
     *msg = _msg; \
@@ -5487,7 +5487,7 @@ copy_escape:
             return_err(src - 1, "invalid escaped sequence in string");
         }
     } else if (likely(*src == quo)) {
-        val->tag = ((u64)(dst - hdr) << YYJSON_TAG_BIT) | YYJSON_TYPE_STR;
+        val->tag = ((u64)(dst - hdr) << YYJSON_SIMD_TAG_BIT) | YYJSON_SIMD_TYPE_STR;
         val->uni.str = (const char *)hdr;
         *dst = '\0';
         *end = src + 1;
@@ -5526,7 +5526,7 @@ copy_ascii:
 
     byte_move_16(dst, src);
     dst += 16; src += 16;
-#if YYJSON_HAS_SIMD_SSE2
+#if YYJSON_SIMD_HAS_SIMD_SSE2
     /* Only strings longer than the unrolled round above reach the SIMD copy,
        which leaves the exact stop to that round. See str_ascii_copy_chunks(). */
     if (quo == '"') {
@@ -5553,7 +5553,7 @@ copy_utf8:
     if (*src & 0x80) { /* non-ASCII character */
         pos = src;
         uni = byte_load_4(src);
-#if YYJSON_DISABLE_UTF8_VALIDATION
+#if YYJSON_SIMD_DISABLE_UTF8_VALIDATION
         while (true) repeat4({
             if ((uni & utf8_seq(b3_mask)) == utf8_seq(b3_patt)) {
                 byte_copy_4(dst, &uni);
@@ -5607,24 +5607,24 @@ copy_utf8:
 #undef return_err
 }
 
-static_inline bool read_str(u8 **ptr, u8 *eof, yyjson_read_flag flg,
-                            yyjson_val *val, const char **msg) {
+static_inline bool read_str(u8 **ptr, u8 *eof, yyjson_simd_read_flag flg,
+                            yyjson_simd_val *val, const char **msg) {
     return read_str_opt('\"', ptr, eof, flg, val, msg, NULL);
 }
 
-static_inline bool read_str_con(u8 **ptr, u8 *eof, yyjson_read_flag flg,
-                                yyjson_val *val, const char **msg, u8 **con) {
+static_inline bool read_str_con(u8 **ptr, u8 *eof, yyjson_simd_read_flag flg,
+                                yyjson_simd_val *val, const char **msg, u8 **con) {
     return read_str_opt('\"', ptr, eof, flg, val, msg, con);
 }
 
-static_noinline bool read_str_sq(u8 **ptr, u8 *eof, yyjson_read_flag flg,
-                                 yyjson_val *val, const char **msg) {
+static_noinline bool read_str_sq(u8 **ptr, u8 *eof, yyjson_simd_read_flag flg,
+                                 yyjson_simd_val *val, const char **msg) {
     return read_str_opt('\'', ptr, eof, flg, val, msg, NULL);
 }
 
 /** Read unquoted key (identifier name). */
-static_noinline bool read_str_id(u8 **ptr, u8 *eof, yyjson_read_flag flg,
-                                 u8 **pre, yyjson_val *val, const char **msg) {
+static_noinline bool read_str_id(u8 **ptr, u8 *eof, yyjson_simd_read_flag flg,
+                                 u8 **pre, yyjson_simd_val *val, const char **msg) {
 #define return_err(_end, _msg) do { \
     *msg = _msg; \
     *end = _end; \
@@ -5632,8 +5632,8 @@ static_noinline bool read_str_id(u8 **ptr, u8 *eof, yyjson_read_flag flg,
 } while (false)
 
 #define return_suc(_str_end, _cur_end) do { \
-    val->tag = ((u64)(_str_end - hdr) << YYJSON_TAG_BIT) | \
-                (u64)(YYJSON_TYPE_STR); \
+    val->tag = ((u64)(_str_end - hdr) << YYJSON_SIMD_TAG_BIT) | \
+                (u64)(YYJSON_SIMD_TYPE_STR); \
     val->uni.str = (const char *)hdr; \
     *pre = _str_end; *end = _cur_end; \
     return true; \
@@ -5686,7 +5686,7 @@ skip_utf8:
         } else if (is_utf8_seq4(uni)) {
             src += 4;
         } else {
-#if !YYJSON_DISABLE_UTF8_VALIDATION
+#if !YYJSON_SIMD_DISABLE_UTF8_VALIDATION
             if (!has_allow(INVALID_UNICODE)) return_err(src, MSG_ERR_UTF8);
 #endif
             src += 1;
@@ -5749,7 +5749,7 @@ copy_utf8:
             byte_copy_4(dst, &uni);
             dst += 4; src += 4;
         } else {
-#if !YYJSON_DISABLE_UTF8_VALIDATION
+#if !YYJSON_SIMD_DISABLE_UTF8_VALIDATION
             if (!has_allow(INVALID_UNICODE)) return_err(src, MSG_ERR_UTF8);
 #endif
             *dst = *src;
@@ -5774,18 +5774,18 @@ copy_utf8:
  *============================================================================*/
 
 /** Read single value JSON document. */
-static_noinline yyjson_doc *read_root_single(u8 *hdr, u8 *cur, u8 *eof,
-                                             yyjson_alc alc,
-                                             yyjson_read_flag flg,
-                                             yyjson_read_err *err) {
+static_noinline yyjson_simd_doc *read_root_single(u8 *hdr, u8 *cur, u8 *eof,
+                                             yyjson_simd_alc alc,
+                                             yyjson_simd_read_flag flg,
+                                             yyjson_simd_read_err *err) {
 #define return_err(_pos, _code, _msg) do { \
-    if (is_truncated_end(hdr, _pos, eof, YYJSON_READ_ERROR_##_code, flg)) { \
+    if (is_truncated_end(hdr, _pos, eof, YYJSON_SIMD_READ_ERROR_##_code, flg)) { \
         err->pos = (usize)(eof - hdr); \
-        err->code = YYJSON_READ_ERROR_UNEXPECTED_END; \
+        err->code = YYJSON_SIMD_READ_ERROR_UNEXPECTED_END; \
         err->msg = MSG_NOT_END; \
     } else { \
         err->pos = (usize)(_pos - hdr); \
-        err->code = YYJSON_READ_ERROR_##_code; \
+        err->code = YYJSON_SIMD_READ_ERROR_##_code; \
         err->msg = _msg; \
     } \
     if (val_hdr) alc.free(alc.ctx, val_hdr); \
@@ -5794,20 +5794,20 @@ static_noinline yyjson_doc *read_root_single(u8 *hdr, u8 *cur, u8 *eof,
 
     usize hdr_len; /* value count used by doc */
     usize alc_num; /* value count capacity */
-    yyjson_val *val_hdr; /* the head of allocated values */
-    yyjson_val *val; /* current value */
-    yyjson_doc *doc; /* the JSON document, equals to val_hdr */
+    yyjson_simd_val *val_hdr; /* the head of allocated values */
+    yyjson_simd_val *val; /* current value */
+    yyjson_simd_doc *doc; /* the JSON document, equals to val_hdr */
     const char *msg; /* error message */
 
     u8 raw_end[1]; /* raw end for null-terminator */
     u8 *raw_ptr = raw_end;
     u8 **pre = &raw_ptr; /* previous raw end pointer */
 
-    hdr_len = sizeof(yyjson_doc) / sizeof(yyjson_val);
-    hdr_len += (sizeof(yyjson_doc) % sizeof(yyjson_val)) > 0;
+    hdr_len = sizeof(yyjson_simd_doc) / sizeof(yyjson_simd_val);
+    hdr_len += (sizeof(yyjson_simd_doc) % sizeof(yyjson_simd_val)) > 0;
     alc_num = hdr_len + 1; /* single value */
 
-    val_hdr = (yyjson_val *)alc.malloc(alc.ctx, alc_num * sizeof(yyjson_val));
+    val_hdr = (yyjson_simd_val *)alc.malloc(alc.ctx, alc_num * sizeof(yyjson_simd_val));
     if (unlikely(!val_hdr)) goto fail_alloc;
     val = val_hdr + hdr_len;
 
@@ -5856,7 +5856,7 @@ doc_end:
     }
 
     **pre = '\0';
-    doc = (yyjson_doc *)val_hdr;
+    doc = (yyjson_simd_doc *)val_hdr;
     doc->root = val_hdr + hdr_len;
     doc->alc = alc;
     doc->dat_read = (usize)(cur - hdr);
@@ -5879,18 +5879,18 @@ fail_depth:         return_err(cur, DEPTH, MSG_DEPTH);
 }
 
 /** Read JSON document (accept all style, but optimized for minify). */
-static_inline yyjson_doc *read_root_minify(u8 *hdr, u8 *cur, u8 *eof,
-                                           yyjson_alc alc,
-                                           yyjson_read_flag flg,
-                                           yyjson_read_err *err) {
+static_inline yyjson_simd_doc *read_root_minify(u8 *hdr, u8 *cur, u8 *eof,
+                                           yyjson_simd_alc alc,
+                                           yyjson_simd_read_flag flg,
+                                           yyjson_simd_read_err *err) {
 #define return_err(_pos, _code, _msg) do { \
-    if (is_truncated_end(hdr, _pos, eof, YYJSON_READ_ERROR_##_code, flg)) { \
+    if (is_truncated_end(hdr, _pos, eof, YYJSON_SIMD_READ_ERROR_##_code, flg)) { \
         err->pos = (usize)(eof - hdr); \
-        err->code = YYJSON_READ_ERROR_UNEXPECTED_END; \
+        err->code = YYJSON_SIMD_READ_ERROR_UNEXPECTED_END; \
         err->msg = MSG_NOT_END; \
     } else { \
         err->pos = (usize)(_pos - hdr); \
-        err->code = YYJSON_READ_ERROR_##_code; \
+        err->code = YYJSON_SIMD_READ_ERROR_##_code; \
         err->msg = _msg; \
     } \
     if (val_hdr) alc.free(alc.ctx, val_hdr); \
@@ -5905,9 +5905,9 @@ static_inline yyjson_doc *read_root_minify(u8 *hdr, u8 *cur, u8 *eof,
         usize ctn_ofs = (usize)(ctn - val_hdr); \
         alc_len += alc_len / 2; \
         if ((sizeof(usize) < 8) && (alc_len >= alc_max)) goto fail_alloc; \
-        val_tmp = (yyjson_val *)alc.realloc(alc.ctx, (void *)val_hdr, \
-            alc_old * sizeof(yyjson_val), \
-            alc_len * sizeof(yyjson_val)); \
+        val_tmp = (yyjson_simd_val *)alc.realloc(alc.ctx, (void *)val_hdr, \
+            alc_old * sizeof(yyjson_simd_val), \
+            alc_len * sizeof(yyjson_simd_val)); \
         if ((!val_tmp)) goto fail_alloc; \
         val = val_tmp + val_ofs; \
         ctn = val_tmp + ctn_ofs; \
@@ -5921,31 +5921,31 @@ static_inline yyjson_doc *read_root_minify(u8 *hdr, u8 *cur, u8 *eof,
     usize alc_len; /* value count allocated */
     usize alc_max; /* maximum value count for allocator */
     usize ctn_len; /* the number of elements in current container */
-    yyjson_val *val_hdr; /* the head of allocated values */
-    yyjson_val *val_end; /* the end of allocated values */
-    yyjson_val *val_tmp; /* temporary pointer for realloc */
-    yyjson_val *val; /* current JSON value */
-    yyjson_val *ctn; /* current container */
-    yyjson_val *ctn_parent; /* parent of current container */
-    yyjson_doc *doc; /* the JSON document, equals to val_hdr */
+    yyjson_simd_val *val_hdr; /* the head of allocated values */
+    yyjson_simd_val *val_end; /* the end of allocated values */
+    yyjson_simd_val *val_tmp; /* temporary pointer for realloc */
+    yyjson_simd_val *val; /* current JSON value */
+    yyjson_simd_val *ctn; /* current container */
+    yyjson_simd_val *ctn_parent; /* parent of current container */
+    yyjson_simd_doc *doc; /* the JSON document, equals to val_hdr */
     const char *msg; /* error message */
 
     u8 raw_end[1]; /* raw end for null-terminator */
     u8 *raw_ptr = raw_end;
     u8 **pre = &raw_ptr; /* previous raw end pointer */
 
-#if YYJSON_READER_DEPTH_LIMIT
+#if YYJSON_SIMD_READER_DEPTH_LIMIT
     usize ctn_depth = 0; /* current array/object depth */
 #endif
 
     dat_len = has_flg(STOP_WHEN_DONE) ? 256 : (usize)(eof - cur);
-    hdr_len = sizeof(yyjson_doc) / sizeof(yyjson_val);
-    hdr_len += (sizeof(yyjson_doc) % sizeof(yyjson_val)) > 0;
-    alc_max = USIZE_MAX / sizeof(yyjson_val);
-    alc_len = hdr_len + (dat_len / YYJSON_READER_ESTIMATED_MINIFY_RATIO) + 4;
-    alc_len = yyjson_min(alc_len, alc_max);
+    hdr_len = sizeof(yyjson_simd_doc) / sizeof(yyjson_simd_val);
+    hdr_len += (sizeof(yyjson_simd_doc) % sizeof(yyjson_simd_val)) > 0;
+    alc_max = USIZE_MAX / sizeof(yyjson_simd_val);
+    alc_len = hdr_len + (dat_len / YYJSON_SIMD_READER_ESTIMATED_MINIFY_RATIO) + 4;
+    alc_len = yyjson_simd_min(alc_len, alc_max);
 
-    val_hdr = (yyjson_val *)alc.malloc(alc.ctx, alc_len * sizeof(yyjson_val));
+    val_hdr = (yyjson_simd_val *)alc.malloc(alc.ctx, alc_len * sizeof(yyjson_simd_val));
     if (unlikely(!val_hdr)) goto fail_alloc;
     val_end = val_hdr + (alc_len - 2); /* padding for key-value pair reading */
     val = val_hdr + hdr_len;
@@ -5953,29 +5953,29 @@ static_inline yyjson_doc *read_root_minify(u8 *hdr, u8 *cur, u8 *eof,
     ctn_len = 0;
 
     if (*cur++ == '{') {
-        ctn->tag = YYJSON_TYPE_OBJ;
+        ctn->tag = YYJSON_SIMD_TYPE_OBJ;
         ctn->uni.ofs = 0;
         goto obj_key_begin;
     } else {
-        ctn->tag = YYJSON_TYPE_ARR;
+        ctn->tag = YYJSON_SIMD_TYPE_ARR;
         ctn->uni.ofs = 0;
         goto arr_val_begin;
     }
 
 arr_begin:
-#if YYJSON_READER_DEPTH_LIMIT
+#if YYJSON_SIMD_READER_DEPTH_LIMIT
     ctn_depth++;
-    if (unlikely(ctn_depth >= (usize)YYJSON_READER_DEPTH_LIMIT)) {
+    if (unlikely(ctn_depth >= (usize)YYJSON_SIMD_READER_DEPTH_LIMIT)) {
         goto fail_depth;
     }
 #endif
     /* save current container */
-    ctn->tag = (((u64)ctn_len + 1) << YYJSON_TAG_BIT) |
-               (ctn->tag & YYJSON_TAG_MASK);
+    ctn->tag = (((u64)ctn_len + 1) << YYJSON_SIMD_TAG_BIT) |
+               (ctn->tag & YYJSON_SIMD_TAG_MASK);
 
     /* create a new array value, save parent container offset */
     val_incr();
-    val->tag = YYJSON_TYPE_ARR;
+    val->tag = YYJSON_SIMD_TYPE_ARR;
     val->uni.ofs = (usize)((u8 *)val - (u8 *)ctn);
 
     /* push the new array value as current container */
@@ -6074,38 +6074,38 @@ arr_val_end:
     goto fail_character_arr_end;
 
 arr_end:
-#if YYJSON_READER_DEPTH_LIMIT
+#if YYJSON_SIMD_READER_DEPTH_LIMIT
     ctn_depth--;
 #endif
     /* get parent container */
-    ctn_parent = (yyjson_val *)(void *)((u8 *)ctn - ctn->uni.ofs);
+    ctn_parent = (yyjson_simd_val *)(void *)((u8 *)ctn - ctn->uni.ofs);
 
     /* save the next sibling value offset */
-    ctn->uni.ofs = (usize)((u8 *)val - (u8 *)ctn) + sizeof(yyjson_val);
-    ctn->tag = ((ctn_len) << YYJSON_TAG_BIT) | YYJSON_TYPE_ARR;
+    ctn->uni.ofs = (usize)((u8 *)val - (u8 *)ctn) + sizeof(yyjson_simd_val);
+    ctn->tag = ((ctn_len) << YYJSON_SIMD_TAG_BIT) | YYJSON_SIMD_TYPE_ARR;
     if (unlikely(ctn == ctn_parent)) goto doc_end;
 
     /* pop parent as current container */
     ctn = ctn_parent;
-    ctn_len = (usize)(ctn->tag >> YYJSON_TAG_BIT);
-    if ((ctn->tag & YYJSON_TYPE_MASK) == YYJSON_TYPE_OBJ) {
+    ctn_len = (usize)(ctn->tag >> YYJSON_SIMD_TAG_BIT);
+    if ((ctn->tag & YYJSON_SIMD_TYPE_MASK) == YYJSON_SIMD_TYPE_OBJ) {
         goto obj_val_end;
     } else {
         goto arr_val_end;
     }
 
 obj_begin:
-#if YYJSON_READER_DEPTH_LIMIT
+#if YYJSON_SIMD_READER_DEPTH_LIMIT
     ctn_depth++;
-    if (unlikely(ctn_depth >= (usize)YYJSON_READER_DEPTH_LIMIT)) {
+    if (unlikely(ctn_depth >= (usize)YYJSON_SIMD_READER_DEPTH_LIMIT)) {
         goto fail_depth;
     }
 #endif
     /* push container */
-    ctn->tag = (((u64)ctn_len + 1) << YYJSON_TAG_BIT) |
-               (ctn->tag & YYJSON_TAG_MASK);
+    ctn->tag = (((u64)ctn_len + 1) << YYJSON_SIMD_TAG_BIT) |
+               (ctn->tag & YYJSON_SIMD_TAG_MASK);
     val_incr();
-    val->tag = YYJSON_TYPE_OBJ;
+    val->tag = YYJSON_SIMD_TYPE_OBJ;
     /* offset to the parent */
     val->uni.ofs = (usize)((u8 *)val - (u8 *)ctn);
     ctn = val;
@@ -6247,18 +6247,18 @@ obj_val_end:
     goto fail_character_obj_end;
 
 obj_end:
-#if YYJSON_READER_DEPTH_LIMIT
+#if YYJSON_SIMD_READER_DEPTH_LIMIT
     ctn_depth--;
 #endif
     /* pop container */
-    ctn_parent = (yyjson_val *)(void *)((u8 *)ctn - ctn->uni.ofs);
+    ctn_parent = (yyjson_simd_val *)(void *)((u8 *)ctn - ctn->uni.ofs);
     /* point to the next value */
-    ctn->uni.ofs = (usize)((u8 *)val - (u8 *)ctn) + sizeof(yyjson_val);
-    ctn->tag = (ctn_len << (YYJSON_TAG_BIT - 1)) | YYJSON_TYPE_OBJ;
+    ctn->uni.ofs = (usize)((u8 *)val - (u8 *)ctn) + sizeof(yyjson_simd_val);
+    ctn->tag = (ctn_len << (YYJSON_SIMD_TAG_BIT - 1)) | YYJSON_SIMD_TYPE_OBJ;
     if (unlikely(ctn == ctn_parent)) goto doc_end;
     ctn = ctn_parent;
-    ctn_len = (usize)(ctn->tag >> YYJSON_TAG_BIT);
-    if ((ctn->tag & YYJSON_TYPE_MASK) == YYJSON_TYPE_OBJ) {
+    ctn_len = (usize)(ctn->tag >> YYJSON_SIMD_TAG_BIT);
+    if ((ctn->tag & YYJSON_SIMD_TYPE_MASK) == YYJSON_SIMD_TYPE_OBJ) {
         goto obj_val_end;
     } else {
         goto arr_val_end;
@@ -6277,7 +6277,7 @@ doc_end:
     }
 
     **pre = '\0';
-    doc = (yyjson_doc *)val_hdr;
+    doc = (yyjson_simd_doc *)val_hdr;
     doc->root = val_hdr + hdr_len;
     doc->alc = alc;
     doc->dat_read = (usize)(cur - hdr);
@@ -6305,7 +6305,7 @@ fail_depth:             return_err(cur, DEPTH, MSG_DEPTH);
 #undef return_err
 }
 
-#if YYJSON_HAS_SIMD_SSE2
+#if YYJSON_SIMD_HAS_SIMD_SSE2
 /**
  Returns whether `cur` starts with exactly `ind` spaces, that is `ind` spaces
  followed by another character. Reads 32 bytes, so `ind` must be less than 32
@@ -6313,7 +6313,7 @@ fail_depth:             return_err(cur, DEPTH, MSG_DEPTH);
  */
 static_inline bool indent_match(const u8 *cur, usize ind) {
     u32 m;
-#if YYJSON_HAS_SIMD_AVX2
+#if YYJSON_SIMD_HAS_SIMD_AVX2
     __m256i c = _mm256_loadu_si256((const __m256i *)(const void *)cur);
     m = (u32)_mm256_movemask_epi8(_mm256_cmpeq_epi8(c, _mm256_set1_epi8(' ')));
 #else
@@ -6333,18 +6333,18 @@ static_inline bool indent_match(const u8 *cur, usize ind) {
  Kept out of line, so that it does not share one register allocation with the
  minified reader and changes to one of them do not perturb the other.
  */
-static_noinline yyjson_doc *read_root_pretty(u8 *hdr, u8 *cur, u8 *eof,
-                                             yyjson_alc alc,
-                                             yyjson_read_flag flg,
-                                             yyjson_read_err *err) {
+static_noinline yyjson_simd_doc *read_root_pretty(u8 *hdr, u8 *cur, u8 *eof,
+                                             yyjson_simd_alc alc,
+                                             yyjson_simd_read_flag flg,
+                                             yyjson_simd_read_err *err) {
 #define return_err(_pos, _code, _msg) do { \
-    if (is_truncated_end(hdr, _pos, eof, YYJSON_READ_ERROR_##_code, flg)) { \
+    if (is_truncated_end(hdr, _pos, eof, YYJSON_SIMD_READ_ERROR_##_code, flg)) { \
         err->pos = (usize)(eof - hdr); \
-        err->code = YYJSON_READ_ERROR_UNEXPECTED_END; \
+        err->code = YYJSON_SIMD_READ_ERROR_UNEXPECTED_END; \
         err->msg = MSG_NOT_END; \
     } else { \
         err->pos = (usize)(_pos - hdr); \
-        err->code = YYJSON_READ_ERROR_##_code; \
+        err->code = YYJSON_SIMD_READ_ERROR_##_code; \
         err->msg = _msg; \
     } \
     if (val_hdr) alc.free(alc.ctx, val_hdr); \
@@ -6358,7 +6358,7 @@ static_noinline yyjson_doc *read_root_pretty(u8 *hdr, u8 *cur, u8 *eof,
  where the loop below takes one iteration per two spaces and a mispredicted
  exit whenever the depth changes. Any other layout falls back to the loop.
  */
-#if YYJSON_HAS_SIMD_SSE2
+#if YYJSON_SIMD_HAS_SIMD_SSE2
 #define indent_learn() do { \
     while (cur[ind_unit] == ' ') ind_unit++; \
     ind = ind_unit; \
@@ -6399,9 +6399,9 @@ static_noinline yyjson_doc *read_root_pretty(u8 *hdr, u8 *cur, u8 *eof,
         usize ctn_ofs = (usize)(ctn - val_hdr); \
         alc_len += alc_len / 2; \
         if ((sizeof(usize) < 8) && (alc_len >= alc_max)) goto fail_alloc; \
-        val_tmp = (yyjson_val *)alc.realloc(alc.ctx, (void *)val_hdr, \
-            alc_old * sizeof(yyjson_val), \
-            alc_len * sizeof(yyjson_val)); \
+        val_tmp = (yyjson_simd_val *)alc.realloc(alc.ctx, (void *)val_hdr, \
+            alc_old * sizeof(yyjson_simd_val), \
+            alc_len * sizeof(yyjson_simd_val)); \
         if ((!val_tmp)) goto fail_alloc; \
         val = val_tmp + val_ofs; \
         ctn = val_tmp + ctn_ofs; \
@@ -6415,34 +6415,34 @@ static_noinline yyjson_doc *read_root_pretty(u8 *hdr, u8 *cur, u8 *eof,
     usize alc_len; /* value count allocated */
     usize alc_max; /* maximum value count for allocator */
     usize ctn_len; /* the number of elements in current container */
-    yyjson_val *val_hdr; /* the head of allocated values */
-    yyjson_val *val_end; /* the end of allocated values */
-    yyjson_val *val_tmp; /* temporary pointer for realloc */
-    yyjson_val *val; /* current JSON value */
-    yyjson_val *ctn; /* current container */
-    yyjson_val *ctn_parent; /* parent of current container */
-    yyjson_doc *doc; /* the JSON document, equals to val_hdr */
+    yyjson_simd_val *val_hdr; /* the head of allocated values */
+    yyjson_simd_val *val_end; /* the end of allocated values */
+    yyjson_simd_val *val_tmp; /* temporary pointer for realloc */
+    yyjson_simd_val *val; /* current JSON value */
+    yyjson_simd_val *ctn; /* current container */
+    yyjson_simd_val *ctn_parent; /* parent of current container */
+    yyjson_simd_doc *doc; /* the JSON document, equals to val_hdr */
     const char *msg; /* error message */
 
     u8 raw_end[1]; /* raw end for null-terminator */
     u8 *raw_ptr = raw_end;
     u8 **pre = &raw_ptr; /* previous raw end pointer */
-#if YYJSON_READER_DEPTH_LIMIT
+#if YYJSON_SIMD_READER_DEPTH_LIMIT
     usize ctn_depth = 0; /* current array/object depth */
 #endif
-#if YYJSON_HAS_SIMD_SSE2
+#if YYJSON_SIMD_HAS_SIMD_SSE2
     usize ind_unit = 0; /* indentation width of one level */
     usize ind; /* expected indentation inside current container */
 #endif
 
     dat_len = has_flg(STOP_WHEN_DONE) ? 256 : (usize)(eof - cur);
-    hdr_len = sizeof(yyjson_doc) / sizeof(yyjson_val);
-    hdr_len += (sizeof(yyjson_doc) % sizeof(yyjson_val)) > 0;
-    alc_max = USIZE_MAX / sizeof(yyjson_val);
-    alc_len = hdr_len + (dat_len / YYJSON_READER_ESTIMATED_PRETTY_RATIO) + 4;
-    alc_len = yyjson_min(alc_len, alc_max);
+    hdr_len = sizeof(yyjson_simd_doc) / sizeof(yyjson_simd_val);
+    hdr_len += (sizeof(yyjson_simd_doc) % sizeof(yyjson_simd_val)) > 0;
+    alc_max = USIZE_MAX / sizeof(yyjson_simd_val);
+    alc_len = hdr_len + (dat_len / YYJSON_SIMD_READER_ESTIMATED_PRETTY_RATIO) + 4;
+    alc_len = yyjson_simd_min(alc_len, alc_max);
 
-    val_hdr = (yyjson_val *)alc.malloc(alc.ctx, alc_len * sizeof(yyjson_val));
+    val_hdr = (yyjson_simd_val *)alc.malloc(alc.ctx, alc_len * sizeof(yyjson_simd_val));
     if (unlikely(!val_hdr)) goto fail_alloc;
     val_end = val_hdr + (alc_len - 2); /* padding for key-value pair reading */
     val = val_hdr + hdr_len;
@@ -6450,13 +6450,13 @@ static_noinline yyjson_doc *read_root_pretty(u8 *hdr, u8 *cur, u8 *eof,
     ctn_len = 0;
 
     if (*cur++ == '{') {
-        ctn->tag = YYJSON_TYPE_OBJ;
+        ctn->tag = YYJSON_SIMD_TYPE_OBJ;
         ctn->uni.ofs = 0;
         if (*cur == '\n') cur++;
         indent_learn();
         goto obj_key_begin;
     } else {
-        ctn->tag = YYJSON_TYPE_ARR;
+        ctn->tag = YYJSON_SIMD_TYPE_ARR;
         ctn->uni.ofs = 0;
         if (*cur == '\n') cur++;
         indent_learn();
@@ -6464,20 +6464,20 @@ static_noinline yyjson_doc *read_root_pretty(u8 *hdr, u8 *cur, u8 *eof,
     }
 
 arr_begin:
-#if YYJSON_READER_DEPTH_LIMIT
+#if YYJSON_SIMD_READER_DEPTH_LIMIT
     ctn_depth++;
-    if (unlikely(ctn_depth >= (usize)YYJSON_READER_DEPTH_LIMIT)) {
+    if (unlikely(ctn_depth >= (usize)YYJSON_SIMD_READER_DEPTH_LIMIT)) {
         goto fail_depth;
     }
 #endif
 
     /* save current container */
-    ctn->tag = (((u64)ctn_len + 1) << YYJSON_TAG_BIT) |
-               (ctn->tag & YYJSON_TAG_MASK);
+    ctn->tag = (((u64)ctn_len + 1) << YYJSON_SIMD_TAG_BIT) |
+               (ctn->tag & YYJSON_SIMD_TAG_MASK);
 
     /* create a new array value, save parent container offset */
     val_incr();
-    val->tag = YYJSON_TYPE_ARR;
+    val->tag = YYJSON_SIMD_TYPE_ARR;
     val->uni.ofs = (usize)((u8 *)val - (u8 *)ctn);
 
     /* push the new array value as current container */
@@ -6490,7 +6490,7 @@ arr_begin:
     }
 
 arr_val_begin:
-#if YYJSON_IS_REAL_GCC
+#if YYJSON_SIMD_IS_REAL_GCC
     while (true) repeat16({
         if (byte_match_2(cur, "  ")) cur += 2;
         else break;
@@ -6601,41 +6601,41 @@ arr_val_end_close:
     goto fail_character_arr_end;
 
 arr_end:
-#if YYJSON_READER_DEPTH_LIMIT
+#if YYJSON_SIMD_READER_DEPTH_LIMIT
     ctn_depth--;
 #endif
     /* get parent container */
-    ctn_parent = (yyjson_val *)(void *)((u8 *)ctn - ctn->uni.ofs);
+    ctn_parent = (yyjson_simd_val *)(void *)((u8 *)ctn - ctn->uni.ofs);
 
     /* save the next sibling value offset */
-    ctn->uni.ofs = (usize)((u8 *)val - (u8 *)ctn) + sizeof(yyjson_val);
-    ctn->tag = ((ctn_len) << YYJSON_TAG_BIT) | YYJSON_TYPE_ARR;
+    ctn->uni.ofs = (usize)((u8 *)val - (u8 *)ctn) + sizeof(yyjson_simd_val);
+    ctn->tag = ((ctn_len) << YYJSON_SIMD_TAG_BIT) | YYJSON_SIMD_TYPE_ARR;
     if (unlikely(ctn == ctn_parent)) goto doc_end;
 
     /* pop parent as current container */
     ctn = ctn_parent;
-    ctn_len = (usize)(ctn->tag >> YYJSON_TAG_BIT);
+    ctn_len = (usize)(ctn->tag >> YYJSON_SIMD_TAG_BIT);
     indent_close();
     if (*cur == '\n') cur++;
-    if ((ctn->tag & YYJSON_TYPE_MASK) == YYJSON_TYPE_OBJ) {
+    if ((ctn->tag & YYJSON_SIMD_TYPE_MASK) == YYJSON_SIMD_TYPE_OBJ) {
         goto obj_val_end;
     } else {
         goto arr_val_end;
     }
 
 obj_begin:
-#if YYJSON_READER_DEPTH_LIMIT
+#if YYJSON_SIMD_READER_DEPTH_LIMIT
     ctn_depth++;
-    if (unlikely(ctn_depth >= (usize)YYJSON_READER_DEPTH_LIMIT)) {
+    if (unlikely(ctn_depth >= (usize)YYJSON_SIMD_READER_DEPTH_LIMIT)) {
         goto fail_depth;
     }
 #endif
 
     /* push container */
-    ctn->tag = (((u64)ctn_len + 1) << YYJSON_TAG_BIT) |
-               (ctn->tag & YYJSON_TAG_MASK);
+    ctn->tag = (((u64)ctn_len + 1) << YYJSON_SIMD_TAG_BIT) |
+               (ctn->tag & YYJSON_SIMD_TAG_MASK);
     val_incr();
-    val->tag = YYJSON_TYPE_OBJ;
+    val->tag = YYJSON_SIMD_TYPE_OBJ;
     /* offset to the parent */
     val->uni.ofs = (usize)((u8 *)val - (u8 *)ctn);
     ctn = val;
@@ -6647,7 +6647,7 @@ obj_begin:
     }
 
 obj_key_begin:
-#if YYJSON_IS_REAL_GCC
+#if YYJSON_SIMD_IS_REAL_GCC
     while (true) repeat16({
         if (byte_match_2(cur, "  ")) cur += 2;
         else break;
@@ -6805,21 +6805,21 @@ obj_val_end_close:
     goto fail_character_obj_end;
 
 obj_end:
-#if YYJSON_READER_DEPTH_LIMIT
+#if YYJSON_SIMD_READER_DEPTH_LIMIT
     ctn_depth--;
 #endif
 
     /* pop container */
-    ctn_parent = (yyjson_val *)(void *)((u8 *)ctn - ctn->uni.ofs);
+    ctn_parent = (yyjson_simd_val *)(void *)((u8 *)ctn - ctn->uni.ofs);
     /* point to the next value */
-    ctn->uni.ofs = (usize)((u8 *)val - (u8 *)ctn) + sizeof(yyjson_val);
-    ctn->tag = (ctn_len << (YYJSON_TAG_BIT - 1)) | YYJSON_TYPE_OBJ;
+    ctn->uni.ofs = (usize)((u8 *)val - (u8 *)ctn) + sizeof(yyjson_simd_val);
+    ctn->tag = (ctn_len << (YYJSON_SIMD_TAG_BIT - 1)) | YYJSON_SIMD_TYPE_OBJ;
     if (unlikely(ctn == ctn_parent)) goto doc_end;
     ctn = ctn_parent;
-    ctn_len = (usize)(ctn->tag >> YYJSON_TAG_BIT);
+    ctn_len = (usize)(ctn->tag >> YYJSON_SIMD_TAG_BIT);
     indent_close();
     if (*cur == '\n') cur++;
-    if ((ctn->tag & YYJSON_TYPE_MASK) == YYJSON_TYPE_OBJ) {
+    if ((ctn->tag & YYJSON_SIMD_TYPE_MASK) == YYJSON_SIMD_TYPE_OBJ) {
         goto obj_val_end;
     } else {
         goto arr_val_end;
@@ -6838,7 +6838,7 @@ doc_end:
     }
 
     **pre = '\0';
-    doc = (yyjson_doc *)val_hdr;
+    doc = (yyjson_simd_doc *)val_hdr;
     doc->root = val_hdr + hdr_len;
     doc->alc = alc;
     doc->dat_read = (usize)(cur - hdr);
@@ -6877,21 +6877,21 @@ fail_depth:             return_err(cur, DEPTH, MSG_DEPTH);
  * MARK: - JSON Reader (Public)
  *============================================================================*/
 
-yyjson_doc *yyjson_read_opts(char *dat, usize len,
-                             yyjson_read_flag flg,
-                             const yyjson_alc *alc_ptr,
-                             yyjson_read_err *err) {
+yyjson_simd_doc *yyjson_simd_read_opts(char *dat, usize len,
+                             yyjson_simd_read_flag flg,
+                             const yyjson_simd_alc *alc_ptr,
+                             yyjson_simd_read_err *err) {
 #define return_err(_pos, _code, _msg) do { \
     err->pos = (usize)(_pos); \
     err->msg = _msg; \
-    err->code = YYJSON_READ_ERROR_##_code; \
+    err->code = YYJSON_SIMD_READ_ERROR_##_code; \
     if (!has_flg(INSITU) && hdr) alc.free(alc.ctx, (void *)hdr); \
     return NULL; \
 } while (false)
 
-    yyjson_read_err tmp_err;
-    yyjson_alc alc = alc_ptr ? *alc_ptr : YYJSON_DEFAULT_ALC;
-    yyjson_doc *doc;
+    yyjson_simd_read_err tmp_err;
+    yyjson_simd_alc alc = alc_ptr ? *alc_ptr : YYJSON_SIMD_DEFAULT_ALC;
+    yyjson_simd_doc *doc;
     u8 *hdr = NULL, *eof, *cur;
 
     /* validate input parameters */
@@ -6905,10 +6905,10 @@ yyjson_doc *yyjson_read_opts(char *dat, usize len,
         eof = (u8 *)dat + len;
         cur = (u8 *)dat;
     } else {
-        if (unlikely(len >= USIZE_MAX - YYJSON_PADDING_SIZE)) {
+        if (unlikely(len >= USIZE_MAX - YYJSON_SIMD_PADDING_SIZE)) {
             return_err(0, MEMORY_ALLOCATION, MSG_MALLOC);
         }
-        hdr = (u8 *)alc.malloc(alc.ctx, len + YYJSON_PADDING_SIZE);
+        hdr = (u8 *)alc.malloc(alc.ctx, len + YYJSON_SIMD_PADDING_SIZE);
         if (unlikely(!hdr)) {
             return_err(0, MEMORY_ALLOCATION, MSG_MALLOC);
         }
@@ -6916,7 +6916,7 @@ yyjson_doc *yyjson_read_opts(char *dat, usize len,
         cur = hdr;
         memcpy(hdr, dat, len);
     }
-    memset(eof, 0, YYJSON_PADDING_SIZE);
+    memset(eof, 0, YYJSON_SIMD_PADDING_SIZE);
 
     if (has_allow(BOM)) {
         if (len >= 3 && is_utf8_bom(cur)) cur += 3;
@@ -6950,10 +6950,10 @@ yyjson_doc *yyjson_read_opts(char *dat, usize len,
 
     /* check result */
     if (likely(doc)) {
-        memset(err, 0, sizeof(yyjson_read_err));
+        memset(err, 0, sizeof(yyjson_simd_read_err));
     } else {
         /* RFC 8259: JSON text MUST be encoded using UTF-8 */
-        if (err->pos == 0 && err->code != YYJSON_READ_ERROR_MEMORY_ALLOCATION) {
+        if (err->pos == 0 && err->code != YYJSON_SIMD_READ_ERROR_MEMORY_ALLOCATION) {
             if (is_utf8_bom(hdr)) err->msg = MSG_ERR_BOM;
             else if (len >= 4 && is_utf32_bom(hdr)) err->msg = MSG_ERR_UTF32;
             else if (len >= 2 && is_utf16_bom(hdr)) err->msg = MSG_ERR_UTF16;
@@ -6965,21 +6965,21 @@ yyjson_doc *yyjson_read_opts(char *dat, usize len,
 #undef return_err
 }
 
-#if !YYJSON_FREESTANDING && !YYJSON_DISABLE_FILE
+#if !YYJSON_SIMD_FREESTANDING && !YYJSON_SIMD_DISABLE_FILE
 
-yyjson_doc *yyjson_read_file(const char *path,
-                             yyjson_read_flag flg,
-                             const yyjson_alc *alc_ptr,
-                             yyjson_read_err *err) {
+yyjson_simd_doc *yyjson_simd_read_file(const char *path,
+                             yyjson_simd_read_flag flg,
+                             const yyjson_simd_alc *alc_ptr,
+                             yyjson_simd_read_err *err) {
 #define return_err(_code, _msg) do { \
     err->pos = 0; \
     err->msg = _msg; \
-    err->code = YYJSON_READ_ERROR_##_code; \
+    err->code = YYJSON_SIMD_READ_ERROR_##_code; \
     return NULL; \
 } while (false)
 
-    yyjson_read_err tmp_err;
-    yyjson_doc *doc;
+    yyjson_simd_read_err tmp_err;
+    yyjson_simd_doc *doc;
     FILE *file;
 
     if (!err) err = &tmp_err;
@@ -6988,28 +6988,28 @@ yyjson_doc *yyjson_read_file(const char *path,
     file = fopen_readonly(path);
     if (unlikely(!file)) return_err(FILE_OPEN, MSG_FREAD);
 
-    doc = yyjson_read_fp(file, flg, alc_ptr, err);
+    doc = yyjson_simd_read_fp(file, flg, alc_ptr, err);
     fclose(file);
     return doc;
 
 #undef return_err
 }
 
-yyjson_doc *yyjson_read_fp(FILE *file,
-                           yyjson_read_flag flg,
-                           const yyjson_alc *alc_ptr,
-                           yyjson_read_err *err) {
+yyjson_simd_doc *yyjson_simd_read_fp(FILE *file,
+                           yyjson_simd_read_flag flg,
+                           const yyjson_simd_alc *alc_ptr,
+                           yyjson_simd_read_err *err) {
 #define return_err(_code, _msg) do { \
     err->pos = 0; \
     err->msg = _msg; \
-    err->code = YYJSON_READ_ERROR_##_code; \
+    err->code = YYJSON_SIMD_READ_ERROR_##_code; \
     if (buf) alc.free(alc.ctx, buf); \
     return NULL; \
 } while (false)
 
-    yyjson_read_err tmp_err;
-    yyjson_alc alc = alc_ptr ? *alc_ptr : YYJSON_DEFAULT_ALC;
-    yyjson_doc *doc;
+    yyjson_simd_read_err tmp_err;
+    yyjson_simd_alc alc = alc_ptr ? *alc_ptr : YYJSON_SIMD_DEFAULT_ALC;
+    yyjson_simd_doc *doc;
 
     long file_size = 0, file_pos;
     void *buf = NULL;
@@ -7038,7 +7038,7 @@ yyjson_doc *yyjson_read_fp(FILE *file,
     if (file_size > 0) {
         /* read the entire file in one call */
         dat_size = (usize)file_size;
-        buf_size = dat_size + YYJSON_PADDING_SIZE;
+        buf_size = dat_size + YYJSON_SIMD_PADDING_SIZE;
         buf = alc.malloc(alc.ctx, buf_size);
         if (buf == NULL) {
             return_err(MEMORY_ALLOCATION, MSG_MALLOC);
@@ -7054,7 +7054,7 @@ yyjson_doc *yyjson_read_fp(FILE *file,
         usize read_size;
         void *tmp;
 
-        buf_size = YYJSON_PADDING_SIZE;
+        buf_size = YYJSON_SIMD_PADDING_SIZE;
         while (true) {
             if (buf_size + chunk_now < buf_size) { /* overflow */
                 return_err(MEMORY_ALLOCATION, MSG_MALLOC);
@@ -7068,7 +7068,7 @@ yyjson_doc *yyjson_read_fp(FILE *file,
                 if (!tmp) return_err(MEMORY_ALLOCATION, MSG_MALLOC);
                 buf = tmp;
             }
-            tmp = ((u8 *)buf) + buf_size - YYJSON_PADDING_SIZE - chunk_now;
+            tmp = ((u8 *)buf) + buf_size - YYJSON_SIMD_PADDING_SIZE - chunk_now;
             read_size = fread_safe(tmp, chunk_now, file);
             dat_size += read_size;
             if (read_size != chunk_now) {
@@ -7082,9 +7082,9 @@ yyjson_doc *yyjson_read_fp(FILE *file,
     }
 
     /* read JSON */
-    memset((u8 *)buf + dat_size, 0, YYJSON_PADDING_SIZE);
-    flg |= YYJSON_READ_INSITU;
-    doc = yyjson_read_opts((char *)buf, dat_size, flg, &alc, err);
+    memset((u8 *)buf + dat_size, 0, YYJSON_SIMD_PADDING_SIZE);
+    flg |= YYJSON_SIMD_READ_INSITU;
+    doc = yyjson_simd_read_opts((char *)buf, dat_size, flg, &alc, err);
     if (doc) {
         doc->str_pool = (char *)buf;
         return doc;
@@ -7098,15 +7098,15 @@ yyjson_doc *yyjson_read_fp(FILE *file,
 
 #endif /* !YYJSON_FREESTANDING && !YYJSON_DISABLE_FILE */
 
-const char *yyjson_read_number(const char *dat,
-                               yyjson_val *val,
-                               yyjson_read_flag flg,
-                               const yyjson_alc *alc,
-                               yyjson_read_err *err) {
+const char *yyjson_simd_read_number(const char *dat,
+                               yyjson_simd_val *val,
+                               yyjson_simd_read_flag flg,
+                               const yyjson_simd_alc *alc,
+                               yyjson_simd_read_err *err) {
 #define return_err(_pos, _code, _msg) do { \
     err->pos = _pos > hdr ? (usize)(_pos - hdr) : 0; \
     err->msg = _msg; \
-    err->code = YYJSON_READ_ERROR_##_code; \
+    err->code = YYJSON_SIMD_READ_ERROR_##_code; \
     return NULL; \
 } while (false)
 
@@ -7115,9 +7115,9 @@ const char *yyjson_read_number(const char *dat,
     u8 *raw_ptr = raw_end;
     u8 **pre = &raw_ptr; /* previous raw end pointer */
     const char *msg;
-    yyjson_read_err tmp_err;
+    yyjson_simd_read_err tmp_err;
 
-#if YYJSON_DISABLE_FAST_FP_CONV
+#if YYJSON_SIMD_DISABLE_FAST_FP_CONV
     u8 buf[128];
     usize dat_len;
 #endif
@@ -7130,8 +7130,8 @@ const char *yyjson_read_number(const char *dat,
         return_err(cur, INVALID_PARAMETER, "output value is NULL");
     }
 
-#if YYJSON_DISABLE_FAST_FP_CONV
-    if (!alc) alc = &YYJSON_DEFAULT_ALC;
+#if YYJSON_SIMD_DISABLE_FAST_FP_CONV
+    if (!alc) alc = &YYJSON_SIMD_DEFAULT_ALC;
     dat_len = strlen(dat);
     if (dat_len < sizeof(buf)) {
         memcpy(buf, dat, dat_len + 1);
@@ -7148,13 +7148,13 @@ const char *yyjson_read_number(const char *dat,
     hdr[dat_len] = 0;
 #endif
 
-#if YYJSON_DISABLE_FAST_FP_CONV
+#if YYJSON_SIMD_DISABLE_FAST_FP_CONV
     if (!read_num(&cur, pre, flg, val, &msg, false)) {
         if (dat_len >= sizeof(buf)) alc->free(alc->ctx, hdr);
         return_err(cur, INVALID_NUMBER, msg);
     }
     if (dat_len >= sizeof(buf)) alc->free(alc->ctx, hdr);
-    if (yyjson_is_raw(val)) val->uni.str = dat;
+    if (yyjson_simd_is_raw(val)) val->uni.str = dat;
     return dat + (cur - hdr);
 #else
     if (!read_num(&cur, pre, flg, val, &msg, false)) {
@@ -7172,7 +7172,7 @@ const char *yyjson_read_number(const char *dat,
  * MARK: - Incremental JSON Reader (Public)
  *============================================================================*/
 
-#if !YYJSON_DISABLE_INCR_READER
+#if !YYJSON_SIMD_DISABLE_INCR_READER
 
 /* labels within yyjson_incr_read() to resume incremental parsing */
 #define LABEL_doc_begin     0
@@ -7185,44 +7185,44 @@ const char *yyjson_read_number(const char *dat,
 #define LABEL_doc_end       7
 
 /** State for incremental JSON reader, opaque in the API. */
-struct yyjson_incr_state {
+struct yyjson_simd_incr_state {
     u32 label; /* current parser goto label */
-    yyjson_alc alc; /* allocator */
-    yyjson_read_flag flg; /* read flags */
+    yyjson_simd_alc alc; /* allocator */
+    yyjson_simd_read_flag flg; /* read flags */
     u8 *hdr; /* JSON data header */
     u8 *cur; /* current position in JSON data */
     usize buf_len; /* total buffer length (without padding) */
     usize hdr_len; /* value count used by yyjson_doc */
     usize alc_len; /* value count allocated */
     usize ctn_len; /* the number of elements in current container */
-#if YYJSON_READER_DEPTH_LIMIT
+#if YYJSON_SIMD_READER_DEPTH_LIMIT
     usize ctn_depth; /* current array/object depth */
 #endif
-    yyjson_val *val_hdr; /* the head of allocated values */
-    yyjson_val *val_end; /* the end of allocated values */
-    yyjson_val *val; /* current JSON value */
-    yyjson_val *ctn; /* current container */
+    yyjson_simd_val *val_hdr; /* the head of allocated values */
+    yyjson_simd_val *val_end; /* the end of allocated values */
+    yyjson_simd_val *val; /* current JSON value */
+    yyjson_simd_val *ctn; /* current container */
     u8 *str_con[2]; /* string parser incremental state */
     u8 *raw_ptr; /* pending position for a deferred raw null-terminator */
     u8 raw_end[1]; /* dummy target for the first deferred null-terminator */
 };
 
-yyjson_incr_state *yyjson_incr_new(char *buf, size_t buf_len,
-                                   yyjson_read_flag flg,
-                                   const yyjson_alc *alc_ptr) {
-    yyjson_incr_state *state = NULL;
-    yyjson_alc alc = alc_ptr ? *alc_ptr : YYJSON_DEFAULT_ALC;
+yyjson_simd_incr_state *yyjson_simd_incr_new(char *buf, size_t buf_len,
+                                   yyjson_simd_read_flag flg,
+                                   const yyjson_simd_alc *alc_ptr) {
+    yyjson_simd_incr_state *state = NULL;
+    yyjson_simd_alc alc = alc_ptr ? *alc_ptr : YYJSON_SIMD_DEFAULT_ALC;
 
     /* remove non-standard flags */
-    flg &= ~YYJSON_READ_JSON5;
-    flg &= ~YYJSON_READ_ALLOW_BOM;
-    flg &= ~YYJSON_READ_ALLOW_INVALID_UNICODE;
+    flg &= ~YYJSON_SIMD_READ_JSON5;
+    flg &= ~YYJSON_SIMD_READ_ALLOW_BOM;
+    flg &= ~YYJSON_SIMD_READ_ALLOW_INVALID_UNICODE;
 
     if (unlikely(!buf)) return NULL;
-    if (unlikely(buf_len >= USIZE_MAX - YYJSON_PADDING_SIZE)) return NULL;
-    state = (yyjson_incr_state *)alc.malloc(alc.ctx, sizeof(*state));
+    if (unlikely(buf_len >= USIZE_MAX - YYJSON_SIMD_PADDING_SIZE)) return NULL;
+    state = (yyjson_simd_incr_state *)alc.malloc(alc.ctx, sizeof(*state));
     if (!state) return NULL;
-    memset(state, 0, sizeof(yyjson_incr_state));
+    memset(state, 0, sizeof(yyjson_simd_incr_state));
     state->alc = alc;
     state->flg = flg;
     state->buf_len = buf_len;
@@ -7231,49 +7231,49 @@ yyjson_incr_state *yyjson_incr_new(char *buf, size_t buf_len,
     if (has_flg(INSITU)) {
         state->hdr = (u8 *)buf;
     } else {
-        state->hdr = (u8 *)alc.malloc(alc.ctx, buf_len + YYJSON_PADDING_SIZE);
+        state->hdr = (u8 *)alc.malloc(alc.ctx, buf_len + YYJSON_SIMD_PADDING_SIZE);
         if (unlikely(!state->hdr)) {
             alc.free(alc.ctx, state);
             return NULL;
         }
         memcpy(state->hdr, buf, buf_len);
     }
-    memset(state->hdr + buf_len, 0, YYJSON_PADDING_SIZE);
+    memset(state->hdr + buf_len, 0, YYJSON_SIMD_PADDING_SIZE);
     state->cur = state->hdr;
     state->raw_ptr = state->raw_end;
     state->label = LABEL_doc_begin;
     return state;
 }
 
-void yyjson_incr_free(yyjson_incr_state *state) {
+void yyjson_simd_incr_free(yyjson_simd_incr_state *state) {
     if (state) {
-        yyjson_alc alc = state->alc;
+        yyjson_simd_alc alc = state->alc;
         memset(&state->alc, 0, sizeof(alc));
         if (state->val_hdr) {
             alc.free(alc.ctx, (void *)state->val_hdr);
         }
-        if (state->hdr && !(state->flg & YYJSON_READ_INSITU)) {
+        if (state->hdr && !(state->flg & YYJSON_SIMD_READ_INSITU)) {
             alc.free(alc.ctx, state->hdr);
         }
         alc.free(alc.ctx, state);
     }
 }
 
-yyjson_doc *yyjson_incr_read(yyjson_incr_state *state, size_t len,
-                             yyjson_read_err *err) {
+yyjson_simd_doc *yyjson_simd_incr_read(yyjson_simd_incr_state *state, size_t len,
+                             yyjson_simd_read_err *err) {
 #define return_err_inv_param(_msg) do { \
     err->pos = 0; \
     err->msg = _msg; \
-    err->code = YYJSON_READ_ERROR_INVALID_PARAMETER; \
+    err->code = YYJSON_SIMD_READ_ERROR_INVALID_PARAMETER; \
     return NULL; \
 } while (false)
 
 #define return_err(_pos, _code, _msg) do { \
-    if (is_truncated_end(hdr, _pos, end, YYJSON_READ_ERROR_##_code, flg)) { \
+    if (is_truncated_end(hdr, _pos, end, YYJSON_SIMD_READ_ERROR_##_code, flg)) { \
         goto unexpected_end; \
     } else { \
         err->pos = (usize)(_pos - hdr); \
-        err->code = YYJSON_READ_ERROR_##_code; \
+        err->code = YYJSON_SIMD_READ_ERROR_##_code; \
         err->msg = _msg; \
     } \
     return NULL; \
@@ -7285,9 +7285,9 @@ yyjson_doc *yyjson_incr_read(yyjson_incr_state *state, size_t len,
         usize alc_old = alc_len; \
         alc_len += alc_len / 2; \
         if ((sizeof(usize) < 8) && (alc_len >= alc_max)) goto fail_alloc; \
-        val_tmp = (yyjson_val *)alc.realloc(alc.ctx, (void *)val_hdr, \
-                                            alc_old * sizeof(yyjson_val), \
-                                            alc_len * sizeof(yyjson_val)); \
+        val_tmp = (yyjson_simd_val *)alc.realloc(alc.ctx, (void *)val_hdr, \
+                                            alc_old * sizeof(yyjson_simd_val), \
+                                            alc_len * sizeof(yyjson_simd_val)); \
         if ((!val_tmp)) goto fail_alloc; \
         val = val_tmp + (usize)(val - val_hdr); \
         ctn = val_tmp + (usize)(ctn - val_hdr); \
@@ -7299,7 +7299,7 @@ yyjson_doc *yyjson_incr_read(yyjson_incr_state *state, size_t len,
 } while (false)
 
     /* save position where it's possible to resume incremental parsing */
-#if YYJSON_READER_DEPTH_LIMIT
+#if YYJSON_SIMD_READER_DEPTH_LIMIT
 #define save_incr_depth() (state->ctn_depth = ctn_depth)
 #else
 #define save_incr_depth() ((void)0)
@@ -7326,29 +7326,29 @@ yyjson_doc *yyjson_incr_read(yyjson_incr_state *state, size_t len,
 } while (false)
 
     u8 *hdr = NULL, *end = NULL, *cur = NULL;
-    yyjson_read_flag flg;
-    yyjson_alc alc;
+    yyjson_simd_read_flag flg;
+    yyjson_simd_alc alc;
     usize dat_len; /* data length in bytes, hint for allocator */
     usize hdr_len; /* value count used by yyjson_doc */
     usize alc_len; /* value count allocated */
     usize alc_max; /* maximum value count for allocator */
     usize ctn_len; /* the number of elements in current container */
-    yyjson_val *val_hdr; /* the head of allocated values */
-    yyjson_val *val_end; /* the end of allocated values */
-    yyjson_val *val_tmp; /* temporary pointer for realloc */
-    yyjson_val *val; /* current JSON value */
-    yyjson_val *ctn; /* current container */
-    yyjson_val *ctn_parent; /* parent of current container */
-    yyjson_doc *doc; /* the JSON document, equals to val_hdr */
+    yyjson_simd_val *val_hdr; /* the head of allocated values */
+    yyjson_simd_val *val_end; /* the end of allocated values */
+    yyjson_simd_val *val_tmp; /* temporary pointer for realloc */
+    yyjson_simd_val *val; /* current JSON value */
+    yyjson_simd_val *ctn; /* current container */
+    yyjson_simd_val *ctn_parent; /* parent of current container */
+    yyjson_simd_doc *doc; /* the JSON document, equals to val_hdr */
     const char *msg; /* error message */
 
-    yyjson_read_err tmp_err;
+    yyjson_simd_read_err tmp_err;
     u8 *raw_ptr; /* deferred raw null-terminator position, committed at save */
     u8 **pre = &raw_ptr; /* previous raw end pointer */
     u8 **con = NULL; /* for incremental string parsing */
     u8 saved_end = '\0'; /* saved end char */
 
-#if YYJSON_READER_DEPTH_LIMIT
+#if YYJSON_SIMD_READER_DEPTH_LIMIT
     usize ctn_depth = 0; /* current array/object depth */
 #endif
 
@@ -7371,7 +7371,7 @@ yyjson_doc *yyjson_incr_read(yyjson_incr_state *state, size_t len,
     flg = state->flg;
     alc = state->alc;
     ctn_len = state->ctn_len;
-#if YYJSON_READER_DEPTH_LIMIT
+#if YYJSON_SIMD_READER_DEPTH_LIMIT
     ctn_depth = state->ctn_depth;
 #endif
     hdr_len = state->hdr_len;
@@ -7382,7 +7382,7 @@ yyjson_doc *yyjson_incr_read(yyjson_incr_state *state, size_t len,
     ctn = state->ctn;
     con = state->str_con;
     raw_ptr = state->raw_ptr;
-    alc_max = USIZE_MAX / sizeof(yyjson_val);
+    alc_max = USIZE_MAX / sizeof(yyjson_simd_val);
 
     /* insert null terminator to make us stop at the specified end, even if
        the data contains more valid JSON */
@@ -7411,18 +7411,18 @@ doc_begin:
 
     /* allocate memory for document */
     if (!val_hdr) {
-        hdr_len = sizeof(yyjson_doc) / sizeof(yyjson_val);
-        hdr_len += (sizeof(yyjson_doc) % sizeof(yyjson_val)) > 0;
+        hdr_len = sizeof(yyjson_simd_doc) / sizeof(yyjson_simd_val);
+        hdr_len += (sizeof(yyjson_simd_doc) % sizeof(yyjson_simd_val)) > 0;
         if (likely(char_is_ctn(*cur))) {
             dat_len = has_flg(STOP_WHEN_DONE) ? 256 : state->buf_len;
             alc_len = hdr_len +
-                    (dat_len / YYJSON_READER_ESTIMATED_MINIFY_RATIO) + 4;
-            alc_len = yyjson_min(alc_len, alc_max);
+                    (dat_len / YYJSON_SIMD_READER_ESTIMATED_MINIFY_RATIO) + 4;
+            alc_len = yyjson_simd_min(alc_len, alc_max);
         } else {
             alc_len = hdr_len + 1; /* single value */
         }
-        val_hdr = (yyjson_val *)alc.malloc(alc.ctx,
-                                           alc_len * sizeof(yyjson_val));
+        val_hdr = (yyjson_simd_val *)alc.malloc(alc.ctx,
+                                           alc_len * sizeof(yyjson_simd_val));
         if (unlikely(!val_hdr)) goto fail_alloc;
         val_end = val_hdr + (alc_len - 2); /* padding for kv pair reading */
         val = val_hdr + hdr_len;
@@ -7436,13 +7436,13 @@ doc_begin:
     /* read json document */
     if (*cur == '{') {
         cur++;
-        ctn->tag = YYJSON_TYPE_OBJ;
+        ctn->tag = YYJSON_SIMD_TYPE_OBJ;
         ctn->uni.ofs = 0;
         goto obj_key_begin;
     }
     if (*cur == '[') {
         cur++;
-        ctn->tag = YYJSON_TYPE_ARR;
+        ctn->tag = YYJSON_SIMD_TYPE_ARR;
         ctn->uni.ofs = 0;
         goto arr_val_begin;
     }
@@ -7481,20 +7481,20 @@ doc_begin:
     return_err(cur, UNEXPECTED_CHARACTER, msg);
 
 arr_begin:
-#if YYJSON_READER_DEPTH_LIMIT
+#if YYJSON_SIMD_READER_DEPTH_LIMIT
     ctn_depth++;
-    if (unlikely(ctn_depth >= (usize)YYJSON_READER_DEPTH_LIMIT)) {
+    if (unlikely(ctn_depth >= (usize)YYJSON_SIMD_READER_DEPTH_LIMIT)) {
         goto fail_depth;
     }
 #endif
 
     /* save current container */
-    ctn->tag = (((u64)ctn_len + 1) << YYJSON_TAG_BIT) |
-               (ctn->tag & YYJSON_TAG_MASK);
+    ctn->tag = (((u64)ctn_len + 1) << YYJSON_SIMD_TAG_BIT) |
+               (ctn->tag & YYJSON_SIMD_TAG_MASK);
 
     /* create a new array value, save parent container offset */
     val_incr();
-    val->tag = YYJSON_TYPE_ARR;
+    val->tag = YYJSON_SIMD_TYPE_ARR;
     val->uni.ofs = (usize)((u8 *)val - (u8 *)ctn);
 
     /* push the new array value as current container */
@@ -7577,39 +7577,39 @@ arr_val_end:
     goto fail_character_arr_end;
 
 arr_end:
-#if YYJSON_READER_DEPTH_LIMIT
+#if YYJSON_SIMD_READER_DEPTH_LIMIT
     ctn_depth--;
 #endif
     /* get parent container */
-    ctn_parent = (yyjson_val *)(void *)((u8 *)ctn - ctn->uni.ofs);
+    ctn_parent = (yyjson_simd_val *)(void *)((u8 *)ctn - ctn->uni.ofs);
 
     /* save the next sibling value offset */
-    ctn->uni.ofs = (usize)((u8 *)val - (u8 *)ctn) + sizeof(yyjson_val);
-    ctn->tag = ((ctn_len) << YYJSON_TAG_BIT) | YYJSON_TYPE_ARR;
+    ctn->uni.ofs = (usize)((u8 *)val - (u8 *)ctn) + sizeof(yyjson_simd_val);
+    ctn->tag = ((ctn_len) << YYJSON_SIMD_TAG_BIT) | YYJSON_SIMD_TYPE_ARR;
     if (unlikely(ctn == ctn_parent)) goto doc_end;
 
     /* pop parent as current container */
     ctn = ctn_parent;
-    ctn_len = (usize)(ctn->tag >> YYJSON_TAG_BIT);
-    if ((ctn->tag & YYJSON_TYPE_MASK) == YYJSON_TYPE_OBJ) {
+    ctn_len = (usize)(ctn->tag >> YYJSON_SIMD_TAG_BIT);
+    if ((ctn->tag & YYJSON_SIMD_TYPE_MASK) == YYJSON_SIMD_TYPE_OBJ) {
         goto obj_val_end;
     } else {
         goto arr_val_end;
     }
 
 obj_begin:
-#if YYJSON_READER_DEPTH_LIMIT
+#if YYJSON_SIMD_READER_DEPTH_LIMIT
     ctn_depth++;
-    if (unlikely(ctn_depth >= (usize)YYJSON_READER_DEPTH_LIMIT)) {
+    if (unlikely(ctn_depth >= (usize)YYJSON_SIMD_READER_DEPTH_LIMIT)) {
         goto fail_depth;
     }
 #endif
 
     /* push container */
-    ctn->tag = (((u64)ctn_len + 1) << YYJSON_TAG_BIT) |
-               (ctn->tag & YYJSON_TAG_MASK);
+    ctn->tag = (((u64)ctn_len + 1) << YYJSON_SIMD_TAG_BIT) |
+               (ctn->tag & YYJSON_SIMD_TAG_MASK);
     val_incr();
-    val->tag = YYJSON_TYPE_OBJ;
+    val->tag = YYJSON_SIMD_TYPE_OBJ;
     /* offset to the parent */
     val->uni.ofs = (usize)((u8 *)val - (u8 *)ctn);
     ctn = val;
@@ -7719,19 +7719,19 @@ obj_val_end:
     goto fail_character_obj_end;
 
 obj_end:
-#if YYJSON_READER_DEPTH_LIMIT
+#if YYJSON_SIMD_READER_DEPTH_LIMIT
     ctn_depth--;
 #endif
 
     /* pop container */
-    ctn_parent = (yyjson_val *)(void *)((u8 *)ctn - ctn->uni.ofs);
+    ctn_parent = (yyjson_simd_val *)(void *)((u8 *)ctn - ctn->uni.ofs);
     /* point to the next value */
-    ctn->uni.ofs = (usize)((u8 *)val - (u8 *)ctn) + sizeof(yyjson_val);
-    ctn->tag = (ctn_len << (YYJSON_TAG_BIT - 1)) | YYJSON_TYPE_OBJ;
+    ctn->uni.ofs = (usize)((u8 *)val - (u8 *)ctn) + sizeof(yyjson_simd_val);
+    ctn->tag = (ctn_len << (YYJSON_SIMD_TAG_BIT - 1)) | YYJSON_SIMD_TYPE_OBJ;
     if (unlikely(ctn == ctn_parent)) goto doc_end;
     ctn = ctn_parent;
-    ctn_len = (usize)(ctn->tag >> YYJSON_TAG_BIT);
-    if ((ctn->tag & YYJSON_TYPE_MASK) == YYJSON_TYPE_OBJ) {
+    ctn_len = (usize)(ctn->tag >> YYJSON_SIMD_TAG_BIT);
+    if ((ctn->tag & YYJSON_SIMD_TYPE_MASK) == YYJSON_SIMD_TYPE_OBJ) {
         goto obj_val_end;
     } else {
         goto arr_val_end;
@@ -7751,7 +7751,7 @@ doc_end:
     }
 
     **pre = '\0';
-    doc = (yyjson_doc *)val_hdr;
+    doc = (yyjson_simd_doc *)val_hdr;
     doc->root = val_hdr + hdr_len;
     doc->alc = alc;
     doc->dat_read = (usize)(cur - hdr);
@@ -7759,20 +7759,20 @@ doc_end:
     doc->str_pool = has_flg(INSITU) ? NULL : (char *)hdr;
     state->hdr = NULL;
     state->val_hdr = NULL;
-    memset(err, 0, sizeof(yyjson_read_err));
+    memset(err, 0, sizeof(yyjson_simd_read_err));
     return doc;
 
 unexpected_end:
     err->pos = len;
     /* if no more data, stop the incr read */
     if (unlikely(len >= state->buf_len)) {
-        err->code = YYJSON_READ_ERROR_UNEXPECTED_END;
+        err->code = YYJSON_SIMD_READ_ERROR_UNEXPECTED_END;
         err->msg = MSG_NOT_END;
         return NULL;
     }
     /* save parser state in extended error struct, in addition to what was
      * stored in the last save_incr_state */
-    err->code = YYJSON_READ_ERROR_MORE;
+    err->code = YYJSON_SIMD_READ_ERROR_MORE;
     err->msg = "need more data";
     state->val_end = val_end;
     state->ctn = ctn;
@@ -7812,14 +7812,14 @@ fail_depth:             return_err(cur, DEPTH, MSG_DEPTH);
 
 
 
-#if !YYJSON_DISABLE_WRITER /* writer begin */
+#if !YYJSON_SIMD_DISABLE_WRITER /* writer begin */
 
 /* Check write flag, avoids `always false` warning when disabled. */
-#define has_flg(_flg) unlikely(has_wflag(flg, YYJSON_WRITE_##_flg, 0))
-#define has_allow(_flg) unlikely(has_wflag(flg, YYJSON_WRITE_ALLOW_##_flg, 1))
-static_inline bool has_wflag(yyjson_write_flag flg, yyjson_write_flag chk,
+#define has_flg(_flg) unlikely(has_wflag(flg, YYJSON_SIMD_WRITE_##_flg, 0))
+#define has_allow(_flg) unlikely(has_wflag(flg, YYJSON_SIMD_WRITE_ALLOW_##_flg, 1))
+static_inline bool has_wflag(yyjson_simd_write_flag flg, yyjson_simd_write_flag chk,
                              bool non_standard) {
-#if YYJSON_DISABLE_NON_STANDARD
+#if YYJSON_SIMD_DISABLE_NON_STANDARD
     if (non_standard) return false;
 #endif
     return (flg & chk) != 0;
@@ -7843,7 +7843,7 @@ static_inline bool has_wflag(yyjson_write_flag flg, yyjson_write_flag chk,
  *============================================================================*/
 
 /** Digit table from 00 to 99. */
-yyjson_align(2)
+yyjson_simd_align(2)
 static const char digit_table[200] = {
     '0', '0', '0', '1', '0', '2', '0', '3', '0', '4',
     '0', '5', '0', '6', '0', '7', '0', '8', '0', '9',
@@ -8003,7 +8003,7 @@ static_inline u8 *write_u64(u64 val, u8 *buf) {
  * MARK: - Number Writer (Private)
  *============================================================================*/
 
-#if !YYJSON_DISABLE_FAST_FP_CONV  /* FP_WRITER */
+#if !YYJSON_SIMD_DISABLE_FAST_FP_CONV  /* FP_WRITER */
 
 /** Trailing zero count table for number 0 to 99.
     (generated with misc/make_tables.c) */
@@ -8493,7 +8493,7 @@ static_inline void f64_bin_to_dec_fast(u64 sig_raw, u32 exp_raw,
 }
 
 /** Write inf/nan if allowed. */
-static_inline u8 *write_inf_or_nan(u8 *buf, yyjson_write_flag flg,
+static_inline u8 *write_inf_or_nan(u8 *buf, yyjson_simd_write_flag flg,
                                    u64 sig_raw, bool sign) {
     if (has_flg(INF_AND_NAN_AS_NULL)) {
         byte_copy_4(buf, "null");
@@ -8514,13 +8514,13 @@ static_inline u8 *write_inf_or_nan(u8 *buf, yyjson_write_flag flg,
 }
 
 /* The shortest float and double writers are ports of xjb (see below). */
-#if YYJSON_ENDIAN == YYJSON_LITTLE_ENDIAN
-#   define YYJSON_WRITE_XJB 1
+#if YYJSON_SIMD_ENDIAN == YYJSON_SIMD_LITTLE_ENDIAN
+#   define YYJSON_SIMD_WRITE_XJB 1
 #else
-#   define YYJSON_WRITE_XJB 0
+#   define YYJSON_SIMD_WRITE_XJB 0
 #endif
 
-#if YYJSON_WRITE_XJB
+#if YYJSON_SIMD_WRITE_XJB
 static_inline u8 *write_f32_xjb(u8 *buf, u32 sig_raw, u32 exp_raw);
 #endif
 
@@ -8533,10 +8533,10 @@ static_inline u8 *write_f32_xjb(u8 *buf, u32 sig_raw, u32 exp_raw);
  3. Remove positive sign in the exponent part.
  */
 static_inline u8 *write_f32_raw_inline(u8 *buf, u64 raw_f64,
-                                       yyjson_write_flag flg) {
+                                       yyjson_simd_write_flag flg) {
     u32 sig_bin, sig_dec, sig_raw;
     i32 exp_bin;
-#if !YYJSON_WRITE_XJB
+#if !YYJSON_SIMD_WRITE_XJB
     i32 exp_dec, sig_len, dot_ofs;
     u8 *end;
 #endif
@@ -8566,7 +8566,7 @@ static_inline u8 *write_f32_raw_inline(u8 *buf, u64 raw_f64,
         return buf + 3;
     }
 
-#if YYJSON_WRITE_XJB
+#if YYJSON_SIMD_WRITE_XJB
     if (likely(exp_raw != 0)) {
         sig_bin = sig_raw | ((u32)1 << F32_SIG_BITS);
         exp_bin = (i32)exp_raw - F32_EXP_BIAS - F32_SIG_BITS;
@@ -8628,12 +8628,12 @@ static_inline u8 *write_f32_raw_inline(u8 *buf, u64 raw_f64,
             num_end += no_pre_zero;
 
             /* write the dot */
-            dot_set_pos = yyjson_max(dot_ofs, 1);
+            dot_set_pos = yyjson_simd_max(dot_ofs, 1);
             buf[dot_set_pos] = '.';
 
             /* return the ending */
             dot_end = buf + dot_ofs + 2;
-            return yyjson_max(dot_end, num_end);
+            return yyjson_simd_max(dot_end, num_end);
 
         } else {
             /* write with scientific notation, e.g. 1.234e56 */
@@ -8673,7 +8673,7 @@ static_inline u8 *write_f32_raw_inline(u8 *buf, u64 raw_f64,
 
 /** Write a float number (requires 40 bytes buffer). */
 static_noinline u8 *write_f32_raw(u8 *buf, u64 raw_f64,
-                                  yyjson_write_flag flg) {
+                                  yyjson_simd_write_flag flg) {
     return write_f32_raw_inline(buf, raw_f64, flg);
 }
 
@@ -8689,7 +8689,7 @@ static_noinline u8 *write_f32_raw(u8 *buf, u64 raw_f64,
  exponent tables of the double writer.
  */
 
-#if YYJSON_WRITE_XJB
+#if YYJSON_SIMD_WRITE_XJB
 
 /** Exponent part of a double in scientific notation, indexed by `e10 + 324`:
     the ASCII bytes in the low bytes, the length in the highest byte, 0 for
@@ -9182,9 +9182,9 @@ static const u8 xjb_f64_shift_table[2048] = {
      6,  7,  8,  9,  7,  8,  9,  7,  8,  9,  6,  7,  8,  9,  7,  8
 };
 
-#if YYJSON_HAS_SIMD_SSE2 && (defined(__x86_64__) || defined(_M_X64))
+#if YYJSON_SIMD_HAS_SIMD_SSE2 && (defined(__x86_64__) || defined(_M_X64))
 #   define XJB_HAS_SSE2 1
-#   if defined(__SSSE3__) || YYJSON_HAS_SIMD_AVX2
+#   if defined(__SSSE3__) || YYJSON_SIMD_HAS_SIMD_AVX2
 #       include <tmmintrin.h>
 #       define XJB_HAS_SSSE3 1
 #   else
@@ -9209,7 +9209,7 @@ static_inline u64 xjb_select(u64 cond, u64 a, u64 b) {
 #if !XJB_HAS_SSE2
 /** Reverses the bytes of a 64-bit integer. */
 static_inline u64 xjb_byte_swap_64(u64 v) {
-#if yyjson_has_builtin(__builtin_bswap64) || yyjson_gcc_available(4, 3, 0)
+#if yyjson_simd_has_builtin(__builtin_bswap64) || yyjson_simd_gcc_available(4, 3, 0)
     return __builtin_bswap64(v);
 #elif defined(_MSC_VER)
     return _byteswap_uint64(v);
@@ -9753,7 +9753,7 @@ static_inline u8 *write_f32_xjb(u8 *buf, u32 sig_raw, u32 exp_raw) {
  3. Remove positive sign in the exponent part.
  */
 static_inline u8 *write_f64_raw_inline(u8 *buf, u64 raw,
-                                       yyjson_write_flag flg) {
+                                       yyjson_simd_write_flag flg) {
     u64 sig_bin, sig_dec, sig_raw;
     i32 exp_bin, exp_dec, sig_len, dot_ofs;
     u32 exp_raw;
@@ -9780,7 +9780,7 @@ static_inline u8 *write_f64_raw_inline(u8 *buf, u64 raw,
         return buf + 3;
     }
 
-#if YYJSON_WRITE_XJB
+#if YYJSON_SIMD_WRITE_XJB
     {
         /* fast path for small integer number without fraction */
         u32 shr = (u32)(F64_EXP_BIAS + F64_SIG_BITS) - (u32)exp_raw;
@@ -9837,12 +9837,12 @@ static_inline u8 *write_f64_raw_inline(u8 *buf, u64 raw,
             num_end += no_pre_zero;
 
             /* write the dot */
-            dot_set_pos = yyjson_max(dot_ofs, 1);
+            dot_set_pos = yyjson_simd_max(dot_ofs, 1);
             buf[dot_set_pos] = '.';
 
             /* return the ending */
             dot_end = buf + dot_ofs + 2;
-            return yyjson_max(dot_end, num_end);
+            return yyjson_simd_max(dot_end, num_end);
 
         } else {
             /* write with scientific notation, e.g. 1.234e56 */
@@ -9881,7 +9881,7 @@ static_inline u8 *write_f64_raw_inline(u8 *buf, u64 raw,
 }
 
 /** Write a double number (requires 40 bytes buffer). */
-static_noinline u8 *write_f64_raw(u8 *buf, u64 raw, yyjson_write_flag flg) {
+static_noinline u8 *write_f64_raw(u8 *buf, u64 raw, yyjson_simd_write_flag flg) {
     return write_f64_raw_inline(buf, raw, flg);
 }
 
@@ -9895,7 +9895,7 @@ static_noinline u8 *write_f64_raw(u8 *buf, u64 raw, yyjson_write_flag flg) {
  3. Remove positive sign in the exponent part.
  4. Remove trailing zeros and reduce unnecessary precision.
  */
-static_noinline u8 *write_f64_raw_fixed(u8 *buf, u64 raw, yyjson_write_flag flg,
+static_noinline u8 *write_f64_raw_fixed(u8 *buf, u64 raw, yyjson_simd_write_flag flg,
                                         u32 prec) {
     u64 sig_bin, sig_dec, sig_raw;
     i32 exp_bin, exp_dec, sig_len, dot_ofs;
@@ -10003,12 +10003,12 @@ static_noinline u8 *write_f64_raw_fixed(u8 *buf, u64 raw, yyjson_write_flag flg,
             num_end += (exp_dec < 0);
 
             /* write the dot */
-            dot_set_pos = yyjson_max(dot_ofs, 1);
+            dot_set_pos = yyjson_simd_max(dot_ofs, 1);
             buf[dot_set_pos] = '.';
 
             /* remove trailing zeros */
             buf += dot_set_pos + 2;
-            buf = yyjson_max(buf, num_end);
+            buf = yyjson_simd_max(buf, num_end);
             buf -= *(buf - 1) == '0'; /* branchless for last zero */
             buf -= *(buf - 1) == '0'; /* branchless for second last zero */
             while (*(buf - 1) == '0') buf--; /* for unlikely more zeros */
@@ -10040,10 +10040,10 @@ static_noinline u8 *write_f64_raw_fixed(u8 *buf, u64 raw, yyjson_write_flag flg,
 
 #else /* FP_WRITER */
 
-#if YYJSON_MSC_VER >= 1400
+#if YYJSON_SIMD_MSC_VER >= 1400
 #define snprintf_num(buf, len, fmt, dig, val) \
     sprintf_s((char *)buf, len, fmt, dig, val)
-#elif defined(snprintf) || (YYJSON_STDC_VER >= 199901L)
+#elif defined(snprintf) || (YYJSON_SIMD_STDC_VER >= 199901L)
 #define snprintf_num(buf, len, fmt, dig, val) \
     snprintf((char *)buf, len, fmt, dig, val)
 #else
@@ -10052,7 +10052,7 @@ static_noinline u8 *write_f64_raw_fixed(u8 *buf, u64 raw, yyjson_write_flag flg,
 #endif
 
 static_noinline u8 *write_fp_reformat(u8 *buf, int len,
-                                    yyjson_write_flag flg, bool fixed) {
+                                    yyjson_simd_write_flag flg, bool fixed) {
     u8 *cur = buf;
     if (unlikely(len < 1)) return NULL;
     cur += (*cur == '-');
@@ -10120,7 +10120,7 @@ static_noinline u8 *write_fp_reformat(u8 *buf, int len,
 }
 
 /** Write a double number (requires 40 bytes buffer). */
-static_noinline u8 *write_f64_raw(u8 *buf, u64 raw, yyjson_write_flag flg) {
+static_noinline u8 *write_f64_raw(u8 *buf, u64 raw, yyjson_simd_write_flag flg) {
 #if defined(DBL_DECIMAL_DIG) && DBL_DECIMAL_DIG < F64_DEC_DIG
     int dig = DBL_DECIMAL_DIG;
 #else
@@ -10133,12 +10133,12 @@ static_noinline u8 *write_f64_raw(u8 *buf, u64 raw, yyjson_write_flag flg) {
 
 /** Write a double number (requires 40 bytes buffer). */
 static_inline u8 *write_f64_raw_inline(u8 *buf, u64 raw,
-                                       yyjson_write_flag flg) {
+                                       yyjson_simd_write_flag flg) {
     return write_f64_raw(buf, raw, flg);
 }
 
 /** Write a double number (requires 40 bytes buffer). */
-static_noinline u8 *write_f32_raw(u8 *buf, u64 raw, yyjson_write_flag flg) {
+static_noinline u8 *write_f32_raw(u8 *buf, u64 raw, yyjson_simd_write_flag flg) {
 #if defined(FLT_DECIMAL_DIG) && FLT_DECIMAL_DIG < F32_DEC_DIG
     int dig = FLT_DECIMAL_DIG;
 #else
@@ -10151,13 +10151,13 @@ static_noinline u8 *write_f32_raw(u8 *buf, u64 raw, yyjson_write_flag flg) {
 
 /** Write a float number (requires 40 bytes buffer). */
 static_inline u8 *write_f32_raw_inline(u8 *buf, u64 raw,
-                                       yyjson_write_flag flg) {
+                                       yyjson_simd_write_flag flg) {
     return write_f32_raw(buf, raw, flg);
 }
 
 /** Write a double number (requires 40 bytes buffer). */
 static_noinline u8 *write_f64_raw_fixed(u8 *buf, u64 raw,
-                                        yyjson_write_flag flg, u32 prec) {
+                                        yyjson_simd_write_flag flg, u32 prec) {
     f64 val = (f64)f64_from_bits(raw);
     if (-1e21 < val && val < 1e21) {
         int len = snprintf_num(buf, FP_BUF_LEN, "%.*f", (int)prec, val);
@@ -10170,11 +10170,11 @@ static_noinline u8 *write_f64_raw_fixed(u8 *buf, u64 raw,
 #endif /* FP_WRITER */
 
 /** Write a JSON number (requires 40 bytes buffer). */
-static_inline u8 *write_num(u8 *cur, yyjson_val *val, yyjson_write_flag flg) {
-    if (!(val->tag & YYJSON_SUBTYPE_REAL)) {
+static_inline u8 *write_num(u8 *cur, yyjson_simd_val *val, yyjson_simd_write_flag flg) {
+    if (!(val->tag & YYJSON_SIMD_SUBTYPE_REAL)) {
         u64 pos = val->uni.u64;
         u64 neg = ~pos + 1;
-        usize sign = ((val->tag & YYJSON_SUBTYPE_SINT) > 0) & ((i64)pos < 0);
+        usize sign = ((val->tag & YYJSON_SIMD_SUBTYPE_SINT) > 0) & ((i64)pos < 0);
         *cur = '-';
         return write_u64(sign ? neg : pos, cur + sign);
     } else {
@@ -10182,17 +10182,17 @@ static_inline u8 *write_num(u8 *cur, yyjson_val *val, yyjson_write_flag flg) {
         u32 val_fmt = (u32)(val->tag >> 32);
         u32 all_fmt = flg;
         u32 fmt = val_fmt | all_fmt;
-        if (likely(!(fmt >> (32 - YYJSON_WRITE_FP_FLAG_BITS)))) {
+        if (likely(!(fmt >> (32 - YYJSON_SIMD_WRITE_FP_FLAG_BITS)))) {
             /* double to shortest */
             return write_f64_raw(cur, raw, flg);
-        } else if (fmt >> (32 - YYJSON_WRITE_FP_PREC_BITS)) {
+        } else if (fmt >> (32 - YYJSON_SIMD_WRITE_FP_PREC_BITS)) {
             /* double to fixed */
-            u32 val_prec = val_fmt >> (32 - YYJSON_WRITE_FP_PREC_BITS);
-            u32 all_prec = all_fmt >> (32 - YYJSON_WRITE_FP_PREC_BITS);
+            u32 val_prec = val_fmt >> (32 - YYJSON_SIMD_WRITE_FP_PREC_BITS);
+            u32 all_prec = all_fmt >> (32 - YYJSON_SIMD_WRITE_FP_PREC_BITS);
             u32 prec = val_prec ? val_prec : all_prec;
             return write_f64_raw_fixed(cur, raw, flg, prec);
         } else {
-            if (fmt & YYJSON_WRITE_FP_TO_FLOAT) {
+            if (fmt & YYJSON_SIMD_WRITE_FP_TO_FLOAT) {
                 /* float to shortest */
                 return write_f32_raw(cur, raw, flg);
             } else {
@@ -10203,15 +10203,15 @@ static_inline u8 *write_num(u8 *cur, yyjson_val *val, yyjson_write_flag flg) {
     }
 }
 
-char *yyjson_write_number(const yyjson_val *val, char *buf) {
+char *yyjson_simd_write_number(const yyjson_simd_val *val, char *buf) {
     if (unlikely(!val || !buf)) return NULL;
-    switch (val->tag & YYJSON_TAG_MASK) {
-        case YYJSON_TYPE_NUM | YYJSON_SUBTYPE_UINT: {
+    switch (val->tag & YYJSON_SIMD_TAG_MASK) {
+        case YYJSON_SIMD_TYPE_NUM | YYJSON_SIMD_SUBTYPE_UINT: {
             buf = (char *)write_u64(val->uni.u64, (u8 *)buf);
             *buf = '\0';
             return buf;
         }
-        case YYJSON_TYPE_NUM | YYJSON_SUBTYPE_SINT: {
+        case YYJSON_SIMD_TYPE_NUM | YYJSON_SIMD_SUBTYPE_SINT: {
             u64 pos = val->uni.u64;
             u64 neg = ~pos + 1;
             usize sign = ((i64)pos < 0);
@@ -10220,17 +10220,17 @@ char *yyjson_write_number(const yyjson_val *val, char *buf) {
             *buf = '\0';
             return buf;
         }
-        case YYJSON_TYPE_NUM | YYJSON_SUBTYPE_REAL: {
+        case YYJSON_SIMD_TYPE_NUM | YYJSON_SIMD_SUBTYPE_REAL: {
             u64 raw = val->uni.u64;
             u32 fmt = (u32)(val->tag >> 32);
-            u32 flg = YYJSON_WRITE_ALLOW_INF_AND_NAN;
-            if (likely(!(fmt >> (32 - YYJSON_WRITE_FP_FLAG_BITS)))) {
+            u32 flg = YYJSON_SIMD_WRITE_ALLOW_INF_AND_NAN;
+            if (likely(!(fmt >> (32 - YYJSON_SIMD_WRITE_FP_FLAG_BITS)))) {
                 buf = (char *)write_f64_raw_inline((u8 *)buf, raw, flg);
-            } else if (fmt >> (32 - YYJSON_WRITE_FP_PREC_BITS)) {
-                u32 prec = fmt >> (32 - YYJSON_WRITE_FP_PREC_BITS);
+            } else if (fmt >> (32 - YYJSON_SIMD_WRITE_FP_PREC_BITS)) {
+                u32 prec = fmt >> (32 - YYJSON_SIMD_WRITE_FP_PREC_BITS);
                 buf = (char *)write_f64_raw_fixed((u8 *)buf, raw, flg, prec);
             } else {
-                if (fmt & YYJSON_WRITE_FP_TO_FLOAT) {
+                if (fmt & YYJSON_SIMD_WRITE_FP_TO_FLOAT) {
                     buf = (char *)write_f32_raw_inline((u8 *)buf, raw,
                                                        flg);
                 } else {
@@ -10353,7 +10353,7 @@ static const char_enc_type enc_table_esc_slash[256] = {
 
 /** Escaped hex character table: ["00" "01" "02" ... "FD" "FE" "FF"].
     (generated with misc/make_tables.c) */
-yyjson_align(2)
+yyjson_simd_align(2)
 static const u8 esc_hex_char_table[512] = {
     '0', '0', '0', '1', '0', '2', '0', '3',
     '0', '4', '0', '5', '0', '6', '0', '7',
@@ -10422,7 +10422,7 @@ static const u8 esc_hex_char_table[512] = {
 };
 
 /** Lowercase variant of esc_hex_char_table. */
-yyjson_align(2)
+yyjson_simd_align(2)
 static const u8 esc_hex_char_table_lower[512] = {
     '0', '0', '0', '1', '0', '2', '0', '3',
     '0', '4', '0', '5', '0', '6', '0', '7',
@@ -10491,7 +10491,7 @@ static const u8 esc_hex_char_table_lower[512] = {
 };
 
 /** Escaped single character table. (generated with misc/make_tables.c) */
-yyjson_align(2)
+yyjson_simd_align(2)
 static const u8 esc_single_char_table[512] = {
     ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ',
     ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ',
@@ -10560,7 +10560,7 @@ static const u8 esc_single_char_table[512] = {
 };
 
 /** Returns the hex digit table to use for \uXXXX escapes. */
-static_inline const u8 *get_hex_table_with_flag(yyjson_write_flag flg) {
+static_inline const u8 *get_hex_table_with_flag(yyjson_simd_write_flag flg) {
     return has_flg(LOWERCASE_HEX)
         ? esc_hex_char_table_lower
         : esc_hex_char_table;
@@ -10568,7 +10568,7 @@ static_inline const u8 *get_hex_table_with_flag(yyjson_write_flag flg) {
 
 /** Returns the encode table with options. */
 static_inline const char_enc_type *get_enc_table_with_flag(
-    yyjson_write_flag flg) {
+    yyjson_simd_write_flag flg) {
     if (has_flg(ESCAPE_UNICODE)) {
         if (has_flg(ESCAPE_SLASHES)) {
             return enc_table_esc_slash;
@@ -10630,13 +10630,13 @@ static_inline u8 *write_str_noesc(u8 *cur, const u8 *str, usize str_len) {
     return end;
 }
 
-#if YYJSON_HAS_SIMD_SSE2
+#if YYJSON_SIMD_HAS_SIMD_SSE2
 
 /** A pair of read/write positions used by the string writer. */
 typedef struct { const u8 *src; u8 *dst; } enc_pos_pair;
 
 /** SIMD chunk size used by the string writer. */
-#if YYJSON_HAS_SIMD_AVX2
+#if YYJSON_SIMD_HAS_SIMD_AVX2
 #   define ENC_CHUNK_SIZE 32
 #else
 #   define ENC_CHUNK_SIZE 16
@@ -10653,7 +10653,7 @@ typedef struct { const u8 *src; u8 *dst; } enc_pos_pair;
  an argument and is given the quote instead when slashes are not escaped, so
  that one compare serves both cases without a second copy of the loop.
  */
-#if YYJSON_HAS_SIMD_AVX2
+#if YYJSON_SIMD_HAS_SIMD_AVX2
 /** Returns the shuffle table used by enc_stop_mask_avx2(). */
 static_inline __m256i enc_stop_table_avx2(bool esc_slash) {
     /*
@@ -10719,7 +10719,7 @@ static_inline u32 enc_stop_mask_sse2(__m128i chunk, __m128i extra) {
  variants into the already large writer, so only GCC is asked to keep it out
  of line; Clang makes the better choice by itself.
  */
-#if YYJSON_IS_REAL_GCC
+#if YYJSON_SIMD_IS_REAL_GCC
 #   define enc_copy_chunks_linkage static_noinline
 #else
 #   define enc_copy_chunks_linkage static_inline
@@ -10729,7 +10729,7 @@ enc_copy_chunks_linkage enc_pos_pair enc_copy_chunks(const u8 *src, u8 *dst,
                                                      const u8 *end,
                                                      bool esc_slash) {
     enc_pos_pair pos;
-#if YYJSON_HAS_SIMD_AVX2
+#if YYJSON_SIMD_HAS_SIMD_AVX2
     if (end - src >= ENC_CHUNK_SIZE) {
         __m256i table = enc_stop_table_avx2(esc_slash);
         do {
@@ -10777,7 +10777,7 @@ enc_copy_chunks_linkage enc_pos_pair enc_copy_chunks(const u8 *src, u8 *dst,
 static_noinline bool enc_copy_two_chunks(u8 *dst, const u8 *src, usize len,
                                          bool esc_slash);
 
-#if !YYJSON_DISABLE_UTF8_VALIDATION
+#if !YYJSON_SIMD_DISABLE_UTF8_VALIDATION
 static_noinline usize enc_copy_triples(u8 *dst, const u8 *src, usize len);
 #endif
 
@@ -10810,7 +10810,7 @@ static_inline u8 *write_str(u8 *cur, bool esc, bool inv, bool two_chunks,
     const u8 *end = str + str_len;
     *cur++ = '"';
 
-#if YYJSON_HAS_SIMD_SSE2
+#if YYJSON_SIMD_HAS_SIMD_SSE2
     if (two_chunks && str_len - 16 <= 2 * ENC_CHUNK_SIZE - 16 &&
         enc_copy_two_chunks(cur, src, str_len, enc_table[(u8)'/'] != 0)) {
         cur += str_len;
@@ -10842,7 +10842,7 @@ copy_ascii:
         repeat16_incr(expr_jump)
         byte_copy_16(cur, src);
         cur += 16; src += 16;
-#if YYJSON_HAS_SIMD_SSE2
+#if YYJSON_SIMD_HAS_SIMD_SSE2
         /*
          Only strings that already passed the unrolled round above reach the
          chunk copy, so text that escapes or leaves ASCII every few bytes
@@ -10873,7 +10873,7 @@ copy_ascii:
 #undef expr_jump
 #undef expr_stop
 
-#if YYJSON_HAS_SIMD_SSE2
+#if YYJSON_SIMD_HAS_SIMD_SSE2
 copy_chunks:
     /*
      On return `src` either points at a byte that the table marks, which the
@@ -10900,7 +10900,7 @@ copy_utf8:
             goto copy_ascii;
         }
         case CHAR_ENC_CPY_2: {
-#if YYJSON_DISABLE_UTF8_VALIDATION
+#if YYJSON_SIMD_DISABLE_UTF8_VALIDATION
             byte_copy_2(cur, src);
 #else
             u32 uni = 0;
@@ -10913,7 +10913,7 @@ copy_utf8:
             goto copy_utf8;
         }
         case CHAR_ENC_CPY_3: {
-#if YYJSON_DISABLE_UTF8_VALIDATION
+#if YYJSON_SIMD_DISABLE_UTF8_VALIDATION
             if (likely(src + 4 <= end)) {
                 byte_copy_4(cur, src);
             } else {
@@ -10934,7 +10934,7 @@ copy_utf8:
 #endif
             cur += 3;
             src += 3;
-#if YYJSON_HAS_SIMD_SSE2 && !YYJSON_DISABLE_UTF8_VALIDATION
+#if YYJSON_SIMD_HAS_SIMD_SSE2 && !YYJSON_SIMD_DISABLE_UTF8_VALIDATION
             if (two_chunks && end - src >= 16) {
                 usize n = enc_copy_triples(cur, src, (usize)(end - src));
                 cur += n;
@@ -10944,7 +10944,7 @@ copy_utf8:
             goto copy_utf8;
         }
         case CHAR_ENC_CPY_4: {
-#if YYJSON_DISABLE_UTF8_VALIDATION
+#if YYJSON_SIMD_DISABLE_UTF8_VALIDATION
             byte_copy_4(cur, src);
 #else
             u32 uni, tmp;
@@ -10971,7 +10971,7 @@ copy_utf8:
         }
         case CHAR_ENC_ESC_2: {
             u16 u;
-#if !YYJSON_DISABLE_UTF8_VALIDATION
+#if !YYJSON_SIMD_DISABLE_UTF8_VALIDATION
             u32 v4 = 0;
             u16 v2 = byte_load_2(src);
             byte_copy_2(&v4, &v2);
@@ -10989,7 +10989,7 @@ copy_utf8:
         case CHAR_ENC_ESC_3: {
             u16 u;
             u32 v, tmp;
-#if !YYJSON_DISABLE_UTF8_VALIDATION
+#if !YYJSON_SIMD_DISABLE_UTF8_VALIDATION
             v = byte_load_3(src);
             if (unlikely(!is_utf8_seq3(v))) goto err_esc;
 #endif
@@ -11005,7 +11005,7 @@ copy_utf8:
         }
         case CHAR_ENC_ESC_4: {
             u32 hi, lo, u, v, tmp;
-#if !YYJSON_DISABLE_UTF8_VALIDATION
+#if !YYJSON_SIMD_DISABLE_UTF8_VALIDATION
             v = byte_load_4(src);
             if (unlikely(!is_utf8_seq4(v))) goto err_esc;
 #endif
@@ -11094,14 +11094,14 @@ static_inline u8 *write_indent(u8 *cur, usize level, usize spaces) {
     return cur;
 }
 
-#if !YYJSON_FREESTANDING && !YYJSON_DISABLE_FILE
+#if !YYJSON_SIMD_FREESTANDING && !YYJSON_SIMD_DISABLE_FILE
 
 /** Write data to file pointer. */
 static bool write_dat_to_fp(FILE *fp, u8 *dat, usize len,
-                            yyjson_write_err *err) {
+                            yyjson_simd_write_err *err) {
     if (fwrite(dat, 1, len, fp) != len) {
         err->msg = "file writing failed";
-        err->code = YYJSON_WRITE_ERROR_FILE_WRITE;
+        err->code = YYJSON_SIMD_WRITE_ERROR_FILE_WRITE;
         return false;
     }
     return true;
@@ -11109,10 +11109,10 @@ static bool write_dat_to_fp(FILE *fp, u8 *dat, usize len,
 
 /** Write data to file. */
 static bool write_dat_to_file(const char *path, u8 *dat, usize len,
-                              yyjson_write_err *err) {
+                              yyjson_simd_write_err *err) {
 #define return_err(_code, _msg) do { \
     err->msg = _msg; \
-    err->code = YYJSON_WRITE_ERROR_##_code; \
+    err->code = YYJSON_SIMD_WRITE_ERROR_##_code; \
     if (file) fclose(file); \
     return false; \
 } while (false)
@@ -11141,16 +11141,16 @@ static bool write_dat_to_file(const char *path, u8 *dat, usize len,
  * MARK: - JSON Writer Implementation (Private)
  *============================================================================*/
 
-typedef struct yyjson_write_ctx {
+typedef struct yyjson_simd_write_ctx {
     usize tag;
-} yyjson_write_ctx;
+} yyjson_simd_write_ctx;
 
-static_inline void yyjson_write_ctx_set(yyjson_write_ctx *ctx,
+static_inline void yyjson_simd_write_ctx_set(yyjson_simd_write_ctx *ctx,
                                         usize size, bool is_obj) {
     ctx->tag = (size << 1) | (usize)is_obj;
 }
 
-static_inline void yyjson_write_ctx_get(yyjson_write_ctx *ctx,
+static_inline void yyjson_simd_write_ctx_get(yyjson_simd_write_ctx *ctx,
                                         usize *size, bool *is_obj) {
     usize tag = ctx->tag;
     *size = tag >> 1;
@@ -11158,15 +11158,15 @@ static_inline void yyjson_write_ctx_get(yyjson_write_ctx *ctx,
 }
 
 /** Write single JSON value. */
-static_inline u8 *write_root_single(yyjson_val *val,
-                                    yyjson_write_flag flg,
-                                    yyjson_alc alc,
+static_inline u8 *write_root_single(yyjson_simd_val *val,
+                                    yyjson_simd_write_flag flg,
+                                    yyjson_simd_alc alc,
                                     char *buf, usize *dat_len,
-                                    yyjson_write_err *err) {
+                                    yyjson_simd_write_err *err) {
 #define return_err(_code, _msg) do { \
     if (hdr) alc.free(alc.ctx, (void *)hdr); \
     *dat_len = 0; \
-    err->code = YYJSON_WRITE_ERROR_##_code; \
+    err->code = YYJSON_SIMD_WRITE_ERROR_##_code; \
     err->msg = _msg; \
     return NULL; \
 } while (false)
@@ -11194,21 +11194,21 @@ static_inline u8 *write_root_single(yyjson_val *val,
     bool newline = has_flg(NEWLINE_AT_END) != 0;
     const usize end_len = 2; /* '\n' and '\0' */
 
-    switch (unsafe_yyjson_get_type(val)) {
-        case YYJSON_TYPE_RAW:
-            str_len = unsafe_yyjson_get_len(val);
-            str_ptr = (const u8 *)unsafe_yyjson_get_str(val);
+    switch (unsafe_yyjson_simd_get_type(val)) {
+        case YYJSON_SIMD_TYPE_RAW:
+            str_len = unsafe_yyjson_simd_get_len(val);
+            str_ptr = (const u8 *)unsafe_yyjson_simd_get_str(val);
             check_str_len(str_len);
             incr_len(str_len + end_len);
             cur = write_raw(cur, str_ptr, str_len);
             break;
 
-        case YYJSON_TYPE_STR:
-            str_len = unsafe_yyjson_get_len(val);
-            str_ptr = (const u8 *)unsafe_yyjson_get_str(val);
+        case YYJSON_SIMD_TYPE_STR:
+            str_len = unsafe_yyjson_simd_get_len(val);
+            str_ptr = (const u8 *)unsafe_yyjson_simd_get_str(val);
             check_str_len(str_len);
             incr_len(str_len * 6 + 2 + end_len);
-            if (likely(cpy) && unsafe_yyjson_get_subtype(val)) {
+            if (likely(cpy) && unsafe_yyjson_simd_get_subtype(val)) {
                 cur = write_str_noesc(cur, str_ptr, str_len);
             } else {
                 cur = write_str(cur, esc, inv, false, str_ptr, str_len,
@@ -11217,29 +11217,29 @@ static_inline u8 *write_root_single(yyjson_val *val,
             }
             break;
 
-        case YYJSON_TYPE_NUM:
+        case YYJSON_SIMD_TYPE_NUM:
             incr_len(FP_BUF_LEN + end_len);
             cur = write_num(cur, val, flg);
             if (unlikely(!cur)) goto fail_num;
             break;
 
-        case YYJSON_TYPE_BOOL:
+        case YYJSON_SIMD_TYPE_BOOL:
             incr_len(8);
-            cur = write_bool(cur, unsafe_yyjson_get_bool(val));
+            cur = write_bool(cur, unsafe_yyjson_simd_get_bool(val));
             break;
 
-        case YYJSON_TYPE_NULL:
+        case YYJSON_SIMD_TYPE_NULL:
             incr_len(8);
             cur = write_null(cur);
             break;
 
-        case YYJSON_TYPE_ARR:
+        case YYJSON_SIMD_TYPE_ARR:
             incr_len(2 + end_len);
             byte_copy_2(cur, "[]");
             cur += 2;
             break;
 
-        case YYJSON_TYPE_OBJ:
+        case YYJSON_SIMD_TYPE_OBJ:
             incr_len(2 + end_len);
             byte_copy_2(cur, "{}");
             cur += 2;
@@ -11252,7 +11252,7 @@ static_inline u8 *write_root_single(yyjson_val *val,
     if (newline) *cur++ = '\n';
     *cur = '\0';
     *dat_len = (usize)(cur - hdr);
-    memset(err, 0, sizeof(yyjson_write_err));
+    memset(err, 0, sizeof(yyjson_simd_write_err));
     return hdr;
 
 fail_alloc: return_err(MEMORY_ALLOCATION, MSG_MALLOC);
@@ -11267,14 +11267,14 @@ fail_str:   return_err(INVALID_STRING, MSG_ERR_UTF8);
 
 /** Write JSON document minify.
     The root of this document should be a non-empty container. */
-static_inline u8 *write_root_minify(const yyjson_val *root,
-                                    const yyjson_write_flag flg,
-                                    const yyjson_alc alc,
+static_inline u8 *write_root_minify(const yyjson_simd_val *root,
+                                    const yyjson_simd_write_flag flg,
+                                    const yyjson_simd_alc alc,
                                     char *buf, usize *dat_len,
-                                    yyjson_write_err *err) {
+                                    yyjson_simd_write_err *err) {
 #define return_err(_code, _msg) do { \
     *dat_len = 0; \
-    err->code = YYJSON_WRITE_ERROR_##_code; \
+    err->code = YYJSON_SIMD_WRITE_ERROR_##_code; \
     err->msg = _msg; \
     if (hdr) alc.free(alc.ctx, hdr); \
     return NULL; \
@@ -11285,16 +11285,16 @@ static_inline u8 *write_root_minify(const yyjson_val *root,
     if (unlikely((u8 *)(cur + ext_len) >= (u8 *)ctx)) { \
         usize ctx_pos = (usize)((u8 *)ctx - hdr); \
         usize cur_pos = (usize)(cur - hdr); \
-        yyjson_assume((u8 *)ctx <= (u8 *)end); \
+        yyjson_simd_assume((u8 *)ctx <= (u8 *)end); \
         ctx_len = (usize)((u8 *)end - (u8 *)ctx); \
-        alc_inc = yyjson_max(alc_len / 2, ext_len); \
-        alc_inc = size_align_up(alc_inc, sizeof(yyjson_write_ctx)); \
+        alc_inc = yyjson_simd_max(alc_len / 2, ext_len); \
+        alc_inc = size_align_up(alc_inc, sizeof(yyjson_simd_write_ctx)); \
         if ((sizeof(usize) < 8) && size_add_is_overflow(alc_len, alc_inc)) \
             goto fail_alloc; \
         alc_len += alc_inc; \
         tmp = (u8 *)alc.realloc(alc.ctx, hdr, alc_len - alc_inc, alc_len); \
         if (unlikely(!tmp)) goto fail_alloc; \
-        ctx_tmp = (yyjson_write_ctx *)(void *)(tmp + (alc_len - ctx_len)); \
+        ctx_tmp = (yyjson_simd_write_ctx *)(void *)(tmp + (alc_len - ctx_len)); \
         memmove((void *)ctx_tmp, (void *)(tmp + ctx_pos), ctx_len); \
         ctx = ctx_tmp; \
         cur = tmp + cur_pos; \
@@ -11308,14 +11308,14 @@ static_inline u8 *write_root_minify(const yyjson_val *root,
         goto fail_alloc; \
 } while (false)
 
-    yyjson_val *val;
-    yyjson_type val_type;
+    yyjson_simd_val *val;
+    yyjson_simd_type val_type;
     usize ctn_len, ctn_len_tmp;
     bool ctn_obj, ctn_obj_tmp, is_key;
     u8 *hdr, *cur, *end, *tmp;
-    yyjson_write_ctx *ctx, *ctx_tmp;
+    yyjson_simd_write_ctx *ctx, *ctx_tmp;
     usize alc_len, alc_inc, ctx_len, ext_len, str_len;
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
     usize ctn_depth = 0;
 #endif
     const u8 *str_ptr;
@@ -11329,36 +11329,36 @@ static_inline u8 *write_root_minify(const yyjson_val *root,
     if (buf) {
         hdr = (u8 *)buf;
         alc_len = *dat_len;
-        alc_len = size_align_down(alc_len, sizeof(yyjson_write_ctx));
-        if (alc_len <= sizeof(yyjson_write_ctx)) goto fail_alloc;
+        alc_len = size_align_down(alc_len, sizeof(yyjson_simd_write_ctx));
+        if (alc_len <= sizeof(yyjson_simd_write_ctx)) goto fail_alloc;
     } else {
-        alc_len = root->uni.ofs / sizeof(yyjson_val);
-        alc_len = alc_len * YYJSON_WRITER_ESTIMATED_MINIFY_RATIO + 64;
-        alc_len = size_align_up(alc_len, sizeof(yyjson_write_ctx));
+        alc_len = root->uni.ofs / sizeof(yyjson_simd_val);
+        alc_len = alc_len * YYJSON_SIMD_WRITER_ESTIMATED_MINIFY_RATIO + 64;
+        alc_len = size_align_up(alc_len, sizeof(yyjson_simd_write_ctx));
         hdr = (u8 *)alc.malloc(alc.ctx, alc_len);
         if (!hdr) goto fail_alloc;
     }
     cur = hdr;
     end = hdr + alc_len;
-    ctx = (yyjson_write_ctx *)(void *)end;
+    ctx = (yyjson_simd_write_ctx *)(void *)end;
 
 doc_begin:
-    val = constcast(yyjson_val *)root;
-    val_type = unsafe_yyjson_get_type(val);
-    ctn_obj = (val_type == YYJSON_TYPE_OBJ);
-    ctn_len = unsafe_yyjson_get_len(val) << (u8)ctn_obj;
+    val = constcast(yyjson_simd_val *)root;
+    val_type = unsafe_yyjson_simd_get_type(val);
+    ctn_obj = (val_type == YYJSON_SIMD_TYPE_OBJ);
+    ctn_len = unsafe_yyjson_simd_get_len(val) << (u8)ctn_obj;
     *cur++ = (u8)('[' | ((u8)ctn_obj << 5));
     val++;
 
 val_begin:
-    val_type = unsafe_yyjson_get_type(val);
-    if (val_type == YYJSON_TYPE_STR) {
+    val_type = unsafe_yyjson_simd_get_type(val);
+    if (val_type == YYJSON_SIMD_TYPE_STR) {
         is_key = ((u8)ctn_obj & (u8)~ctn_len);
-        str_len = unsafe_yyjson_get_len(val);
-        str_ptr = (const u8 *)unsafe_yyjson_get_str(val);
+        str_len = unsafe_yyjson_simd_get_len(val);
+        str_ptr = (const u8 *)unsafe_yyjson_simd_get_str(val);
         check_str_len(str_len);
         incr_len(str_len * 6 + 16);
-        if (likely(cpy) && unsafe_yyjson_get_subtype(val)) {
+        if (likely(cpy) && unsafe_yyjson_simd_get_subtype(val)) {
             cur = write_str_noesc(cur, str_ptr, str_len);
         } else {
             cur = write_str(cur, esc, inv, false, str_ptr, str_len,
@@ -11368,26 +11368,26 @@ val_begin:
         *cur++ = is_key ? ':' : ',';
         goto val_end;
     }
-    if (val_type == YYJSON_TYPE_NUM) {
+    if (val_type == YYJSON_SIMD_TYPE_NUM) {
         incr_len(FP_BUF_LEN);
         cur = write_num(cur, val, flg);
         if (unlikely(!cur)) goto fail_num;
         *cur++ = ',';
         goto val_end;
     }
-    if ((val_type & (YYJSON_TYPE_ARR & YYJSON_TYPE_OBJ)) ==
-                    (YYJSON_TYPE_ARR & YYJSON_TYPE_OBJ)) {
-        ctn_len_tmp = unsafe_yyjson_get_len(val);
-        ctn_obj_tmp = (val_type == YYJSON_TYPE_OBJ);
+    if ((val_type & (YYJSON_SIMD_TYPE_ARR & YYJSON_SIMD_TYPE_OBJ)) ==
+                    (YYJSON_SIMD_TYPE_ARR & YYJSON_SIMD_TYPE_OBJ)) {
+        ctn_len_tmp = unsafe_yyjson_simd_get_len(val);
+        ctn_obj_tmp = (val_type == YYJSON_SIMD_TYPE_OBJ);
         incr_len(2 * sizeof(*ctx));
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
         ctn_depth++;
-        if (unlikely(ctn_depth >= (usize)YYJSON_WRITER_DEPTH_LIMIT)) {
+        if (unlikely(ctn_depth >= (usize)YYJSON_SIMD_WRITER_DEPTH_LIMIT)) {
             goto fail_depth;
         }
 #endif
         if (unlikely(ctn_len_tmp == 0)) {
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
             ctn_depth--;
 #endif
             /* write empty container */
@@ -11397,7 +11397,7 @@ val_begin:
             goto val_end;
         } else {
             /* push context, setup new container */
-            yyjson_write_ctx_set(--ctx, ctn_len, ctn_obj);
+            yyjson_simd_write_ctx_set(--ctx, ctn_len, ctn_obj);
             ctn_len = ctn_len_tmp << (u8)ctn_obj_tmp;
             ctn_obj = ctn_obj_tmp;
             *cur++ = (u8)('[' | ((u8)ctn_obj << 5));
@@ -11405,21 +11405,21 @@ val_begin:
             goto val_begin;
         }
     }
-    if (val_type == YYJSON_TYPE_BOOL) {
+    if (val_type == YYJSON_SIMD_TYPE_BOOL) {
         incr_len(16);
-        cur = write_bool(cur, unsafe_yyjson_get_bool(val));
+        cur = write_bool(cur, unsafe_yyjson_simd_get_bool(val));
         cur++;
         goto val_end;
     }
-    if (val_type == YYJSON_TYPE_NULL) {
+    if (val_type == YYJSON_SIMD_TYPE_NULL) {
         incr_len(16);
         cur = write_null(cur);
         cur++;
         goto val_end;
     }
-    if (val_type == YYJSON_TYPE_RAW) {
-        str_len = unsafe_yyjson_get_len(val);
-        str_ptr = (const u8 *)unsafe_yyjson_get_str(val);
+    if (val_type == YYJSON_SIMD_TYPE_RAW) {
+        str_len = unsafe_yyjson_simd_get_len(val);
+        str_ptr = (const u8 *)unsafe_yyjson_simd_get_str(val);
         check_str_len(str_len);
         incr_len(str_len + 2);
         cur = write_raw(cur, str_ptr, str_len);
@@ -11435,14 +11435,14 @@ val_end:
     goto val_begin;
 
 ctn_end:
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
     ctn_depth--;
 #endif
     cur--;
     *cur++ = (u8)(']' | ((u8)ctn_obj << 5));
     *cur++ = ',';
     if (unlikely((u8 *)ctx >= end)) goto doc_end;
-    yyjson_write_ctx_get(ctx++, &ctn_len, &ctn_obj);
+    yyjson_simd_write_ctx_get(ctx++, &ctn_len, &ctn_obj);
     ctn_len--;
     if (likely(ctn_len > 0)) {
         goto val_begin;
@@ -11458,14 +11458,14 @@ doc_end:
     }
     *--cur = '\0';
     *dat_len = (usize)(cur - hdr);
-    memset(err, 0, sizeof(yyjson_write_err));
+    memset(err, 0, sizeof(yyjson_simd_write_err));
     return hdr;
 
 fail_alloc: return_err(MEMORY_ALLOCATION, MSG_MALLOC);
 fail_type:  return_err(INVALID_VALUE_TYPE, MSG_ERR_TYPE);
 fail_num:   return_err(NAN_OR_INF, MSG_NAN_INF);
 fail_str:   return_err(INVALID_STRING, MSG_ERR_UTF8);
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
 fail_depth: return_err(DEPTH, MSG_DEPTH);
 #endif
 
@@ -11476,14 +11476,14 @@ fail_depth: return_err(DEPTH, MSG_DEPTH);
 
 /** Write JSON document pretty.
     The root of this document should be a non-empty container. */
-static_inline u8 *write_root_pretty(const yyjson_val *root,
-                                    const yyjson_write_flag flg,
-                                    const yyjson_alc alc,
+static_inline u8 *write_root_pretty(const yyjson_simd_val *root,
+                                    const yyjson_simd_write_flag flg,
+                                    const yyjson_simd_alc alc,
                                     char *buf, usize *dat_len,
-                                    yyjson_write_err *err) {
+                                    yyjson_simd_write_err *err) {
 #define return_err(_code, _msg) do { \
     *dat_len = 0; \
-    err->code = YYJSON_WRITE_ERROR_##_code; \
+    err->code = YYJSON_SIMD_WRITE_ERROR_##_code; \
     err->msg = _msg; \
     if (hdr) alc.free(alc.ctx, hdr); \
     return NULL; \
@@ -11494,16 +11494,16 @@ static_inline u8 *write_root_pretty(const yyjson_val *root,
     if (unlikely((u8 *)(cur + ext_len) >= (u8 *)ctx)) { \
         usize ctx_pos = (usize)((u8 *)ctx - hdr); \
         usize cur_pos = (usize)(cur - hdr); \
-        yyjson_assume((u8 *)ctx <= (u8 *)end); \
+        yyjson_simd_assume((u8 *)ctx <= (u8 *)end); \
         ctx_len = (usize)((u8 *)end - (u8 *)ctx); \
-        alc_inc = yyjson_max(alc_len / 2, ext_len); \
-        alc_inc = size_align_up(alc_inc, sizeof(yyjson_write_ctx)); \
+        alc_inc = yyjson_simd_max(alc_len / 2, ext_len); \
+        alc_inc = size_align_up(alc_inc, sizeof(yyjson_simd_write_ctx)); \
         if ((sizeof(usize) < 8) && size_add_is_overflow(alc_len, alc_inc)) \
             goto fail_alloc; \
         alc_len += alc_inc; \
         tmp = (u8 *)alc.realloc(alc.ctx, hdr, alc_len - alc_inc, alc_len); \
         if (unlikely(!tmp)) goto fail_alloc; \
-        ctx_tmp = (yyjson_write_ctx *)(void *)(tmp + (alc_len - ctx_len)); \
+        ctx_tmp = (yyjson_simd_write_ctx *)(void *)(tmp + (alc_len - ctx_len)); \
         memmove((void *)ctx_tmp, (void *)(tmp + ctx_pos), ctx_len); \
         ctx = ctx_tmp; \
         cur = tmp + cur_pos; \
@@ -11517,14 +11517,14 @@ static_inline u8 *write_root_pretty(const yyjson_val *root,
         goto fail_alloc; \
 } while (false)
 
-    yyjson_val *val;
-    yyjson_type val_type;
+    yyjson_simd_val *val;
+    yyjson_simd_type val_type;
     usize ctn_len, ctn_len_tmp;
     bool ctn_obj, ctn_obj_tmp, is_key, no_indent;
     u8 *hdr, *cur, *end, *tmp;
-    yyjson_write_ctx *ctx, *ctx_tmp;
+    yyjson_simd_write_ctx *ctx, *ctx_tmp;
     usize alc_len, alc_inc, ctx_len, ext_len, str_len, level;
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
     usize ctn_depth = 0;
 #endif
     const u8 *str_ptr;
@@ -11539,42 +11539,42 @@ static_inline u8 *write_root_pretty(const yyjson_val *root,
     if (buf) {
         hdr = (u8 *)buf;
         alc_len = *dat_len;
-        alc_len = size_align_down(alc_len, sizeof(yyjson_write_ctx));
-        if (alc_len <= sizeof(yyjson_write_ctx)) goto fail_alloc;
+        alc_len = size_align_down(alc_len, sizeof(yyjson_simd_write_ctx));
+        if (alc_len <= sizeof(yyjson_simd_write_ctx)) goto fail_alloc;
     } else {
-        alc_len = root->uni.ofs / sizeof(yyjson_val);
-        alc_len = alc_len * YYJSON_WRITER_ESTIMATED_PRETTY_RATIO + 64;
-        alc_len = size_align_up(alc_len, sizeof(yyjson_write_ctx));
+        alc_len = root->uni.ofs / sizeof(yyjson_simd_val);
+        alc_len = alc_len * YYJSON_SIMD_WRITER_ESTIMATED_PRETTY_RATIO + 64;
+        alc_len = size_align_up(alc_len, sizeof(yyjson_simd_write_ctx));
         hdr = (u8 *)alc.malloc(alc.ctx, alc_len);
         if (!hdr) goto fail_alloc;
     }
     cur = hdr;
     end = hdr + alc_len;
-    ctx = (yyjson_write_ctx *)(void *)end;
+    ctx = (yyjson_simd_write_ctx *)(void *)end;
 
 doc_begin:
-    val = constcast(yyjson_val *)root;
-    val_type = unsafe_yyjson_get_type(val);
-    ctn_obj = (val_type == YYJSON_TYPE_OBJ);
-    ctn_len = unsafe_yyjson_get_len(val) << (u8)ctn_obj;
+    val = constcast(yyjson_simd_val *)root;
+    val_type = unsafe_yyjson_simd_get_type(val);
+    ctn_obj = (val_type == YYJSON_SIMD_TYPE_OBJ);
+    ctn_len = unsafe_yyjson_simd_get_len(val) << (u8)ctn_obj;
     *cur++ = (u8)('[' | ((u8)ctn_obj << 5));
     *cur++ = '\n';
     val++;
     level = 1;
 
 val_begin:
-    val_type = unsafe_yyjson_get_type(val);
-    if (val_type == YYJSON_TYPE_STR) {
+    val_type = unsafe_yyjson_simd_get_type(val);
+    if (val_type == YYJSON_SIMD_TYPE_STR) {
         is_key = (bool)((u8)ctn_obj & (u8)~ctn_len);
         no_indent = (bool)((u8)ctn_obj & (u8)ctn_len);
-        str_len = unsafe_yyjson_get_len(val);
-        str_ptr = (const u8 *)unsafe_yyjson_get_str(val);
+        str_len = unsafe_yyjson_simd_get_len(val);
+        str_ptr = (const u8 *)unsafe_yyjson_simd_get_str(val);
         check_str_len(str_len);
         if ((sizeof(usize) < 8) && !no_indent &&
             level > (USIZE_MAX - 16 - str_len * 6) / 4) goto fail_alloc;
         incr_len(str_len * 6 + 16 + (no_indent ? 0 : level * 4));
         cur = write_indent(cur, no_indent ? 0 : level, spaces);
-        if (likely(cpy) && unsafe_yyjson_get_subtype(val)) {
+        if (likely(cpy) && unsafe_yyjson_simd_get_subtype(val)) {
             cur = write_str_noesc(cur, str_ptr, str_len);
         } else {
             cur = write_str(cur, esc, inv, false, str_ptr, str_len,
@@ -11585,7 +11585,7 @@ val_begin:
         *cur++ = is_key ? ' ' : '\n';
         goto val_end;
     }
-    if (val_type == YYJSON_TYPE_NUM) {
+    if (val_type == YYJSON_SIMD_TYPE_NUM) {
         no_indent = (bool)((u8)ctn_obj & (u8)ctn_len);
         incr_len(FP_BUF_LEN + (no_indent ? 0 : level * 4));
         cur = write_indent(cur, no_indent ? 0 : level, spaces);
@@ -11595,20 +11595,20 @@ val_begin:
         *cur++ = '\n';
         goto val_end;
     }
-    if ((val_type & (YYJSON_TYPE_ARR & YYJSON_TYPE_OBJ)) ==
-                    (YYJSON_TYPE_ARR & YYJSON_TYPE_OBJ)) {
+    if ((val_type & (YYJSON_SIMD_TYPE_ARR & YYJSON_SIMD_TYPE_OBJ)) ==
+                    (YYJSON_SIMD_TYPE_ARR & YYJSON_SIMD_TYPE_OBJ)) {
         no_indent = (bool)((u8)ctn_obj & (u8)ctn_len);
-        ctn_len_tmp = unsafe_yyjson_get_len(val);
-        ctn_obj_tmp = (val_type == YYJSON_TYPE_OBJ);
+        ctn_len_tmp = unsafe_yyjson_simd_get_len(val);
+        ctn_obj_tmp = (val_type == YYJSON_SIMD_TYPE_OBJ);
         incr_len(2 * sizeof(*ctx) + (no_indent ? 0 : level * 4));
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
         ctn_depth++;
-        if (unlikely(ctn_depth >= (usize)YYJSON_WRITER_DEPTH_LIMIT)) {
+        if (unlikely(ctn_depth >= (usize)YYJSON_SIMD_WRITER_DEPTH_LIMIT)) {
             goto fail_depth;
         }
 #endif
         if (unlikely(ctn_len_tmp == 0)) {
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
             ctn_depth--;
 #endif
             /* write empty container */
@@ -11620,7 +11620,7 @@ val_begin:
             goto val_end;
         } else {
             /* push context, setup new container */
-            yyjson_write_ctx_set(--ctx, ctn_len, ctn_obj);
+            yyjson_simd_write_ctx_set(--ctx, ctn_len, ctn_obj);
             ctn_len = ctn_len_tmp << (u8)ctn_obj_tmp;
             ctn_obj = ctn_obj_tmp;
             cur = write_indent(cur, no_indent ? 0 : level, spaces);
@@ -11631,15 +11631,15 @@ val_begin:
             goto val_begin;
         }
     }
-    if (val_type == YYJSON_TYPE_BOOL) {
+    if (val_type == YYJSON_SIMD_TYPE_BOOL) {
         no_indent = (bool)((u8)ctn_obj & (u8)ctn_len);
         incr_len(16 + (no_indent ? 0 : level * 4));
         cur = write_indent(cur, no_indent ? 0 : level, spaces);
-        cur = write_bool(cur, unsafe_yyjson_get_bool(val));
+        cur = write_bool(cur, unsafe_yyjson_simd_get_bool(val));
         cur += 2;
         goto val_end;
     }
-    if (val_type == YYJSON_TYPE_NULL) {
+    if (val_type == YYJSON_SIMD_TYPE_NULL) {
         no_indent = (bool)((u8)ctn_obj & (u8)ctn_len);
         incr_len(16 + (no_indent ? 0 : level * 4));
         cur = write_indent(cur, no_indent ? 0 : level, spaces);
@@ -11647,10 +11647,10 @@ val_begin:
         cur += 2;
         goto val_end;
     }
-    if (val_type == YYJSON_TYPE_RAW) {
+    if (val_type == YYJSON_SIMD_TYPE_RAW) {
         no_indent = (bool)((u8)ctn_obj & (u8)ctn_len);
-        str_len = unsafe_yyjson_get_len(val);
-        str_ptr = (const u8 *)unsafe_yyjson_get_str(val);
+        str_len = unsafe_yyjson_simd_get_len(val);
+        str_ptr = (const u8 *)unsafe_yyjson_simd_get_str(val);
         check_str_len(str_len);
         incr_len(str_len + 3 + (no_indent ? 0 : level * 4));
         cur = write_indent(cur, no_indent ? 0 : level, spaces);
@@ -11668,7 +11668,7 @@ val_end:
     goto val_begin;
 
 ctn_end:
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
     ctn_depth--;
 #endif
     cur -= 2;
@@ -11677,7 +11677,7 @@ ctn_end:
     cur = write_indent(cur, --level, spaces);
     *cur++ = (u8)(']' | ((u8)ctn_obj << 5));
     if (unlikely((u8 *)ctx >= end)) goto doc_end;
-    yyjson_write_ctx_get(ctx++, &ctn_len, &ctn_obj);
+    yyjson_simd_write_ctx_get(ctx++, &ctn_len, &ctn_obj);
     ctn_len--;
     *cur++ = ',';
     *cur++ = '\n';
@@ -11694,14 +11694,14 @@ doc_end:
     }
     *cur = '\0';
     *dat_len = (usize)(cur - hdr);
-    memset(err, 0, sizeof(yyjson_write_err));
+    memset(err, 0, sizeof(yyjson_simd_write_err));
     return hdr;
 
 fail_alloc: return_err(MEMORY_ALLOCATION, MSG_MALLOC);
 fail_type:  return_err(INVALID_VALUE_TYPE, MSG_ERR_TYPE);
 fail_num:   return_err(NAN_OR_INF, MSG_NAN_INF);
 fail_str:   return_err(INVALID_STRING, MSG_ERR_UTF8);
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
 fail_depth: return_err(DEPTH, MSG_DEPTH);
 #endif
 
@@ -11717,21 +11717,21 @@ fail_depth: return_err(DEPTH, MSG_DEPTH);
  falling through, so the flags are kept out of interprocedural analysis where
  the compiler allows it. The mutable writer profits from the propagation.
  */
-#if yyjson_has_attribute(noipa)
+#if yyjson_simd_has_attribute(noipa)
 #   define write_root_noipa __attribute__((noipa))
 #else
 #   define write_root_noipa
 #endif
 
-static write_root_noipa char *write_root(const yyjson_val *val,
-                                         yyjson_write_flag flg,
-                                         const yyjson_alc *alc_ptr,
+static write_root_noipa char *write_root(const yyjson_simd_val *val,
+                                         yyjson_simd_write_flag flg,
+                                         const yyjson_simd_alc *alc_ptr,
                                          char *buf, usize *dat_len,
-                                         yyjson_write_err *err) {
-    yyjson_write_err tmp_err;
+                                         yyjson_simd_write_err *err) {
+    yyjson_simd_write_err tmp_err;
     usize tmp_dat_len;
-    yyjson_alc alc = alc_ptr ? *alc_ptr : YYJSON_DEFAULT_ALC;
-    yyjson_val *root = constcast(yyjson_val *)val;
+    yyjson_simd_alc alc = alc_ptr ? *alc_ptr : YYJSON_SIMD_DEFAULT_ALC;
+    yyjson_simd_val *root = constcast(yyjson_simd_val *)val;
 
     if (!err) err = &tmp_err;
     if (!dat_len) dat_len = &tmp_dat_len;
@@ -11739,13 +11739,13 @@ static write_root_noipa char *write_root(const yyjson_val *val,
     if (unlikely(!root)) {
         *dat_len = 0;
         err->msg = "input JSON is NULL";
-        err->code = YYJSON_READ_ERROR_INVALID_PARAMETER;
+        err->code = YYJSON_SIMD_READ_ERROR_INVALID_PARAMETER;
         return NULL;
     }
 
-    if (!unsafe_yyjson_is_ctn(root) || unsafe_yyjson_get_len(root) == 0) {
+    if (!unsafe_yyjson_simd_is_ctn(root) || unsafe_yyjson_simd_get_len(root) == 0) {
         return (char *)write_root_single(root, flg, alc, buf, dat_len, err);
-    } else if (flg & (YYJSON_WRITE_PRETTY | YYJSON_WRITE_PRETTY_TWO_SPACES)) {
+    } else if (flg & (YYJSON_SIMD_WRITE_PRETTY | YYJSON_SIMD_WRITE_PRETTY_TWO_SPACES)) {
         return (char *)write_root_pretty(root, flg, alc, buf, dat_len, err);
     } else {
         return (char *)write_root_minify(root, flg, alc, buf, dat_len, err);
@@ -11760,41 +11760,41 @@ static write_root_noipa char *write_root(const yyjson_val *val,
  * MARK: - JSON Writer (Public)
  *============================================================================*/
 
-char *yyjson_val_write_opts(const yyjson_val *val,
-                            yyjson_write_flag flg,
-                            const yyjson_alc *alc_ptr,
+char *yyjson_simd_val_write_opts(const yyjson_simd_val *val,
+                            yyjson_simd_write_flag flg,
+                            const yyjson_simd_alc *alc_ptr,
                             usize *dat_len,
-                            yyjson_write_err *err) {
+                            yyjson_simd_write_err *err) {
     return write_root(val, flg, alc_ptr, NULL, dat_len, err);
 }
 
-char *yyjson_write_opts(const yyjson_doc *doc,
-                        yyjson_write_flag flg,
-                        const yyjson_alc *alc_ptr,
+char *yyjson_simd_write_opts(const yyjson_simd_doc *doc,
+                        yyjson_simd_write_flag flg,
+                        const yyjson_simd_alc *alc_ptr,
                         usize *dat_len,
-                        yyjson_write_err *err) {
-    yyjson_val *root = doc ? doc->root : NULL;
+                        yyjson_simd_write_err *err) {
+    yyjson_simd_val *root = doc ? doc->root : NULL;
     return write_root(root, flg, alc_ptr, NULL, dat_len, err);
 }
 
-#if !YYJSON_FREESTANDING && !YYJSON_DISABLE_FILE
+#if !YYJSON_SIMD_FREESTANDING && !YYJSON_SIMD_DISABLE_FILE
 
-bool yyjson_val_write_file(const char *path,
-                           const yyjson_val *val,
-                           yyjson_write_flag flg,
-                           const yyjson_alc *alc_ptr,
-                           yyjson_write_err *err) {
-    yyjson_write_err tmp_err;
-    yyjson_alc alc = alc_ptr ? *alc_ptr : YYJSON_DEFAULT_ALC;
+bool yyjson_simd_val_write_file(const char *path,
+                           const yyjson_simd_val *val,
+                           yyjson_simd_write_flag flg,
+                           const yyjson_simd_alc *alc_ptr,
+                           yyjson_simd_write_err *err) {
+    yyjson_simd_write_err tmp_err;
+    yyjson_simd_alc alc = alc_ptr ? *alc_ptr : YYJSON_SIMD_DEFAULT_ALC;
     u8 *dat;
     usize dat_len = 0;
-    yyjson_val *root = constcast(yyjson_val *)val;
+    yyjson_simd_val *root = constcast(yyjson_simd_val *)val;
     bool suc;
 
     if (!err) err = &tmp_err;
     if (unlikely(!path || !*path)) {
         err->msg = "input path is invalid";
-        err->code = YYJSON_READ_ERROR_INVALID_PARAMETER;
+        err->code = YYJSON_SIMD_READ_ERROR_INVALID_PARAMETER;
         return false;
     }
 
@@ -11805,22 +11805,22 @@ bool yyjson_val_write_file(const char *path,
     return suc;
 }
 
-bool yyjson_val_write_fp(FILE *fp,
-                         const yyjson_val *val,
-                         yyjson_write_flag flg,
-                         const yyjson_alc *alc_ptr,
-                         yyjson_write_err *err) {
-    yyjson_write_err tmp_err;
-    yyjson_alc alc = alc_ptr ? *alc_ptr : YYJSON_DEFAULT_ALC;
+bool yyjson_simd_val_write_fp(FILE *fp,
+                         const yyjson_simd_val *val,
+                         yyjson_simd_write_flag flg,
+                         const yyjson_simd_alc *alc_ptr,
+                         yyjson_simd_write_err *err) {
+    yyjson_simd_write_err tmp_err;
+    yyjson_simd_alc alc = alc_ptr ? *alc_ptr : YYJSON_SIMD_DEFAULT_ALC;
     u8 *dat;
     usize dat_len = 0;
-    yyjson_val *root = constcast(yyjson_val *)val;
+    yyjson_simd_val *root = constcast(yyjson_simd_val *)val;
     bool suc;
 
     if (!err) err = &tmp_err;
     if (unlikely(!fp)) {
         err->msg = "input fp is invalid";
-        err->code = YYJSON_READ_ERROR_INVALID_PARAMETER;
+        err->code = YYJSON_SIMD_READ_ERROR_INVALID_PARAMETER;
         return false;
     }
 
@@ -11831,46 +11831,46 @@ bool yyjson_val_write_fp(FILE *fp,
     return suc;
 }
 
-bool yyjson_write_file(const char *path,
-                       const yyjson_doc *doc,
-                       yyjson_write_flag flg,
-                       const yyjson_alc *alc_ptr,
-                       yyjson_write_err *err) {
-    yyjson_val *root = doc ? doc->root : NULL;
-    return yyjson_val_write_file(path, root, flg, alc_ptr, err);
+bool yyjson_simd_write_file(const char *path,
+                       const yyjson_simd_doc *doc,
+                       yyjson_simd_write_flag flg,
+                       const yyjson_simd_alc *alc_ptr,
+                       yyjson_simd_write_err *err) {
+    yyjson_simd_val *root = doc ? doc->root : NULL;
+    return yyjson_simd_val_write_file(path, root, flg, alc_ptr, err);
 }
 
-bool yyjson_write_fp(FILE *fp,
-                     const yyjson_doc *doc,
-                     yyjson_write_flag flg,
-                     const yyjson_alc *alc_ptr,
-                     yyjson_write_err *err) {
-    yyjson_val *root = doc ? doc->root : NULL;
-    return yyjson_val_write_fp(fp, root, flg, alc_ptr, err);
+bool yyjson_simd_write_fp(FILE *fp,
+                     const yyjson_simd_doc *doc,
+                     yyjson_simd_write_flag flg,
+                     const yyjson_simd_alc *alc_ptr,
+                     yyjson_simd_write_err *err) {
+    yyjson_simd_val *root = doc ? doc->root : NULL;
+    return yyjson_simd_val_write_fp(fp, root, flg, alc_ptr, err);
 }
 
 #endif /* !YYJSON_FREESTANDING && !YYJSON_DISABLE_FILE */
 
-size_t yyjson_val_write_buf(char *buf, size_t buf_len,
-                            const yyjson_val *val,
-                            yyjson_write_flag flg,
-                            yyjson_write_err *err) {
+size_t yyjson_simd_val_write_buf(char *buf, size_t buf_len,
+                            const yyjson_simd_val *val,
+                            yyjson_simd_write_flag flg,
+                            yyjson_simd_write_err *err) {
     if (unlikely(!buf || !buf_len)) {
-        if (err) err->code = YYJSON_WRITE_ERROR_INVALID_PARAMETER;
+        if (err) err->code = YYJSON_SIMD_WRITE_ERROR_INVALID_PARAMETER;
         if (err) err->msg = "input buf or buf_len is invalid";
         return 0;
     } else {
-        write_root(val, flg, &YYJSON_NULL_ALC, buf, &buf_len, err);
+        write_root(val, flg, &YYJSON_SIMD_NULL_ALC, buf, &buf_len, err);
         return buf_len;
     }
 }
 
-size_t yyjson_write_buf(char *buf, size_t buf_len,
-                        const yyjson_doc *doc,
-                        yyjson_write_flag flg,
-                        yyjson_write_err *err) {
-    yyjson_val *root = doc ? doc->root : NULL;
-    return yyjson_val_write_buf(buf, buf_len, root, flg, err);
+size_t yyjson_simd_write_buf(char *buf, size_t buf_len,
+                        const yyjson_simd_doc *doc,
+                        yyjson_simd_write_flag flg,
+                        yyjson_simd_write_err *err) {
+    yyjson_simd_val *root = doc ? doc->root : NULL;
+    return yyjson_simd_val_write_buf(buf, buf_len, root, flg, err);
 }
 
 
@@ -11879,20 +11879,20 @@ size_t yyjson_write_buf(char *buf, size_t buf_len,
  * MARK: - Mutable JSON Writer Implementation (Private)
  *============================================================================*/
 
-typedef struct yyjson_mut_write_ctx {
+typedef struct yyjson_simd_mut_write_ctx {
     usize tag;
-    yyjson_mut_val *ctn;
-} yyjson_mut_write_ctx;
+    yyjson_simd_mut_val *ctn;
+} yyjson_simd_mut_write_ctx;
 
-static_inline void yyjson_mut_write_ctx_set(yyjson_mut_write_ctx *ctx,
-                                            yyjson_mut_val *ctn,
+static_inline void yyjson_simd_mut_write_ctx_set(yyjson_simd_mut_write_ctx *ctx,
+                                            yyjson_simd_mut_val *ctn,
                                             usize size, bool is_obj) {
     ctx->tag = (size << 1) | (usize)is_obj;
     ctx->ctn = ctn;
 }
 
-static_inline void yyjson_mut_write_ctx_get(yyjson_mut_write_ctx *ctx,
-                                            yyjson_mut_val **ctn,
+static_inline void yyjson_simd_mut_write_ctx_get(yyjson_simd_mut_write_ctx *ctx,
+                                            yyjson_simd_mut_val **ctn,
                                             usize *size, bool *is_obj) {
     usize tag = ctx->tag;
     *size = tag >> 1;
@@ -11901,12 +11901,12 @@ static_inline void yyjson_mut_write_ctx_get(yyjson_mut_write_ctx *ctx,
 }
 
 /** Get the estimated number of values for the mutable JSON document. */
-static_inline usize yyjson_mut_doc_estimated_val_num(
-    const yyjson_mut_doc *doc) {
+static_inline usize yyjson_simd_mut_doc_estimated_val_num(
+    const yyjson_simd_mut_doc *doc) {
     usize sum = 0;
-    yyjson_val_chunk *chunk = doc->val_pool.chunks;
+    yyjson_simd_val_chunk *chunk = doc->val_pool.chunks;
     while (chunk) {
-        sum += chunk->chunk_size / sizeof(yyjson_mut_val) - 1;
+        sum += chunk->chunk_size / sizeof(yyjson_simd_mut_val) - 1;
         if (chunk == doc->val_pool.chunks) {
             sum -= (usize)(doc->val_pool.end - doc->val_pool.cur);
         }
@@ -11916,25 +11916,25 @@ static_inline usize yyjson_mut_doc_estimated_val_num(
 }
 
 /** Write single JSON value. */
-static_inline u8 *mut_write_root_single(yyjson_mut_val *val,
-                                        yyjson_write_flag flg,
-                                        yyjson_alc alc,
+static_inline u8 *mut_write_root_single(yyjson_simd_mut_val *val,
+                                        yyjson_simd_write_flag flg,
+                                        yyjson_simd_alc alc,
                                         char *buf, usize *dat_len,
-                                        yyjson_write_err *err) {
-    return write_root_single((yyjson_val *)val, flg, alc, buf, dat_len, err);
+                                        yyjson_simd_write_err *err) {
+    return write_root_single((yyjson_simd_val *)val, flg, alc, buf, dat_len, err);
 }
 
 /** Write JSON document minify.
     The root of this document should be a non-empty container. */
-static_inline u8 *mut_write_root_minify(const yyjson_mut_val *root,
+static_inline u8 *mut_write_root_minify(const yyjson_simd_mut_val *root,
                                         usize estimated_val_num,
-                                        yyjson_write_flag flg,
-                                        yyjson_alc alc,
+                                        yyjson_simd_write_flag flg,
+                                        yyjson_simd_alc alc,
                                         char *buf, usize *dat_len,
-                                        yyjson_write_err *err) {
+                                        yyjson_simd_write_err *err) {
 #define return_err(_code, _msg) do { \
     *dat_len = 0; \
-    err->code = YYJSON_WRITE_ERROR_##_code; \
+    err->code = YYJSON_SIMD_WRITE_ERROR_##_code; \
     err->msg = _msg; \
     if (hdr) alc.free(alc.ctx, hdr); \
     return NULL; \
@@ -11945,16 +11945,16 @@ static_inline u8 *mut_write_root_minify(const yyjson_mut_val *root,
     if (unlikely((u8 *)(cur + ext_len) >= (u8 *)ctx)) { \
         usize ctx_pos = (usize)((u8 *)ctx - hdr); \
         usize cur_pos = (usize)(cur - hdr); \
-        yyjson_assume((u8 *)ctx <= (u8 *)end); \
+        yyjson_simd_assume((u8 *)ctx <= (u8 *)end); \
         ctx_len = (usize)((u8 *)end - (u8 *)ctx); \
-        alc_inc = yyjson_max(alc_len / 2, ext_len); \
-        alc_inc = size_align_up(alc_inc, sizeof(yyjson_mut_write_ctx)); \
+        alc_inc = yyjson_simd_max(alc_len / 2, ext_len); \
+        alc_inc = size_align_up(alc_inc, sizeof(yyjson_simd_mut_write_ctx)); \
         if ((sizeof(usize) < 8) && size_add_is_overflow(alc_len, alc_inc)) \
             goto fail_alloc; \
         alc_len += alc_inc; \
         tmp = (u8 *)alc.realloc(alc.ctx, hdr, alc_len - alc_inc, alc_len); \
         if (unlikely(!tmp)) goto fail_alloc; \
-        ctx_tmp = (yyjson_mut_write_ctx *)(void *)(tmp + (alc_len - ctx_len)); \
+        ctx_tmp = (yyjson_simd_mut_write_ctx *)(void *)(tmp + (alc_len - ctx_len)); \
         memmove((void *)ctx_tmp, (void *)(tmp + ctx_pos), ctx_len); \
         ctx = ctx_tmp; \
         cur = tmp + cur_pos; \
@@ -11968,14 +11968,14 @@ static_inline u8 *mut_write_root_minify(const yyjson_mut_val *root,
         goto fail_alloc; \
 } while (false)
 
-    yyjson_mut_val *val, *ctn;
-    yyjson_type val_type;
+    yyjson_simd_mut_val *val, *ctn;
+    yyjson_simd_type val_type;
     usize ctn_len, ctn_len_tmp;
     bool ctn_obj, ctn_obj_tmp, is_key;
     u8 *hdr, *cur, *end, *tmp;
-    yyjson_mut_write_ctx *ctx, *ctx_tmp;
+    yyjson_simd_mut_write_ctx *ctx, *ctx_tmp;
     usize alc_len, alc_inc, ctx_len, ext_len, str_len;
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
     usize ctn_depth = 0;
 #endif
     const u8 *str_ptr;
@@ -11989,37 +11989,37 @@ static_inline u8 *mut_write_root_minify(const yyjson_mut_val *root,
     if (buf) {
         hdr = (u8 *)buf;
         alc_len = *dat_len;
-        alc_len = size_align_down(alc_len, sizeof(yyjson_mut_write_ctx));
-        if (alc_len <= sizeof(yyjson_mut_write_ctx)) goto fail_alloc;
+        alc_len = size_align_down(alc_len, sizeof(yyjson_simd_mut_write_ctx));
+        if (alc_len <= sizeof(yyjson_simd_mut_write_ctx)) goto fail_alloc;
     } else {
-        alc_len = estimated_val_num * YYJSON_WRITER_ESTIMATED_MINIFY_RATIO + 64;
-        alc_len = size_align_up(alc_len, sizeof(yyjson_mut_write_ctx));
+        alc_len = estimated_val_num * YYJSON_SIMD_WRITER_ESTIMATED_MINIFY_RATIO + 64;
+        alc_len = size_align_up(alc_len, sizeof(yyjson_simd_mut_write_ctx));
         hdr = (u8 *)alc.malloc(alc.ctx, alc_len);
         if (!hdr) goto fail_alloc;
     }
     cur = hdr;
     end = hdr + alc_len;
-    ctx = (yyjson_mut_write_ctx *)(void *)end;
+    ctx = (yyjson_simd_mut_write_ctx *)(void *)end;
 
 doc_begin:
-    val = constcast(yyjson_mut_val *)root;
-    val_type = unsafe_yyjson_get_type(val);
-    ctn_obj = (val_type == YYJSON_TYPE_OBJ);
-    ctn_len = unsafe_yyjson_get_len(val) << (u8)ctn_obj;
+    val = constcast(yyjson_simd_mut_val *)root;
+    val_type = unsafe_yyjson_simd_get_type(val);
+    ctn_obj = (val_type == YYJSON_SIMD_TYPE_OBJ);
+    ctn_len = unsafe_yyjson_simd_get_len(val) << (u8)ctn_obj;
     *cur++ = (u8)('[' | ((u8)ctn_obj << 5));
     ctn = val;
-    val = (yyjson_mut_val *)val->uni.ptr; /* tail */
+    val = (yyjson_simd_mut_val *)val->uni.ptr; /* tail */
     val = ctn_obj ? val->next->next : val->next;
 
 val_begin:
-    val_type = unsafe_yyjson_get_type(val);
-    if (val_type == YYJSON_TYPE_STR) {
+    val_type = unsafe_yyjson_simd_get_type(val);
+    if (val_type == YYJSON_SIMD_TYPE_STR) {
         is_key = ((u8)ctn_obj & (u8)~ctn_len);
-        str_len = unsafe_yyjson_get_len(val);
-        str_ptr = (const u8 *)unsafe_yyjson_get_str(val);
+        str_len = unsafe_yyjson_simd_get_len(val);
+        str_ptr = (const u8 *)unsafe_yyjson_simd_get_str(val);
         check_str_len(str_len);
         incr_len(str_len * 6 + 16);
-        if (likely(cpy) && unsafe_yyjson_get_subtype(val)) {
+        if (likely(cpy) && unsafe_yyjson_simd_get_subtype(val)) {
             cur = write_str_noesc(cur, str_ptr, str_len);
         } else {
             cur = write_str(cur, esc, inv, true, str_ptr, str_len,
@@ -12029,26 +12029,26 @@ val_begin:
         *cur++ = is_key ? ':' : ',';
         goto val_end;
     }
-    if (val_type == YYJSON_TYPE_NUM) {
+    if (val_type == YYJSON_SIMD_TYPE_NUM) {
         incr_len(FP_BUF_LEN);
-        cur = write_num(cur, (yyjson_val *)val, flg);
+        cur = write_num(cur, (yyjson_simd_val *)val, flg);
         if (unlikely(!cur)) goto fail_num;
         *cur++ = ',';
         goto val_end;
     }
-    if ((val_type & (YYJSON_TYPE_ARR & YYJSON_TYPE_OBJ)) ==
-                    (YYJSON_TYPE_ARR & YYJSON_TYPE_OBJ)) {
-        ctn_len_tmp = unsafe_yyjson_get_len(val);
-        ctn_obj_tmp = (val_type == YYJSON_TYPE_OBJ);
+    if ((val_type & (YYJSON_SIMD_TYPE_ARR & YYJSON_SIMD_TYPE_OBJ)) ==
+                    (YYJSON_SIMD_TYPE_ARR & YYJSON_SIMD_TYPE_OBJ)) {
+        ctn_len_tmp = unsafe_yyjson_simd_get_len(val);
+        ctn_obj_tmp = (val_type == YYJSON_SIMD_TYPE_OBJ);
         incr_len(2 * sizeof(*ctx));
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
         ctn_depth++;
-        if (unlikely(ctn_depth >= (usize)YYJSON_WRITER_DEPTH_LIMIT)) {
+        if (unlikely(ctn_depth >= (usize)YYJSON_SIMD_WRITER_DEPTH_LIMIT)) {
             goto fail_depth;
         }
 #endif
         if (unlikely(ctn_len_tmp == 0)) {
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
             ctn_depth--;
 #endif
             /* write empty container */
@@ -12058,31 +12058,31 @@ val_begin:
             goto val_end;
         } else {
             /* push context, setup new container */
-            yyjson_mut_write_ctx_set(--ctx, ctn, ctn_len, ctn_obj);
+            yyjson_simd_mut_write_ctx_set(--ctx, ctn, ctn_len, ctn_obj);
             ctn_len = ctn_len_tmp << (u8)ctn_obj_tmp;
             ctn_obj = ctn_obj_tmp;
             *cur++ = (u8)('[' | ((u8)ctn_obj << 5));
             ctn = val;
-            val = (yyjson_mut_val *)ctn->uni.ptr; /* tail */
+            val = (yyjson_simd_mut_val *)ctn->uni.ptr; /* tail */
             val = ctn_obj ? val->next->next : val->next;
             goto val_begin;
         }
     }
-    if (val_type == YYJSON_TYPE_BOOL) {
+    if (val_type == YYJSON_SIMD_TYPE_BOOL) {
         incr_len(16);
-        cur = write_bool(cur, unsafe_yyjson_get_bool(val));
+        cur = write_bool(cur, unsafe_yyjson_simd_get_bool(val));
         cur++;
         goto val_end;
     }
-    if (val_type == YYJSON_TYPE_NULL) {
+    if (val_type == YYJSON_SIMD_TYPE_NULL) {
         incr_len(16);
         cur = write_null(cur);
         cur++;
         goto val_end;
     }
-    if (val_type == YYJSON_TYPE_RAW) {
-        str_len = unsafe_yyjson_get_len(val);
-        str_ptr = (const u8 *)unsafe_yyjson_get_str(val);
+    if (val_type == YYJSON_SIMD_TYPE_RAW) {
+        str_len = unsafe_yyjson_simd_get_len(val);
+        str_ptr = (const u8 *)unsafe_yyjson_simd_get_str(val);
         check_str_len(str_len);
         incr_len(str_len + 2);
         cur = write_raw(cur, str_ptr, str_len);
@@ -12098,7 +12098,7 @@ val_end:
     goto val_begin;
 
 ctn_end:
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
     ctn_depth--;
 #endif
     cur--;
@@ -12106,7 +12106,7 @@ ctn_end:
     *cur++ = ',';
     if (unlikely((u8 *)ctx >= end)) goto doc_end;
     val = ctn->next;
-    yyjson_mut_write_ctx_get(ctx++, &ctn, &ctn_len, &ctn_obj);
+    yyjson_simd_mut_write_ctx_get(ctx++, &ctn, &ctn_len, &ctn_obj);
     ctn_len--;
     if (likely(ctn_len > 0)) {
         goto val_begin;
@@ -12122,7 +12122,7 @@ doc_end:
     }
     *--cur = '\0';
     *dat_len = (usize)(cur - hdr);
-    err->code = YYJSON_WRITE_SUCCESS;
+    err->code = YYJSON_SIMD_WRITE_SUCCESS;
     err->msg = NULL;
     return hdr;
 
@@ -12130,7 +12130,7 @@ fail_alloc: return_err(MEMORY_ALLOCATION, MSG_MALLOC);
 fail_type:  return_err(INVALID_VALUE_TYPE, MSG_ERR_TYPE);
 fail_num:   return_err(NAN_OR_INF, MSG_NAN_INF);
 fail_str:   return_err(INVALID_STRING, MSG_ERR_UTF8);
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
 fail_depth: return_err(DEPTH, MSG_DEPTH);
 #endif
 
@@ -12139,7 +12139,7 @@ fail_depth: return_err(DEPTH, MSG_DEPTH);
 #undef check_str_len
 }
 
-#if YYJSON_HAS_SIMD_SSE2
+#if YYJSON_SIMD_HAS_SIMD_SSE2
 
 /**
  Copies a string of 16 to `2 * ENC_CHUNK_SIZE` bytes as its first and its last
@@ -12156,7 +12156,7 @@ fail_depth: return_err(DEPTH, MSG_DEPTH);
  */
 static_noinline bool enc_copy_two_chunks(u8 *dst, const u8 *src, usize len,
                                          bool esc_slash) {
-#if YYJSON_HAS_SIMD_AVX2
+#if YYJSON_SIMD_HAS_SIMD_AVX2
     __m256i table = enc_stop_table_avx2(esc_slash);
     if (len >= 32) {
         __m256i first = _mm256_loadu_si256((const __m256i *)(const void *)src);
@@ -12196,7 +12196,7 @@ static_noinline bool enc_copy_two_chunks(u8 *dst, const u8 *src, usize len,
     return true;
 }
 
-#if !YYJSON_DISABLE_UTF8_VALIDATION
+#if !YYJSON_SIMD_DISABLE_UTF8_VALIDATION
 static_noinline usize enc_copy_triples(u8 *dst, const u8 *src, usize len) {
     const __m128i mask = _mm_setr_epi8(-16,-64,-64, -16,-64,-64, -16,-64,-64,
                                        -16,-64,-64, -16,-64,-64, 0);
@@ -12228,15 +12228,15 @@ static_noinline usize enc_copy_triples(u8 *dst, const u8 *src, usize len) {
 
 /** Write JSON document pretty.
     The root of this document should be a non-empty container. */
-static_inline u8 *mut_write_root_pretty(const yyjson_mut_val *root,
+static_inline u8 *mut_write_root_pretty(const yyjson_simd_mut_val *root,
                                         usize estimated_val_num,
-                                        yyjson_write_flag flg,
-                                        yyjson_alc alc,
+                                        yyjson_simd_write_flag flg,
+                                        yyjson_simd_alc alc,
                                         char *buf, usize *dat_len,
-                                        yyjson_write_err *err) {
+                                        yyjson_simd_write_err *err) {
 #define return_err(_code, _msg) do { \
     *dat_len = 0; \
-    err->code = YYJSON_WRITE_ERROR_##_code; \
+    err->code = YYJSON_SIMD_WRITE_ERROR_##_code; \
     err->msg = _msg; \
     if (hdr) alc.free(alc.ctx, hdr); \
     return NULL; \
@@ -12247,16 +12247,16 @@ static_inline u8 *mut_write_root_pretty(const yyjson_mut_val *root,
     if (unlikely((u8 *)(cur + ext_len) >= (u8 *)ctx)) { \
         usize ctx_pos = (usize)((u8 *)ctx - hdr); \
         usize cur_pos = (usize)(cur - hdr); \
-        yyjson_assume((u8 *)ctx <= (u8 *)end); \
+        yyjson_simd_assume((u8 *)ctx <= (u8 *)end); \
         ctx_len = (usize)((u8 *)end - (u8 *)ctx); \
-        alc_inc = yyjson_max(alc_len / 2, ext_len); \
-        alc_inc = size_align_up(alc_inc, sizeof(yyjson_mut_write_ctx)); \
+        alc_inc = yyjson_simd_max(alc_len / 2, ext_len); \
+        alc_inc = size_align_up(alc_inc, sizeof(yyjson_simd_mut_write_ctx)); \
         if ((sizeof(usize) < 8) && size_add_is_overflow(alc_len, alc_inc)) \
             goto fail_alloc; \
         alc_len += alc_inc; \
         tmp = (u8 *)alc.realloc(alc.ctx, hdr, alc_len - alc_inc, alc_len); \
         if (unlikely(!tmp)) goto fail_alloc; \
-        ctx_tmp = (yyjson_mut_write_ctx *)(void *)(tmp + (alc_len - ctx_len)); \
+        ctx_tmp = (yyjson_simd_mut_write_ctx *)(void *)(tmp + (alc_len - ctx_len)); \
         memmove((void *)ctx_tmp, (void *)(tmp + ctx_pos), ctx_len); \
         ctx = ctx_tmp; \
         cur = tmp + cur_pos; \
@@ -12270,14 +12270,14 @@ static_inline u8 *mut_write_root_pretty(const yyjson_mut_val *root,
         goto fail_alloc; \
 } while (false)
 
-    yyjson_mut_val *val, *ctn;
-    yyjson_type val_type;
+    yyjson_simd_mut_val *val, *ctn;
+    yyjson_simd_type val_type;
     usize ctn_len, ctn_len_tmp;
     bool ctn_obj, ctn_obj_tmp, is_key, no_indent;
     u8 *hdr, *cur, *end, *tmp;
-    yyjson_mut_write_ctx *ctx, *ctx_tmp;
+    yyjson_simd_mut_write_ctx *ctx, *ctx_tmp;
     usize alc_len, alc_inc, ctx_len, ext_len, str_len, level;
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
     usize ctn_depth = 0;
 #endif
     const u8 *str_ptr;
@@ -12292,43 +12292,43 @@ static_inline u8 *mut_write_root_pretty(const yyjson_mut_val *root,
     if (buf) {
         hdr = (u8 *)buf;
         alc_len = *dat_len;
-        alc_len = size_align_down(alc_len, sizeof(yyjson_mut_write_ctx));
-        if (alc_len <= sizeof(yyjson_mut_write_ctx)) goto fail_alloc;
+        alc_len = size_align_down(alc_len, sizeof(yyjson_simd_mut_write_ctx));
+        if (alc_len <= sizeof(yyjson_simd_mut_write_ctx)) goto fail_alloc;
     } else {
-        alc_len = estimated_val_num * YYJSON_WRITER_ESTIMATED_PRETTY_RATIO + 64;
-        alc_len = size_align_up(alc_len, sizeof(yyjson_mut_write_ctx));
+        alc_len = estimated_val_num * YYJSON_SIMD_WRITER_ESTIMATED_PRETTY_RATIO + 64;
+        alc_len = size_align_up(alc_len, sizeof(yyjson_simd_mut_write_ctx));
         hdr = (u8 *)alc.malloc(alc.ctx, alc_len);
         if (!hdr) goto fail_alloc;
     }
     cur = hdr;
     end = hdr + alc_len;
-    ctx = (yyjson_mut_write_ctx *)(void *)end;
+    ctx = (yyjson_simd_mut_write_ctx *)(void *)end;
 
 doc_begin:
-    val = constcast(yyjson_mut_val *)root;
-    val_type = unsafe_yyjson_get_type(val);
-    ctn_obj = (val_type == YYJSON_TYPE_OBJ);
-    ctn_len = unsafe_yyjson_get_len(val) << (u8)ctn_obj;
+    val = constcast(yyjson_simd_mut_val *)root;
+    val_type = unsafe_yyjson_simd_get_type(val);
+    ctn_obj = (val_type == YYJSON_SIMD_TYPE_OBJ);
+    ctn_len = unsafe_yyjson_simd_get_len(val) << (u8)ctn_obj;
     *cur++ = (u8)('[' | ((u8)ctn_obj << 5));
     *cur++ = '\n';
     ctn = val;
-    val = (yyjson_mut_val *)val->uni.ptr; /* tail */
+    val = (yyjson_simd_mut_val *)val->uni.ptr; /* tail */
     val = ctn_obj ? val->next->next : val->next;
     level = 1;
 
 val_begin:
-    val_type = unsafe_yyjson_get_type(val);
-    if (val_type == YYJSON_TYPE_STR) {
+    val_type = unsafe_yyjson_simd_get_type(val);
+    if (val_type == YYJSON_SIMD_TYPE_STR) {
         is_key = (bool)((u8)ctn_obj & (u8)~ctn_len);
         no_indent = (bool)((u8)ctn_obj & (u8)ctn_len);
-        str_len = unsafe_yyjson_get_len(val);
-        str_ptr = (const u8 *)unsafe_yyjson_get_str(val);
+        str_len = unsafe_yyjson_simd_get_len(val);
+        str_ptr = (const u8 *)unsafe_yyjson_simd_get_str(val);
         check_str_len(str_len);
         if ((sizeof(usize) < 8) && !no_indent &&
             level > (USIZE_MAX - 16 - str_len * 6) / 4) goto fail_alloc;
         incr_len(str_len * 6 + 16 + (no_indent ? 0 : level * 4));
         cur = write_indent(cur, no_indent ? 0 : level, spaces);
-        if (likely(cpy) && unsafe_yyjson_get_subtype(val)) {
+        if (likely(cpy) && unsafe_yyjson_simd_get_subtype(val)) {
             cur = write_str_noesc(cur, str_ptr, str_len);
         } else {
             cur = write_str(cur, esc, inv, true, str_ptr, str_len,
@@ -12339,30 +12339,30 @@ val_begin:
         *cur++ = is_key ? ' ' : '\n';
         goto val_end;
     }
-    if (val_type == YYJSON_TYPE_NUM) {
+    if (val_type == YYJSON_SIMD_TYPE_NUM) {
         no_indent = (bool)((u8)ctn_obj & (u8)ctn_len);
         incr_len(FP_BUF_LEN + (no_indent ? 0 : level * 4));
         cur = write_indent(cur, no_indent ? 0 : level, spaces);
-        cur = write_num(cur, (yyjson_val *)val, flg);
+        cur = write_num(cur, (yyjson_simd_val *)val, flg);
         if (unlikely(!cur)) goto fail_num;
         *cur++ = ',';
         *cur++ = '\n';
         goto val_end;
     }
-    if ((val_type & (YYJSON_TYPE_ARR & YYJSON_TYPE_OBJ)) ==
-                    (YYJSON_TYPE_ARR & YYJSON_TYPE_OBJ)) {
+    if ((val_type & (YYJSON_SIMD_TYPE_ARR & YYJSON_SIMD_TYPE_OBJ)) ==
+                    (YYJSON_SIMD_TYPE_ARR & YYJSON_SIMD_TYPE_OBJ)) {
         no_indent = (bool)((u8)ctn_obj & (u8)ctn_len);
-        ctn_len_tmp = unsafe_yyjson_get_len(val);
-        ctn_obj_tmp = (val_type == YYJSON_TYPE_OBJ);
+        ctn_len_tmp = unsafe_yyjson_simd_get_len(val);
+        ctn_obj_tmp = (val_type == YYJSON_SIMD_TYPE_OBJ);
         incr_len(2 * sizeof(*ctx) + (no_indent ? 0 : level * 4));
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
         ctn_depth++;
-        if (unlikely(ctn_depth >= (usize)YYJSON_WRITER_DEPTH_LIMIT)) {
+        if (unlikely(ctn_depth >= (usize)YYJSON_SIMD_WRITER_DEPTH_LIMIT)) {
             goto fail_depth;
         }
 #endif
         if (unlikely(ctn_len_tmp == 0)) {
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
             ctn_depth--;
 #endif
             /* write empty container */
@@ -12374,7 +12374,7 @@ val_begin:
             goto val_end;
         } else {
             /* push context, setup new container */
-            yyjson_mut_write_ctx_set(--ctx, ctn, ctn_len, ctn_obj);
+            yyjson_simd_mut_write_ctx_set(--ctx, ctn, ctn_len, ctn_obj);
             ctn_len = ctn_len_tmp << (u8)ctn_obj_tmp;
             ctn_obj = ctn_obj_tmp;
             cur = write_indent(cur, no_indent ? 0 : level, spaces);
@@ -12382,20 +12382,20 @@ val_begin:
             *cur++ = (u8)('[' | ((u8)ctn_obj << 5));
             *cur++ = '\n';
             ctn = val;
-            val = (yyjson_mut_val *)ctn->uni.ptr; /* tail */
+            val = (yyjson_simd_mut_val *)ctn->uni.ptr; /* tail */
             val = ctn_obj ? val->next->next : val->next;
             goto val_begin;
         }
     }
-    if (val_type == YYJSON_TYPE_BOOL) {
+    if (val_type == YYJSON_SIMD_TYPE_BOOL) {
         no_indent = (bool)((u8)ctn_obj & (u8)ctn_len);
         incr_len(16 + (no_indent ? 0 : level * 4));
         cur = write_indent(cur, no_indent ? 0 : level, spaces);
-        cur = write_bool(cur, unsafe_yyjson_get_bool(val));
+        cur = write_bool(cur, unsafe_yyjson_simd_get_bool(val));
         cur += 2;
         goto val_end;
     }
-    if (val_type == YYJSON_TYPE_NULL) {
+    if (val_type == YYJSON_SIMD_TYPE_NULL) {
         no_indent = (bool)((u8)ctn_obj & (u8)ctn_len);
         incr_len(16 + (no_indent ? 0 : level * 4));
         cur = write_indent(cur, no_indent ? 0 : level, spaces);
@@ -12403,10 +12403,10 @@ val_begin:
         cur += 2;
         goto val_end;
     }
-    if (val_type == YYJSON_TYPE_RAW) {
+    if (val_type == YYJSON_SIMD_TYPE_RAW) {
         no_indent = (bool)((u8)ctn_obj & (u8)ctn_len);
-        str_len = unsafe_yyjson_get_len(val);
-        str_ptr = (const u8 *)unsafe_yyjson_get_str(val);
+        str_len = unsafe_yyjson_simd_get_len(val);
+        str_ptr = (const u8 *)unsafe_yyjson_simd_get_str(val);
         check_str_len(str_len);
         incr_len(str_len + 3 + (no_indent ? 0 : level * 4));
         cur = write_indent(cur, no_indent ? 0 : level, spaces);
@@ -12424,7 +12424,7 @@ val_end:
     goto val_begin;
 
 ctn_end:
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
     ctn_depth--;
 #endif
     cur -= 2;
@@ -12434,7 +12434,7 @@ ctn_end:
     *cur++ = (u8)(']' | ((u8)ctn_obj << 5));
     if (unlikely((u8 *)ctx >= end)) goto doc_end;
     val = ctn->next;
-    yyjson_mut_write_ctx_get(ctx++, &ctn, &ctn_len, &ctn_obj);
+    yyjson_simd_mut_write_ctx_get(ctx++, &ctn, &ctn_len, &ctn_obj);
     ctn_len--;
     *cur++ = ',';
     *cur++ = '\n';
@@ -12451,7 +12451,7 @@ doc_end:
     }
     *cur = '\0';
     *dat_len = (usize)(cur - hdr);
-    err->code = YYJSON_WRITE_SUCCESS;
+    err->code = YYJSON_SIMD_WRITE_SUCCESS;
     err->msg = NULL;
     return hdr;
 
@@ -12459,7 +12459,7 @@ fail_alloc: return_err(MEMORY_ALLOCATION, MSG_MALLOC);
 fail_type:  return_err(INVALID_VALUE_TYPE, MSG_ERR_TYPE);
 fail_num:   return_err(NAN_OR_INF, MSG_NAN_INF);
 fail_str:   return_err(INVALID_STRING, MSG_ERR_UTF8);
-#if YYJSON_WRITER_DEPTH_LIMIT
+#if YYJSON_SIMD_WRITER_DEPTH_LIMIT
 fail_depth: return_err(DEPTH, MSG_DEPTH);
 #endif
 
@@ -12468,16 +12468,16 @@ fail_depth: return_err(DEPTH, MSG_DEPTH);
 #undef check_str_len
 }
 
-static char *mut_write_root(const yyjson_mut_val *val,
+static char *mut_write_root(const yyjson_simd_mut_val *val,
                             usize estimated_val_num,
-                            yyjson_write_flag flg,
-                            const yyjson_alc *alc_ptr,
+                            yyjson_simd_write_flag flg,
+                            const yyjson_simd_alc *alc_ptr,
                             char *buf, usize *dat_len,
-                            yyjson_write_err *err) {
-    yyjson_write_err tmp_err;
+                            yyjson_simd_write_err *err) {
+    yyjson_simd_write_err tmp_err;
     usize tmp_dat_len;
-    yyjson_alc alc = alc_ptr ? *alc_ptr : YYJSON_DEFAULT_ALC;
-    yyjson_mut_val *root = constcast(yyjson_mut_val *)val;
+    yyjson_simd_alc alc = alc_ptr ? *alc_ptr : YYJSON_SIMD_DEFAULT_ALC;
+    yyjson_simd_mut_val *root = constcast(yyjson_simd_mut_val *)val;
 
     if (!err) err = &tmp_err;
     if (!dat_len) dat_len = &tmp_dat_len;
@@ -12485,13 +12485,13 @@ static char *mut_write_root(const yyjson_mut_val *val,
     if (unlikely(!root)) {
         *dat_len = 0;
         err->msg = "input JSON is NULL";
-        err->code = YYJSON_WRITE_ERROR_INVALID_PARAMETER;
+        err->code = YYJSON_SIMD_WRITE_ERROR_INVALID_PARAMETER;
         return NULL;
     }
 
-    if (!unsafe_yyjson_is_ctn(root) || unsafe_yyjson_get_len(root) == 0) {
+    if (!unsafe_yyjson_simd_is_ctn(root) || unsafe_yyjson_simd_get_len(root) == 0) {
         return (char *)mut_write_root_single(root, flg, alc, buf, dat_len, err);
-    } else if (flg & (YYJSON_WRITE_PRETTY | YYJSON_WRITE_PRETTY_TWO_SPACES)) {
+    } else if (flg & (YYJSON_SIMD_WRITE_PRETTY | YYJSON_SIMD_WRITE_PRETTY_TWO_SPACES)) {
         return (char *)mut_write_root_pretty(root, estimated_val_num,
                                              flg, alc, buf, dat_len, err);
     } else {
@@ -12506,24 +12506,24 @@ static char *mut_write_root(const yyjson_mut_val *val,
  * MARK: - Mutable JSON Writer (Public)
  *============================================================================*/
 
-char *yyjson_mut_val_write_opts(const yyjson_mut_val *val,
-                                yyjson_write_flag flg,
-                                const yyjson_alc *alc_ptr,
+char *yyjson_simd_mut_val_write_opts(const yyjson_simd_mut_val *val,
+                                yyjson_simd_write_flag flg,
+                                const yyjson_simd_alc *alc_ptr,
                                 usize *dat_len,
-                                yyjson_write_err *err) {
+                                yyjson_simd_write_err *err) {
     return mut_write_root(val, 0, flg, alc_ptr, NULL, dat_len, err);
 }
 
-char *yyjson_mut_write_opts(const yyjson_mut_doc *doc,
-                            yyjson_write_flag flg,
-                            const yyjson_alc *alc_ptr,
+char *yyjson_simd_mut_write_opts(const yyjson_simd_mut_doc *doc,
+                            yyjson_simd_write_flag flg,
+                            const yyjson_simd_alc *alc_ptr,
                             usize *dat_len,
-                            yyjson_write_err *err) {
-    yyjson_mut_val *root;
+                            yyjson_simd_write_err *err) {
+    yyjson_simd_mut_val *root;
     usize estimated_val_num;
     if (likely(doc)) {
         root = doc->root;
-        estimated_val_num = yyjson_mut_doc_estimated_val_num(doc);
+        estimated_val_num = yyjson_simd_mut_doc_estimated_val_num(doc);
     } else {
         root = NULL;
         estimated_val_num = 0;
@@ -12532,98 +12532,98 @@ char *yyjson_mut_write_opts(const yyjson_mut_doc *doc,
                           flg, alc_ptr, NULL, dat_len, err);
 }
 
-size_t yyjson_mut_val_write_buf(char *buf, size_t buf_len,
-                                const yyjson_mut_val *val,
-                                yyjson_write_flag flg,
-                                yyjson_write_err *err) {
+size_t yyjson_simd_mut_val_write_buf(char *buf, size_t buf_len,
+                                const yyjson_simd_mut_val *val,
+                                yyjson_simd_write_flag flg,
+                                yyjson_simd_write_err *err) {
     if (unlikely(!buf || !buf_len)) {
-        if (err) err->code = YYJSON_WRITE_ERROR_INVALID_PARAMETER;
+        if (err) err->code = YYJSON_SIMD_WRITE_ERROR_INVALID_PARAMETER;
         if (err) err->msg = "input buf or buf_len is invalid";
         return 0;
     } else {
-        mut_write_root(val, 0, flg, &YYJSON_NULL_ALC, buf, &buf_len, err);
+        mut_write_root(val, 0, flg, &YYJSON_SIMD_NULL_ALC, buf, &buf_len, err);
         return buf_len;
     }
 }
 
-size_t yyjson_mut_write_buf(char *buf, size_t buf_len,
-                            const yyjson_mut_doc *doc,
-                            yyjson_write_flag flg,
-                            yyjson_write_err *err) {
-    yyjson_mut_val *root = doc ? doc->root : NULL;
-    return yyjson_mut_val_write_buf(buf, buf_len, root, flg, err);
+size_t yyjson_simd_mut_write_buf(char *buf, size_t buf_len,
+                            const yyjson_simd_mut_doc *doc,
+                            yyjson_simd_write_flag flg,
+                            yyjson_simd_write_err *err) {
+    yyjson_simd_mut_val *root = doc ? doc->root : NULL;
+    return yyjson_simd_mut_val_write_buf(buf, buf_len, root, flg, err);
 }
 
-#if !YYJSON_FREESTANDING && !YYJSON_DISABLE_FILE
+#if !YYJSON_SIMD_FREESTANDING && !YYJSON_SIMD_DISABLE_FILE
 
-bool yyjson_mut_val_write_file(const char *path,
-                               const yyjson_mut_val *val,
-                               yyjson_write_flag flg,
-                               const yyjson_alc *alc_ptr,
-                               yyjson_write_err *err) {
-    yyjson_write_err tmp_err;
-    yyjson_alc alc = alc_ptr ? *alc_ptr : YYJSON_DEFAULT_ALC;
+bool yyjson_simd_mut_val_write_file(const char *path,
+                               const yyjson_simd_mut_val *val,
+                               yyjson_simd_write_flag flg,
+                               const yyjson_simd_alc *alc_ptr,
+                               yyjson_simd_write_err *err) {
+    yyjson_simd_write_err tmp_err;
+    yyjson_simd_alc alc = alc_ptr ? *alc_ptr : YYJSON_SIMD_DEFAULT_ALC;
     u8 *dat;
     usize dat_len = 0;
-    yyjson_mut_val *root = constcast(yyjson_mut_val *)val;
+    yyjson_simd_mut_val *root = constcast(yyjson_simd_mut_val *)val;
     bool suc;
 
     if (!err) err = &tmp_err;
     if (unlikely(!path || !*path)) {
         err->msg = "input path is invalid";
-        err->code = YYJSON_WRITE_ERROR_INVALID_PARAMETER;
+        err->code = YYJSON_SIMD_WRITE_ERROR_INVALID_PARAMETER;
         return false;
     }
 
-    dat = (u8 *)yyjson_mut_val_write_opts(root, flg, &alc, &dat_len, err);
+    dat = (u8 *)yyjson_simd_mut_val_write_opts(root, flg, &alc, &dat_len, err);
     if (unlikely(!dat)) return false;
     suc = write_dat_to_file(path, dat, dat_len, err);
     alc.free(alc.ctx, dat);
     return suc;
 }
 
-bool yyjson_mut_val_write_fp(FILE *fp,
-                             const yyjson_mut_val *val,
-                             yyjson_write_flag flg,
-                             const yyjson_alc *alc_ptr,
-                             yyjson_write_err *err) {
-    yyjson_write_err tmp_err;
-    yyjson_alc alc = alc_ptr ? *alc_ptr : YYJSON_DEFAULT_ALC;
+bool yyjson_simd_mut_val_write_fp(FILE *fp,
+                             const yyjson_simd_mut_val *val,
+                             yyjson_simd_write_flag flg,
+                             const yyjson_simd_alc *alc_ptr,
+                             yyjson_simd_write_err *err) {
+    yyjson_simd_write_err tmp_err;
+    yyjson_simd_alc alc = alc_ptr ? *alc_ptr : YYJSON_SIMD_DEFAULT_ALC;
     u8 *dat;
     usize dat_len = 0;
-    yyjson_mut_val *root = constcast(yyjson_mut_val *)val;
+    yyjson_simd_mut_val *root = constcast(yyjson_simd_mut_val *)val;
     bool suc;
 
     if (!err) err = &tmp_err;
     if (unlikely(!fp)) {
         err->msg = "input fp is invalid";
-        err->code = YYJSON_WRITE_ERROR_INVALID_PARAMETER;
+        err->code = YYJSON_SIMD_WRITE_ERROR_INVALID_PARAMETER;
         return false;
     }
 
-    dat = (u8 *)yyjson_mut_val_write_opts(root, flg, &alc, &dat_len, err);
+    dat = (u8 *)yyjson_simd_mut_val_write_opts(root, flg, &alc, &dat_len, err);
     if (unlikely(!dat)) return false;
     suc = write_dat_to_fp(fp, dat, dat_len, err);
     alc.free(alc.ctx, dat);
     return suc;
 }
 
-bool yyjson_mut_write_file(const char *path,
-                           const yyjson_mut_doc *doc,
-                           yyjson_write_flag flg,
-                           const yyjson_alc *alc_ptr,
-                           yyjson_write_err *err) {
-    yyjson_mut_val *root = doc ? doc->root : NULL;
-    return yyjson_mut_val_write_file(path, root, flg, alc_ptr, err);
+bool yyjson_simd_mut_write_file(const char *path,
+                           const yyjson_simd_mut_doc *doc,
+                           yyjson_simd_write_flag flg,
+                           const yyjson_simd_alc *alc_ptr,
+                           yyjson_simd_write_err *err) {
+    yyjson_simd_mut_val *root = doc ? doc->root : NULL;
+    return yyjson_simd_mut_val_write_file(path, root, flg, alc_ptr, err);
 }
 
-bool yyjson_mut_write_fp(FILE *fp,
-                         const yyjson_mut_doc *doc,
-                         yyjson_write_flag flg,
-                         const yyjson_alc *alc_ptr,
-                         yyjson_write_err *err) {
-    yyjson_mut_val *root = doc ? doc->root : NULL;
-    return yyjson_mut_val_write_fp(fp, root, flg, alc_ptr, err);
+bool yyjson_simd_mut_write_fp(FILE *fp,
+                         const yyjson_simd_mut_doc *doc,
+                         yyjson_simd_write_flag flg,
+                         const yyjson_simd_alc *alc_ptr,
+                         yyjson_simd_write_err *err) {
+    yyjson_simd_mut_val *root = doc ? doc->root : NULL;
+    return yyjson_simd_mut_val_write_fp(fp, root, flg, alc_ptr, err);
 }
 
 #endif /* !YYJSON_FREESTANDING && !YYJSON_DISABLE_FILE */
@@ -12634,7 +12634,7 @@ bool yyjson_mut_write_fp(FILE *fp,
 
 
 
-#if !YYJSON_DISABLE_UTILS
+#if !YYJSON_SIMD_DISABLE_UTILS
 
 /*==============================================================================
  * MARK: - JSON Pointer API (RFC 6901) (Public)
@@ -12719,8 +12719,8 @@ static_inline bool ptr_token_to_idx(const char *cur, usize len, usize *idx) {
  */
 static_inline bool ptr_token_eq(void *key,
                                 const char *token, usize len, usize esc) {
-    yyjson_val *val = (yyjson_val *)key;
-    if (unsafe_yyjson_get_len(val) != len) return false;
+    yyjson_simd_val *val = (yyjson_simd_val *)key;
+    if (unsafe_yyjson_simd_get_len(val) != len) return false;
     if (likely(!esc)) {
         return memcmp(val->uni.str, token, len) == 0;
     } else {
@@ -12744,17 +12744,17 @@ static_inline bool ptr_token_eq(void *key,
  @param esc   number of escaped characters in this token
  @return value at index, or NULL if token is not index or index is out of range
  */
-static_inline yyjson_val *ptr_arr_get(const yyjson_val *arr, const char *token,
+static_inline yyjson_simd_val *ptr_arr_get(const yyjson_simd_val *arr, const char *token,
                                       usize len, usize esc) {
-    yyjson_val *val = unsafe_yyjson_get_first(arr);
-    usize num = unsafe_yyjson_get_len(arr), idx = 0;
+    yyjson_simd_val *val = unsafe_yyjson_simd_get_first(arr);
+    usize num = unsafe_yyjson_simd_get_len(arr), idx = 0;
     if (unlikely(num == 0)) return NULL;
     if (unlikely(!ptr_token_to_idx(token, len, &idx))) return NULL;
     if (unlikely(idx >= num)) return NULL;
-    if (unsafe_yyjson_arr_is_flat(arr)) {
+    if (unsafe_yyjson_simd_arr_is_flat(arr)) {
         return val + idx;
     } else {
-        while (idx-- > 0) val = unsafe_yyjson_get_next(val);
+        while (idx-- > 0) val = unsafe_yyjson_simd_get_next(val);
         return val;
     }
 }
@@ -12767,12 +12767,12 @@ static_inline yyjson_val *ptr_arr_get(const yyjson_val *arr, const char *token,
  @param esc   [in] number of escaped characters in this token
  @return value associated with the token, or NULL if no value
  */
-static_inline yyjson_val *ptr_obj_get(const yyjson_val *obj, const char *token,
+static_inline yyjson_simd_val *ptr_obj_get(const yyjson_simd_val *obj, const char *token,
                                       usize len, usize esc) {
-    yyjson_val *key = unsafe_yyjson_get_first(obj);
-    usize num = unsafe_yyjson_get_len(obj);
+    yyjson_simd_val *key = unsafe_yyjson_simd_get_first(obj);
+    usize num = unsafe_yyjson_simd_get_len(obj);
     if (unlikely(num == 0)) return NULL;
-    for (; num > 0; num--, key = unsafe_yyjson_get_next(key + 1)) {
+    for (; num > 0; num--, key = unsafe_yyjson_simd_get_next(key + 1)) {
         if (ptr_token_eq(key, token, len, esc)) return key + 1;
     }
     return NULL;
@@ -12788,13 +12788,13 @@ static_inline yyjson_val *ptr_obj_get(const yyjson_val *obj, const char *token,
  @param last  [out] whether index is last
  @return value at index, or NULL if token is not index or index is out of range
  */
-static_inline yyjson_mut_val *ptr_mut_arr_get(const yyjson_mut_val *arr,
+static_inline yyjson_simd_mut_val *ptr_mut_arr_get(const yyjson_simd_mut_val *arr,
                                               const char *token,
                                               usize len, usize esc,
-                                              yyjson_mut_val **pre,
+                                              yyjson_simd_mut_val **pre,
                                               bool *last) {
-    yyjson_mut_val *val = (yyjson_mut_val *)arr->uni.ptr; /* last (tail) */
-    usize num = unsafe_yyjson_get_len(arr), idx;
+    yyjson_simd_mut_val *val = (yyjson_simd_mut_val *)arr->uni.ptr; /* last (tail) */
+    usize num = unsafe_yyjson_simd_get_len(arr), idx;
     if (last) *last = false;
     if (pre) *pre = NULL;
     if (unlikely(num == 0)) {
@@ -12818,12 +12818,12 @@ static_inline yyjson_mut_val *ptr_mut_arr_get(const yyjson_mut_val *arr,
  @param pre   [out] previous (sibling) key of the returned value's key
  @return value associated with the token, or NULL if no value
  */
-static_inline yyjson_mut_val *ptr_mut_obj_get(const yyjson_mut_val *obj,
+static_inline yyjson_simd_mut_val *ptr_mut_obj_get(const yyjson_simd_mut_val *obj,
                                               const char *token,
                                               usize len, usize esc,
-                                              yyjson_mut_val **pre) {
-    yyjson_mut_val *pre_key = (yyjson_mut_val *)obj->uni.ptr, *key;
-    usize num = unsafe_yyjson_get_len(obj);
+                                              yyjson_simd_mut_val **pre) {
+    yyjson_simd_mut_val *pre_key = (yyjson_simd_mut_val *)obj->uni.ptr, *key;
+    usize num = unsafe_yyjson_simd_get_len(obj);
     if (pre) *pre = NULL;
     if (unlikely(num == 0)) return NULL;
     for (; num > 0; num--, pre_key = key) {
@@ -12844,15 +12844,15 @@ static_inline yyjson_mut_val *ptr_mut_obj_get(const yyjson_mut_val *obj,
  @param doc   [in] used for memory allocation when creating value
  @return new string value, or NULL if memory allocation failed
  */
-static_inline yyjson_mut_val *ptr_new_key(const char *token,
+static_inline yyjson_simd_mut_val *ptr_new_key(const char *token,
                                           usize len, usize esc,
-                                          yyjson_mut_doc *doc) {
+                                          yyjson_simd_mut_doc *doc) {
     const char *src = token;
     if (likely(!esc)) {
-        return yyjson_mut_strncpy(doc, src, len);
+        return yyjson_simd_mut_strncpy(doc, src, len);
     } else {
         const char *end = src + len + esc;
-        char *dst = unsafe_yyjson_mut_str_alc(doc, len + esc);
+        char *dst = unsafe_yyjson_simd_mut_str_alc(doc, len + esc);
         char *str = dst;
         if (unlikely(!dst)) return NULL;
         for (; src < end; src++, dst++) {
@@ -12860,14 +12860,14 @@ static_inline yyjson_mut_val *ptr_new_key(const char *token,
             else *dst = (*++src == '0' ? '~' : '/');
         }
         *dst = '\0';
-        return yyjson_mut_strn(doc, str, len);
+        return yyjson_simd_mut_strn(doc, str, len);
     }
 }
 
 /* macros for yyjson_ptr */
 #define return_err(_ret, _code, _pos, _msg) do { \
     if (err) { \
-        err->code = YYJSON_PTR_ERR_##_code; \
+        err->code = YYJSON_SIMD_PTR_ERR_##_code; \
         err->msg = _msg; \
         err->pos = (usize)(_pos); \
     } \
@@ -12881,74 +12881,74 @@ static_inline yyjson_mut_val *ptr_new_key(const char *token,
 #define return_err_alloc(_ret) \
     return_err(_ret, MEMORY_ALLOCATION, 0, "failed to create value")
 
-yyjson_val *unsafe_yyjson_ptr_getx(const yyjson_val *val,
+yyjson_simd_val *unsafe_yyjson_simd_ptr_getx(const yyjson_simd_val *val,
                                    const char *ptr, size_t ptr_len,
-                                   yyjson_ptr_err *err) {
+                                   yyjson_simd_ptr_err *err) {
 
     const char *hdr = ptr, *end = ptr + ptr_len, *token;
     usize len, esc;
-    yyjson_type type;
+    yyjson_simd_type type;
 
     while (true) {
         token = ptr_next_token(&ptr, end, &len, &esc);
         if (unlikely(!token)) return_err_syntax(NULL, ptr - hdr);
-        type = unsafe_yyjson_get_type(val);
-        if (type == YYJSON_TYPE_OBJ) {
+        type = unsafe_yyjson_simd_get_type(val);
+        if (type == YYJSON_SIMD_TYPE_OBJ) {
             val = ptr_obj_get(val, token, len, esc);
-        } else if (type == YYJSON_TYPE_ARR) {
+        } else if (type == YYJSON_SIMD_TYPE_ARR) {
             val = ptr_arr_get(val, token, len, esc);
         } else {
             val = NULL;
         }
         if (!val) return_err_resolve(NULL, token - hdr);
-        if (ptr == end) return constcast(yyjson_val *)val;
+        if (ptr == end) return constcast(yyjson_simd_val *)val;
     }
 }
 
-yyjson_mut_val *unsafe_yyjson_mut_ptr_getx(
-    const yyjson_mut_val *val, const char *ptr, size_t ptr_len,
-    yyjson_ptr_ctx *ctx, yyjson_ptr_err *err) {
+yyjson_simd_mut_val *unsafe_yyjson_simd_mut_ptr_getx(
+    const yyjson_simd_mut_val *val, const char *ptr, size_t ptr_len,
+    yyjson_simd_ptr_ctx *ctx, yyjson_simd_ptr_err *err) {
 
     const char *hdr = ptr, *end = ptr + ptr_len, *token;
     usize len, esc;
-    yyjson_mut_val *ctn, *pre = NULL;
-    yyjson_type type;
+    yyjson_simd_mut_val *ctn, *pre = NULL;
+    yyjson_simd_type type;
     bool idx_is_last = false;
 
     while (true) {
         token = ptr_next_token(&ptr, end, &len, &esc);
         if (unlikely(!token)) return_err_syntax(NULL, ptr - hdr);
-        ctn = constcast(yyjson_mut_val *)val;
-        type = unsafe_yyjson_get_type(val);
-        if (type == YYJSON_TYPE_OBJ) {
+        ctn = constcast(yyjson_simd_mut_val *)val;
+        type = unsafe_yyjson_simd_get_type(val);
+        if (type == YYJSON_SIMD_TYPE_OBJ) {
             val = ptr_mut_obj_get(val, token, len, esc, &pre);
-        } else if (type == YYJSON_TYPE_ARR) {
+        } else if (type == YYJSON_SIMD_TYPE_ARR) {
             val = ptr_mut_arr_get(val, token, len, esc, &pre, &idx_is_last);
         } else {
             val = NULL;
         }
         if (ctx && (ptr == end)) {
-            if (type == YYJSON_TYPE_OBJ ||
-                (type == YYJSON_TYPE_ARR && (val || idx_is_last))) {
+            if (type == YYJSON_SIMD_TYPE_OBJ ||
+                (type == YYJSON_SIMD_TYPE_ARR && (val || idx_is_last))) {
                 ctx->ctn = ctn;
                 ctx->pre = pre;
             }
         }
         if (!val) return_err_resolve(NULL, token - hdr);
-        if (ptr == end) return constcast(yyjson_mut_val *)val;
+        if (ptr == end) return constcast(yyjson_simd_mut_val *)val;
     }
 }
 
-bool unsafe_yyjson_mut_ptr_putx(
-    yyjson_mut_val *val, const char *ptr, size_t ptr_len,
-    yyjson_mut_val *new_val, yyjson_mut_doc *doc, bool create_parent,
-    bool insert_new, yyjson_ptr_ctx *ctx, yyjson_ptr_err *err) {
+bool unsafe_yyjson_simd_mut_ptr_putx(
+    yyjson_simd_mut_val *val, const char *ptr, size_t ptr_len,
+    yyjson_simd_mut_val *new_val, yyjson_simd_mut_doc *doc, bool create_parent,
+    bool insert_new, yyjson_simd_ptr_ctx *ctx, yyjson_simd_ptr_err *err) {
 
     const char *hdr = ptr, *end = ptr + ptr_len, *token;
     usize token_len, esc, ctn_len;
-    yyjson_mut_val *ctn, *key, *pre = NULL;
-    yyjson_mut_val *sep_ctn = NULL, *sep_key = NULL, *sep_val = NULL;
-    yyjson_type ctn_type;
+    yyjson_simd_mut_val *ctn, *key, *pre = NULL;
+    yyjson_simd_mut_val *sep_ctn = NULL, *sep_key = NULL, *sep_val = NULL;
+    yyjson_simd_type ctn_type;
     bool idx_is_last = false;
 
     /* skip exist parent nodes */
@@ -12956,10 +12956,10 @@ bool unsafe_yyjson_mut_ptr_putx(
         token = ptr_next_token(&ptr, end, &token_len, &esc);
         if (unlikely(!token)) return_err_syntax(false, ptr - hdr);
         ctn = val;
-        ctn_type = unsafe_yyjson_get_type(ctn);
-        if (ctn_type == YYJSON_TYPE_OBJ) {
+        ctn_type = unsafe_yyjson_simd_get_type(ctn);
+        if (ctn_type == YYJSON_SIMD_TYPE_OBJ) {
             val = ptr_mut_obj_get(ctn, token, token_len, esc, &pre);
-        } else if (ctn_type == YYJSON_TYPE_ARR) {
+        } else if (ctn_type == YYJSON_SIMD_TYPE_ARR) {
             val = ptr_mut_arr_get(ctn, token, token_len, esc, &pre,
                                   &idx_is_last);
         } else return_err_resolve(false, token - hdr);
@@ -12972,11 +12972,11 @@ bool unsafe_yyjson_mut_ptr_putx(
         if (!create_parent) return_err_resolve(false, token - hdr);
 
         /* add value at last index if container is array */
-        if (ctn_type == YYJSON_TYPE_ARR) {
+        if (ctn_type == YYJSON_SIMD_TYPE_ARR) {
             if (!idx_is_last || !insert_new) {
                 return_err_resolve(false, token - hdr);
             }
-            val = yyjson_mut_obj(doc);
+            val = yyjson_simd_mut_obj(doc);
             if (!val) return_err_alloc(false);
 
             /* delay attaching until all operations are completed */
@@ -12987,7 +12987,7 @@ bool unsafe_yyjson_mut_ptr_putx(
             /* move to next token */
             ctn = val;
             val = NULL;
-            ctn_type = YYJSON_TYPE_OBJ;
+            ctn_type = YYJSON_SIMD_TYPE_OBJ;
             token = ptr_next_token(&ptr, end, &token_len, &esc);
             if (unlikely(!token)) return_err_syntax(false, ptr - hdr);
         }
@@ -12996,7 +12996,7 @@ bool unsafe_yyjson_mut_ptr_putx(
         while (ptr != end) { /* not last token */
             key = ptr_new_key(token, token_len, esc, doc);
             if (!key) return_err_alloc(false);
-            val = yyjson_mut_obj(doc);
+            val = yyjson_simd_mut_obj(doc);
             if (!val) return_err_alloc(false);
 
             /* delay attaching until all operations are completed */
@@ -13005,7 +13005,7 @@ bool unsafe_yyjson_mut_ptr_putx(
                 sep_key = key;
                 sep_val = val;
             } else {
-                yyjson_mut_obj_add(ctn, key, val);
+                yyjson_simd_mut_obj_add(ctn, key, val);
             }
 
             /* move to next token */
@@ -13017,21 +13017,21 @@ bool unsafe_yyjson_mut_ptr_putx(
     }
 
     /* JSON pointer is resolved, insert or replace target value */
-    ctn_len = unsafe_yyjson_get_len(ctn);
-    if (ctn_type == YYJSON_TYPE_OBJ) {
+    ctn_len = unsafe_yyjson_simd_get_len(ctn);
+    if (ctn_type == YYJSON_SIMD_TYPE_OBJ) {
         if (ctx) ctx->ctn = ctn;
         if (!val || insert_new) {
             /* insert new key-value pair */
             key = ptr_new_key(token, token_len, esc, doc);
             if (unlikely(!key)) return_err_alloc(false);
-            if (ctx) ctx->pre = ctn_len ? (yyjson_mut_val *)ctn->uni.ptr : key;
-            unsafe_yyjson_mut_obj_add(ctn, key, new_val, ctn_len);
+            if (ctx) ctx->pre = ctn_len ? (yyjson_simd_mut_val *)ctn->uni.ptr : key;
+            unsafe_yyjson_simd_mut_obj_add(ctn, key, new_val, ctn_len);
         } else {
             /* replace exist value */
             key = pre->next->next;
             if (ctx) ctx->pre = pre;
             if (ctx) ctx->old = val;
-            yyjson_mut_obj_put(ctn, key, new_val);
+            yyjson_simd_mut_obj_put(ctn, key, new_val);
         }
     } else {
         /* array */
@@ -13042,11 +13042,11 @@ bool unsafe_yyjson_mut_ptr_putx(
                 pre->next = new_val;
                 new_val->next = val;
                 if (ctx) ctx->pre = pre;
-                unsafe_yyjson_set_len(ctn, ctn_len + 1);
+                unsafe_yyjson_simd_set_len(ctn, ctn_len + 1);
             } else if (idx_is_last) {
                 if (ctx) ctx->pre = ctn_len ?
-                    (yyjson_mut_val *)ctn->uni.ptr : new_val;
-                yyjson_mut_arr_append(ctn, new_val);
+                    (yyjson_simd_mut_val *)ctn->uni.ptr : new_val;
+                yyjson_simd_mut_arr_append(ctn, new_val);
             } else {
                 return_err_resolve(false, token - hdr);
             }
@@ -13069,48 +13069,48 @@ bool unsafe_yyjson_mut_ptr_putx(
 
     /* all operations are completed, attach the new components to the target */
     if (unlikely(sep_ctn)) {
-        if (sep_key) yyjson_mut_obj_add(sep_ctn, sep_key, sep_val);
-        else yyjson_mut_arr_append(sep_ctn, sep_val);
+        if (sep_key) yyjson_simd_mut_obj_add(sep_ctn, sep_key, sep_val);
+        else yyjson_simd_mut_arr_append(sep_ctn, sep_val);
     }
     return true;
 }
 
-yyjson_mut_val *unsafe_yyjson_mut_ptr_replacex(
-    yyjson_mut_val *val, const char *ptr, size_t len, yyjson_mut_val *new_val,
-    yyjson_ptr_ctx *ctx, yyjson_ptr_err *err) {
+yyjson_simd_mut_val *unsafe_yyjson_simd_mut_ptr_replacex(
+    yyjson_simd_mut_val *val, const char *ptr, size_t len, yyjson_simd_mut_val *new_val,
+    yyjson_simd_ptr_ctx *ctx, yyjson_simd_ptr_err *err) {
 
-    yyjson_mut_val *cur_val;
-    yyjson_ptr_ctx cur_ctx;
+    yyjson_simd_mut_val *cur_val;
+    yyjson_simd_ptr_ctx cur_ctx;
     memset(&cur_ctx, 0, sizeof(cur_ctx));
     if (!ctx) ctx = &cur_ctx;
-    cur_val = unsafe_yyjson_mut_ptr_getx(val, ptr, len, ctx, err);
+    cur_val = unsafe_yyjson_simd_mut_ptr_getx(val, ptr, len, ctx, err);
     if (!cur_val) return NULL;
 
-    if (yyjson_mut_is_obj(ctx->ctn)) {
-        yyjson_mut_val *key = ctx->pre->next->next;
-        yyjson_mut_obj_put(ctx->ctn, key, new_val);
+    if (yyjson_simd_mut_is_obj(ctx->ctn)) {
+        yyjson_simd_mut_val *key = ctx->pre->next->next;
+        yyjson_simd_mut_obj_put(ctx->ctn, key, new_val);
     } else {
-        yyjson_ptr_ctx_replace(ctx, new_val);
+        yyjson_simd_ptr_ctx_replace(ctx, new_val);
     }
     ctx->old = cur_val;
     return cur_val;
 }
 
-yyjson_mut_val *unsafe_yyjson_mut_ptr_removex(
-    yyjson_mut_val *val, const char *ptr, size_t len,
-    yyjson_ptr_ctx *ctx, yyjson_ptr_err *err) {
+yyjson_simd_mut_val *unsafe_yyjson_simd_mut_ptr_removex(
+    yyjson_simd_mut_val *val, const char *ptr, size_t len,
+    yyjson_simd_ptr_ctx *ctx, yyjson_simd_ptr_err *err) {
 
-    yyjson_mut_val *cur_val;
-    yyjson_ptr_ctx cur_ctx;
+    yyjson_simd_mut_val *cur_val;
+    yyjson_simd_ptr_ctx cur_ctx;
     memset(&cur_ctx, 0, sizeof(cur_ctx));
     if (!ctx) ctx = &cur_ctx;
-    cur_val = unsafe_yyjson_mut_ptr_getx(val, ptr, len, ctx, err);
+    cur_val = unsafe_yyjson_simd_mut_ptr_getx(val, ptr, len, ctx, err);
     if (cur_val) {
-        if (yyjson_mut_is_obj(ctx->ctn)) {
-            yyjson_mut_val *key = ctx->pre->next->next;
-            yyjson_mut_obj_put(ctx->ctn, key, NULL);
+        if (yyjson_simd_mut_is_obj(ctx->ctn)) {
+            yyjson_simd_mut_val *key = ctx->pre->next->next;
+            yyjson_simd_mut_obj_put(ctx->ctn, key, NULL);
         } else {
-            yyjson_ptr_ctx_remove(ctx);
+            yyjson_simd_ptr_ctx_remove(ctx);
         }
         ctx->pre = NULL;
         ctx->old = cur_val;
@@ -13141,9 +13141,9 @@ typedef enum patch_op {
     PATCH_OP_NONE       /* invalid */
 } patch_op;
 
-static patch_op patch_op_get(yyjson_val *op) {
+static patch_op patch_op_get(yyjson_simd_val *op) {
     const char *str = op->uni.str;
-    switch (unsafe_yyjson_get_len(op)) {
+    switch (unsafe_yyjson_simd_get_len(op)) {
         case 3:
             if (!memcmp(str, "add", 3)) return PATCH_OP_ADD;
             return PATCH_OP_NONE;
@@ -13165,12 +13165,12 @@ static patch_op patch_op_get(yyjson_val *op) {
 
 /* macros for yyjson_patch */
 #define return_err(_code, _msg) do { \
-    if (err->ptr.code == YYJSON_PTR_ERR_MEMORY_ALLOCATION) { \
-        err->code = YYJSON_PATCH_ERROR_MEMORY_ALLOCATION; \
+    if (err->ptr.code == YYJSON_SIMD_PTR_ERR_MEMORY_ALLOCATION) { \
+        err->code = YYJSON_SIMD_PATCH_ERROR_MEMORY_ALLOCATION; \
         err->msg = _msg; \
-        memset(&err->ptr, 0, sizeof(yyjson_ptr_err)); \
+        memset(&err->ptr, 0, sizeof(yyjson_simd_ptr_err)); \
     } else { \
-        err->code = YYJSON_PATCH_ERROR_##_code; \
+        err->code = YYJSON_SIMD_PATCH_ERROR_##_code; \
         err->msg = _msg; \
         err->idx = iter.idx ? iter.idx - 1 : 0; \
     } \
@@ -13184,24 +13184,24 @@ static patch_op patch_op_get(yyjson_val *op) {
 #define return_err_val(_key) \
     return_err(INVALID_MEMBER, "invalid member " _key)
 
-#define ptr_get(_ptr) yyjson_mut_ptr_getx( \
+#define ptr_get(_ptr) yyjson_simd_mut_ptr_getx( \
     root, _ptr->uni.str, _ptr##_len, NULL, &err->ptr)
-#define ptr_add(_ptr, _val) yyjson_mut_ptr_addx( \
+#define ptr_add(_ptr, _val) yyjson_simd_mut_ptr_addx( \
     root, _ptr->uni.str, _ptr##_len, _val, doc, false, NULL, &err->ptr)
-#define ptr_remove(_ptr) yyjson_mut_ptr_removex( \
+#define ptr_remove(_ptr) yyjson_simd_mut_ptr_removex( \
     root, _ptr->uni.str, _ptr##_len, NULL, &err->ptr)
-#define ptr_replace(_ptr, _val)yyjson_mut_ptr_replacex( \
+#define ptr_replace(_ptr, _val)yyjson_simd_mut_ptr_replacex( \
     root, _ptr->uni.str, _ptr##_len, _val, NULL, &err->ptr)
 
-yyjson_mut_val *yyjson_patch(yyjson_mut_doc *doc,
-                             const yyjson_val *orig,
-                             const yyjson_val *patch,
-                             yyjson_patch_err *err) {
+yyjson_simd_mut_val *yyjson_simd_patch(yyjson_simd_mut_doc *doc,
+                             const yyjson_simd_val *orig,
+                             const yyjson_simd_val *patch,
+                             yyjson_simd_patch_err *err) {
 
-    yyjson_mut_val *root;
-    yyjson_val *obj;
-    yyjson_arr_iter iter;
-    yyjson_patch_err err_tmp;
+    yyjson_simd_mut_val *root;
+    yyjson_simd_val *obj;
+    yyjson_simd_arr_iter iter;
+    yyjson_simd_patch_err err_tmp;
     if (!err) err = &err_tmp;
     memset(err, 0, sizeof(*err));
     memset(&iter, 0, sizeof(iter));
@@ -13209,48 +13209,48 @@ yyjson_mut_val *yyjson_patch(yyjson_mut_doc *doc,
     if (unlikely(!doc || !orig || !patch)) {
         return_err(INVALID_PARAMETER, "input parameter is NULL");
     }
-    if (unlikely(!yyjson_is_arr(patch))) {
+    if (unlikely(!yyjson_simd_is_arr(patch))) {
         return_err(INVALID_PARAMETER, "input patch is not array");
     }
-    root = yyjson_val_mut_copy(doc, orig);
+    root = yyjson_simd_val_mut_copy(doc, orig);
     if (unlikely(!root)) return_err_copy();
 
     /* iterate through the patch array */
-    yyjson_arr_iter_init(patch, &iter);
-    while ((obj = yyjson_arr_iter_next(&iter))) {
+    yyjson_simd_arr_iter_init(patch, &iter);
+    while ((obj = yyjson_simd_arr_iter_next(&iter))) {
         patch_op op_enum;
-        yyjson_val *op, *path, *from = NULL, *value;
-        yyjson_mut_val *val = NULL, *test;
+        yyjson_simd_val *op, *path, *from = NULL, *value;
+        yyjson_simd_mut_val *val = NULL, *test;
         usize path_len, from_len = 0;
-        if (unlikely(!unsafe_yyjson_is_obj(obj))) {
+        if (unlikely(!unsafe_yyjson_simd_is_obj(obj))) {
             return_err(INVALID_OPERATION, "JSON patch operation is not object");
         }
 
         /* get required member: op */
-        op = yyjson_obj_get(obj, "op");
+        op = yyjson_simd_obj_get(obj, "op");
         if (unlikely(!op)) return_err_key("`op`");
-        if (unlikely(!yyjson_is_str(op))) return_err_val("`op`");
+        if (unlikely(!yyjson_simd_is_str(op))) return_err_val("`op`");
         op_enum = patch_op_get(op);
 
         /* get required member: path */
-        path = yyjson_obj_get(obj, "path");
+        path = yyjson_simd_obj_get(obj, "path");
         if (unlikely(!path)) return_err_key("`path`");
-        if (unlikely(!yyjson_is_str(path))) return_err_val("`path`");
-        path_len = unsafe_yyjson_get_len(path);
+        if (unlikely(!yyjson_simd_is_str(path))) return_err_val("`path`");
+        path_len = unsafe_yyjson_simd_get_len(path);
 
         /* get required member: value, from */
         switch ((int)op_enum) {
             case PATCH_OP_ADD: case PATCH_OP_REPLACE: case PATCH_OP_TEST:
-                value = yyjson_obj_get(obj, "value");
+                value = yyjson_simd_obj_get(obj, "value");
                 if (unlikely(!value)) return_err_key("`value`");
-                val = yyjson_val_mut_copy(doc, value);
+                val = yyjson_simd_val_mut_copy(doc, value);
                 if (unlikely(!val)) return_err_copy();
                 break;
             case PATCH_OP_MOVE: case PATCH_OP_COPY:
-                from = yyjson_obj_get(obj, "from");
+                from = yyjson_simd_obj_get(obj, "from");
                 if (unlikely(!from)) return_err_key("`from`");
-                if (unlikely(!yyjson_is_str(from))) return_err_val("`from`");
-                from_len = unsafe_yyjson_get_len(from);
+                if (unlikely(!yyjson_simd_is_str(from))) return_err_val("`from`");
+                from_len = unsafe_yyjson_simd_get_len(from);
                 break;
             default:
                 break;
@@ -13292,7 +13292,7 @@ yyjson_mut_val *yyjson_patch(yyjson_mut_doc *doc,
                     return_err(POINTER, "failed to get `from`");
                 }
                 if (unlikely(path_len == 0)) { root = val; break; }
-                val = yyjson_mut_val_mut_copy(doc, val);
+                val = yyjson_simd_mut_val_mut_copy(doc, val);
                 if (unlikely(!val)) return_err_copy();
                 if (unlikely(!ptr_add(path, val))) {
                     return_err(POINTER, "failed to add `path`");
@@ -13303,7 +13303,7 @@ yyjson_mut_val *yyjson_patch(yyjson_mut_doc *doc,
                 if (unlikely(!test)) {
                     return_err(POINTER, "failed to get `path`");
                 }
-                if (unlikely(!yyjson_mut_equals(val, test))) {
+                if (unlikely(!yyjson_simd_mut_equals(val, test))) {
                     return_err(EQUAL, "failed to test equal");
                 }
                 break;
@@ -13314,13 +13314,13 @@ yyjson_mut_val *yyjson_patch(yyjson_mut_doc *doc,
     return root;
 }
 
-yyjson_mut_val *yyjson_mut_patch(yyjson_mut_doc *doc,
-                                 const yyjson_mut_val *orig,
-                                 const yyjson_mut_val *patch,
-                                 yyjson_patch_err *err) {
-    yyjson_mut_val *root, *obj;
-    yyjson_mut_arr_iter iter;
-    yyjson_patch_err err_tmp;
+yyjson_simd_mut_val *yyjson_simd_mut_patch(yyjson_simd_mut_doc *doc,
+                                 const yyjson_simd_mut_val *orig,
+                                 const yyjson_simd_mut_val *patch,
+                                 yyjson_simd_patch_err *err) {
+    yyjson_simd_mut_val *root, *obj;
+    yyjson_simd_mut_arr_iter iter;
+    yyjson_simd_patch_err err_tmp;
     if (!err) err = &err_tmp;
     memset(err, 0, sizeof(*err));
     memset(&iter, 0, sizeof(iter));
@@ -13328,50 +13328,50 @@ yyjson_mut_val *yyjson_mut_patch(yyjson_mut_doc *doc,
     if (unlikely(!doc || !orig || !patch)) {
         return_err(INVALID_PARAMETER, "input parameter is NULL");
     }
-    if (unlikely(!yyjson_mut_is_arr(patch))) {
+    if (unlikely(!yyjson_simd_mut_is_arr(patch))) {
         return_err(INVALID_PARAMETER, "input patch is not array");
     }
-    root = yyjson_mut_val_mut_copy(doc, orig);
+    root = yyjson_simd_mut_val_mut_copy(doc, orig);
     if (unlikely(!root)) return_err_copy();
 
     /* iterate through the patch array */
-    yyjson_mut_arr_iter_init(constcast(yyjson_mut_val *)patch, &iter);
-    while ((obj = yyjson_mut_arr_iter_next(&iter))) {
+    yyjson_simd_mut_arr_iter_init(constcast(yyjson_simd_mut_val *)patch, &iter);
+    while ((obj = yyjson_simd_mut_arr_iter_next(&iter))) {
         patch_op op_enum;
-        yyjson_mut_val *op, *path, *from = NULL, *value;
-        yyjson_mut_val *val = NULL, *test;
+        yyjson_simd_mut_val *op, *path, *from = NULL, *value;
+        yyjson_simd_mut_val *val = NULL, *test;
         usize path_len, from_len = 0;
-        if (!unsafe_yyjson_is_obj(obj)) {
+        if (!unsafe_yyjson_simd_is_obj(obj)) {
             return_err(INVALID_OPERATION, "JSON patch operation is not object");
         }
 
         /* get required member: op */
-        op = yyjson_mut_obj_get(obj, "op");
+        op = yyjson_simd_mut_obj_get(obj, "op");
         if (unlikely(!op)) return_err_key("`op`");
-        if (unlikely(!yyjson_mut_is_str(op))) return_err_val("`op`");
-        op_enum = patch_op_get((yyjson_val *)(void *)op);
+        if (unlikely(!yyjson_simd_mut_is_str(op))) return_err_val("`op`");
+        op_enum = patch_op_get((yyjson_simd_val *)(void *)op);
 
         /* get required member: path */
-        path = yyjson_mut_obj_get(obj, "path");
+        path = yyjson_simd_mut_obj_get(obj, "path");
         if (unlikely(!path)) return_err_key("`path`");
-        if (unlikely(!yyjson_mut_is_str(path))) return_err_val("`path`");
-        path_len = unsafe_yyjson_get_len(path);
+        if (unlikely(!yyjson_simd_mut_is_str(path))) return_err_val("`path`");
+        path_len = unsafe_yyjson_simd_get_len(path);
 
         /* get required member: value, from */
         switch ((int)op_enum) {
             case PATCH_OP_ADD: case PATCH_OP_REPLACE: case PATCH_OP_TEST:
-                value = yyjson_mut_obj_get(obj, "value");
+                value = yyjson_simd_mut_obj_get(obj, "value");
                 if (unlikely(!value)) return_err_key("`value`");
-                val = yyjson_mut_val_mut_copy(doc, value);
+                val = yyjson_simd_mut_val_mut_copy(doc, value);
                 if (unlikely(!val)) return_err_copy();
                 break;
             case PATCH_OP_MOVE: case PATCH_OP_COPY:
-                from = yyjson_mut_obj_get(obj, "from");
+                from = yyjson_simd_mut_obj_get(obj, "from");
                 if (unlikely(!from)) return_err_key("`from`");
-                if (unlikely(!yyjson_mut_is_str(from))) {
+                if (unlikely(!yyjson_simd_mut_is_str(from))) {
                     return_err_val("`from`");
                 }
-                from_len = unsafe_yyjson_get_len(from);
+                from_len = unsafe_yyjson_simd_get_len(from);
                 break;
             default:
                 break;
@@ -13413,7 +13413,7 @@ yyjson_mut_val *yyjson_mut_patch(yyjson_mut_doc *doc,
                     return_err(POINTER, "failed to get `from`");
                 }
                 if (unlikely(path_len == 0)) { root = val; break; }
-                val = yyjson_mut_val_mut_copy(doc, val);
+                val = yyjson_simd_mut_val_mut_copy(doc, val);
                 if (unlikely(!val)) return_err_copy();
                 if (unlikely(!ptr_add(path, val))) {
                     return_err(POINTER, "failed to add `path`");
@@ -13424,7 +13424,7 @@ yyjson_mut_val *yyjson_mut_patch(yyjson_mut_doc *doc,
                 if (unlikely(!test)) {
                     return_err(POINTER, "failed to get `path`");
                 }
-                if (unlikely(!yyjson_mut_equals(val, test))) {
+                if (unlikely(!yyjson_simd_mut_equals(val, test))) {
                     return_err(EQUAL, "failed to test equal");
                 }
                 break;
@@ -13451,22 +13451,22 @@ yyjson_mut_val *yyjson_mut_patch(yyjson_mut_doc *doc,
  * MARK: - JSON Merge-Patch API (RFC 7386) (Public)
  *============================================================================*/
 
-yyjson_mut_val *yyjson_merge_patch(yyjson_mut_doc *doc,
-                                   const yyjson_val *orig,
-                                   const yyjson_val *patch) {
+yyjson_simd_mut_val *yyjson_simd_merge_patch(yyjson_simd_mut_doc *doc,
+                                   const yyjson_simd_val *orig,
+                                   const yyjson_simd_val *patch) {
     usize idx, max;
-    yyjson_val *key, *orig_val, *patch_val, local_orig;
-    yyjson_mut_val *builder, *mut_key, *mut_val, *merged_val;
+    yyjson_simd_val *key, *orig_val, *patch_val, local_orig;
+    yyjson_simd_mut_val *builder, *mut_key, *mut_val, *merged_val;
 
-    if (unlikely(!yyjson_is_obj(patch))) {
-        return yyjson_val_mut_copy(doc, patch);
+    if (unlikely(!yyjson_simd_is_obj(patch))) {
+        return yyjson_simd_val_mut_copy(doc, patch);
     }
 
-    builder = yyjson_mut_obj(doc);
+    builder = yyjson_simd_mut_obj(doc);
     if (unlikely(!builder)) return NULL;
 
     memset(&local_orig, 0, sizeof(local_orig));
-    if (!yyjson_is_obj(orig)) {
+    if (!yyjson_simd_is_obj(orig)) {
         local_orig.tag = builder->tag;
         local_orig.uni = builder->uni;
         orig = &local_orig;
@@ -13474,51 +13474,51 @@ yyjson_mut_val *yyjson_merge_patch(yyjson_mut_doc *doc,
 
     /* If orig is contributing, copy any items not modified by the patch */
     if (orig != &local_orig) {
-        yyjson_obj_foreach(orig, idx, max, key, orig_val) {
-            patch_val = yyjson_obj_getn(patch,
-                                        unsafe_yyjson_get_str(key),
-                                        unsafe_yyjson_get_len(key));
+        yyjson_simd_obj_foreach(orig, idx, max, key, orig_val) {
+            patch_val = yyjson_simd_obj_getn(patch,
+                                        unsafe_yyjson_simd_get_str(key),
+                                        unsafe_yyjson_simd_get_len(key));
             if (!patch_val) {
-                mut_key = yyjson_val_mut_copy(doc, key);
-                mut_val = yyjson_val_mut_copy(doc, orig_val);
-                if (!yyjson_mut_obj_add(builder, mut_key, mut_val)) return NULL;
+                mut_key = yyjson_simd_val_mut_copy(doc, key);
+                mut_val = yyjson_simd_val_mut_copy(doc, orig_val);
+                if (!yyjson_simd_mut_obj_add(builder, mut_key, mut_val)) return NULL;
             }
         }
     }
 
     /* Merge items modified by the patch. */
-    yyjson_obj_foreach(patch, idx, max, key, patch_val) {
+    yyjson_simd_obj_foreach(patch, idx, max, key, patch_val) {
         /* null indicates the field is removed. */
-        if (unsafe_yyjson_is_null(patch_val)) {
+        if (unsafe_yyjson_simd_is_null(patch_val)) {
             continue;
         }
-        mut_key = yyjson_val_mut_copy(doc, key);
-        orig_val = yyjson_obj_getn(orig,
-                                   unsafe_yyjson_get_str(key),
-                                   unsafe_yyjson_get_len(key));
-        merged_val = yyjson_merge_patch(doc, orig_val, patch_val);
-        if (!yyjson_mut_obj_add(builder, mut_key, merged_val)) return NULL;
+        mut_key = yyjson_simd_val_mut_copy(doc, key);
+        orig_val = yyjson_simd_obj_getn(orig,
+                                   unsafe_yyjson_simd_get_str(key),
+                                   unsafe_yyjson_simd_get_len(key));
+        merged_val = yyjson_simd_merge_patch(doc, orig_val, patch_val);
+        if (!yyjson_simd_mut_obj_add(builder, mut_key, merged_val)) return NULL;
     }
 
     return builder;
 }
 
-yyjson_mut_val *yyjson_mut_merge_patch(yyjson_mut_doc *doc,
-                                       const yyjson_mut_val *orig,
-                                       const yyjson_mut_val *patch) {
+yyjson_simd_mut_val *yyjson_simd_mut_merge_patch(yyjson_simd_mut_doc *doc,
+                                       const yyjson_simd_mut_val *orig,
+                                       const yyjson_simd_mut_val *patch) {
     usize idx, max;
-    yyjson_mut_val *key, *orig_val, *patch_val, local_orig;
-    yyjson_mut_val *builder, *mut_key, *mut_val, *merged_val;
+    yyjson_simd_mut_val *key, *orig_val, *patch_val, local_orig;
+    yyjson_simd_mut_val *builder, *mut_key, *mut_val, *merged_val;
 
-    if (unlikely(!yyjson_mut_is_obj(patch))) {
-        return yyjson_mut_val_mut_copy(doc, patch);
+    if (unlikely(!yyjson_simd_mut_is_obj(patch))) {
+        return yyjson_simd_mut_val_mut_copy(doc, patch);
     }
 
-    builder = yyjson_mut_obj(doc);
+    builder = yyjson_simd_mut_obj(doc);
     if (unlikely(!builder)) return NULL;
 
     memset(&local_orig, 0, sizeof(local_orig));
-    if (!yyjson_mut_is_obj(orig)) {
+    if (!yyjson_simd_mut_is_obj(orig)) {
         local_orig.tag = builder->tag;
         local_orig.uni = builder->uni;
         orig = &local_orig;
@@ -13526,30 +13526,30 @@ yyjson_mut_val *yyjson_mut_merge_patch(yyjson_mut_doc *doc,
 
     /* If orig is contributing, copy any items not modified by the patch */
     if (orig != &local_orig) {
-        yyjson_mut_obj_foreach(orig, idx, max, key, orig_val) {
-            patch_val = yyjson_mut_obj_getn(patch,
-                                            unsafe_yyjson_get_str(key),
-                                            unsafe_yyjson_get_len(key));
+        yyjson_simd_mut_obj_foreach(orig, idx, max, key, orig_val) {
+            patch_val = yyjson_simd_mut_obj_getn(patch,
+                                            unsafe_yyjson_simd_get_str(key),
+                                            unsafe_yyjson_simd_get_len(key));
             if (!patch_val) {
-                mut_key = yyjson_mut_val_mut_copy(doc, key);
-                mut_val = yyjson_mut_val_mut_copy(doc, orig_val);
-                if (!yyjson_mut_obj_add(builder, mut_key, mut_val)) return NULL;
+                mut_key = yyjson_simd_mut_val_mut_copy(doc, key);
+                mut_val = yyjson_simd_mut_val_mut_copy(doc, orig_val);
+                if (!yyjson_simd_mut_obj_add(builder, mut_key, mut_val)) return NULL;
             }
         }
     }
 
     /* Merge items modified by the patch. */
-    yyjson_mut_obj_foreach(patch, idx, max, key, patch_val) {
+    yyjson_simd_mut_obj_foreach(patch, idx, max, key, patch_val) {
         /* null indicates the field is removed. */
-        if (unsafe_yyjson_is_null(patch_val)) {
+        if (unsafe_yyjson_simd_is_null(patch_val)) {
             continue;
         }
-        mut_key = yyjson_mut_val_mut_copy(doc, key);
-        orig_val = yyjson_mut_obj_getn(orig,
-                                       unsafe_yyjson_get_str(key),
-                                       unsafe_yyjson_get_len(key));
-        merged_val = yyjson_mut_merge_patch(doc, orig_val, patch_val);
-        if (!yyjson_mut_obj_add(builder, mut_key, merged_val)) return NULL;
+        mut_key = yyjson_simd_mut_val_mut_copy(doc, key);
+        orig_val = yyjson_simd_mut_obj_getn(orig,
+                                       unsafe_yyjson_simd_get_str(key),
+                                       unsafe_yyjson_simd_get_len(key));
+        merged_val = yyjson_simd_mut_merge_patch(doc, orig_val, patch_val);
+        if (!yyjson_simd_mut_obj_add(builder, mut_key, merged_val)) return NULL;
     }
 
     return builder;

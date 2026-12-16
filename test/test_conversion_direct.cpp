@@ -87,7 +87,7 @@ namespace
 TEST(DirectReader, Variants)
 {
     using namespace yyjson;
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     using reader::detail::direct_reader;
 
     static_assert(!direct_reader::reads_documents_in_loop<std::vector<std::variant<double, std::vector<double>>>>);
@@ -149,7 +149,7 @@ TEST(DirectReader, Variants)
                            std::variant<ReflectionRecord, std::map<std::string, double>>>(
         {"0e100000", "[1,0e100000]", R"({"j":0e100000})", R"({"x":0e100000,"i":1})"}, false);
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     // an alternative that the reader cannot tell from the text does not pass to the next one, which the cast
     // from a document would not take
     using record_or_chain = std::variant<ReflectionRecord, ReadChain>;
@@ -397,7 +397,7 @@ TEST(DirectReader, CasterExceptionIsNotRetried)
     const auto expected = read_or_error([] { return yyjson::read(R"({"last":-1,"big":[1,,2]})"); });
     EXPECT_TRUE(expected.starts_with("read error"));
     EXPECT_EQ(calls([] { return yyjson::read<RejectsNegativeField>(R"({"last":-1,"big":[1,,2]})"); }),
-              std::pair(expected, YYJSON_VERSION_HEX >= 0x000C00 ? 1 : 0));
+              std::pair(expected, CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00 ? 1 : 0));
 }
 
 TEST(Variant, BadAllocIsNotPassedOn)
@@ -514,7 +514,7 @@ struct WithTuples
 
 TEST(DirectReader, Tuples)
 {
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     using yyjson::reader::detail::direct_reader;
 
     static_assert(!direct_reader::reads_documents_in_loop<std::vector<std::tuple<int, std::string>>>);
@@ -614,7 +614,7 @@ TEST(DirectReader, ReservesRest)
 
     const auto expected = yyjson::read(json).cast<std::vector<std::string>>();
     ASSERT_EQ(expected.size(), 1500);
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     const auto strings =
         yyjson::reader::detail::direct_reader(json.data(), json.data() + json.size() - 1, yyjson::ReadFlag::NoFlag)
             .read_root<std::vector<std::string>>();
@@ -631,7 +631,7 @@ TEST(DirectReader, ReservesRest)
 #if defined(__GLIBCXX__) || defined(_LIBCPP_VERSION)
     // the root array takes the exact count after its first element, and the others double up to 512 elements
     // before they take it
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     EXPECT_EQ(strings.capacity(), strings.size());
 #endif
     EXPECT_EQ(fields.v.capacity(), fields.v.size());

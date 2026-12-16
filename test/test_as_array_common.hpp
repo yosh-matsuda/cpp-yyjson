@@ -480,7 +480,7 @@ namespace
             catch (const yyjson::write_error& e)
             {
                 EXPECT_NE(std::string_view(e.what()).find(message), std::string_view::npos) << e.what();
-                EXPECT_EQ(e.code(), YYJSON_WRITE_ERROR_INVALID_VALUE_TYPE);
+                EXPECT_EQ(e.code(), yyjson::WriteErrorCode::InvalidValueType);
             }
         };
         check([&] { (void)yyjson::write(t); });

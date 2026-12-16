@@ -260,10 +260,10 @@ TEST(Reader, ValueKinds)
     EXPECT_TRUE(expect_direct_read<std::list<bool>>("[true,false]"));
     // `std::vector<bool>`, whose proxy reference is not assignable through a const reference in C++20
     EXPECT_EQ(read("[true,false,true]").cast<std::vector<bool>>(), (std::vector<bool>{true, false, true}));
-    EXPECT_TRUE(expect_direct_read<std::vector<bool>>("[true,false,true]") || YYJSON_VERSION_HEX < 0x000C00);
-    EXPECT_TRUE(expect_direct_read<std::vector<bool>>("[]") || YYJSON_VERSION_HEX < 0x000C00);
+    EXPECT_TRUE(expect_direct_read<std::vector<bool>>("[true,false,true]") || CPPYYJSON_BACKEND_VERSION_HEX < 0x000C00);
+    EXPECT_TRUE(expect_direct_read<std::vector<bool>>("[]") || CPPYYJSON_BACKEND_VERSION_HEX < 0x000C00);
     EXPECT_TRUE(expect_direct_read<std::vector<std::vector<bool>>>("[[true],[],[false,true]]") ||
-                YYJSON_VERSION_HEX < 0x000C00);
+                CPPYYJSON_BACKEND_VERSION_HEX < 0x000C00);
     for (const auto* json : {"[0]", "[1]", "[0.5]", R"(["false"])", "[null]"})
     {
         expect_direct_read<std::list<bool>>(json);

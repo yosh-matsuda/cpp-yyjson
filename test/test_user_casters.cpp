@@ -103,7 +103,7 @@ TEST(UserCaster, NumericArrays)
     EXPECT_EQ(out, "[[3,2,1]]");
 }
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 struct ReadByteView
 {
     static std::int8_t from_json(yyjson::json_view view) { return view.cast<std::int8_t>(); }
@@ -195,7 +195,7 @@ TEST(UserCaster, RecordedNumberCondition)
         EXPECT_THROW(yyjson::read_into(json, out), yyjson::bad_cast);
     }
     EXPECT_EQ(yyjson::read<R>(R"({"s":3,"k":1})").s, 1);
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     constexpr std::string_view j = R"({"m":{"a":0.25}})";
     using Reader = yyjson::reader::detail::direct_reader;
     const char* first;

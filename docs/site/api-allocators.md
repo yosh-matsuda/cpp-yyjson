@@ -4,6 +4,10 @@ Pass an allocator to [DOM `read`](api-dom-functions.md#yyjsonread) or [a DOM `wr
 
 `Allocator` accepts any type satisfying [`yyjson::allocator_like`](api-concepts.md#yyjsonallocator_like). For the built-in classes, [choose by buffer size](dom-memory.md#choose-a-dom-allocator) and [lifetime](api-lifetimes.md#written-strings-and-allocators).
 
+## `yyjson::allocator`
+
+This alias names the C allocator of the selected backend. It holds three callbacks (`malloc`, `realloc`, `free`) and a context pointer (`ctx`). It does not own the storage. See [how to share callbacks with upstream yyjson](api-build.md#backend-migration).
+
 ## `yyjson::dynamic_allocator`
 
 Wraps the dynamic allocator of yyjson, which grows as needed. Use it when the size of the documents is not known. Its copies share the allocator, and every document and `json_string` made with it keeps the allocator alive.
@@ -47,7 +51,7 @@ Uses a fixed-size heap buffer. Construct it from the input text and flags to siz
 
 `check_capacity` measures the capacity of an **empty** pool, not the bytes currently available. If the pool runs out of space:
 
-*   `yyjson::read` throws `yyjson::read_error` with `YYJSON_READ_ERROR_MEMORY_ALLOCATION`;
+*   `yyjson::read` throws `yyjson::read_error` with `yyjson::ReadErrorCode::MemoryAllocation`;
 *   a `write` member function throws `yyjson::write_error`.
 
 `reset` replaces the buffer with a new one of the given size. `reserve` does the same only if the given size is larger than the buffer. Documents made before keep the old buffer alive.

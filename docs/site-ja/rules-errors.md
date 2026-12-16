@@ -4,11 +4,11 @@
 
 | 例外 | 送出元 | 送出する条件 |
 | --- | --- | --- |
-| `yyjson::read_error` | `yyjson::read`、`read<T>`、`read_into`、`merge_into` | テキストが JSON の規則に違反している場合、またはメモリを割り当てられない場合です。`ReadFlag` で規則を緩和したときは、緩和後の規則で判定します。`what()` は `at line 1, column 7, pos 6` のように位置を示し、`code()` は `yyjson_read_code` を返します。 |
+| `yyjson::read_error` | `yyjson::read`、`read<T>`、`read_into`、`merge_into` | テキストが JSON の規則に違反している場合、またはメモリを割り当てられない場合です。`ReadFlag` で規則を緩和したときは、緩和後の規則で判定します。`what()` は `at line 1, column 7, pos 6` のように位置を示し、`code()` は `std::uint32_t` を返します。 |
 | `yyjson::bad_cast` | `cast<T>`、`read<T>`、`read_into`、`merge_into`、値から `yyjson::array` や `yyjson::object` を構築するコンストラクタ | JSON 値を C++ の型に変換できない場合や、値が[再帰の上限](rules-recursive.md#recursive-types)を超えた場合です。例外はその値の[パスと位置](#conversion-errors)を示します。 |
-| `yyjson::write_error` | `write`、`write` メンバ関数、`yyjson::as_array` を指定した構造体からドキュメントへの変換、変更可能な値のコンストラクタ | `WriteFlag::AllowInfAndNan` を指定していない場合の NaN や、値の前に空の `std::optional` がある [`yyjson::as_array`](rules-fields.md#a-struct-as-a-json-array) 指定の構造体など、値を書き出せない場合です。列挙型を名前で書き出す場合、名前のない値も書き出せません。このような列挙型では `yyjson::validate` もこの例外を送出します。バッファが小さすぎる場合やメモリを割り当てられない場合にも送出します。`code()` は `yyjson_write_code` を返します。 |
+| `yyjson::write_error` | `write`、`write` メンバ関数、`yyjson::as_array` を指定した構造体からドキュメントへの変換、変更可能な値のコンストラクタ | `WriteFlag::AllowInfAndNan` を指定していない場合の NaN や、値の前に空の `std::optional` がある [`yyjson::as_array`](rules-fields.md#a-struct-as-a-json-array) 指定の構造体など、値を書き出せない場合です。列挙型を名前で書き出す場合、名前のない値も書き出せません。このような列挙型では `yyjson::validate` もこの例外を送出します。バッファが小さすぎる場合やメモリを割り当てられない場合にも送出します。`code()` は `std::uint32_t` を返します。 |
 | `std::invalid_argument` | `yyjson::read` | 指定した長さが `std::string` または `std::string_view` の長さを超えた場合です。`char*` または `const char*` と一緒に指定した長さは、ライブラリでは検査できません。 |
-| `std::invalid_argument` | `yyjson::read` | const の文字列に `ReadFlag::ReadInsitu` を指定した場合です。`std::string` では、長さを指定しなかった場合や、指定した長さの後に `YYJSON_PADDING_SIZE` バイト分の領域がない場合です。`char*` のパディングはライブラリでは検査できません。 |
+| `std::invalid_argument` | `yyjson::read` | const の文字列に `ReadFlag::ReadInsitu` を指定した場合です。`std::string` では、長さを指定しなかった場合や、指定した長さの後に `yyjson::padding_size` バイト分の領域がない場合です。`char*` のパディングはライブラリでは検査できません。 |
 | `std::invalid_argument` | `read<T>`、`read_into`、`merge_into` | `ReadFlag::ReadInsitu` を指定した場合です。これらの関数は const の文字列を読み込みます。 |
 | `std::invalid_argument` | `write`、変更可能な値のコンストラクタ、`yyjson::validate` | [タグ付きバリアント](rules-tags.md#tagged-variants)をタグと一緒に書き出せない場合です。内部タグの選択肢が JSON オブジェクトでない場合や、[タグを保持するフィールド](rules-tags.md#a-field-that-holds-the-tag)が別の選択肢を指す場合が該当します。名前のない `std::monostate` に隣接タグのフィールドを付けることはできません。追加のキーやパターンに一致するキーのマップには、フィールドやタグのキーを含められません。ムーブ後の [`yyjson::indirect`](rules-recursive.md#recursive-types) に値がない場合も該当します。 |
 | `std::logic_error` | [直接書き出しの `write`](api-build.md#backend-versions) | `emplace_object` または `emplace_array` に渡した関数の実行中に、caster が外側の[emitter](rules-casters.md#writing-members-with-an-emitter)に追記した場合です。 |
@@ -24,7 +24,7 @@
 
 ## 読み込みエラー { #read-errors }
 
-`yyjson::read`、`read<T>`、`read_into`、`merge_into` は、テキストが正しい JSON でない場合に `yyjson::read_error` を送出します。`what()` はエラーの原因と位置を示します。`code()` は [`yyjson_read_code`](https://ibireme.github.io/yyjson/doc/doxygen/html/yyjson_8h.html) を返すので、プログラムはメッセージを解析せずに、メモリ割り当ての失敗（`YYJSON_READ_ERROR_MEMORY_ALLOCATION`）とテキストの形式不正を区別できます。
+`yyjson::read`、`read<T>`、`read_into`、`merge_into` は、テキストが正しい JSON でない場合に `yyjson::read_error` を送出します。`what()` はエラーの原因と位置を示します。`code()` は `std::uint32_t` を返すので、プログラムはメッセージを解析せずに、メモリ割り当ての失敗（`yyjson::ReadErrorCode::MemoryAllocation`）とテキストの形式不正を区別できます。
 
 ```cpp
 try
@@ -34,7 +34,7 @@ try
 catch (const yyjson::read_error& e)
 {
     e.what();  // "Read JSON error: trailing comma is not allowed at line 1, column 7, pos 6"
-    e.code();  // YYJSON_READ_ERROR_JSON_STRUCTURE
+    e.code();  // yyjson::ReadErrorCode::JsonStructure
 }
 ```
 

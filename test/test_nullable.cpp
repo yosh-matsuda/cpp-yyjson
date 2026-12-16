@@ -76,7 +76,7 @@ TEST(Nullable, OptionalRangeClassification)
     EXPECT_FALSE(d::array_written_range<const std::optional<int>>);
     EXPECT_FALSE(d::object_written_range<KeyValue>);
     EXPECT_FALSE(d::reads_array_sink<Payload>);
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     using yyjson::reader::detail::direct_reader;
     EXPECT_FALSE(direct_reader::reads_documents<Payload>);
 #endif
@@ -97,7 +97,7 @@ TEST(Nullable, OptionalRangeClassification)
     EXPECT_EQ(yyjson::write(std::optional{std::vector{1, 2}}), "[1,2]");
 }
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 TEST(Nullable, OptionalTupleKeepsReadIntoStorage)
 {
     OptionalRows dest;

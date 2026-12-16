@@ -185,7 +185,7 @@ struct PolErr
 using PolResult = std::variant<PolOk, PolErr>;
 
 // casters whose casts read under the policies of the read that calls them
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 using PolView = yyjson::json_view;
 #else
 // json_view needs yyjson 0.12, and a value of a document takes its place
@@ -857,7 +857,7 @@ namespace
                   expected)
             << json;
         direct_read = !reads_directly;
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         const auto scope = yyjson::detail::read_policy_scope(yyjson::detail::policies_of<Ps...>);
         const auto direct = read_directly<T>(json, yyjson::ReadFlag::NoFlag);
         direct_read = direct.has_value();
@@ -904,7 +904,7 @@ namespace
                   expected)
             << json;
         direct_read = !reads_directly;
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         direct_read = false;
         auto u = t;
         try

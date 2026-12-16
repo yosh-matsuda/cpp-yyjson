@@ -110,7 +110,7 @@ namespace trials
 {
     using namespace std::string_view_literals;
     using yyjson::one_of_variant;
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     using yyjson::reader::detail::direct_read_unsupported;
     using yyjson::reader::detail::direct_reader;
     template <typename T>
@@ -141,7 +141,7 @@ namespace trials
         EXPECT_THROW((void)yyjson::read<Ambiguous>(j), yyjson::bad_cast);
     }
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     TEST(OneOfTrials, RangeFailuresAndPrefilters)
     {
         using Numbers = one_of_variant<Small, Large>;
@@ -155,7 +155,7 @@ namespace trials
         EXPECT_EQ(yyjson::read<Narrow>("300").index(), 1u);
         EXPECT_EQ(direct<Int>("300").index(), 1u);
         EXPECT_EQ(direct<Map>(R"({"k":1})").index(), 1u);
-#if !YYJSON_DISABLE_NON_STANDARD
+#if !CPPYYJSON_CONST(DISABLE_NON_STANDARD)
         using Real = one_of_variant<double, std::string>;
         EXPECT_THROW((void)direct<Real>("1e309", yyjson::ReadFlag::AllowInfAndNan), direct_read_unsupported);
         EXPECT_TRUE(std::isinf(std::get<0>(yyjson::read<Real>("1e309", yyjson::ReadFlag::AllowInfAndNan))));
@@ -181,7 +181,7 @@ namespace trials
         const auto missing = R"({"x":{"bomb":{"v":1}},"mode":"B"})"sv;
         EXPECT_EQ(yyjson::read(missing).cast<NestedChoice>().index(), 1u);
         EXPECT_EQ(yyjson::read<NestedChoice>(missing).index(), 1u);
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         Bomb::error = Bomb::Error::memory;
         EXPECT_THROW((void)direct<NestedChoice>(missing), std::bad_alloc);
         Bomb::error = Bomb::Error::depth;

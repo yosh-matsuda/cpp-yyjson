@@ -44,7 +44,7 @@ Use the **same flags and unchanged document** for sizing and writing. The writer
 
 *   Keep the output buffer separate from any input the document still uses. Send only the returned view's `size()` bytes. The view borrows the buffer, not the document. Finish using it before the next write or before the buffer moves or goes out of scope.
 *   If a queue needs the text later, keep `auto line = doc.write(flags);` instead. The resulting [`yyjson::json_string`](api-lifetimes.md#written-strings-and-allocators) owns the text. Assigning it to a `std::string_view` does not extend its lifetime.
-*   If you skip the size check and run out of space, `write` throws [`yyjson::write_error`](api-exceptions.md#yyjsonwrite_error). Discard the buffer contents. With the bundled backend, `code()` is `YYJSON_WRITE_ERROR_MEMORY_ALLOCATION` for insufficient space and `YYJSON_WRITE_ERROR_INVALID_PARAMETER` for an empty span. Do not retry unrelated errors as capacity failures.
+*   If you skip the size check and run out of space, `write` throws [`yyjson::write_error`](api-exceptions.md#yyjsonwrite_error). Discard the buffer contents. With the bundled backend, `code()` is `yyjson::WriteErrorCode::MemoryAllocation` for insufficient space and `yyjson::WriteErrorCode::InvalidParameter` for an empty span. Do not retry unrelated errors as capacity failures.
 
 The span overload and size estimate require the [bundled backend or external yyjson 0.13.0 or later](api-build.md#backend-versions). For a C++ struct rather than a DOM, [reuse a `std::string`](updates-and-memory-reuse.md#reuse-the-output-string).
 
@@ -63,7 +63,7 @@ int main()
 {
     std::string input = R"({"path":"logs\/today",})";
     const auto length = input.size();
-    input.append(YYJSON_PADDING_SIZE, '\0');
+    input.append(yyjson::padding_size, '\0');
     const auto flags = yyjson::ReadFlag::ReadInsitu | yyjson::ReadFlag::AllowTrailingCommas;
     {
         auto doc = yyjson::read(input, length, flags);
@@ -77,7 +77,7 @@ int main()
 {"path":"logs/today"}
 ```
 
-*   Provide at least `YYJSON_PADDING_SIZE` writable bytes immediately after the JSON text. Include them in `input.size()`, but not in the length you pass to the parser. `reserve()` alone is insufficient. With a `char*`, the caller must check the available space.
+*   Provide at least `yyjson::padding_size` writable bytes immediately after the JSON text. Include them in `input.size()`, but not in the length you pass to the parser. `reserve()` alone is insufficient. With a `char*`, the caller must check the available space.
 *   Keep the buffer alive, unchanged and at the same address until you are done with the document **and** any borrowed keys or string views. Even on a parse error, do not assume the original text is intact.
 *   [DOM `read`](api-dom-functions.md#in-place-parsing) throws `std::invalid_argument` for a `const` string or `std::string_view`, or for a `std::string&` without an explicit length or sufficient padding. [`read<T>`, `read_into` and `merge_into`](api-options.md#flags-of-yyjsonreadt) reject `ReadInsitu` even if the original buffer is writable.
 
@@ -120,4 +120,4 @@ The example assumes a known message shape. For arbitrary input, [check the key a
 | [`pool_allocator`](updates-and-memory-reuse.md#reuse-a-dom-allocator) for repeated reads of known or measurable size | A fixed heap buffer. Call `reserve(input)` to grow it between reads. Documents and written strings keep their buffer alive. |
 | [`dynamic_allocator`](api-allocators.md#yyjsondynamic_allocator) for unpredictable sizes | Grows on demand. Documents and written strings keep the allocator alive. |
 
-`check_capacity(input, flags)` tests an **empty** pool for one read with those flags. It does not account for live documents or reserve room for a write. If the pool is too small, `read` throws `yyjson::read_error` with `YYJSON_READ_ERROR_MEMORY_ALLOCATION`; it does not switch allocators on its own. No allocator extends the lifetime of [borrowed input strings](api-lifetimes.md#strings-that-a-document-returns).
+`check_capacity(input, flags)` tests an **empty** pool for one read with those flags. It does not account for live documents or reserve room for a write. If the pool is too small, `read` throws `yyjson::read_error` with `yyjson::ReadErrorCode::MemoryAllocation`; it does not switch allocators on its own. No allocator extends the lifetime of [borrowed input strings](api-lifetimes.md#strings-that-a-document-returns).

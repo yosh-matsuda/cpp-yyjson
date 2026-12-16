@@ -234,7 +234,7 @@ struct yyjson::caster<OneKey>
 using OneKeyOneOf =
     yyjson::one_of_variant<yyjson::alt<std::set<OneKey>, yyjson::unique_items>,
                            yyjson::alt<std::vector<std::string>, yyjson::min_items(2), yyjson::max_items(2)>>;
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 enum class KindKey
 {
     integer,
@@ -556,7 +556,7 @@ TEST(Constraints, ListedNumbersExact)
     expect_invalid(
         N{.e = 0x1p64},
         R"(the value is not one of 0, 18446744073709551615 at /e; reading the key "e" of ListedNumbersExact)", "/e");
-#if YYJSON_VERSION_HEX >= 0x000B00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
     EXPECT_NO_THROW(yyjson::validate(N{}));
 #endif
 }
@@ -613,7 +613,7 @@ TEST(Constraints, ReviewedJsonEquality)
 
     // a set of keys of a caster compares the JSON elements, whether the set grows or not
     ambiguous(std::type_identity<OneKeyOneOf>(), R"(["a","b"])");
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     EXPECT_EQ(yyjson::read<KindKeyOneOf>("[1,1.0]").index(), 1);
     EXPECT_EQ(yyjson::value(yyjson::read("[1,1.0]")).cast<KindKeyOneOf>().index(), 1);
     EXPECT_EQ(yyjson::read<KindKeyOneOf>("[1,1.5,2]").index(), 0);

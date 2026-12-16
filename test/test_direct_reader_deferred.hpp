@@ -2,7 +2,7 @@
 
 #include "test_common.hpp"
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 struct DeferredOpen
 {
     std::optional<int> z;

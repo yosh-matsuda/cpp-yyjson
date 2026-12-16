@@ -1,7 +1,7 @@
 #if defined(__linux__) && !defined(_DEFAULT_SOURCE)
 #define _DEFAULT_SOURCE
 #endif
-#include <yyjson.h>
+#include <yyjson_simd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,38 +16,38 @@
 #include <windows.h>
 #endif
 
-char *utf8_scalar_write(const yyjson_mut_doc *, yyjson_write_flag,
-                        size_t *, yyjson_write_err *);
-size_t utf8_scalar_write_buf(char *, size_t, const yyjson_mut_doc *,
-                             yyjson_write_flag, yyjson_write_err *);
+char *utf8_scalar_write(const yyjson_simd_mut_doc *, yyjson_simd_write_flag,
+                        size_t *, yyjson_simd_write_err *);
+size_t utf8_scalar_write_buf(char *, size_t, const yyjson_simd_mut_doc *,
+                             yyjson_simd_write_flag, yyjson_simd_write_err *);
 
 static void check(const char *text, size_t len, size_t pos) {
-    const yyjson_write_flag bits[] = {
-        YYJSON_WRITE_ESCAPE_UNICODE, YYJSON_WRITE_ALLOW_INVALID_UNICODE,
-        YYJSON_WRITE_ESCAPE_SLASHES, YYJSON_WRITE_PRETTY
+    const yyjson_simd_write_flag bits[] = {
+        YYJSON_SIMD_WRITE_ESCAPE_UNICODE, YYJSON_SIMD_WRITE_ALLOW_INVALID_UNICODE,
+        YYJSON_SIMD_WRITE_ESCAPE_SLASHES, YYJSON_SIMD_WRITE_PRETTY
     };
-    yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
-    yyjson_mut_val *str, *roots[3];
+    yyjson_simd_mut_doc *doc = yyjson_simd_mut_doc_new(NULL);
+    yyjson_simd_mut_val *str, *roots[3];
     unsigned shape, mask, bit;
     if (!doc) abort();
-    roots[0] = yyjson_mut_obj(doc);
-    roots[1] = yyjson_mut_obj(doc);
-    roots[2] = str = yyjson_mut_strn(doc, text, len);
+    roots[0] = yyjson_simd_mut_obj(doc);
+    roots[1] = yyjson_simd_mut_obj(doc);
+    roots[2] = str = yyjson_simd_mut_strn(doc, text, len);
     if (!str ||
-        !yyjson_mut_obj_add(roots[0], str, yyjson_mut_str(doc, "plain")) ||
-        !yyjson_mut_obj_add(roots[1], yyjson_mut_str(doc, "plain"),
-                            yyjson_mut_strn(doc, text, len))) abort();
+        !yyjson_simd_mut_obj_add(roots[0], str, yyjson_simd_mut_str(doc, "plain")) ||
+        !yyjson_simd_mut_obj_add(roots[1], yyjson_simd_mut_str(doc, "plain"),
+                            yyjson_simd_mut_strn(doc, text, len))) abort();
     for (shape = 0; shape < 3; ++shape) {
-        yyjson_mut_doc_set_root(doc, roots[shape]);
+        yyjson_simd_mut_doc_set_root(doc, roots[shape]);
         for (mask = 0; mask < 16; ++mask) {
-            yyjson_write_flag flags = 0;
-            yyjson_write_err a, b;
+            yyjson_simd_write_flag flags = 0;
+            yyjson_simd_write_err a, b;
             size_t na = 0, nb = 0;
             char *pa, *pb;
             for (bit = 0; bit < 4; ++bit)
                 if (mask & (1u << bit)) flags |= bits[bit];
             pa = utf8_scalar_write(doc, flags, &na, &a);
-            pb = yyjson_mut_write_opts(doc, flags, NULL, &nb, &b);
+            pb = yyjson_simd_mut_write_opts(doc, flags, NULL, &nb, &b);
             if (a.code != b.code || !!pa != !!pb || na != nb ||
                 (pa && memcmp(pa, pb, na + 1))) {
                 fprintf(stderr, "UTF-8 mismatch: len=%zu pos=%zu shape=%u flags=%u\n",
@@ -58,13 +58,13 @@ static void check(const char *text, size_t len, size_t pos) {
             free(pb);
         }
     }
-    yyjson_mut_doc_free(doc);
+    yyjson_simd_mut_doc_free(doc);
 }
 
 static void check_capacity(char *end, int in_array) {
     static const char triple[] = "\xe7\x8c\xab";
     char text[80], reference[1024];
-    yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
+    yyjson_simd_mut_doc *doc = yyjson_simd_mut_doc_new(NULL);
     size_t i, cap;
     memset(text, 0, 60);
     for (i = 60; i < sizeof(text); ++i) text[i] = triple[i % 3];
@@ -72,28 +72,28 @@ static void check_capacity(char *end, int in_array) {
     text[sizeof(text) - 1] = '"';
     if (!doc) abort();
     if (in_array) {
-        yyjson_mut_val *arr = yyjson_mut_arr(doc);
+        yyjson_simd_mut_val *arr = yyjson_simd_mut_arr(doc);
         text[72] = '/';
         text[73] = 'a';
         text[74] = 'b';
-        if (!arr || !yyjson_mut_arr_add_strn(doc, arr, text, sizeof(text))) abort();
-        yyjson_mut_doc_set_root(doc, arr);
+        if (!arr || !yyjson_simd_mut_arr_add_strn(doc, arr, text, sizeof(text))) abort();
+        yyjson_simd_mut_doc_set_root(doc, arr);
     } else {
-        yyjson_mut_doc_set_root(doc, yyjson_mut_strn(doc, text, sizeof(text)));
+        yyjson_simd_mut_doc_set_root(doc, yyjson_simd_mut_strn(doc, text, sizeof(text)));
     }
     for (cap = 1; cap <= sizeof(reference); ++cap) {
-        yyjson_write_err a, b;
-        yyjson_write_flag flags = YYJSON_WRITE_ESCAPE_SLASHES | YYJSON_WRITE_PRETTY;
+        yyjson_simd_write_err a, b;
+        yyjson_simd_write_flag flags = YYJSON_SIMD_WRITE_ESCAPE_SLASHES | YYJSON_SIMD_WRITE_PRETTY;
         size_t na = utf8_scalar_write_buf(reference + sizeof(reference) - cap, cap, doc, flags, &a);
-        size_t nb = yyjson_mut_write_buf(end - cap, cap, doc, flags, &b);
+        size_t nb = yyjson_simd_mut_write_buf(end - cap, cap, doc, flags, &b);
         if (na != nb || a.code != b.code ||
             (na && memcmp(reference + sizeof(reference) - cap, end - cap, na + 1))) abort();
     }
-    yyjson_mut_doc_free(doc);
+    yyjson_simd_mut_doc_free(doc);
 }
 
 int main(void) {
-#if YYJSON_DISABLE_UTF8_VALIDATION
+#if YYJSON_SIMD_DISABLE_UTF8_VALIDATION
     return 77;
 #else
     static const char triple[] = "\xe7\x8c\xab";

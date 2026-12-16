@@ -19,8 +19,8 @@ GCC 16 では `-std=c++26 -freflection` を指定すると [C++26 のリフレ�
 | `CPPYYJSON_ENABLE_AVX2` | `OFF`。ただし x86-64 で `CPPYYJSON_BUILD_BENCH=ON` の場合は `ON` | `ON` にすると、SSE2 に加えて AVX2 も有効にしてバックエンドをコンパイルするため、生成したバイナリの実行には AVX2 対応の CPU が必要です。 |
 | `CPPYYJSON_USE_BUNDLED_YYJSON` | `ON` | `OFF` にすると、同梱のバックエンドの代わりに外部の yyjson パッケージを使います。 |
 | `CPPYYJSON_BUILD_CODEGEN` | `OFF` | JSON Schema と OpenAPI を入力として受け付けるオプションの [CLI `cpp-yyjson-codegen`](codegen-cli.md) をビルドします。 |
-| `CPPYYJSON_READER_DEPTH_LIMIT`、`CPPYYJSON_WRITER_DEPTH_LIMIT` | 空（制限なし） | 同梱のバックエンドに `YYJSON_READER_DEPTH_LIMIT` と `YYJSON_WRITER_DEPTH_LIMIT` を設定します。 |
-| `CPPYYJSON_DISABLE_FILE` | `OFF` | 同梱のバックエンドで `YYJSON_DISABLE_FILE` を定義します。 |
+| `CPPYYJSON_READER_DEPTH_LIMIT`、`CPPYYJSON_WRITER_DEPTH_LIMIT` | 空（制限なし） | 同梱のバックエンドに `YYJSON_SIMD_READER_DEPTH_LIMIT` と `YYJSON_SIMD_WRITER_DEPTH_LIMIT` を設定します。 |
+| `CPPYYJSON_DISABLE_FILE` | `OFF` | 同梱のバックエンドで `YYJSON_SIMD_DISABLE_FILE` を定義します。 |
 | `CPPYYJSON_DISABLE_HUGE_PAGES` | `OFF` | 同梱のバックエンドでヒュージページを無効にします。 |
 | `CPPYYJSON_RECURSION_DEPTH_LIMIT` | 空（256） | [再帰型](rules-recursive.md#recursive-types)の値を読み込む際の深さを制限します。`0` を指定すると制限がなくなります。 |
 | `CPPYYJSON_BUILD_TEST` | トップレベルでビルドする場合は `ON`、それ以外は `OFF` | テストスイートをビルドします。 |
@@ -37,9 +37,9 @@ GCC 16 では `-std=c++26 -freflection` を指定すると [C++26 のリフレ�
 
 `CPPYYJSON_USE_BUNDLED_YYJSON=OFF` の場合、読み込みまたは書き出しの深さの上限に正の値を指定したり、`CPPYYJSON_DISABLE_*` のいずれかを有効にしたりすると、構成時にエラーが発生します。
 
-同梱のバックエンドでは、`CPPYYJSON_READER_DEPTH_LIMIT`、`CPPYYJSON_WRITER_DEPTH_LIMIT`、`CPPYYJSON_DISABLE_FILE` を設定すると、接頭辞を `YYJSON_` に替えた yyjson の[コンパイル時オプション](https://ibireme.github.io/yyjson/doc/doxygen/html/building-and-testing.html#compile-time-options)が、バックエンドと利用側のコードの両方で定義されます。
+同梱のバックエンドでは、`CPPYYJSON_READER_DEPTH_LIMIT`、`CPPYYJSON_WRITER_DEPTH_LIMIT`、`CPPYYJSON_DISABLE_FILE` を設定すると、接頭辞を `YYJSON_SIMD_` に替えた yyjson の[コンパイル時オプション](https://ibireme.github.io/yyjson/doc/doxygen/html/building-and-testing.html#compile-time-options)が、バックエンドと利用側のコードの両方で定義されます。
 
-`CPPYYJSON_DISABLE_HUGE_PAGES` も同梱のバックエンド専用です。`YYJSON_DISABLE_HUGE_PAGES` は同梱の yyjson にしかないオプションなので、バックエンドでのみ定義されます。
+`CPPYYJSON_DISABLE_HUGE_PAGES` も同梱のバックエンド専用です。`YYJSON_SIMD_DISABLE_HUGE_PAGES` は同梱の yyjson にしかないオプションなので、バックエンドでのみ定義されます。
 
 外部の yyjson を使う場合は、次のように設定してください。
 
@@ -52,7 +52,7 @@ GCC 16 では `-std=c++26 -freflection` を指定すると [C++26 のリフレ�
 
 同梱のバックエンドは開発元の yyjson 0.13.0 をベースにしており、このリファレンスに記載したすべての関数とフラグに対応しています。`for yyjson >= v0.13.0` などの注記は、外部の yyjson を使って cpp-yyjson をビルドする場合にのみ適用されます。
 
-インクルードした `yyjson.h` でどの API が使えるかを判定するには、`YYJSON_VERSION_HEX` を調べてください。例えば、`#if YYJSON_VERSION_HEX >= 0x000D00` で [DOM の出力先にバッファを指定できるオーバーロード](dom-memory.md#write-into-an-existing-buffer)を選べます。`yyjson::yyjson_required_version` が示すのは使用中のバージョンではなく、必要な最低バージョン（`0x000600`、つまり 0.6.0）です。
+cpp-yyjson が使うバックエンドのバージョンを調べるには `CPPYYJSON_BACKEND_VERSION_HEX` を使います。例えば、`#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000D00` で [DOM の出力先にバッファを指定できるオーバーロード](dom-memory.md#write-into-an-existing-buffer)を選べます。`yyjson::yyjson_required_version` が示すのは使用中のバージョンではなく、必要な最低バージョン（`0x000600`、つまり 0.6.0）です。
 
 データバインディング API で直接読み書きできるのは、同梱のバックエンドまたは外部の yyjson 0.12.0 以降を使う場合だけです。それより古い外部の yyjson では、各関数は次のように動作します。
 
@@ -62,6 +62,29 @@ GCC 16 では `-std=c++26 -freflection` を指定すると [C++26 のリフレ�
 *   `write` はドキュメントを作成してから書き出します。
 
 ドキュメントを別途作成する分、実行時間やメモリ使用量が増えることがあります。[`json_view`](api-casters.md#yyjsonjson_view) を受け取る caster には、DOM からキャストする場合でも 0.12.0 以降が必要です。古いバックエンドでは、[DOM の値を引数に取る形式](rules-casters.md#reading-a-json-value-in-a-caster)を使ってください。
+
+## 2.6 からのバックエンドの移行 { #backend-migration }
+
+2.7 では同梱の C API が `yyjson_simd.h` と接頭辞 `yyjson_simd_` を使います。同じ翻訳単位で上流の `yyjson.h` もインクルードできます。その場合、`YYJSON_VERSION_HEX` が示すのは上流版のバージョンだけです。利用側のコードはすべて一緒に再ビルドしてください。
+
+| 2.6 | 2.7（両バックエンド共通） |
+| --- | --- |
+| `yyjson_alc` | [`yyjson::allocator`](api-concepts.md#yyjsonallocator_like) |
+| `yyjson::yyjson_allocator<T>` | `yyjson::allocator_like<T>`（旧名も使用可） |
+| `YYJSON_PADDING_SIZE` | `yyjson::padding_size` |
+| `YYJSON_READ_ERROR_MEMORY_ALLOCATION` | `yyjson::ReadErrorCode::MemoryAllocation` |
+| `YYJSON_WRITE_ERROR_INVALID_PARAMETER` | `yyjson::WriteErrorCode::InvalidParameter` |
+
+`yyjson::allocator` は、同梱版では `yyjson_simd_alc`、外部版では `yyjson_alc` の別名です。これらは異なる型です。ポインタを相互にキャストしないでください。既存の `yyjson_alc` 型の変数 `pool` が持つコールバックを再利用するには、コンテキストと一緒にコピーします。
+
+```cpp
+yyjson::allocator callbacks{pool.malloc, pool.realloc, pool.free, pool.ctx};
+auto doc = yyjson::read(input, callbacks);
+```
+
+コピー先はプールを所有しません。[結果を破棄するまで](api-lifetimes.md#written-strings-and-allocators)、`callbacks` とプールの記憶領域を保持してください。
+
+CMake を使わずに同梱版をビルドするには、`src/yyjson_simd.c` を C としてコンパイルし、C++ ヘッダと一緒に `yyjson_simd.h` を配置します。外部版を使う場合は、cpp-yyjson をインクルードする前に `CPPYYJSON_USE_BUNDLED_YYJSON=0` を定義し、上流の yyjson をリンクしてください。
 
 ## このリポジトリのビルド { #building-this-repository }
 

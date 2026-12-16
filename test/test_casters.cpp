@@ -308,13 +308,13 @@ static_assert(std::same_as<yyjson::detail::from_json_source<Polyline>, std::vect
 static_assert(std::same_as<yyjson::detail::from_json_in_place_source<BothForms>, int>);
 static_assert(!yyjson::detail::from_json_translator<std::optional<int>>::castable);
 static_assert(!yyjson::detail::from_json_translator<std::tuple<int>>::castable);
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 static_assert(!yyjson::castable<yyjson::writer::const_value_ref, yyjson::json_view>);
 #endif
 
 TEST(Reader, TranslatorFromJson)
 {
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     using yyjson::reader::detail::direct_reader;
 
     // read directly, without a document for each element
@@ -521,7 +521,7 @@ struct ExtraBorrowed
 };
 template <typename V>
 inline constexpr auto yyjson::annotations<ExtraBorrowed<V>> = yyjson::annotate(yyjson::field("extra", yyjson::extra_keys));
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 class HiddenViews
 {
     std::vector<yyjson::json_view> v_;
@@ -629,11 +629,11 @@ static_assert(!yyjson::readable<Rgb&>);
 static_assert(!yyjson::readable<HoldsView>);
 static_assert(!yyjson::readable<HoldsCString>);
 static_assert(!yyjson::readable<std::map<std::string_view, int>>);
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 static_assert(!yyjson::readable<std::vector<yyjson::json_view>>);
 #endif
 static_assert(!yyjson::readable<std::vector<SameFormTwice>>);
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 static_assert(!yyjson::readable<ExtraBorrowed<std::vector<yyjson::json_view>>>);
 static_assert(!yyjson::readable<HiddenViews>);
 static_assert(!yyjson::readable<HiddenViewMap>);
@@ -663,7 +663,7 @@ TEST(Reader, BorrowedTranslatorSources)
     const auto interned = yyjson::read<std::vector<InternedView>>(R"(["a string longer than the small buffer","b"])");
     EXPECT_EQ(interned[0].s, "a string longer than the small buffer");
     EXPECT_EQ(interned[1].s, "b");
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     using yyjson::reader::detail::direct_reader;
     static_assert(!direct_reader::reads_documents_in_loop<std::vector<CName>>);
     static_assert(!direct_reader::reads_documents_in_loop<std::vector<CStringOnly>>);
@@ -1021,7 +1021,7 @@ TEST(Writer, Emitter)
     // a document appends to the outer value later, while the text would be written into the inner one
     EXPECT_EQ(std::string(yyjson::value(MisusedObjectEmitter{0}).write()), R"({"o":{},"a":1})");
     EXPECT_EQ(std::string(yyjson::value(MisusedObjectEmitter{1}).write()), R"({"a":[{},1]})");
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     EXPECT_THROW((void)yyjson::write(MisusedObjectEmitter{0}), std::logic_error);
     EXPECT_THROW((void)yyjson::write(std::vector{MisusedObjectEmitter{1}}), std::logic_error);
 #endif
@@ -1237,7 +1237,7 @@ TEST(Writer, EmitterMembers)
 
     // a nested object open while the outer emitter writes
     EXPECT_EQ(std::string(yyjson::value(MisusedMembers{}).write()), R"({"o":{},"timeout":1000,"name":""})");
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     EXPECT_THROW((void)yyjson::write(MisusedMembers{}), std::logic_error);
 #endif
 }

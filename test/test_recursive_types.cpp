@@ -139,7 +139,7 @@ struct yyjson::caster<RecNest>
         return n.items;
     }
 };
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 struct RecView
 {
     std::vector<RecView> items;
@@ -739,7 +739,7 @@ TEST(Reader, RecursiveTypes)
     expect_recursive<DTree>(R"({"v":1,"kids":[{"v":2,"kids":[{"v":3,"kids":[]}]},{"v":4}]})");
     expect_recursive<RecArrayTree>("[1,[2,[3]],[4]]");
     expect_recursive<std::vector<RecArrayTree>>("[[1,[2]],[3]]");
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     EXPECT_FALSE(yyjson::reader::detail::direct_reader::reads_documents<RecArrayTree>);
     EXPECT_FALSE(yyjson::reader::detail::direct_reader::reads_documents<std::vector<RecArrayTree>>);
 #endif
@@ -877,7 +877,7 @@ TEST(Reader, RecursionDepthLimit)
     EXPECT_EQ(std::string_view(yyjson::write(deep)), std::string_view(yyjson::value(deep).write()));
 }
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 TEST(Reader, RecursiveViewDepthLimit)
 {
     expect_depth_limit<RecView>([](std::size_t depth) { return nested(depth - 1, "[", "[]", "]"); });

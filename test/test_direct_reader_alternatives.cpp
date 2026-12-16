@@ -2,7 +2,7 @@
 
 // NOLINTBEGIN
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 // structs whose read the reader leaves to a document for some texts, and a struct that reads any object
 struct DeferredI
 {

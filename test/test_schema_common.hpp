@@ -1681,7 +1681,7 @@ struct yyjson::caster<schema_test::casters::maybe<T>>
     static bool should_omit(const schema_test::casters::maybe<T>& m) { return !m; }
     static T to_json(const schema_test::casters::maybe<T>& m) { return *m; }
 };
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 template <>
 struct yyjson::caster<schema_test::casters::Tags>
 {

@@ -4,11 +4,11 @@ The functions of the library report a failure with one of these exceptions:
 
 | Exception | Thrown by | When |
 | --- | --- | --- |
-| `yyjson::read_error` | `yyjson::read`, `read<T>`, `read_into`, `merge_into` | The text is not JSON, or not as the `ReadFlag`s relax it, or memory cannot be allocated. `what()` tells the position, such as `at line 1, column 7, pos 6`, and `code()` returns the `yyjson_read_code`. |
+| `yyjson::read_error` | `yyjson::read`, `read<T>`, `read_into`, `merge_into` | The text is not JSON, or not as the `ReadFlag`s relax it, or memory cannot be allocated. `what()` tells the position, such as `at line 1, column 7, pos 6`, and `code()` returns a `std::uint32_t`. |
 | `yyjson::bad_cast` | `cast<T>`, `read<T>`, `read_into`, `merge_into`, the constructors of `yyjson::array` and `yyjson::object` from a value | A JSON value does not convert to the C++ type, or exceeds the [recursion limit](rules-recursive.md#recursive-types). It tells the [path and the position](#conversion-errors) of the value. |
-| `yyjson::write_error` | `write`, the `write` member functions, the conversion of a struct with `yyjson::as_array` into a document, the constructors of mutable values | The value cannot be written, such as NaN without `WriteFlag::AllowInfAndNan` or a struct with [`yyjson::as_array`](rules-fields.md#a-struct-as-a-json-array) that has an empty `std::optional` before a value. A value of an enum that is written by its names and has no name cannot be written either. `yyjson::validate` also throws this exception for such an enum. Or a buffer is too small, or memory cannot be allocated. `code()` returns the `yyjson_write_code`. |
+| `yyjson::write_error` | `write`, the `write` member functions, the conversion of a struct with `yyjson::as_array` into a document, the constructors of mutable values | The value cannot be written, such as NaN without `WriteFlag::AllowInfAndNan` or a struct with [`yyjson::as_array`](rules-fields.md#a-struct-as-a-json-array) that has an empty `std::optional` before a value. A value of an enum that is written by its names and has no name cannot be written either. `yyjson::validate` also throws this exception for such an enum. Or a buffer is too small, or memory cannot be allocated. `code()` returns a `std::uint32_t`. |
 | `std::invalid_argument` | `yyjson::read` | The length given is longer than a `std::string` or a `std::string_view`. The library cannot check the length given with a `char*` or a `const char*`. |
-| `std::invalid_argument` | `yyjson::read` | `ReadFlag::ReadInsitu` is given with a string that is const. With a `std::string`, the length is not given, or the string does not hold `YYJSON_PADDING_SIZE` bytes after the length. The library cannot check the padding of a `char*`. |
+| `std::invalid_argument` | `yyjson::read` | `ReadFlag::ReadInsitu` is given with a string that is const. With a `std::string`, the length is not given, or the string does not hold `yyjson::padding_size` bytes after the length. The library cannot check the padding of a `char*`. |
 | `std::invalid_argument` | `read<T>`, `read_into`, `merge_into` | `ReadFlag::ReadInsitu` is given. These functions read a const string. |
 | `std::invalid_argument` | `write`, the constructors of mutable values, `yyjson::validate` | A [tagged variant](rules-tags.md#tagged-variants) cannot be written with its tag: an alternative of an internal tag is not a JSON object, or a [field that holds the tag](rules-tags.md#a-field-that-holds-the-tag) names another alternative. An adjacent tag field cannot accompany an unnamed `std::monostate`. A map of extra or pattern keys cannot hold the key of a field or tag. A [`yyjson::indirect`](rules-recursive.md#recursive-types) holds no value after a move. |
 | `std::logic_error` | [Direct `write`](api-build.md#backend-versions) | A caster appends to an outer [emitter](rules-casters.md#writing-members-with-an-emitter) while the function given to `emplace_object` or `emplace_array` runs. |
@@ -24,7 +24,7 @@ The next sections describe the errors of reading and converting:
 
 ## Read errors
 
-`yyjson::read`, `read<T>`, `read_into` and `merge_into` throw `yyjson::read_error` when the text is not valid JSON. `what()` tells the reason and the position of the error. `code()` returns the [`yyjson_read_code`](https://ibireme.github.io/yyjson/doc/doxygen/html/yyjson_8h.html), so a program can tell a failed allocation, `YYJSON_READ_ERROR_MEMORY_ALLOCATION`, from malformed text without parsing the message:
+`yyjson::read`, `read<T>`, `read_into` and `merge_into` throw `yyjson::read_error` when the text is not valid JSON. `what()` tells the reason and the position of the error. `code()` returns a `std::uint32_t`, so a program can tell a failed allocation, `yyjson::ReadErrorCode::MemoryAllocation`, from malformed text without parsing the message:
 
 ```cpp
 try
@@ -34,7 +34,7 @@ try
 catch (const yyjson::read_error& e)
 {
     e.what();  // "Read JSON error: trailing comma is not allowed at line 1, column 7, pos 6"
-    e.code();  // YYJSON_READ_ERROR_JSON_STRUCTURE
+    e.code();  // yyjson::ReadErrorCode::JsonStructure
 }
 ```
 

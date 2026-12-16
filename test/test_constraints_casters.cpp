@@ -84,7 +84,7 @@ inline constexpr auto yyjson::annotations<CasterSortedText> =
     yyjson::annotate(yyjson::field("plain", yyjson::enum_(yyjson::json_text(R"(["a","bc"])"))),
                      yyjson::field("quoted", yyjson::const_(yyjson::json_text(R"(["a\"b","\u00e9\n"])"))));
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 // strings read through a view, from an array of strings or from one string
 class CasterTags
 {
@@ -406,7 +406,7 @@ inline constexpr auto yyjson::annotations<CasterWrapped> =
     yyjson::annotate(yyjson::transparent, yyjson::field("tags", yyjson::max_items(1)));
 #endif
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 // the keywords of a field check the elements and the members of the JSON value that a caster reads too
 struct CasterItems
 {
@@ -647,7 +647,7 @@ TEST(Constraints, CasterJsonMerged)
     EXPECT_TRUE(expect_merge_rule(CasterPairs{{1, 2}, {}}, R"({"pair":{"x":3}})").starts_with("bad cast"));
 }
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 TEST(Constraints, CasterJsonViews)
 {
     using T = CasterTags;
@@ -860,7 +860,7 @@ TEST(Constraints, CasterJsonKeys)
     }
 }
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 TEST(Constraints, CasterJsonElements)
 {
     // the subschemas of the elements and the members check the JSON value that the caster reads

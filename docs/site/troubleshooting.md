@@ -49,7 +49,7 @@ If the class is default-constructible and has public members, [register the fiel
 
 ### `read_error`: the input could not be parsed
 
-Check `e.code()` first. `YYJSON_READ_ERROR_MEMORY_ALLOCATION` means an allocation failed. For a syntax error, inspect the line, column and byte offset in `e.what()`. For `unexpected end of data`, check that you read the whole file and closed every string, array and object.
+Check `e.code()` first. `yyjson::ReadErrorCode::MemoryAllocation` means an allocation failed. For a syntax error, inspect the line, column and byte offset in `e.what()`. For `unexpected end of data`, check that you read the whole file and closed every string, array and object.
 
 If the producer deliberately sends [comments, trailing commas or JSON5](files-and-formats.md#accept-comments-trailing-commas-or-json5), enable the corresponding read flags. For [JSON Lines](files-and-formats.md#read-json-lines), pass one line per read.
 
@@ -75,7 +75,7 @@ For a normal read, [use an optional of `nullable`](field-names-and-defaults.md#p
 
 ### `write_error`: no JSON was produced
 
-Inspect `e.code()` and `e.what()`. A [`write_error` constructed from a message alone](api-exceptions.md#yyjsonwrite_error) returns `YYJSON_WRITE_SUCCESS` from `code()` even though the write failed. For `nan or inf number is not allowed`, [write non-finite numbers as `null`](files-and-formats.md#read-and-write-nan-and-infinity) if that suits the receiver. Also check for [unnamed enum values](cpp-type-conversions.md#map-enums-to-names-or-integers), insufficient buffer space or an [allocation failure](rules-errors.md#error-reporting-and-diagnostics).
+Inspect `e.code()` and `e.what()`. A [`write_error` constructed from a message alone](api-exceptions.md#yyjsonwrite_error) returns `yyjson::WriteErrorCode::Success` from `code()` even though the write failed. For `nan or inf number is not allowed`, [write non-finite numbers as `null`](files-and-formats.md#read-and-write-nan-and-infinity) if that suits the receiver. Also check for [unnamed enum values](cpp-type-conversions.md#map-enums-to-names-or-integers), insufficient buffer space or an [allocation failure](rules-errors.md#error-reporting-and-diagnostics).
 
 For `doc.write(buffer, flags)`, [size the buffer](dom-memory.md#write-into-an-existing-buffer) with `doc.write_max_memory_usage(flags)`. A buffer that fits the final text may still lack space for the writer's temporary data.
 

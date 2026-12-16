@@ -28,14 +28,14 @@ See [Parse in situ](dom-memory.md#parse-in-situ) for a complete example with a p
 
 [`ReadFlag::ReadInsitu`](https://ibireme.github.io/yyjson/doc/doxygen/html/api.html#yyjson_read_insitu) lets yyjson modify the input and store pointers into it. Pass writable storage (`std::string&` or `char*`) and the JSON length, excluding padding. Keep the buffer alive and at the same address, and do not reuse or modify it while the document is in use.
 
-Provide at least [`YYJSON_PADDING_SIZE`](https://ibireme.github.io/yyjson/doc/doxygen/html/yyjson_8h.html#abbe8e69f634b1a5a78c1dae08b88e0ef) extra bytes after the text. For a `std::string`, those bytes must be part of `size()`; `reserve()` alone is insufficient. For `char*`, `read` cannot check the padding.
+Provide at least [`yyjson::padding_size`](https://ibireme.github.io/yyjson/doc/doxygen/html/yyjson_8h.html#abbe8e69f634b1a5a78c1dae08b88e0ef) extra bytes after the text. For a `std::string`, those bytes must be part of `size()`; `reserve()` alone is insufficient. For `char*`, `read` cannot check the padding.
 
 ### Parse failures
 
 *   [`yyjson::read_error`](api-exceptions.md#yyjsonread_error) if the text is not valid JSON, or if the allocator runs out of memory.
 *   `std::invalid_argument` if `len` is greater than the size of a `std::string` or a `std::string_view`.
 *   `std::invalid_argument` if `flag` has `ReadFlag::ReadInsitu` and the string is `const` or a `std::string_view`.
-*   `std::invalid_argument` if `flag` has `ReadFlag::ReadInsitu` and a `std::string&` comes without `len`, or is shorter than `len` plus `YYJSON_PADDING_SIZE`.
+*   `std::invalid_argument` if `flag` has `ReadFlag::ReadInsitu` and a `std::string&` comes without `len`, or is shorter than `len` plus `yyjson::padding_size`.
 
 ```cpp
 auto doc = yyjson::read(R"({"id":1,"name":"cpp-yyjson"})");

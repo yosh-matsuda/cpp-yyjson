@@ -102,13 +102,13 @@ bool validate_json_once(benchmark::State& state, bool& validated, std::string_vi
     if (validated) return true;
 
     state.PauseTiming();
-    auto* doc = yyjson_read(const_cast<char*>(result.data()), result.size(), YYJSON_READ_NOFLAG);
-    auto* root = doc ? yyjson_doc_get_root(doc) : nullptr;
+    auto* doc = CPPYYJSON_C(read)(const_cast<char*>(result.data()), result.size(), CPPYYJSON_CONST(READ_NOFLAG));
+    auto* root = doc ? CPPYYJSON_C(doc_get_root)(doc) : nullptr;
     const auto valid = root_type == json_root_type::array
-                           ? yyjson_is_arr(root) && yyjson_arr_size(root) == expected_size
-                           : yyjson_is_obj(root) && yyjson_obj_size(root) == expected_size;
+                           ? CPPYYJSON_C(is_arr)(root) && CPPYYJSON_C(arr_size)(root) == expected_size
+                           : CPPYYJSON_C(is_obj)(root) && CPPYYJSON_C(obj_size)(root) == expected_size;
     if (!valid) state.SkipWithError("Invalid JSON string");
-    if (doc) yyjson_doc_free(doc);
+    if (doc) CPPYYJSON_C(doc_free)(doc);
     validated = valid;
     state.ResumeTiming();
 
@@ -125,12 +125,12 @@ constexpr auto NO_DATASET = static_cast<std::size_t>(-1);
 
 std::size_t dataset_root_size(std::string_view json)
 {
-    auto* doc = yyjson_read(json.data(), json.size(), YYJSON_READ_NOFLAG);
-    auto* root = doc ? yyjson_doc_get_root(doc) : nullptr;
-    const auto size = yyjson_is_arr(root)   ? yyjson_arr_size(root)
-                      : yyjson_is_obj(root) ? yyjson_obj_size(root)
+    auto* doc = CPPYYJSON_C(read)(json.data(), json.size(), CPPYYJSON_CONST(READ_NOFLAG));
+    auto* root = doc ? CPPYYJSON_C(doc_get_root)(doc) : nullptr;
+    const auto size = CPPYYJSON_C(is_arr)(root)   ? CPPYYJSON_C(arr_size)(root)
+                      : CPPYYJSON_C(is_obj)(root) ? CPPYYJSON_C(obj_size)(root)
                                             : 0;
-    if (doc) yyjson_doc_free(doc);
+    if (doc) CPPYYJSON_C(doc_free)(doc);
     return size;
 }
 
@@ -153,17 +153,17 @@ const dataset_source& dataset(std::size_t index)
     return cached;
 }
 
-yyjson_val* c_yyjson_dataset_root(const dataset_source& source)
+CPPYYJSON_C(val)* c_yyjson_dataset_root(const dataset_source& source)
 {
     static auto cached_index = NO_DATASET;
-    static yyjson_doc* doc = nullptr;
+    static CPPYYJSON_C(doc)* doc = nullptr;
     if (cached_index != source.index)
     {
-        if (doc) yyjson_doc_free(doc);
-        doc = yyjson_read(source.json.c_str(), source.json.size(), YYJSON_READ_NOFLAG);
+        if (doc) CPPYYJSON_C(doc_free)(doc);
+        doc = CPPYYJSON_C(read)(source.json.c_str(), source.json.size(), CPPYYJSON_CONST(READ_NOFLAG));
         cached_index = source.index;
     }
-    return yyjson_doc_get_root(doc);
+    return CPPYYJSON_C(doc_get_root)(doc);
 }
 
 using cpp_yyjson_document = decltype(yyjson::read(std::declval<const std::string&>()));
@@ -240,20 +240,20 @@ void write_c_yyjson_array_int64(benchmark::State& state)
     auto validated = false;
     for (auto _ : state)
     {
-        yyjson_mut_doc* doc = yyjson_mut_doc_new(NULL);
-        auto root = yyjson_mut_arr_with_sint64(doc, vec_int64.data(), vec_int64.size());
-        yyjson_mut_doc_set_root(doc, root);
+        CPPYYJSON_C(mut_doc)* doc = CPPYYJSON_C(mut_doc_new)(NULL);
+        auto root = CPPYYJSON_C(mut_arr_with_sint64)(doc, vec_int64.data(), vec_int64.size());
+        CPPYYJSON_C(mut_doc_set_root)(doc, root);
         std::size_t json_len = 0;
-        const char* json = yyjson_mut_write(doc, 0, &json_len);
+        const char* json = CPPYYJSON_C(mut_write)(doc, 0, &json_len);
         auto result = std::string_view(json, json_len);
         if (!validate_json_once(state, validated, result, json_root_type::array))
         {
             free(const_cast<void*>(static_cast<const void*>(json)));
-            yyjson_mut_doc_free(doc);
+            CPPYYJSON_C(mut_doc_free)(doc);
             break;
         }
         free(const_cast<void*>(static_cast<const void*>(json)));
-        yyjson_mut_doc_free(doc);
+        CPPYYJSON_C(mut_doc_free)(doc);
     }
 }
 
@@ -296,20 +296,20 @@ void write_c_yyjson_array_double(benchmark::State& state)
     auto validated = false;
     for (auto _ : state)
     {
-        yyjson_mut_doc* doc = yyjson_mut_doc_new(NULL);
-        auto root = yyjson_mut_arr_with_double(doc, vec_double.data(), vec_double.size());
-        yyjson_mut_doc_set_root(doc, root);
+        CPPYYJSON_C(mut_doc)* doc = CPPYYJSON_C(mut_doc_new)(NULL);
+        auto root = CPPYYJSON_C(mut_arr_with_double)(doc, vec_double.data(), vec_double.size());
+        CPPYYJSON_C(mut_doc_set_root)(doc, root);
         std::size_t json_len = 0;
-        const char* json = yyjson_mut_write(doc, 0, &json_len);
+        const char* json = CPPYYJSON_C(mut_write)(doc, 0, &json_len);
         auto result = std::string_view(json, json_len);
         if (!validate_json_once(state, validated, result, json_root_type::array))
         {
             free(const_cast<void*>(static_cast<const void*>(json)));
-            yyjson_mut_doc_free(doc);
+            CPPYYJSON_C(mut_doc_free)(doc);
             break;
         }
         free(const_cast<void*>(static_cast<const void*>(json)));
-        yyjson_mut_doc_free(doc);
+        CPPYYJSON_C(mut_doc_free)(doc);
     }
 }
 
@@ -353,21 +353,21 @@ void write_c_yyjson_array_string(benchmark::State& state)
     auto validated = false;
     for (auto _ : state)
     {
-        yyjson_mut_doc* doc = yyjson_mut_doc_new(NULL);
-        auto root = yyjson_mut_arr(doc);
-        for (const auto& s : vec_string) yyjson_mut_arr_add_strn(doc, root, s.c_str(), s.size());
-        yyjson_mut_doc_set_root(doc, root);
+        CPPYYJSON_C(mut_doc)* doc = CPPYYJSON_C(mut_doc_new)(NULL);
+        auto root = CPPYYJSON_C(mut_arr)(doc);
+        for (const auto& s : vec_string) CPPYYJSON_C(mut_arr_add_strn)(doc, root, s.c_str(), s.size());
+        CPPYYJSON_C(mut_doc_set_root)(doc, root);
         std::size_t json_len = 0;
-        const char* json = yyjson_mut_write(doc, 0, &json_len);
+        const char* json = CPPYYJSON_C(mut_write)(doc, 0, &json_len);
         auto result = std::string_view(json, json_len);
         if (!validate_json_once(state, validated, result, json_root_type::array))
         {
             free(const_cast<void*>(static_cast<const void*>(json)));
-            yyjson_mut_doc_free(doc);
+            CPPYYJSON_C(mut_doc_free)(doc);
             break;
         }
         free(const_cast<void*>(static_cast<const void*>(json)));
-        yyjson_mut_doc_free(doc);
+        CPPYYJSON_C(mut_doc_free)(doc);
     }
 }
 
@@ -413,21 +413,21 @@ void write_c_yyjson_array_string_copy(benchmark::State& state)
     auto validated = false;
     for (auto _ : state)
     {
-        yyjson_mut_doc* doc = yyjson_mut_doc_new(NULL);
-        auto root = yyjson_mut_arr(doc);
-        for (const auto& s : vec_string) yyjson_mut_arr_add_strncpy(doc, root, s.c_str(), s.size());
-        yyjson_mut_doc_set_root(doc, root);
+        CPPYYJSON_C(mut_doc)* doc = CPPYYJSON_C(mut_doc_new)(NULL);
+        auto root = CPPYYJSON_C(mut_arr)(doc);
+        for (const auto& s : vec_string) CPPYYJSON_C(mut_arr_add_strncpy)(doc, root, s.c_str(), s.size());
+        CPPYYJSON_C(mut_doc_set_root)(doc, root);
         std::size_t json_len = 0;
-        const char* json = yyjson_mut_write(doc, 0, &json_len);
+        const char* json = CPPYYJSON_C(mut_write)(doc, 0, &json_len);
         auto result = std::string_view(json, json_len);
         if (!validate_json_once(state, validated, result, json_root_type::array))
         {
             free(const_cast<void*>(static_cast<const void*>(json)));
-            yyjson_mut_doc_free(doc);
+            CPPYYJSON_C(mut_doc_free)(doc);
             break;
         }
         free(const_cast<void*>(static_cast<const void*>(json)));
-        yyjson_mut_doc_free(doc);
+        CPPYYJSON_C(mut_doc_free)(doc);
     }
 }
 
@@ -460,27 +460,27 @@ void write_c_yyjson_array_tuple(benchmark::State& state)
     auto validated = false;
     for (auto _ : state)
     {
-        yyjson_mut_doc* doc = yyjson_mut_doc_new(NULL);
-        auto root = yyjson_mut_arr(doc);
+        CPPYYJSON_C(mut_doc)* doc = CPPYYJSON_C(mut_doc_new)(NULL);
+        auto root = CPPYYJSON_C(mut_arr)(doc);
         for (const auto& t : vec_tuple)
         {
-            auto* arr = yyjson_mut_arr_add_arr(doc, root);
-            yyjson_mut_arr_add_sint(doc, arr, std::get<0>(t));
-            yyjson_mut_arr_add_real(doc, arr, std::get<1>(t));
-            yyjson_mut_arr_add_strn(doc, arr, std::get<2>(t).c_str(), std::get<2>(t).size());
+            auto* arr = CPPYYJSON_C(mut_arr_add_arr)(doc, root);
+            CPPYYJSON_C(mut_arr_add_sint)(doc, arr, std::get<0>(t));
+            CPPYYJSON_C(mut_arr_add_real)(doc, arr, std::get<1>(t));
+            CPPYYJSON_C(mut_arr_add_strn)(doc, arr, std::get<2>(t).c_str(), std::get<2>(t).size());
         }
-        yyjson_mut_doc_set_root(doc, root);
+        CPPYYJSON_C(mut_doc_set_root)(doc, root);
         std::size_t json_len = 0;
-        const char* json = yyjson_mut_write(doc, 0, &json_len);
+        const char* json = CPPYYJSON_C(mut_write)(doc, 0, &json_len);
         auto result = std::string_view(json, json_len);
         if (!validate_json_once(state, validated, result, json_root_type::array))
         {
             free(const_cast<void*>(static_cast<const void*>(json)));
-            yyjson_mut_doc_free(doc);
+            CPPYYJSON_C(mut_doc_free)(doc);
             break;
         }
         free(const_cast<void*>(static_cast<const void*>(json)));
-        yyjson_mut_doc_free(doc);
+        CPPYYJSON_C(mut_doc_free)(doc);
     }
 }
 
@@ -512,27 +512,27 @@ void write_c_yyjson_array_object(benchmark::State& state)
     auto validated = false;
     for (auto _ : state)
     {
-        yyjson_mut_doc* doc = yyjson_mut_doc_new(NULL);
-        auto root = yyjson_mut_arr(doc);
+        CPPYYJSON_C(mut_doc)* doc = CPPYYJSON_C(mut_doc_new)(NULL);
+        auto root = CPPYYJSON_C(mut_arr)(doc);
         for (const auto& t : vec_reflection_object)
         {
-            auto* obj = yyjson_mut_arr_add_obj(doc, root);
-            yyjson_mut_obj_add_sint(doc, obj, "i", t.i);
-            yyjson_mut_obj_add_real(doc, obj, "j", t.j);
-            yyjson_mut_obj_add_strn(doc, obj, "k", t.k.c_str(), t.k.size());
+            auto* obj = CPPYYJSON_C(mut_arr_add_obj)(doc, root);
+            CPPYYJSON_C(mut_obj_add_sint)(doc, obj, "i", t.i);
+            CPPYYJSON_C(mut_obj_add_real)(doc, obj, "j", t.j);
+            CPPYYJSON_C(mut_obj_add_strn)(doc, obj, "k", t.k.c_str(), t.k.size());
         }
-        yyjson_mut_doc_set_root(doc, root);
+        CPPYYJSON_C(mut_doc_set_root)(doc, root);
         std::size_t json_len = 0;
-        const char* json = yyjson_mut_write(doc, 0, &json_len);
+        const char* json = CPPYYJSON_C(mut_write)(doc, 0, &json_len);
         auto result = std::string_view(json, json_len);
         if (!validate_json_once(state, validated, result, json_root_type::array))
         {
             free(const_cast<void*>(static_cast<const void*>(json)));
-            yyjson_mut_doc_free(doc);
+            CPPYYJSON_C(mut_doc_free)(doc);
             break;
         }
         free(const_cast<void*>(static_cast<const void*>(json)));
-        yyjson_mut_doc_free(doc);
+        CPPYYJSON_C(mut_doc_free)(doc);
     }
 }
 
@@ -574,21 +574,21 @@ void write_c_yyjson_array_double_append(benchmark::State& state)
     auto validated = false;
     for (auto _ : state)
     {
-        yyjson_mut_doc* doc = yyjson_mut_doc_new(NULL);
-        auto root = yyjson_mut_arr(doc);
-        for (const auto n : vec_double) yyjson_mut_arr_add_real(doc, root, 1.5 * n);
-        yyjson_mut_doc_set_root(doc, root);
+        CPPYYJSON_C(mut_doc)* doc = CPPYYJSON_C(mut_doc_new)(NULL);
+        auto root = CPPYYJSON_C(mut_arr)(doc);
+        for (const auto n : vec_double) CPPYYJSON_C(mut_arr_add_real)(doc, root, 1.5 * n);
+        CPPYYJSON_C(mut_doc_set_root)(doc, root);
         std::size_t json_len = 0;
-        const char* json = yyjson_mut_write(doc, 0, &json_len);
+        const char* json = CPPYYJSON_C(mut_write)(doc, 0, &json_len);
         auto result = std::string_view(json, json_len);
         if (!validate_json_once(state, validated, result, json_root_type::array))
         {
             free(const_cast<void*>(static_cast<const void*>(json)));
-            yyjson_mut_doc_free(doc);
+            CPPYYJSON_C(mut_doc_free)(doc);
             break;
         }
         free(const_cast<void*>(static_cast<const void*>(json)));
-        yyjson_mut_doc_free(doc);
+        CPPYYJSON_C(mut_doc_free)(doc);
     }
 }
 
@@ -632,26 +632,26 @@ void write_c_yyjson_object_append(benchmark::State& state)
     auto validated = false;
     for (auto _ : state)
     {
-        yyjson_mut_doc* doc = yyjson_mut_doc_new(NULL);
-        auto root = yyjson_mut_obj(doc);
+        CPPYYJSON_C(mut_doc)* doc = CPPYYJSON_C(mut_doc_new)(NULL);
+        auto root = CPPYYJSON_C(mut_obj)(doc);
         for (std::size_t i = 0; i < vec_int64.size(); ++i)
         {
-            auto key = yyjson_mut_strn(doc, vec_string[i].c_str(), vec_string[i].size());
-            auto val = yyjson_mut_sint(doc, vec_int64[i]);
-            yyjson_mut_obj_add(root, key, val);
+            auto key = CPPYYJSON_C(mut_strn)(doc, vec_string[i].c_str(), vec_string[i].size());
+            auto val = CPPYYJSON_C(mut_sint)(doc, vec_int64[i]);
+            CPPYYJSON_C(mut_obj_add)(root, key, val);
         }
-        yyjson_mut_doc_set_root(doc, root);
+        CPPYYJSON_C(mut_doc_set_root)(doc, root);
         std::size_t json_len = 0;
-        const char* json = yyjson_mut_write(doc, 0, &json_len);
+        const char* json = CPPYYJSON_C(mut_write)(doc, 0, &json_len);
         auto result = std::string_view(json, json_len);
         if (!validate_json_once(state, validated, result, json_root_type::object))
         {
             free(const_cast<void*>(static_cast<const void*>(json)));
-            yyjson_mut_doc_free(doc);
+            CPPYYJSON_C(mut_doc_free)(doc);
             break;
         }
         free(const_cast<void*>(static_cast<const void*>(json)));
-        yyjson_mut_doc_free(doc);
+        CPPYYJSON_C(mut_doc_free)(doc);
     }
 }
 
@@ -680,26 +680,26 @@ void write_c_yyjson_object_append_string_copy(benchmark::State& state)
     auto validated = false;
     for (auto _ : state)
     {
-        yyjson_mut_doc* doc = yyjson_mut_doc_new(NULL);
-        auto root = yyjson_mut_obj(doc);
+        CPPYYJSON_C(mut_doc)* doc = CPPYYJSON_C(mut_doc_new)(NULL);
+        auto root = CPPYYJSON_C(mut_obj)(doc);
         for (const auto& n : vec_string)
         {
-            auto key = yyjson_mut_strncpy(doc, n.c_str(), n.size());
-            auto val = yyjson_mut_strncpy(doc, n.c_str(), n.size());
-            yyjson_mut_obj_add(root, key, val);
+            auto key = CPPYYJSON_C(mut_strncpy)(doc, n.c_str(), n.size());
+            auto val = CPPYYJSON_C(mut_strncpy)(doc, n.c_str(), n.size());
+            CPPYYJSON_C(mut_obj_add)(root, key, val);
         }
-        yyjson_mut_doc_set_root(doc, root);
+        CPPYYJSON_C(mut_doc_set_root)(doc, root);
         std::size_t json_len = 0;
-        const char* json = yyjson_mut_write(doc, 0, &json_len);
+        const char* json = CPPYYJSON_C(mut_write)(doc, 0, &json_len);
         auto result = std::string_view(json, json_len);
         if (!validate_json_once(state, validated, result, json_root_type::object))
         {
             free(const_cast<void*>(static_cast<const void*>(json)));
-            yyjson_mut_doc_free(doc);
+            CPPYYJSON_C(mut_doc_free)(doc);
             break;
         }
         free(const_cast<void*>(static_cast<const void*>(json)));
-        yyjson_mut_doc_free(doc);
+        CPPYYJSON_C(mut_doc_free)(doc);
     }
 }
 
@@ -730,21 +730,21 @@ void write_c_yyjson_array_long_string(benchmark::State& state)
     auto validated = false;
     for (auto _ : state)
     {
-        yyjson_mut_doc* doc = yyjson_mut_doc_new(NULL);
-        auto root = yyjson_mut_arr(doc);
-        for (const auto& s : vec_long_string) yyjson_mut_arr_add_strn(doc, root, s.c_str(), s.size());
-        yyjson_mut_doc_set_root(doc, root);
+        CPPYYJSON_C(mut_doc)* doc = CPPYYJSON_C(mut_doc_new)(NULL);
+        auto root = CPPYYJSON_C(mut_arr)(doc);
+        for (const auto& s : vec_long_string) CPPYYJSON_C(mut_arr_add_strn)(doc, root, s.c_str(), s.size());
+        CPPYYJSON_C(mut_doc_set_root)(doc, root);
         std::size_t json_len = 0;
-        const char* json = yyjson_mut_write(doc, 0, &json_len);
+        const char* json = CPPYYJSON_C(mut_write)(doc, 0, &json_len);
         auto result = std::string_view(json, json_len);
         if (!validate_json_once(state, validated, result, json_root_type::array, LONG_VEC_SIZE))
         {
             free(const_cast<void*>(static_cast<const void*>(json)));
-            yyjson_mut_doc_free(doc);
+            CPPYYJSON_C(mut_doc_free)(doc);
             break;
         }
         free(const_cast<void*>(static_cast<const void*>(json)));
-        yyjson_mut_doc_free(doc);
+        CPPYYJSON_C(mut_doc_free)(doc);
     }
 }
 
@@ -770,21 +770,21 @@ void write_c_yyjson_array_long_string_copy(benchmark::State& state)
     auto validated = false;
     for (auto _ : state)
     {
-        yyjson_mut_doc* doc = yyjson_mut_doc_new(NULL);
-        auto root = yyjson_mut_arr(doc);
-        for (const auto& s : vec_long_string) yyjson_mut_arr_add_strncpy(doc, root, s.c_str(), s.size());
-        yyjson_mut_doc_set_root(doc, root);
+        CPPYYJSON_C(mut_doc)* doc = CPPYYJSON_C(mut_doc_new)(NULL);
+        auto root = CPPYYJSON_C(mut_arr)(doc);
+        for (const auto& s : vec_long_string) CPPYYJSON_C(mut_arr_add_strncpy)(doc, root, s.c_str(), s.size());
+        CPPYYJSON_C(mut_doc_set_root)(doc, root);
         std::size_t json_len = 0;
-        const char* json = yyjson_mut_write(doc, 0, &json_len);
+        const char* json = CPPYYJSON_C(mut_write)(doc, 0, &json_len);
         auto result = std::string_view(json, json_len);
         if (!validate_json_once(state, validated, result, json_root_type::array, LONG_VEC_SIZE))
         {
             free(const_cast<void*>(static_cast<const void*>(json)));
-            yyjson_mut_doc_free(doc);
+            CPPYYJSON_C(mut_doc_free)(doc);
             break;
         }
         free(const_cast<void*>(static_cast<const void*>(json)));
-        yyjson_mut_doc_free(doc);
+        CPPYYJSON_C(mut_doc_free)(doc);
     }
 }
 
@@ -815,26 +815,26 @@ void write_c_yyjson_object_range(benchmark::State& state)
     auto validated = false;
     for (auto _ : state)
     {
-        yyjson_mut_doc* doc = yyjson_mut_doc_new(NULL);
-        auto root = yyjson_mut_obj(doc);
+        CPPYYJSON_C(mut_doc)* doc = CPPYYJSON_C(mut_doc_new)(NULL);
+        auto root = CPPYYJSON_C(mut_obj)(doc);
         for (std::size_t i = 0; i < vec_int64.size(); ++i)
         {
-            auto key = yyjson_mut_strn(doc, vec_string[i].c_str(), vec_string[i].size());
-            auto val = yyjson_mut_sint(doc, vec_int64[i]);
-            yyjson_mut_obj_add(root, key, val);
+            auto key = CPPYYJSON_C(mut_strn)(doc, vec_string[i].c_str(), vec_string[i].size());
+            auto val = CPPYYJSON_C(mut_sint)(doc, vec_int64[i]);
+            CPPYYJSON_C(mut_obj_add)(root, key, val);
         }
-        yyjson_mut_doc_set_root(doc, root);
+        CPPYYJSON_C(mut_doc_set_root)(doc, root);
         std::size_t json_len = 0;
-        const char* json = yyjson_mut_write(doc, 0, &json_len);
+        const char* json = CPPYYJSON_C(mut_write)(doc, 0, &json_len);
         auto result = std::string_view(json, json_len);
         if (!validate_json_once(state, validated, result, json_root_type::object))
         {
             free(const_cast<void*>(static_cast<const void*>(json)));
-            yyjson_mut_doc_free(doc);
+            CPPYYJSON_C(mut_doc_free)(doc);
             break;
         }
         free(const_cast<void*>(static_cast<const void*>(json)));
-        yyjson_mut_doc_free(doc);
+        CPPYYJSON_C(mut_doc_free)(doc);
     }
 }
 
@@ -869,7 +869,7 @@ void write_c_yyjson_dataset(benchmark::State& state)
     for (auto _ : state)
     {
         std::size_t json_len = 0;
-        char* out = yyjson_val_write_opts(root, 0, nullptr, &json_len, nullptr);
+        char* out = CPPYYJSON_C(val_write_opts)(root, 0, nullptr, &json_len, nullptr);
         written = json_len;
         if (!validate_dataset_json_once(state, validated, std::string_view(out, json_len), source.root_size))
         {
@@ -886,13 +886,13 @@ void write_c_yyjson_single_dataset(benchmark::State& state)
 {
     const auto& source = dataset(state.range(0));
     auto* root = c_yyjson_dataset_root(source);
-    auto* alc = yyjson_alc_dyn_new();
+    auto* alc = CPPYYJSON_C(alc_dyn_new)();
     auto validated = false;
     auto written = std::size_t{0};
     for (auto _ : state)
     {
         std::size_t json_len = 0;
-        char* out = yyjson_val_write_opts(root, 0, alc, &json_len, nullptr);
+        char* out = CPPYYJSON_C(val_write_opts)(root, 0, alc, &json_len, nullptr);
         written = json_len;
         if (!validate_dataset_json_once(state, validated, std::string_view(out, json_len), source.root_size))
         {
@@ -901,7 +901,7 @@ void write_c_yyjson_single_dataset(benchmark::State& state)
         }
         alc->free(alc->ctx, out);
     }
-    yyjson_alc_dyn_free(alc);
+    CPPYYJSON_C(alc_dyn_free)(alc);
     state.SetLabel(std::string(json_file_paths[state.range(0)]));
     state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations() * written));
 }

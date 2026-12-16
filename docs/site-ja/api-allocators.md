@@ -4,6 +4,10 @@
 
 `Allocator` には [`yyjson::allocator_like`](api-concepts.md#yyjsonallocator_like) を満たす任意の型を指定できます。組み込みのクラスは[バッファサイズ](dom-memory.md#choose-a-dom-allocator)と[寿命](api-lifetimes.md#written-strings-and-allocators)に応じて選んでください。
 
+## `yyjson::allocator`
+
+選択したバックエンドの C アロケータ型の別名です。3 つのコールバック（`malloc`、`realloc`、`free`）とコンテキストへのポインタ（`ctx`）を保持します。記憶領域は所有しません。[上流の yyjson とコールバックを共有する方法](api-build.md#backend-migration)を参照してください。
+
 ## `yyjson::dynamic_allocator`
 
 必要に応じて容量が増える yyjson の動的アロケータをラップします。ドキュメントのサイズが分からない場合に使ってください。コピーはアロケータを共有し、そのアロケータで作ったすべてのドキュメントと `json_string` がアロケータを保持します。
@@ -47,7 +51,7 @@ for (auto json : {R"([1,2])", R"({"a":3})"})
 
 `check_capacity` が調べるのは、現在の空きバイト数ではなく、**空の**プールの容量です。プールの空き容量がなくなると、次の例外が発生します。
 
-*   `yyjson::read` はエラーコードが `YYJSON_READ_ERROR_MEMORY_ALLOCATION` の `yyjson::read_error` を送出します。
+*   `yyjson::read` はエラーコードが `yyjson::ReadErrorCode::MemoryAllocation` の `yyjson::read_error` を送出します。
 *   `write` メンバ関数は `yyjson::write_error` を送出します。
 
 `reset` はバッファを指定サイズの新しいバッファに置き換えます。`reserve` は指定サイズが現在のバッファより大きい場合に限り、同じ処理を行います。置き換える前に作成したドキュメントは元のバッファを保持します。

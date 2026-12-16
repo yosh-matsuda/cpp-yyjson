@@ -447,7 +447,7 @@ TEST(Constraints, StructConditionsMerged)
     c = Contact{.name = "a", .email = "e"};
     yyjson::merge_into(R"({"name":"b","email":null,"phone":"p"})", c);
     EXPECT_EQ(c, (Contact{.name = "b", .phone = "p"}));
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     auto merged_directly = false;
     static_cast<void>(expect_merge_into(Contact{.name = "a", .email = "e"}, R"({"name":"b","email":"e","phone":"p"})",
                                         &merged_directly));
@@ -648,7 +648,7 @@ TEST(Constraints, MergedAbsentField)
     const auto fallback = [](const WrittenOuter& t, std::string_view patch) {
         auto merged_directly = false;
         static_cast<void>(expect_merge_into(t, patch, &merged_directly));
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         EXPECT_FALSE(merged_directly) << patch;
 #endif
         return expect_merge_rule<WrittenOuter, true>(t, patch);

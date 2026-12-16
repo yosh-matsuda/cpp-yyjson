@@ -103,7 +103,7 @@ For `float`, `double` and `long double` fields, bounds, `yyjson::multiple_of`, `
 **On output**, the number used for comparison depends on the field:
 
 *   For `float`, [pre-write validation](#checking-a-value-before-writing) uses the number the writer emits. By default this is the shortest decimal that round-trips. For example, `yyjson::maximum(0.099999999)` accepts `0.099999999` on input, but conversion to `float` produces a value serialized as `0.1`. Validation then rejects it.
-*   For `double`, validation uses the stored value; for `long double`, it uses the conversion to `double`. `YYJSON_WRITE_FP_TO_FIXED(n)` and `YYJSON_WRITE_FP_TO_FLOAT` can trigger a [second pass](#when-validation-reads-the-output-back) over the output.
+*   For `double`, validation uses the stored value. For `long double`, it uses the conversion to `double`. Either `yyjson::write_fp_to_fixed(n)` or `yyjson::WriteFlag::FpToFloat` can trigger a [second pass](#when-validation-reads-the-output-back) over the output.
 *   At and above 2<sup>53</sup>, the shortest decimal that round-trips to a `double` may denote a different integer. For example, `yyjson::maximum(72057594037927937)` accepts the `double` `72057594037927936`, which serializes as `72057594037927940.0`. A read recovers the original `double`. `yyjson::const_` and `yyjson::enum_` on a `yyjson::value` use the same comparison, but a [schema validator comparing exact decimals](schema-output.md#exceptions) can reject the output.
 
 **Decimal multiples:** `yyjson::multiple_of(m)` requires a positive divisor. It uses exact integers up to 64 bits and the shortest round-tripping decimal for floating-point divisors and `double` values, with any exponent. Thus `19.99` is a multiple of `0.01`, and `3e-18` is a multiple of `1e-18`. `0.3` is a multiple of `0.1`, but `0.30000000000000004` and `0.35` are not. `yyjson::multiple_of(9007199254740992)` rejects the integer `9007199254740993`.
@@ -218,13 +218,13 @@ The writer converts `long double` to `double`, so an out-of-range `long double` 
 
 ### When validation reads the output back
 
-Rounding can change which numbers pass a constraint. With `YYJSON_WRITE_FP_TO_FIXED(1)`, a `double` holding `0.12` becomes `0.1`. In that case, validation first tests `t`, then calls `yyjson::read<T>` on the serialized JSON. **Both must pass.** A `yyjson::satisfies<f>` predicate sees `0.1` on the second pass. Similarly, `yyjson::exclusive_minimum(0.1)` on a `yyjson::value` field rejects `yyjson::value(0.1F)` when serialized as `0.1`.
+Rounding can change which numbers pass a constraint. With `yyjson::write_fp_to_fixed(1)`, a `double` holding `0.12` becomes `0.1`. In that case, validation first tests `t`, then calls `yyjson::read<T>` on the serialized JSON. **Both must pass.** A `yyjson::satisfies<f>` predicate sees `0.1` on the second pass. Similarly, `yyjson::exclusive_minimum(0.1)` on a `yyjson::value` field rejects `yyjson::value(0.1F)` when serialized as `0.1`.
 
 The second pass requires a type that can write a real number or a `yyjson::value` and that `read<T>` can own. It excludes `std::string_view`, `yyjson::json_view` and root C arrays. A caster that writes into a value or an emitter counts as capable of producing a `yyjson::value`.
 
 For eligible types, any of these conditions triggers the second pass:
 
-*   The write uses `YYJSON_WRITE_FP_TO_FIXED(n)` or `YYJSON_WRITE_FP_TO_FLOAT`.
+*   The write uses `yyjson::write_fp_to_fixed(n)` or `yyjson::WriteFlag::FpToFloat`.
 *   `T` can hold a `yyjson::value` and the backend is yyjson 0.11 or later. These versions preserve `float` in a `yyjson::value` and emit its shortest decimal representation. This applies even without a `WriteFlag`, including `validate(t)`.
 *   `T` can hold a `yyjson::value` and `WriteFlag::InfAndNanAsNull` can replace nonfinite numbers with `null`.
 
@@ -345,7 +345,7 @@ Constraints add work only to the fields that declare them. `yyjson::format` is m
 *   For supported strict JSON, a direct read can report a numeric `items` violation on an ordered range without building a document. This includes the numbers that follow the fixed positions of an `as_array` struct with `extra_items`. The reader can still scan the text to check syntax.
 *   If a struct has a required field or a user-defined caster on a field, a constraint failure on another field can trigger a full retry. For example, a failed `minimum` can make `read<T>` parse the whole input into a document and repeat earlier conversions. A missing required field can also trigger a full retry.
 *   The reader checks nested types even for fields absent from the input. Suppose a struct has fields `a` and `b`, and `b` has type `std::optional<std::vector<T>>`. If `T` has a required field or a custom caster, a numeric `items` violation in `a` can trigger a full retry even without `b`. This includes a caster whose `from_json` argument has a required field.
-*   A type error can require a document for the offending value alone. For example, in `{"e":1,"s":1}` with required `e` and string field `s`, the reader can parse only the second `1` to identify its type. A call to `yyjson_read_opts` alone does not imply a parse of the whole input.
+*   A type error can require a document for the offending value alone. For example, in `{"e":1,"s":1}` with required `e` and string field `s`, the reader can parse only the second `1` to identify its type. A call to `yyjson_simd_read_opts` alone does not imply a parse of the whole input.
 *   A translator can take a C++ argument with its own numeric `items` constraint. For example, `from_json(std::vector<Term>)` can receive terms with a bound on each index. The direct reader can report an index violation before it calls `from_json`, without a document. A read policy, a required field, a variant or another caster can still make the reader retry the whole input through a document. This optimization does not remove the checks that `merge_into` makes before it reads a patch.
 *   For two nested ordered ranges of integers, the direct reader can locate a failed numeric `items(items(...))` constraint in the text. For example, `items(items(maximum(5)))` on `std::vector<std::vector<int>>` can report the offending integer without a document. Other constraints on a row or a custom conversion can require a temporary document for the field. Nested ranges of floating-point numbers can require that document even on a successful read.
 

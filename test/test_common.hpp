@@ -95,7 +95,7 @@ namespace
     const auto direct_write_flags = std::vector<yyjson::WriteFlag>{
         yyjson::WriteFlag::NoFlag,
         yyjson::WriteFlag::Pretty,
-#if YYJSON_VERSION_HEX >= 0x000700
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000700
         yyjson::WriteFlag::PrettyTwoSpaces,
 #endif
         yyjson::WriteFlag::EscapeUnicode,
@@ -103,19 +103,19 @@ namespace
         yyjson::WriteFlag::AllowInfAndNan,
         yyjson::WriteFlag::InfAndNanAsNull,
         yyjson::WriteFlag::AllowInvalidUnicode,
-#if YYJSON_VERSION_HEX >= 0x000900
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000900
         yyjson::WriteFlag::NewlineAtEnd,
         yyjson::WriteFlag::Pretty | yyjson::WriteFlag::EscapeUnicode | yyjson::WriteFlag::EscapeSlashes |
             yyjson::WriteFlag::NewlineAtEnd,
 #endif
-#if YYJSON_VERSION_HEX >= 0x000D00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000D00
         yyjson::WriteFlag::EscapeUnicode | yyjson::WriteFlag::LowercaseHex,
 #endif
         yyjson::WriteFlag::AllowInvalidUnicode | yyjson::WriteFlag::EscapeUnicode,
-#if YYJSON_VERSION_HEX >= 0x000B00
-        static_cast<yyjson::WriteFlag>(YYJSON_WRITE_FP_TO_FIXED(3)),
-        static_cast<yyjson::WriteFlag>(YYJSON_WRITE_FP_TO_FLOAT),
-        static_cast<yyjson::WriteFlag>(YYJSON_WRITE_FP_TO_FIXED(2) | YYJSON_WRITE_PRETTY),
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
+        yyjson::write_fp_to_fixed(3),
+        yyjson::WriteFlag::FpToFloat,
+        yyjson::write_fp_to_fixed(2) | yyjson::WriteFlag::Pretty,
 #endif
     };
 
@@ -183,7 +183,7 @@ namespace
 
     // what the reader without a document gives, or nothing when it fails, which leaves the text to the
     // document
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     constexpr auto reads_directly = true;
     using CasterReadValue = yyjson::json_view;
 #else
@@ -192,7 +192,7 @@ namespace
     using CasterReadValue = yyjson::reader::const_value_ref;
 #endif
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     // Calls `f` with the reader without a document of the root of `json`, as `yyjson::read<T>` makes it, and
     // returns what `f` returns, or nothing when that reader does not read the text or fails.
     template <typename F>
@@ -218,7 +218,7 @@ namespace
     template <typename T>
     std::optional<std::string> read_directly(std::string_view json, yyjson::ReadFlag flag)
     {
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         return read_root_directly(json, flag, [](auto& reader) {
             const auto t = reader.template read_root<T>();
             return read_or_error([&]() -> const T& { return t; });
@@ -254,7 +254,7 @@ namespace
     bool expect_read_into(T t, std::string_view json, yyjson::ReadFlag flag = yyjson::ReadFlag::NoFlag)
     {
         const auto expected = read_or_error([&] { return yyjson::read<T>(json, flag); });
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         const auto direct = read_root_directly(json, flag, [&](auto& reader) {
             auto u = t;
             reader.read_root_into(u);
@@ -332,7 +332,7 @@ namespace
             return u;
         });
         EXPECT_EQ(merged(t, json), expected) << json;
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         auto trimmed = json;
         const auto is_ws = [](char c) { return c == ' ' || c == '\n' || c == '\r' || c == '\t'; };
         while (!trimmed.empty() && is_ws(trimmed.front())) trimmed.remove_prefix(1);
@@ -377,17 +377,18 @@ namespace
     // the RFC 7396 merge of the JSON text `patch` into the JSON text `json`
     inline std::string merge_patched(std::string_view json, std::string_view patch)
     {
-        const auto doc = yyjson_read(json.data(), json.size(), 0);
-        const auto diff = yyjson_read(patch.data(), patch.size(), 0);
-        const auto out = yyjson_mut_doc_new(nullptr);
-        yyjson_mut_doc_set_root(out, yyjson_merge_patch(out, yyjson_doc_get_root(doc), yyjson_doc_get_root(diff)));
+        const auto doc = CPPYYJSON_C(read)(json.data(), json.size(), 0);
+        const auto diff = CPPYYJSON_C(read)(patch.data(), patch.size(), 0);
+        const auto out = CPPYYJSON_C(mut_doc_new)(nullptr);
+        CPPYYJSON_C(mut_doc_set_root)(
+            out, CPPYYJSON_C(merge_patch)(out, CPPYYJSON_C(doc_get_root)(doc), CPPYYJSON_C(doc_get_root)(diff)));
         auto len = std::size_t();
-        const auto text = yyjson_mut_write(out, 0, &len);
+        const auto text = CPPYYJSON_C(mut_write)(out, 0, &len);
         auto result = std::string(text, len);
         std::free(text);
-        yyjson_mut_doc_free(out);
-        yyjson_doc_free(diff);
-        yyjson_doc_free(doc);
+        CPPYYJSON_C(mut_doc_free)(out);
+        CPPYYJSON_C(doc_free)(diff);
+        CPPYYJSON_C(doc_free)(doc);
         return result;
     }
 
@@ -891,7 +892,7 @@ constexpr std::size_t diamond_depth = 10;
 constexpr std::size_t diamond_depth = 40;
 #endif
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 template <typename T>
 struct DocumentOf
 {

@@ -168,7 +168,7 @@ namespace
                                                         [[maybe_unused]] yyjson::ReadFlag flag,
                                                         [[maybe_unused]] F&& read)
     {
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         using yyjson::reader::detail::direct_reader;
         const char* first;
         const char* last;
@@ -216,7 +216,7 @@ namespace
     template <typename T>
     void expect_position(std::string_view json, yyjson::ReadFlag flag)
     {
-#if YYJSON_VERSION_HEX >= 0x000900
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000900
         if ((flag & yyjson::ReadFlag::ReadInsitu) != yyjson::ReadFlag::NoFlag) return;
         auto position = std::optional<yyjson::text_position>();
         auto path = std::string();
@@ -236,17 +236,18 @@ namespace
         }
         if (!position.has_value()) return;
         ASSERT_LT(position->pos, json.size()) << json;
-        const auto write = [](yyjson_val* v) {
+        const auto write = [](CPPYYJSON_C(val)* v) {
             auto len = std::size_t{0};
             const auto out = std::unique_ptr<char, decltype(&std::free)>(
-                yyjson_val_write(v, YYJSON_WRITE_ALLOW_INF_AND_NAN | YYJSON_WRITE_ALLOW_INVALID_UNICODE, &len),
+                CPPYYJSON_C(val_write)(
+                    v, CPPYYJSON_CONST(WRITE_ALLOW_INF_AND_NAN) | CPPYYJSON_CONST(WRITE_ALLOW_INVALID_UNICODE), &len),
                 &std::free);
             return out == nullptr ? std::string("(none)") : std::string(out.get(), len);
         };
         // a key that an object has more than once names all of its members
         const auto doc = yyjson::read(json, flag);
-        auto candidates =
-            std::vector<yyjson_val*>{const_cast<yyjson_val*>(yyjson::writer::detail::json_value_access::get(doc))};
+        auto candidates = std::vector<CPPYYJSON_C(val)*>{
+            const_cast<CPPYYJSON_C(val)*>(yyjson::writer::detail::json_value_access::get(doc))};
         for (auto rest_path = std::string_view(path); !rest_path.empty();)
         {
             rest_path.remove_prefix(1);
@@ -260,31 +261,32 @@ namespace
                     token += rest_path[i];
             }
             rest_path.remove_prefix(end);
-            auto next = std::vector<yyjson_val*>();
+            auto next = std::vector<CPPYYJSON_C(val)*>();
             for (auto* v : candidates)
             {
-                if (yyjson_is_arr(v))
+                if (CPPYYJSON_C(is_arr)(v))
                 {
-                    next.push_back(yyjson_arr_get(v, std::stoul(token)));
+                    next.push_back(CPPYYJSON_C(arr_get)(v, std::stoul(token)));
                     continue;
                 }
-                auto iter = yyjson_obj_iter_with(v);
-                while (auto* key = yyjson_obj_iter_next(&iter))
+                auto iter = CPPYYJSON_C(obj_iter_with)(v);
+                while (auto* key = CPPYYJSON_C(obj_iter_next)(&iter))
                 {
-                    if (std::string_view(yyjson_get_str(key), yyjson_get_len(key)) == token)
-                        next.push_back(yyjson_obj_iter_get_val(key));
+                    if (std::string_view(CPPYYJSON_C(get_str)(key), CPPYYJSON_C(get_len)(key)) == token)
+                        next.push_back(CPPYYJSON_C(obj_iter_get_val)(key));
                 }
             }
             candidates = std::move(next);
         }
         auto expected = std::set<std::string>();
         for (auto* v : candidates) expected.insert(write(v));
-        const auto rest = std::unique_ptr<yyjson_doc, decltype(&yyjson_doc_free)>(
-            yyjson_read_opts(const_cast<char*>(json.data() + position->pos), json.size() - position->pos,
-                             static_cast<yyjson_read_flag>(flag) | YYJSON_READ_STOP_WHEN_DONE, nullptr, nullptr),
-            &yyjson_doc_free);
+        const auto rest = std::unique_ptr<CPPYYJSON_C(doc), decltype(&CPPYYJSON_C(doc_free))>(
+            CPPYYJSON_C(read_opts)(const_cast<char*>(json.data() + position->pos), json.size() - position->pos,
+                                   static_cast<std::uint32_t>(flag) | CPPYYJSON_CONST(READ_STOP_WHEN_DONE), nullptr,
+                                   nullptr),
+            &CPPYYJSON_C(doc_free));
         ASSERT_NE(rest, nullptr) << json;
-        EXPECT_TRUE(expected.contains(write(yyjson_doc_get_root(rest.get())))) << json << "\nat " << path;
+        EXPECT_TRUE(expected.contains(write(CPPYYJSON_C(doc_get_root)(rest.get())))) << json << "\nat " << path;
 #else
         static_cast<void>(json);
         static_cast<void>(flag);
@@ -416,13 +418,13 @@ namespace
 
     // The flags that only allow text that is not strict JSON, which the reader without a document is given too.
     constexpr auto relaxed = yyjson::ReadFlag::AllowComments | yyjson::ReadFlag::AllowTrailingCommas |
-#if YYJSON_VERSION_HEX >= 0x000B00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
                              yyjson::ReadFlag::AllowBom |
 #endif
                              yyjson::ReadFlag::AllowInfAndNan;
 
     constexpr auto suite_flags = std::array{yyjson::ReadFlag::NoFlag, yyjson::ReadFlag::AllowInvalidUnicode, relaxed,
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
                                             yyjson::ReadFlag::Json5
 #endif
     };
@@ -454,7 +456,7 @@ TEST(Conformance, JSONTestSuite)
             // A valid text does not fall back to the document.  The reader without a document leaves a control
             // character in a string, which yyjson accepts with `ReadFlag::AllowInvalidUnicode`, to the document, and
             // so the text that only the other flags allow.
-            if (status.cast && YYJSON_VERSION_HEX >= 0x000C00 && !name.starts_with("n_") &&
+            if (status.cast && CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00 && !name.starts_with("n_") &&
                 (flag == yyjson::ReadFlag::NoFlag || flag == yyjson::ReadFlag::AllowInvalidUnicode ||
                  parses(text, yyjson::ReadFlag::NoFlag)))
             {
@@ -528,7 +530,7 @@ TEST(Conformance, Documents)
         const auto text = *read_file(path);
         SCOPED_TRACE(path.filename().string());
         const auto status = expect_same<ConfJson>(text);
-        if (is_container_root(text) && YYJSON_VERSION_HEX >= 0x000C00)
+        if (is_container_root(text) && CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00)
         {
             EXPECT_TRUE(status.cast);
             EXPECT_EQ(status.direct, direct_status::read);

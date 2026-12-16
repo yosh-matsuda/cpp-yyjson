@@ -429,9 +429,9 @@ TEST(Validate, CasterJson)
     expect_invalid(VdTemperatures{{200}, {1.5}},
                    R"(the number is greater than the maximum 100 at /low; reading the key "low" of VdTemperatures)",
                    "/low");
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     // the keywords check the real as the flags write it
-    const auto fixed = static_cast<WriteFlag>(YYJSON_WRITE_FP_TO_FIXED(1));
+    const auto fixed = yyjson::write_fp_to_fixed(1);
     vd_to_json_calls = 0;
     EXPECT_EQ(std::string(yyjson::write(VdTemperatures{{100.04}, {1.5}}, fixed, with_validation)),
               R"({"low":100.0,"high":1.5})");
@@ -561,7 +561,7 @@ struct yyjson::caster<VdWrapReal>
     static VdWrapReal from_json(const VdWireReal& w) { return {w.d, w.k}; }
     static VdWireReal to_json(const VdWrapReal& w) { return {w.d, w.k}; }
 };
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 // reads any JSON, also null for `d`
 struct VdWrapLoose
 {
@@ -611,7 +611,7 @@ TEST(Validate, TranslatedValue)
                               (void)yyjson::write(VdWrapReal{std::nan(""), 0}, as_null, with_validation);
                           }).what()),
               "expected a number, got null at /d; reading double");
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     EXPECT_EQ(std::string(yyjson::write(VdWrapLoose{std::nan(""), 0}, as_null, with_validation)),
               R"({"d":null,"k":0})");
     EXPECT_EQ(std::string(validation_error([] {

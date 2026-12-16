@@ -2,7 +2,7 @@
 
 // NOLINTBEGIN
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 TEST(DirectReader, CompactIntegerRuns)
 {
     const auto check = []<typename E>(std::type_identity<E>, const std::string& json) {
@@ -64,7 +64,7 @@ TEST(DirectReader, CompactIntegerRuns)
     overflow(std::type_identity<std::int32_t>{}, "[123456789,123456,2147483648]");
     overflow(std::type_identity<std::uint32_t>{}, "[123456789,123456,-1]");
     overflow(std::type_identity<std::uint64_t>{}, "[1234567890123456,123456789,18446744073709551616]");
-#if !YYJSON_DISABLE_NON_STANDARD
+#if !CPPYYJSON_CONST(DISABLE_NON_STANDARD)
     EXPECT_EQ(yyjson::read<std::vector<int>>("[10,20,]", yyjson::ReadFlag::AllowTrailingCommas), (std::vector{10, 20}));
 #endif
 }

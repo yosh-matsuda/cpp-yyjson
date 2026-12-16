@@ -264,7 +264,7 @@ struct LabelsRow
 };
 template <>
 inline constexpr auto yyjson::annotations<LabelsRow> = yyjson::annotate(yyjson::as_array);
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 // elements after the positions that only a document reads
 struct DocumentTail
 {
@@ -279,7 +279,7 @@ inline constexpr auto yyjson::annotations<DocumentTail> =
 
 TEST(AsArray, ElementsWithoutDocument)
 {
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     // `yyjson::read<T>` reads a struct read as an array in a range, a map, a variant or a field without a document
     using yyjson::reader::detail::direct_reader;
     EXPECT_TRUE(direct_reader::reads_documents<LimitedTerms>);

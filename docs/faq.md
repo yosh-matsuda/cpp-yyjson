@@ -90,7 +90,7 @@ Yes, as long as the threads do not share what they modify:
 
 ### Is cpp-yyjson header-only?
 
-The C++ interface is two headers, `cpp_yyjson.hpp` and `field_reflection.hpp`, and an optional third header, `cpp_yyjson_schema.hpp`, for JSON Schema. The headers need the yyjson backend, which CMake compiles from `src/yyjson.c` into a static library. Link `cpp_yyjson::cpp_yyjson` and CMake takes care of both; see [Installation](../README.md#installation).
+The C++ interface is two headers, `cpp_yyjson.hpp` and `field_reflection.hpp`, and an optional third header, `cpp_yyjson_schema.hpp`, for JSON Schema. The headers need the yyjson backend, which CMake compiles from `src/yyjson_simd.c` into a static library. Link `cpp_yyjson::cpp_yyjson` and CMake takes care of both; see [Installation](../README.md#installation).
 
 ### Can I use the yyjson that my project already has?
 

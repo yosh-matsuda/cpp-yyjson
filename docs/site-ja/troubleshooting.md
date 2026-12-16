@@ -49,7 +49,7 @@
 
 ### `read_error`：入力をパースできない { #read_error-the-input-could-not-be-parsed }
 
-まず `e.code()` を確認してください。`YYJSON_READ_ERROR_MEMORY_ALLOCATION` はメモリの割り当てに失敗したことを示します。構文エラーの場合は、`e.what()` の行、列、バイトオフセットを調べてください。`unexpected end of data` の場合は、ファイルを最後まで読み込み、すべての文字列、配列、オブジェクトを閉じたことを確認してください。
+まず `e.code()` を確認してください。`yyjson::ReadErrorCode::MemoryAllocation` はメモリの割り当てに失敗したことを示します。構文エラーの場合は、`e.what()` の行、列、バイトオフセットを調べてください。`unexpected end of data` の場合は、ファイルを最後まで読み込み、すべての文字列、配列、オブジェクトを閉じたことを確認してください。
 
 生成側が意図的に[コメント、末尾のカンマ、JSON5](files-and-formats.md#accept-comments-trailing-commas-or-json5) を使って送信している場合は、対応する読み込みフラグを有効にしてください。[JSON Lines](files-and-formats.md#read-json-lines) の場合は、読み込みごとに 1 行ずつ渡してください。
 
@@ -75,7 +75,7 @@
 
 ### `write_error`：JSON が生成されない { #write_error-no-json-was-produced }
 
-`e.code()` と `e.what()` を調べてください。[メッセージだけから構築した `write_error`](api-exceptions.md#yyjsonwrite_error) では、書き出しが失敗していても `code()` は `YYJSON_WRITE_SUCCESS` を返します。`nan or inf number is not allowed` の場合は、受信側の要件に合うなら、[非有限数を `null` として書き出してください](files-and-formats.md#read-and-write-nan-and-infinity)。[名前のない列挙値](cpp-type-conversions.md#map-enums-to-names-or-integers)、バッファの容量不足、[メモリ割り当ての失敗](rules-errors.md#error-reporting-and-diagnostics)がないかも確認してください。
+`e.code()` と `e.what()` を調べてください。[メッセージだけから構築した `write_error`](api-exceptions.md#yyjsonwrite_error) では、書き出しが失敗していても `code()` は `yyjson::WriteErrorCode::Success` を返します。`nan or inf number is not allowed` の場合は、受信側の要件に合うなら、[非有限数を `null` として書き出してください](files-and-formats.md#read-and-write-nan-and-infinity)。[名前のない列挙値](cpp-type-conversions.md#map-enums-to-names-or-integers)、バッファの容量不足、[メモリ割り当ての失敗](rules-errors.md#error-reporting-and-diagnostics)がないかも確認してください。
 
 `doc.write(buffer, flags)` では、`doc.write_max_memory_usage(flags)` で[バッファのサイズを決めてください](dom-memory.md#write-into-an-existing-buffer)。最終的なテキストが収まるバッファでも、書き出し時の一時データを格納するには容量が足りないことがあります。
 

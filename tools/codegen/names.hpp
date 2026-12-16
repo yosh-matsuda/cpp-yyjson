@@ -30,6 +30,16 @@ namespace cpp_yyjson_codegen::detail
             "field_reflection contract_assert min max");
         static const auto macros = split_names(reserved_macro_names);
         static const auto globals = split_names(reserved_global_names);
+        // Generated headers must work with either backend, regardless of which one built the CLI.
+        if (name.starts_with("YYJSON_SIMD_") || name.starts_with("yyjson_simd_") ||
+            name.starts_with("unsafe_yyjson_simd_"))
+        {
+            using namespace std::string_view_literals;
+            auto original = std::string(name);
+            const auto prefix = name.starts_with("unsafe_") ? "unsafe_yyjson_"sv : "yyjson_"sv;
+            original.erase(prefix.size(), "simd_"sv.size());
+            if (macros.contains(original) || (global && globals.contains(original))) return true;
+        }
         return keywords.contains(name) || macros.contains(name) || (global && globals.contains(name));
     }
 

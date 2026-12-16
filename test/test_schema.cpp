@@ -40,7 +40,7 @@ TEST(Schema, Primitives)
 TEST(Schema, DomTypes)
 {
     constexpr auto head = R"({"$schema":"https://json-schema.org/draft/2020-12/schema")";
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     EXPECT_EQ(schema<yyjson::json_view>(), std::string(head) + "}");
 #endif
     EXPECT_EQ(schema<yyjson::value>(), std::string(head) + "}");

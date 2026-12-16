@@ -1,12 +1,11 @@
-// The depth limit of the reader, in a program of its own: `YYJSON_READER_DEPTH_LIMIT` configures yyjson as well,
-// and the build defines it as 4 for both.
+// The reader and the bundled backend must use the same depth limit.
 #include <gtest/gtest.h>
 #include <map>
 #include <string>
 #include <vector>
 #include "cpp_yyjson.hpp"
 
-static_assert(YYJSON_READER_DEPTH_LIMIT == 4);
+static_assert(CPPYYJSON_CONST(READER_DEPTH_LIMIT) == 4);
 
 struct Shallow
 {

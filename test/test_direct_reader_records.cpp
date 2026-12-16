@@ -2,7 +2,7 @@
 
 // NOLINTBEGIN
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 // a set that a caster of its own makes from null too
 struct NullSetLess : std::less<int>
 {

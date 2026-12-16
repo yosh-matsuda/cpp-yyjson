@@ -52,7 +52,7 @@ namespace
         std::string_view last{};
     };
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     struct Views
     {
     };
@@ -150,7 +150,7 @@ inline constexpr auto yyjson::annotations<Checked> =
     yyjson::annotate(yyjson::items(yyjson::minimum(0)), yyjson::min_items(2), yyjson::max_items(3),
                      yyjson::unique_items, yyjson::contains(yyjson::const_(2)));
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 template <>
 struct yyjson::array_sink<Views>
 {
@@ -179,7 +179,7 @@ TEST(ArraySink, ReadAndCast)
     static_assert(!yyjson::readable<BadSink>);
     static_assert(!yyjson::readable<yyjson::one_of_variant<Pair, int>>);
     EXPECT_EQ(yyjson::read<Node>(R"({"children":[{"children":[]}]})").children.count, 1);
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     static_assert(!yyjson::readable<Views> && !yyjson::castable<yyjson::value, Views>);
 #endif
     const auto doc = yyjson::read(R"(["one","two"])");
@@ -248,7 +248,7 @@ TEST(ArraySink, DoesNotReplayAcceptedElements)
     Sum::delivered.clear();
     EXPECT_THROW((void)yyjson::read<Pair>(R"({"a":[1,2],"b":[9]})"), yyjson::bad_cast);
     EXPECT_EQ(Sum::delivered, (std::vector{1, 2}));
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     Sum::delivered.clear();
     EXPECT_THROW((void)yyjson::read<FromView>(R"([1,"bad"])"), yyjson::bad_cast);
     EXPECT_EQ(Sum::delivered, (std::vector{1}));

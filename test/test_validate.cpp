@@ -117,10 +117,10 @@ TEST(Validate, RealNumberKeywords)
 
 TEST(Validate, FloatNumberKeywords)
 {
-#if YYJSON_VERSION_HEX >= 0x000B00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
     // with a format of the flag, the value and the written JSON must both pass, as read checks the JSON
-    const auto one_place = static_cast<yyjson::WriteFlag>(YYJSON_WRITE_FP_TO_FIXED(1));
-    const auto to_float = static_cast<yyjson::WriteFlag>(YYJSON_WRITE_FP_TO_FLOAT);
+    const auto one_place = yyjson::write_fp_to_fixed(1);
+    const auto to_float = yyjson::WriteFlag::FpToFloat;
     expect_valid(VdFormatted{});
     EXPECT_EQ(std::string(yyjson::write(VdFormatted{}, yyjson::with_validation)), R"({"d":0.12,"l":0.12})");
     const auto e = validation_error([&] { (void)yyjson::write(VdFormatted{}, one_place, yyjson::with_validation); });
@@ -155,7 +155,7 @@ TEST(Validate, FloatNumberKeywords)
         EXPECT_EQ(std::string(wide.what()), "expected a number, got null at /w; reading long double");
         EXPECT_EQ(wide.path(), "/w");
     }
-#if YYJSON_VERSION_HEX >= 0x000B00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
     expect_valid(VdFloat{});
     expect_invalid(
         with<VdFloat>([](auto& t) { t.v = {0.1F, std::nextafter(0.1F, 1.0F)}; }),
@@ -166,9 +166,9 @@ TEST(Validate, FloatNumberKeywords)
     expect_invalid(VdFloatBelow{},
                    R"(the number is greater than the maximum 0.099999999 at /f; reading the key "f" of VdFloatBelow)",
                    "/f");
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     // the extra items take the numbers as the flags write them
-    const auto fixed = static_cast<yyjson::WriteFlag>(YYJSON_WRITE_FP_TO_FIXED(1));
+    const auto fixed = yyjson::write_fp_to_fixed(1);
     expect_valid(VdFloatRow{0, {0.5F, 0.14F}});
     EXPECT_EQ(std::string(validation_error([&] {
                               (void)yyjson::write(VdFloatRow{0, {0.5F, 0.14F}}, fixed, yyjson::with_validation);
@@ -210,8 +210,8 @@ inline constexpr auto yyjson::annotations<VdCallsValidate> =
 
 TEST(Validate, WrittenFormatOfOtherNumbers)
 {
-#if YYJSON_VERSION_HEX >= 0x000B00
-    const auto one_place = static_cast<yyjson::WriteFlag>(YYJSON_WRITE_FP_TO_FIXED(1));
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
+    const auto one_place = yyjson::write_fp_to_fixed(1);
     expect_valid(VdDomReal{});
     EXPECT_EQ(
         std::string(
@@ -221,7 +221,7 @@ TEST(Validate, WrittenFormatOfOtherNumbers)
     // the writer copies a raw number as it is
     EXPECT_EQ(std::string(yyjson::write(VdRawReal{}, one_place, yyjson::with_validation)), R"({"d":0.12})");
     // a nested float above the range of a float is written as null
-    const auto to_float = static_cast<yyjson::WriteFlag>(YYJSON_WRITE_FP_TO_FLOAT);
+    const auto to_float = yyjson::WriteFlag::FpToFloat;
     const auto e = validation_error([&] {
         (void)yyjson::write(std::tuple{VdInner{}, 1e100}, to_float | yyjson::WriteFlag::InfAndNanAsNull,
                             yyjson::with_validation);
@@ -258,8 +258,8 @@ TEST(Validate, FormatOutsideFunctionsOfUser)
         (void)yyjson::read<VdDomReal>(s);
         return true;
     };
-#if YYJSON_VERSION_HEX >= 0x000B00
-    const auto one_place = static_cast<yyjson::WriteFlag>(YYJSON_WRITE_FP_TO_FIXED(1));
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
+    const auto one_place = yyjson::write_fp_to_fixed(1);
     EXPECT_EQ(std::string(yyjson::write(VdUserReads{}, one_place, yyjson::with_validation)),
               R"({"by_caster":"{\"d\":0.12}","by_matcher":"{\"d\":0.12}"})");
 #endif
@@ -299,7 +299,7 @@ inline constexpr auto yyjson::annotations<VdNotNumber> =
 
 TEST(Validate, WrittenRealsOfDocument)
 {
-#if YYJSON_VERSION_HEX >= 0x000B00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
     // a float in a value of the DOM is written with the shortest digits of the float
     EXPECT_EQ(std::string(yyjson::write(VdFloatDom{})), R"({"d":0.1})");
     expect_invalid_text(
@@ -315,8 +315,8 @@ TEST(Validate, WrittenRealsOfDocument)
     };
     const auto expected =
         R"(the value satisfies the subschema of not at /d (line 1, column 6, pos 5); reading the key "d" of VdNotNumber)";
-#if YYJSON_VERSION_HEX >= 0x000B00
-    const auto to_float = static_cast<yyjson::WriteFlag>(YYJSON_WRITE_FP_TO_FLOAT);
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
+    const auto to_float = yyjson::WriteFlag::FpToFloat;
     EXPECT_EQ(std::string(yyjson::write(VdNotNumber{}, to_float | yyjson::WriteFlag::InfAndNanAsNull)),
               R"({"d":null})");
     EXPECT_EQ(
@@ -343,8 +343,8 @@ TEST(Validate, ListedWrittenReals)
 {
     expect_invalid(VdListedReal{},
                    R"(the value is not equal to the constant 0.1 at /d; reading the key "d" of VdListedReal)", "/d");
-#if YYJSON_VERSION_HEX >= 0x000B00
-    const auto one_place = static_cast<yyjson::WriteFlag>(YYJSON_WRITE_FP_TO_FIXED(1));
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
+    const auto one_place = yyjson::write_fp_to_fixed(1);
     EXPECT_EQ(std::string(yyjson::write(VdListedReal{0.1, {0.12, 0.24}}, one_place, yyjson::with_validation)),
               R"({"d":0.1,"v":[0.1,0.2]})");
     const auto e = validation_error(
@@ -418,7 +418,7 @@ TEST(Validate, WrittenJsonOfFormats)
     EXPECT_EQ(
         error(VdUniqueDom{reals}, as_null),
         R"(the item is equal to an earlier item at /a/1 (line 1, column 12, pos 11); reading an element of the value at the key "a" of VdUniqueDom)");
-#if YYJSON_VERSION_HEX >= 0x000B00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
     yyjson::value floats = yyjson::read("[]");
     floats.as_array()->emplace_back(0.1F);
     floats.as_array()->emplace_back(0.1);
@@ -428,7 +428,7 @@ TEST(Validate, WrittenJsonOfFormats)
         R"(the item is equal to an earlier item at /a/1; reading an element of the value at the key "a" of VdUniqueDom)",
         "/a/1");
     // with a format, read checks the written JSON
-    const auto one_place = static_cast<yyjson::WriteFlag>(YYJSON_WRITE_FP_TO_FIXED(1));
+    const auto one_place = yyjson::write_fp_to_fixed(1);
     expect_valid(VdTextConst{});
     EXPECT_EQ(
         error(VdTextConst{}, one_place),
@@ -673,7 +673,7 @@ TEST(Validate, WrittenJsonOfDom)
                             with_validation);
     });
     EXPECT_TRUE(std::string_view(low.what()).starts_with("no alternative accepts the value at /x;")) << low.what();
-#if YYJSON_VERSION_HEX >= 0x000B00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
     // write gives each `float` as `0.1`
     const auto floats = VdDomArray{{yyjson::value(0.1F), yyjson::value(0.1)}};
     EXPECT_EQ(
@@ -696,8 +696,8 @@ TEST(Validate, WrittenJsonOfDom)
         << written.what();
 #endif
     EXPECT_EQ(std::string(yyjson::write(VdDomHolders{}, with_validation)), R"({"r":1,"x":"a"})");
-#if YYJSON_VERSION_HEX >= 0x000C00
-    const auto one_place = static_cast<yyjson::WriteFlag>(YYJSON_WRITE_FP_TO_FIXED(1));
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
+    const auto one_place = yyjson::write_fp_to_fixed(1);
     EXPECT_EQ(std::string(yyjson::write(VdReadChecked{}, with_validation)), "0.12");
     try
     {
@@ -727,8 +727,8 @@ TEST(Validate, WrittenJsonOfCasters)
 {
     using yyjson::with_validation;
     EXPECT_EQ(std::string(yyjson::write(VdChainA<0>{}, with_validation)), "7");
-#if YYJSON_VERSION_HEX >= 0x000C00
-    const auto one_place = static_cast<yyjson::WriteFlag>(YYJSON_WRITE_FP_TO_FIXED(1));
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
+    const auto one_place = yyjson::write_fp_to_fixed(1);
     EXPECT_EQ(std::string(yyjson::write(VdEmittedReal{}, with_validation)), R"({"d":0.12})");
     try
     {
@@ -764,7 +764,7 @@ TEST(Validate, WrittenJsonOfCasters)
 TEST(Validate, WrittenJsonOfCopiedDom)
 {
     using yyjson::with_validation;
-#if YYJSON_VERSION_HEX >= 0x000B00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
     expect_invalid_text(
         VdCopiesValue{yyjson::value(0.1F)},
         R"(the number is not greater than the exclusive minimum 0.1 at /d (line 1, column 6, pos 5); reading the key "d" of VdCopiedInner)");

@@ -126,7 +126,7 @@ template <>
 inline constexpr auto yyjson::annotations<PathAdjacent> =
     yyjson::annotate(yyjson::field("shape", yyjson::adjacent_tag("kind", {"circle", "rect"})));
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 // read by a caster that casts its view, of a copy of a mutable value
 struct PathViewed
 {
@@ -390,7 +390,7 @@ TEST(ErrorPath, NamesThePath)
     // the same through the copy that a caster of the other DOM API is given
     expect_path<PathMutableUser>(R"({"p":{"x":"a"},"s":1})", "/p/x", R"("a")");
     expect_path<PathMutableUser>(R"({"p":{"x":1},"s":"a"})", "/s", R"("a")");
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     expect_path<std::vector<PathViewed>>(R"([{"x":1},{"x":"a"}])", "/1/x", R"("a")");
 #endif
 }
@@ -490,14 +490,14 @@ TEST(ErrorPath, Position)
     EXPECT_EQ(c.path(), "/0");
     EXPECT_EQ(c.position(), (yyjson::text_position{1, 2, 1}));
 
-#if YYJSON_VERSION_HEX >= 0x000B00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
     // a byte order mark is not a character
     const auto bom =
         bad_cast_of([] { (void)yyjson::read<std::vector<int>>("\xEF\xBB\xBF[1,\"a\"]", yyjson::ReadFlag::AllowBom); });
     EXPECT_EQ(bom.path(), "/1");
     EXPECT_EQ(bom.position(), (yyjson::text_position{1, 4, 6}));
 #endif
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     // whitespace that JSON does not have is not looked for
     const auto ws =
         bad_cast_of([] { (void)yyjson::read<std::vector<int>>(R"(["a"])", yyjson::ReadFlag::AllowExtWhitespace); });

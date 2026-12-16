@@ -145,7 +145,7 @@ namespace
         EXPECT_TRUE(expect_read_into(T(), json)) << json;
         auto merged_directly = false;
         EXPECT_EQ(expect_merge_into(T(), json, &merged_directly), result) << json;
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         // the reader without a document merges objects and arrays
         EXPECT_EQ(merged_directly, json.starts_with('{') || json.starts_with('[')) << json;
         const auto direct = read_directly<T>(json, yyjson::ReadFlag::NoFlag);
@@ -171,7 +171,7 @@ namespace
         }));
         check(bad_cast_of([&] { (void)yyjson::read(json).cast<T>(); }));
         check(bad_cast_of([&] { (void)yyjson::value(yyjson::read(json)).cast<T>(); }));
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         EXPECT_FALSE(read_directly<T>(json, yyjson::ReadFlag::NoFlag).has_value()) << json;
         auto merged_directly = false;
         static_cast<void>(expect_merge_into(T(), json, &merged_directly));

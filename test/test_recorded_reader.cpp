@@ -119,7 +119,7 @@ template <>
 inline constexpr auto yyjson::annotations<CheckedExtraRow> =
     yyjson::annotate(yyjson::as_array, yyjson::field("tail", yyjson::extra_items));
 
-#if !YYJSON_DISABLE_NON_STANDARD && YYJSON_VERSION_HEX >= 0x000C00
+#if !CPPYYJSON_CONST(DISABLE_NON_STANDARD) && CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 TEST(RecordedReader, RelaxedSyntaxCanReplayUnregisteredRange)
 {
     constexpr auto flag = yyjson::ReadFlag::AllowTrailingCommas;
@@ -160,10 +160,10 @@ TEST(RecordedReader, RegisteredRangeUsesAppend)
     Holder dest{};
     check([&] { yyjson::read_into(object, dest); });
     check([&] { yyjson::merge_into(object, dest); });
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     EXPECT_TRUE(yyjson::reader::detail::direct_reader::reads_documents<std::vector<RegisteredTerms>>);
 #endif
-#if !YYJSON_DISABLE_NON_STANDARD
+#if !CPPYYJSON_CONST(DISABLE_NON_STANDARD)
     check([] {
         (void)yyjson::read<std::vector<RegisteredTerms>>("[[[1,2],[3,4]],]", yyjson::ReadFlag::AllowTrailingCommas);
     });
@@ -207,7 +207,7 @@ TEST(RecordedReader, NumericItemFailureDoesNotReplaySink)
     CheckedTermSink::calls = 0;
     EXPECT_THROW((void)yyjson::read<CheckedTermSink>("[[1,2],[3]]"), yyjson::bad_cast);
     EXPECT_EQ(CheckedTermSink::calls, 1);
-#if !YYJSON_DISABLE_NON_STANDARD
+#if !CPPYYJSON_CONST(DISABLE_NON_STANDARD)
     CheckedTermSink::calls = 0;
     EXPECT_THROW((void)yyjson::read<CheckedTermSink>("[[1,2],[3,4294967295],]", yyjson::ReadFlag::AllowTrailingCommas),
                  yyjson::bad_cast);
@@ -303,7 +303,7 @@ TEST(RecordedReader, NullCasterPosition)
     constexpr std::string_view j = "[null,1]";
     EXPECT_FALSE(yyjson::read(j).cast<MaybeRow>().x);
     EXPECT_FALSE(yyjson::read<MaybeRow>(j).x);
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     using Reader = yyjson::reader::detail::direct_reader;
     const char* first;
     const char* last;
@@ -321,7 +321,7 @@ TEST(RecordedReader, NullCasterPosition)
 
 namespace recorded_test
 {
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     template <typename T>
     T direct_value(std::string_view j)
     {
@@ -361,7 +361,7 @@ TEST(RecordedReader, RangeKinds)
     auto v = yyjson::read<V>(array);
     ASSERT_EQ(v.index(), 0U);
     EXPECT_EQ(std::get<0>(v).m, yyjson::read(array).cast<M>().m);
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     EXPECT_THROW(direct_value<V>(array), yyjson::reader::detail::direct_read_unsupported);
 #endif
     EXPECT_TRUE(expect_direct_read<V>(R"({"m":{"k":1.0}})"));
@@ -379,7 +379,7 @@ TEST(RecordedReader, ElementsFromString)
     const auto value = yyjson::read<V>(j);
     ASSERT_EQ(value.index(), expected.index());
     EXPECT_EQ(std::get<0>(value).value, std::get<0>(expected).value);
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     EXPECT_THROW(direct_value<V>(j), yyjson::reader::detail::direct_read_unsupported);
 #endif
 }
@@ -565,7 +565,7 @@ TEST(RecordedReader, BoundedPosition)
     EXPECT_EQ(yyjson::read<V>(j).index(), yyjson::read(j).cast<V>().index());
     EXPECT_THROW(static_cast<void>(yyjson::read<BoundedRow>(j)), yyjson::bad_cast);
     EXPECT_EQ(yyjson::read<V>("[[1],1]").index(), 0U);
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     EXPECT_THROW(direct_value<BoundedRow>(j), yyjson::reader::detail::direct_read_unsupported);
     EXPECT_THROW(direct_value<BoundedRow>("[[1],1]"), yyjson::reader::detail::direct_read_unsupported);
     EXPECT_EQ(direct_value<RecordedRow<Bounded>>("[[1],1]").value.at(0), 1);
@@ -644,7 +644,7 @@ template <typename R>
 inline constexpr auto yyjson::annotations<LocalMembers<R>> =
     yyjson::annotate(yyjson::field("values", yyjson::additional_properties(yyjson::minimum(0))));
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 TEST(RecordedReader, NumericItemFailureIsDirect)
 {
     using T = LocalElements<std::vector<int>>;
@@ -763,7 +763,7 @@ TEST(RecordedReader, CasterControlsCapacity)
     ObservedElement::calls = 0;
     EXPECT_EQ(yyjson::read<CountRow>(j).count, expected);
     EXPECT_EQ(ObservedElement::calls, calls);
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     EXPECT_EQ(direct_value<CountRow>(j).count, expected);
 #endif
 }

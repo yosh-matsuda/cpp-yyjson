@@ -15,7 +15,7 @@ TEST(Reader, Allocator)
     auto json_str = "[1,2,3,4,5]"sv;
 
     auto h_alloc = reader::pool_allocator(json_str);
-#if YYJSON_VERSION_HEX >= 0x000800
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000800
     auto d_alloc = dynamic_allocator();
 #endif
     auto s_alloc_s = reader::stack_pool_allocator<10>();
@@ -29,7 +29,7 @@ TEST(Reader, Allocator)
     }
     EXPECT_EQ(1, h_alloc.ptr().use_count());
 
-#if YYJSON_VERSION_HEX >= 0x000800
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000800
     {
         auto json = read(json_str, d_alloc);
         auto result = json.write();
@@ -46,7 +46,7 @@ TEST(Reader, Allocator)
     }
     catch (const read_error& err)
     {
-        EXPECT_EQ(YYJSON_READ_ERROR_MEMORY_ALLOCATION, err.code());
+        EXPECT_EQ(yyjson::ReadErrorCode::MemoryAllocation, err.code());
     }
     {
         auto json = read(json_str, s_alloc_l);
@@ -54,10 +54,10 @@ TEST(Reader, Allocator)
         EXPECT_EQ(json_str, result);
     }
     {
-        // a `yyjson_alc` of the C API, which the caller keeps alive
+        // The caller keeps the C allocator alive.
         char buf[1024];
         yyjson::allocator alc;
-        ASSERT_TRUE(yyjson_alc_pool_init(&alc, buf, sizeof(buf)));
+        ASSERT_TRUE(CPPYYJSON_C(alc_pool_init)(&alc, buf, sizeof(buf)));
         auto json = read(json_str, alc);
         EXPECT_EQ(json_str, json.write(alc));
         EXPECT_EQ(json_str, yyjson::value(json).write(alc));
@@ -66,7 +66,7 @@ TEST(Reader, Allocator)
         // a temporary allocator, which the result keeps alive
         auto json = read(json_str, reader::pool_allocator(json_str));
         EXPECT_EQ(json_str, json.write());
-#if YYJSON_VERSION_HEX >= 0x000800
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000800
         EXPECT_EQ(json_str, read(json_str, dynamic_allocator()).write(dynamic_allocator()));
         EXPECT_EQ("1"sv, (*json.as_array())[0].write(dynamic_allocator()));
         EXPECT_EQ(json_str, yyjson::value(json).write(dynamic_allocator()));
@@ -91,7 +91,7 @@ TEST(Reader, Allocator)
     }
     EXPECT_EQ(1, h_alloc.ptr().use_count());
 
-#if YYJSON_VERSION_HEX >= 0x000800
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000800
     {
         auto json = read(json_str, d_alloc);
         auto result = json.write(d_alloc);
@@ -107,7 +107,7 @@ TEST(Reader, Allocator)
         EXPECT_EQ(json_str, result);
     }
 
-#if YYJSON_VERSION_HEX >= 0x000B00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
     {
         auto json_with_bom = "\xEF\xBB\xBF[1]"sv;
         auto json = read(json_with_bom, d_alloc, ReadFlag::AllowBom);
@@ -115,7 +115,7 @@ TEST(Reader, Allocator)
     }
 #endif
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     {
         auto json5 = "{name:'cpp-yyjson', value:+0x2A}"sv;
         auto json = read(json5, d_alloc, ReadFlag::Json5);
@@ -132,10 +132,10 @@ TEST(Reader, Allocator)
         }
         catch (const read_error& err)
         {
-#if YYJSON_VERSION_HEX >= 0x000A00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000A00
             EXPECT_NE(std::string_view(err.what()).find("line 2, column"), std::string_view::npos);
 #endif
-            EXPECT_EQ(YYJSON_READ_ERROR_UNEXPECTED_CHARACTER, err.code());
+            EXPECT_EQ(yyjson::ReadErrorCode::UnexpectedCharacter, err.code());
         }
     }
 
@@ -157,7 +157,7 @@ TEST(Reader, Allocator)
         }
         catch (const read_error& err)
         {
-            EXPECT_EQ(YYJSON_READ_ERROR_MEMORY_ALLOCATION, err.code());
+            EXPECT_EQ(yyjson::ReadErrorCode::MemoryAllocation, err.code());
         }
 
         const auto expect_write_allocation_error = [&f_alloc](const auto& json, std::string_view label) {
@@ -168,7 +168,7 @@ TEST(Reader, Allocator)
             }
             catch (const write_error& err)
             {
-                EXPECT_EQ(YYJSON_WRITE_ERROR_MEMORY_ALLOCATION, err.code()) << label;
+                EXPECT_EQ(yyjson::WriteErrorCode::MemoryAllocation, err.code()) << label;
             }
         };
         expect_write_allocation_error(read(json_str), "immutable");
@@ -195,8 +195,8 @@ TEST(Reader, Allocator)
             })"sv;
 
     {
-        auto json_str_insitu = std::format("{}{}", json_obj_str, std::string(YYJSON_PADDING_SIZE, '\0'));
-        EXPECT_EQ(json_str_insitu.size(), json_obj_str.size() + YYJSON_PADDING_SIZE);
+        auto json_str_insitu = std::format("{}{}", json_obj_str, std::string(yyjson::padding_size, '\0'));
+        EXPECT_EQ(json_str_insitu.size(), json_obj_str.size() + yyjson::padding_size);
         h_alloc.reserve(json_obj_str, yyjson::ReadFlag::ReadInsitu | yyjson::ReadFlag::AllowTrailingCommas);
         auto val = read(json_str_insitu, json_obj_str.size(), h_alloc,
                         yyjson::ReadFlag::ReadInsitu | yyjson::ReadFlag::AllowTrailingCommas);
@@ -797,7 +797,7 @@ TEST(Reader, PredefinedCaster)
     }
 }
 
-#if YYJSON_VERSION_HEX >= 0x000D00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000D00
 TEST(Writer, LowercaseHex)
 {
     using namespace yyjson;
@@ -825,7 +825,7 @@ namespace
         EXPECT_EQ(expected, json_value.write(std::span(buffer), write_flag)) << label;
 
         auto too_small = std::vector<char>(1);
-        const auto expect_write_error = [&](std::span<char> out, yyjson_write_code code) {
+        const auto expect_write_error = [&](std::span<char> out, std::uint32_t code) {
             try
             {
                 std::ignore = json_value.write(out, write_flag);
@@ -836,8 +836,8 @@ namespace
                 EXPECT_EQ(code, err.code()) << label;
             }
         };
-        expect_write_error(std::span(too_small), YYJSON_WRITE_ERROR_MEMORY_ALLOCATION);
-        expect_write_error(std::span<char>(), YYJSON_WRITE_ERROR_INVALID_PARAMETER);
+        expect_write_error(std::span(too_small), yyjson::WriteErrorCode::MemoryAllocation);
+        expect_write_error(std::span<char>(), yyjson::WriteErrorCode::InvalidParameter);
     }
 
     constexpr auto write_flag_cases = std::array{
@@ -946,11 +946,11 @@ TEST(Writer, WriteMaxMemoryUsage)
     // the mutable writer.
     constexpr auto deep_depth = []() -> std::size_t {
         auto depth = static_cast<std::size_t>(64);
-#if YYJSON_READER_DEPTH_LIMIT
-        depth = std::min(depth, static_cast<std::size_t>(YYJSON_READER_DEPTH_LIMIT) - 1);
+#if CPPYYJSON_CONST(READER_DEPTH_LIMIT)
+        depth = std::min(depth, static_cast<std::size_t>(CPPYYJSON_CONST(READER_DEPTH_LIMIT)) - 1);
 #endif
-#if YYJSON_WRITER_DEPTH_LIMIT
-        depth = std::min(depth, static_cast<std::size_t>(YYJSON_WRITER_DEPTH_LIMIT) - 1);
+#if CPPYYJSON_CONST(WRITER_DEPTH_LIMIT)
+        depth = std::min(depth, static_cast<std::size_t>(CPPYYJSON_CONST(WRITER_DEPTH_LIMIT)) - 1);
 #endif
         return depth;
     }();

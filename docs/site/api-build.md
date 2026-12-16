@@ -19,8 +19,8 @@ GCC 16 also supports [C++26 reflection](rules-structs.md#reflection) with `-std=
 | `CPPYYJSON_ENABLE_AVX2` | `OFF`, but `ON` when `CPPYYJSON_BUILD_BENCH=ON` on x86-64 | `ON` compiles the backend with AVX2 in addition to SSE2; the binary then requires an AVX2-capable CPU. |
 | `CPPYYJSON_USE_BUNDLED_YYJSON` | `ON` | `OFF` uses an external yyjson package instead of the bundled backend. |
 | `CPPYYJSON_BUILD_CODEGEN` | `OFF` | Build the optional [`cpp-yyjson-codegen` CLI](codegen-cli.md) for JSON Schema and OpenAPI input. |
-| `CPPYYJSON_READER_DEPTH_LIMIT`, `CPPYYJSON_WRITER_DEPTH_LIMIT` | Empty (no limit) | Set `YYJSON_READER_DEPTH_LIMIT` and `YYJSON_WRITER_DEPTH_LIMIT` on the bundled backend. |
-| `CPPYYJSON_DISABLE_FILE` | `OFF` | Define `YYJSON_DISABLE_FILE` on the bundled backend. |
+| `CPPYYJSON_READER_DEPTH_LIMIT`, `CPPYYJSON_WRITER_DEPTH_LIMIT` | Empty (no limit) | Set `YYJSON_SIMD_READER_DEPTH_LIMIT` and `YYJSON_SIMD_WRITER_DEPTH_LIMIT` on the bundled backend. |
+| `CPPYYJSON_DISABLE_FILE` | `OFF` | Define `YYJSON_SIMD_DISABLE_FILE` on the bundled backend. |
 | `CPPYYJSON_DISABLE_HUGE_PAGES` | `OFF` | Disable huge pages on the bundled backend. |
 | `CPPYYJSON_RECURSION_DEPTH_LIMIT` | Empty (256) | Limits how deeply values of [recursive types](rules-recursive.md#recursive-types) are read. `0` removes the limit. |
 | `CPPYYJSON_BUILD_TEST` | `ON` for a top-level build, otherwise `OFF` | Build the test suite. |
@@ -37,9 +37,9 @@ GCC 16 also supports [C++26 reflection](rules-structs.md#reflection) with `-std=
 
 With `CPPYYJSON_USE_BUNDLED_YYJSON=OFF`, setting a positive reader or writer depth limit or enabling either `CPPYYJSON_DISABLE_*` switch causes a configuration error.
 
-For the bundled backend, `CPPYYJSON_READER_DEPTH_LIMIT`, `CPPYYJSON_WRITER_DEPTH_LIMIT` and `CPPYYJSON_DISABLE_FILE` define the corresponding yyjson [compile-time options](https://ibireme.github.io/yyjson/doc/doxygen/html/building-and-testing.html#compile-time-options) with the prefix `YYJSON_`, both for the backend and for your code.
+For the bundled backend, `CPPYYJSON_READER_DEPTH_LIMIT`, `CPPYYJSON_WRITER_DEPTH_LIMIT` and `CPPYYJSON_DISABLE_FILE` define the corresponding yyjson [compile-time options](https://ibireme.github.io/yyjson/doc/doxygen/html/building-and-testing.html#compile-time-options) with the prefix `YYJSON_SIMD_`, both for the backend and for your code.
 
-`CPPYYJSON_DISABLE_HUGE_PAGES` also requires the bundled backend. It defines `YYJSON_DISABLE_HUGE_PAGES` only for the backend, because only the bundled yyjson has this option.
+`CPPYYJSON_DISABLE_HUGE_PAGES` also requires the bundled backend. It defines `YYJSON_SIMD_DISABLE_HUGE_PAGES` only for the backend, because only the bundled yyjson has this option.
 
 With an external yyjson:
 
@@ -52,7 +52,7 @@ With an external yyjson:
 
 The bundled backend is based on upstream yyjson 0.13.0 and supports every function and flag in this reference. A note such as `for yyjson >= v0.13.0` applies only when cpp-yyjson is built with an external yyjson.
 
-To check which API the included `yyjson.h` provides, test `YYJSON_VERSION_HEX`. For example, `#if YYJSON_VERSION_HEX >= 0x000D00` selects the [DOM buffer overload](dom-memory.md#write-into-an-existing-buffer). `yyjson::yyjson_required_version` is the minimum accepted version (`0x000600`, or 0.6.0), not the version in use.
+Use `CPPYYJSON_BACKEND_VERSION_HEX` to check the backend that cpp-yyjson uses. For example, `#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000D00` selects the [DOM buffer overload](dom-memory.md#write-into-an-existing-buffer). `yyjson::yyjson_required_version` is the minimum accepted version (`0x000600`, or 0.6.0), not the version in use.
 
 The data binding API reads and writes directly only with the bundled backend or an external yyjson 0.12.0 or later. With an older external yyjson:
 
@@ -62,6 +62,29 @@ The data binding API reads and writes directly only with the bundled backend or 
 *   `write` builds a document and writes it.
 
 The additional document can increase runtime and memory use. A caster that takes [`json_view`](api-casters.md#yyjsonjson_view) requires 0.12.0 or later even when casting from a DOM. For older backends, use a [DOM parameter](rules-casters.md#reading-a-json-value-in-a-caster).
+
+## Backend migration from 2.6 { #backend-migration }
+
+In 2.7, the bundled C API uses `yyjson_simd.h` and `yyjson_simd_` names. Upstream `yyjson.h` can now appear in the same translation unit. Its `YYJSON_VERSION_HEX` describes upstream yyjson only. Rebuild all consumers together.
+
+| In 2.6 | In 2.7 with either backend |
+| --- | --- |
+| `yyjson_alc` | [`yyjson::allocator`](api-concepts.md#yyjsonallocator_like) |
+| `yyjson::yyjson_allocator<T>` | `yyjson::allocator_like<T>` (the old name still works) |
+| `YYJSON_PADDING_SIZE` | `yyjson::padding_size` |
+| `YYJSON_READ_ERROR_MEMORY_ALLOCATION` | `yyjson::ReadErrorCode::MemoryAllocation` |
+| `YYJSON_WRITE_ERROR_INVALID_PARAMETER` | `yyjson::WriteErrorCode::InvalidParameter` |
+
+`yyjson::allocator` names `yyjson_simd_alc` with the bundled backend and `yyjson_alc` with an external backend. These are distinct types. Do not cast pointers between them. To reuse the callbacks of an existing `yyjson_alc` named `pool`, copy them with their context:
+
+```cpp
+yyjson::allocator callbacks{pool.malloc, pool.realloc, pool.free, pool.ctx};
+auto doc = yyjson::read(input, callbacks);
+```
+
+The copy does not own the pool. Keep `callbacks` and the pool's storage [alive until you release the result](api-lifetimes.md#written-strings-and-allocators).
+
+Without CMake, compile `src/yyjson_simd.c` as C and include `yyjson_simd.h` with the C++ headers. For external yyjson, define `CPPYYJSON_USE_BUNDLED_YYJSON=0` before including cpp-yyjson and link upstream yyjson instead.
 
 ## Build this repository { #building-this-repository }
 

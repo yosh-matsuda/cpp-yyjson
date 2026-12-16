@@ -105,7 +105,7 @@ struct NullAsZero
     static std::optional<int> from_json(const std::optional<int>& v) { return v.value_or(0); }
 };
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 // a point as "x,y", or as [x, y], read through a view
 struct ViewPoint
 {
@@ -403,7 +403,7 @@ TEST(WithCaster, Forms)
     expect_direct_write(t);
 }
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 TEST(WithCaster, JsonView)
 {
     using V = yyjson::with_caster<WcPoint, ViewPoint>;

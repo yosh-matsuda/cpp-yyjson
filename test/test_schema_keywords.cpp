@@ -76,7 +76,7 @@ TEST(Schema, ListedValues)
                    R"({"f":0.1})", R"({"f":0.2})", R"({"f":2.0})"});
     EXPECT_NE(schema<Listed>().find(R"("enum":[0.1000000001,2]})"), std::string::npos);
     // `write` writes the float that the read keeps, and the keys of a struct in their order
-#if YYJSON_VERSION_HEX >= 0x000B00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
     EXPECT_NE(schema<Listed>(yyjson::write_direction).find(R"("enum":[0.1,2.0]})"), std::string::npos);
 #endif
     EXPECT_NE(schema<Listed>(yyjson::write_direction).find(R"("enum":[{"x":0,"y":0},{"x":1,"y":1}])"),

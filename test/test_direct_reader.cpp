@@ -2,7 +2,7 @@
 
 // NOLINTBEGIN
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 TEST(DirectReader, PowersOfFive)
 {
     // the table of the reader, computed again as its comment describes
@@ -471,7 +471,7 @@ TEST(DirectReader, ScalarRoots)
     merge_into("2", i);
     EXPECT_EQ(i, 2);
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     // a value that a caster reads from a document of its own
     using reader::detail::direct_reader;
     for (const auto* json : {"1.5", "-2", "\"s\""})
@@ -494,7 +494,7 @@ TEST(DirectReader, ScalarRoots)
 #endif
 }
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 TEST(DirectReader, RelaxingFlags)
 {
     using namespace yyjson;
@@ -676,7 +676,7 @@ TEST(DirectReader, MapMemberOrder)
 TEST(DirectReader, DocumentOfWholeText)
 {
     using namespace yyjson;
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     using reader::detail::direct_reader;
 
     // the types that the reader would read through a document for each element of a range or a map are read
@@ -705,7 +705,7 @@ TEST(DirectReader, DocumentOfWholeText)
     expect_direct_read<std::vector<std::shared_ptr<ReadPoint>>>(R"([null,[1,2]])");
 
     // a recursive type
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     for (const auto* json : {R"({"point":[1,2],"next":{"point":[3,4],"next":null}})", R"({"point":[1,2]})"})
     {
         const auto expected = read(json).cast<ReadChain>();

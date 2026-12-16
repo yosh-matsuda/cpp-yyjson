@@ -4,7 +4,7 @@
 
 cpp-yyjson uses [yyjson](https://github.com/ibireme/yyjson) to parse, represent and write JSON.
 
-By default, cpp-yyjson uses the bundled [fork of yyjson 0.13.0](https://github.com/yosh-matsuda/yyjson/tree/simd). It keeps the upstream C API and adds optimizations such as SIMD string processing. You can also [use upstream yyjson](installation.md#use-an-existing-yyjson).
+By default, cpp-yyjson uses the bundled [fork of yyjson 0.13.0](https://github.com/yosh-matsuda/yyjson/tree/simd). It optimizes string processing with SIMD. From 2.7, the bundled C API uses separate names so that other libraries can link upstream yyjson. You can also [use upstream yyjson](installation.md#use-an-existing-yyjson).
 
 ## xjb
 

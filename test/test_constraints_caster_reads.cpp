@@ -505,7 +505,7 @@ struct R17OptionalInf
 TEST(Constraints, NullAsMissingCheckIgnoresTheLayout)
 {
     for (const auto flag : {
-#if YYJSON_VERSION_HEX >= 0x000900
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000900
              yyjson::WriteFlag::NewlineAtEnd,
 #endif
              yyjson::WriteFlag::Pretty})

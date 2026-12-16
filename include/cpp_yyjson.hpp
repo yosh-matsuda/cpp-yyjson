@@ -39,7 +39,25 @@
 #include <variant>
 #include <vector>
 
+#ifndef CPPYYJSON_USE_BUNDLED_YYJSON
+#define CPPYYJSON_USE_BUNDLED_YYJSON 1
+#endif
+
+// Select the backend independently of any yyjson.h included by another library.
+#if CPPYYJSON_USE_BUNDLED_YYJSON
+#include "yyjson_simd.h"
+#define CPPYYJSON_C(name) yyjson_simd_##name
+#define CPPYYJSON_UNSAFE(name) unsafe_yyjson_simd_##name
+#define CPPYYJSON_CONST(name) YYJSON_SIMD_##name
+#define CPPYYJSON_BACKEND_VERSION_HEX YYJSON_SIMD_VERSION_HEX
+#else
 #include <yyjson.h>
+#define CPPYYJSON_C(name) yyjson_##name
+#define CPPYYJSON_UNSAFE(name) unsafe_yyjson_##name
+#define CPPYYJSON_CONST(name) YYJSON_##name
+#define CPPYYJSON_BACKEND_VERSION_HEX YYJSON_VERSION_HEX
+#endif
+
 #include <format>
 #include <string_view>
 #include <version>
@@ -123,7 +141,8 @@
 namespace yyjson
 {
     inline constexpr auto yyjson_required_version = 0x000600;
-    static_assert(YYJSON_VERSION_HEX >= yyjson_required_version, "Minimum required yyjson version is 0.6.0");
+    static_assert(CPPYYJSON_BACKEND_VERSION_HEX >= yyjson_required_version, "Minimum required yyjson version is 0.6.0");
+    inline constexpr std::size_t padding_size = CPPYYJSON_CONST(PADDING_SIZE);
 
     // A position in JSON text, counted as `yyjson_locate_pos` counts it: `line` and `column` in characters from 1,
     // and `pos` in bytes from 0.
@@ -368,27 +387,28 @@ namespace yyjson
 
             // Appends the members and the elements from `c` down to `p` of an immutable document, in which the
             // values within a container lie between it and the value after it.  False if `p` is not within `c`.
-            static bool find_path(const yyjson_val* c, const yyjson_val* p, std::vector<segment>& out)
+            static bool find_path(const CPPYYJSON_C(val)* c, const CPPYYJSON_C(val)* p, std::vector<segment>& out)
             {
-                const auto less = std::less<const yyjson_val*>();
+                const auto less = std::less<const CPPYYJSON_C(val)*>();
                 // `unsafe_yyjson_*` take a non-const pointer before yyjson 0.13
-                auto* cur = const_cast<yyjson_val*>(c);
-                if (cur != p && !(less(cur, p) && less(p, unsafe_yyjson_get_next(cur)))) return false;
+                auto* cur = const_cast<CPPYYJSON_C(val)*>(c);
+                if (cur != p && !(less(cur, p) && less(p, CPPYYJSON_UNSAFE(get_next)(cur)))) return false;
                 while (cur != p)
                 {
                     auto i = std::size_t{0};
-                    if (unsafe_yyjson_is_arr(cur))
+                    if (CPPYYJSON_UNSAFE(is_arr)(cur))
                     {
                         auto* e = cur + 1;
-                        for (; !less(p, unsafe_yyjson_get_next(e)); ++i) e = unsafe_yyjson_get_next(e);
+                        for (; !less(p, CPPYYJSON_UNSAFE(get_next)(e)); ++i) e = CPPYYJSON_UNSAFE(get_next)(e);
                         out.push_back({std::to_string(i), {i, true}});
                         cur = e;
                     }
-                    else if (unsafe_yyjson_is_obj(cur))
+                    else if (CPPYYJSON_UNSAFE(is_obj)(cur))
                     {
                         auto* k = cur + 1;
-                        for (; !less(p, unsafe_yyjson_get_next(k + 1)); ++i) k = unsafe_yyjson_get_next(k + 1);
-                        out.push_back({escape({unsafe_yyjson_get_str(k), unsafe_yyjson_get_len(k)}), {i, false}});
+                        for (; !less(p, CPPYYJSON_UNSAFE(get_next)(k + 1)); ++i) k = CPPYYJSON_UNSAFE(get_next)(k + 1);
+                        out.push_back(
+                            {escape({CPPYYJSON_UNSAFE(get_str)(k), CPPYYJSON_UNSAFE(get_len)(k)}), {i, false}});
                         // the path to a key names its member
                         if (k == p) break;
                         cur = k + 1;
@@ -400,25 +420,26 @@ namespace yyjson
             }
 
             // The same for a mutable document, whose containers link their values in a list, searched depth first.
-            static bool find_path(const yyjson_mut_val* c, const yyjson_mut_val* p, std::vector<segment>& out)
+            static bool find_path(const CPPYYJSON_C(mut_val) * c, const CPPYYJSON_C(mut_val) * p,
+                                  std::vector<segment>& out)
             {
                 if (c == p) return true;
-                auto* root = const_cast<yyjson_mut_val*>(c);
-                if (!yyjson_mut_is_ctn(root)) return false;
+                auto* root = const_cast<CPPYYJSON_C(mut_val)*>(c);
+                if (!CPPYYJSON_C(mut_is_ctn)(root)) return false;
                 struct frame
                 {
-                    yyjson_mut_arr_iter arr;
-                    yyjson_mut_obj_iter obj;
+                    CPPYYJSON_C(mut_arr_iter) arr;
+                    CPPYYJSON_C(mut_obj_iter) obj;
                     bool object;
                     std::size_t index;
                 };
-                const auto open = [](yyjson_mut_val* v) {
+                const auto open = [](CPPYYJSON_C(mut_val)* v) {
                     auto f = frame{};
-                    f.object = yyjson_mut_is_obj(v);
+                    f.object = CPPYYJSON_C(mut_is_obj)(v);
                     if (f.object)
-                        yyjson_mut_obj_iter_init(v, &f.obj);
+                        CPPYYJSON_C(mut_obj_iter_init)(v, &f.obj);
                     else
-                        yyjson_mut_arr_iter_init(v, &f.arr);
+                        CPPYYJSON_C(mut_arr_iter_init)(v, &f.arr);
                     return f;
                 };
                 // one segment for each frame but the first
@@ -427,15 +448,15 @@ namespace yyjson
                 while (!frames.empty())
                 {
                     auto& f = frames.back();
-                    yyjson_mut_val* key = nullptr;
-                    yyjson_mut_val* child = nullptr;
+                    CPPYYJSON_C(mut_val)* key = nullptr;
+                    CPPYYJSON_C(mut_val)* child = nullptr;
                     if (f.object)
                     {
-                        key = yyjson_mut_obj_iter_next(&f.obj);
-                        if (key != nullptr) child = yyjson_mut_obj_iter_get_val(key);
+                        key = CPPYYJSON_C(mut_obj_iter_next)(&f.obj);
+                        if (key != nullptr) child = CPPYYJSON_C(mut_obj_iter_get_val)(key);
                     }
                     else
-                        child = yyjson_mut_arr_iter_next(&f.arr);
+                        child = CPPYYJSON_C(mut_arr_iter_next)(&f.arr);
                     if (child == nullptr)
                     {
                         frames.pop_back();
@@ -444,10 +465,11 @@ namespace yyjson
                     }
                     const auto i = f.index++;
                     const auto found = child == p || key == p;
-                    if (found || yyjson_mut_is_ctn(child))
+                    if (found || CPPYYJSON_C(mut_is_ctn)(child))
                     {
-                        out.push_back({key != nullptr ? escape({yyjson_mut_get_str(key), yyjson_mut_get_len(key)})
-                                                      : std::to_string(i),
+                        out.push_back({key != nullptr
+                                           ? escape({CPPYYJSON_C(mut_get_str)(key), CPPYYJSON_C(mut_get_len)(key)})
+                                           : std::to_string(i),
                                        {i, !f.object}});
                         if (found) return true;
                         frames.push_back(open(child));
@@ -530,10 +552,10 @@ namespace yyjson
                         auto segments = std::vector<segment>();
                         const auto found = s.mutable_value != from.mutable_value() ? false
                                            : s.mutable_value
-                                               ? find_path(static_cast<const yyjson_mut_val*>(from.value()),
-                                                           static_cast<const yyjson_mut_val*>(s.value), segments)
-                                               : find_path(static_cast<const yyjson_val*>(from.value()),
-                                                           static_cast<const yyjson_val*>(s.value), segments);
+                                               ? find_path(static_cast<const CPPYYJSON_C(mut_val)*>(from.value()),
+                                                           static_cast<const CPPYYJSON_C(mut_val)*>(s.value), segments)
+                                               : find_path(static_cast<const CPPYYJSON_C(val)*>(from.value()),
+                                                           static_cast<const CPPYYJSON_C(val)*>(s.value), segments);
                         auto inner = std::string();
                         if (found)
                             for (const auto& segment : segments) inner += '/' + segment.token;
@@ -576,7 +598,7 @@ namespace yyjson
             template <typename Val, typename F>
             static void with_relative_path(const bad_cast& e, const Val* root, F&& f)
             {
-                if (!e.state_ || e.state_->mutable_value != std::same_as<Val, yyjson_mut_val>) return;
+                if (!e.state_ || e.state_->mutable_value != std::same_as<Val, CPPYYJSON_C(mut_val)>) return;
                 const auto* target = static_cast<const Val*>(e.state_->value);
                 if (root == target) return f(e.path(), path_steps(e));
                 std::vector<segment> segments;
@@ -634,55 +656,56 @@ namespace yyjson
             static void move_target(bad_cast& e, const From* from, const To* to) noexcept
             {
                 if (e.state_ == nullptr || e.state_->value != from ||
-                    e.state_->mutable_value != std::same_as<From, yyjson_mut_val>)
+                    e.state_->mutable_value != std::same_as<From, CPPYYJSON_C(mut_val)>)
                     return;
                 e.state_->value = to;
-                e.state_->mutable_value = std::same_as<To, yyjson_mut_val>;
+                e.state_->mutable_value = std::same_as<To, CPPYYJSON_C(mut_val)>;
             }
 
             // Makes the ordinals of `e` from `original` lead to the values in `original` that they lead to in `copy`,
             // a copy of it without some members of its objects.  The copy keeps the last members of a key.
-            CPPYYJSON_COLD static void map_ordinals(bad_cast& e, yyjson_val* original, yyjson_val* copy) noexcept
+            CPPYYJSON_COLD static void map_ordinals(bad_cast& e, CPPYYJSON_C(val) * original,
+                                                    CPPYYJSON_C(val) * copy) noexcept
             {
                 if (e.state_ == nullptr || e.state_->value != original || e.state_->mutable_value) return;
-                const auto key_of = [](yyjson_val* key) {
-                    return std::string_view(yyjson_get_str(key), yyjson_get_len(key));
+                const auto key_of = [](CPPYYJSON_C(val)* key) {
+                    return std::string_view(CPPYYJSON_C(get_str)(key), CPPYYJSON_C(get_len)(key));
                 };
                 for (auto& step : e.state_->ordinals)
                 {
                     auto& n = step.index;
-                    if (yyjson_is_arr(copy))
+                    if (CPPYYJSON_C(is_arr)(copy))
                     {
-                        original = yyjson_arr_get(original, n);
-                        copy = yyjson_arr_get(copy, n);
+                        original = CPPYYJSON_C(arr_get)(original, n);
+                        copy = CPPYYJSON_C(arr_get)(copy, n);
                     }
-                    else if (yyjson_is_obj(copy))
+                    else if (CPPYYJSON_C(is_obj)(copy))
                     {
-                        yyjson_obj_iter it;
-                        yyjson_obj_iter_init(copy, &it);
-                        auto* value = static_cast<yyjson_val*>(nullptr);
+                        CPPYYJSON_C(obj_iter) it;
+                        CPPYYJSON_C(obj_iter_init)(copy, &it);
+                        auto* value = static_cast<CPPYYJSON_C(val)*>(nullptr);
                         auto key = std::string_view();
                         auto later = std::size_t{0};
-                        for (std::size_t i = 0; auto* const k = yyjson_obj_iter_next(&it); ++i)
+                        for (std::size_t i = 0; auto* const k = CPPYYJSON_C(obj_iter_next)(&it); ++i)
                             if (i == n)
                             {
                                 key = key_of(k);
-                                value = yyjson_obj_iter_get_val(k);
+                                value = CPPYYJSON_C(obj_iter_get_val)(k);
                             }
                             else if (i > n && key_of(k) == key)
                                 ++later;
                         auto count = std::size_t{0};
-                        yyjson_obj_iter_init(original, &it);
-                        while (auto* const k = yyjson_obj_iter_next(&it))
+                        CPPYYJSON_C(obj_iter_init)(original, &it);
+                        while (auto* const k = CPPYYJSON_C(obj_iter_next)(&it))
                             if (key_of(k) == key) ++count;
                         if (value == nullptr || later >= count) return;
-                        yyjson_obj_iter_init(original, &it);
+                        CPPYYJSON_C(obj_iter_init)(original, &it);
                         auto seen = std::size_t{0};
-                        for (std::size_t i = 0; auto* const k = yyjson_obj_iter_next(&it); ++i)
+                        for (std::size_t i = 0; auto* const k = CPPYYJSON_C(obj_iter_next)(&it); ++i)
                             if (key_of(k) == key && ++seen == count - later)
                             {
                                 n = i;
-                                original = yyjson_obj_iter_get_val(k);
+                                original = CPPYYJSON_C(obj_iter_get_val)(k);
                                 break;
                             }
                         copy = value;
@@ -715,10 +738,10 @@ namespace yyjson
             {
                 return e.state_ != nullptr ? e.state_->text_value : nullptr;
             }
-            static const yyjson_val* immutable_target(const bad_cast& e) noexcept
+            static const CPPYYJSON_C(val)* immutable_target(const bad_cast& e) noexcept
             {
                 return e.state_ != nullptr && !e.state_->mutable_value
-                           ? static_cast<const yyjson_val*>(e.state_->value)
+                           ? static_cast<const CPPYYJSON_C(val)*>(e.state_->value)
                            : nullptr;
             }
 
@@ -726,7 +749,7 @@ namespace yyjson
             template <typename Val>
             CPPYYJSON_COLD static void add_path(bad_cast& e, const Val* v) noexcept
             {
-                constexpr auto is_mutable = std::same_as<Val, yyjson_mut_val>;
+                constexpr auto is_mutable = std::same_as<Val, CPPYYJSON_C(mut_val)>;
                 if (e.state_ == nullptr)
                 {
                     set_target(e, v, is_mutable);
@@ -809,10 +832,10 @@ namespace yyjson
                 const auto& s = *e.state_;
                 auto segments = std::vector<segment>();
                 if (s.mutable_value != is_mutable) return {};
-                const auto found = is_mutable ? find_path(static_cast<const yyjson_mut_val*>(v),
-                                                          static_cast<const yyjson_mut_val*>(s.value), segments)
-                                              : find_path(static_cast<const yyjson_val*>(v),
-                                                          static_cast<const yyjson_val*>(s.value), segments);
+                const auto found = is_mutable ? find_path(static_cast<const CPPYYJSON_C(mut_val)*>(v),
+                                                          static_cast<const CPPYYJSON_C(mut_val)*>(s.value), segments)
+                                              : find_path(static_cast<const CPPYYJSON_C(val)*>(v),
+                                                          static_cast<const CPPYYJSON_C(val)*>(s.value), segments);
                 if (!found) return {};
                 auto path = std::string();
                 for (const auto& segment : segments)
@@ -1240,73 +1263,123 @@ namespace yyjson
         }
     }  // namespace detail
 
+    namespace ReadErrorCode
+    {
+        inline constexpr auto Success = CPPYYJSON_CONST(READ_SUCCESS);
+        inline constexpr auto InvalidParameter = CPPYYJSON_CONST(READ_ERROR_INVALID_PARAMETER);
+        inline constexpr auto MemoryAllocation = CPPYYJSON_CONST(READ_ERROR_MEMORY_ALLOCATION);
+        inline constexpr auto EmptyContent = CPPYYJSON_CONST(READ_ERROR_EMPTY_CONTENT);
+        inline constexpr auto UnexpectedContent = CPPYYJSON_CONST(READ_ERROR_UNEXPECTED_CONTENT);
+        inline constexpr auto UnexpectedEnd = CPPYYJSON_CONST(READ_ERROR_UNEXPECTED_END);
+        inline constexpr auto UnexpectedCharacter = CPPYYJSON_CONST(READ_ERROR_UNEXPECTED_CHARACTER);
+        inline constexpr auto JsonStructure = CPPYYJSON_CONST(READ_ERROR_JSON_STRUCTURE);
+        inline constexpr auto InvalidComment = CPPYYJSON_CONST(READ_ERROR_INVALID_COMMENT);
+        inline constexpr auto InvalidNumber = CPPYYJSON_CONST(READ_ERROR_INVALID_NUMBER);
+        inline constexpr auto InvalidString = CPPYYJSON_CONST(READ_ERROR_INVALID_STRING);
+        inline constexpr auto Literal = CPPYYJSON_CONST(READ_ERROR_LITERAL);
+        inline constexpr auto FileOpen = CPPYYJSON_CONST(READ_ERROR_FILE_OPEN);
+        inline constexpr auto FileRead = CPPYYJSON_CONST(READ_ERROR_FILE_READ);
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
+        inline constexpr auto More = CPPYYJSON_CONST(READ_ERROR_MORE);
+#endif
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000D00
+        inline constexpr auto Depth = CPPYYJSON_CONST(READ_ERROR_DEPTH);
+#endif
+    }
+
+    namespace WriteErrorCode
+    {
+        inline constexpr auto Success = CPPYYJSON_CONST(WRITE_SUCCESS);
+        inline constexpr auto InvalidParameter = CPPYYJSON_CONST(WRITE_ERROR_INVALID_PARAMETER);
+        inline constexpr auto MemoryAllocation = CPPYYJSON_CONST(WRITE_ERROR_MEMORY_ALLOCATION);
+        inline constexpr auto InvalidValueType = CPPYYJSON_CONST(WRITE_ERROR_INVALID_VALUE_TYPE);
+        inline constexpr auto NanOrInf = CPPYYJSON_CONST(WRITE_ERROR_NAN_OR_INF);
+        inline constexpr auto FileOpen = CPPYYJSON_CONST(WRITE_ERROR_FILE_OPEN);
+        inline constexpr auto FileWrite = CPPYYJSON_CONST(WRITE_ERROR_FILE_WRITE);
+        inline constexpr auto InvalidString = CPPYYJSON_CONST(WRITE_ERROR_INVALID_STRING);
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000D00
+        inline constexpr auto Depth = CPPYYJSON_CONST(WRITE_ERROR_DEPTH);
+#endif
+    }
+
     class read_error : public std::runtime_error
     {
-        yyjson_read_code code_ = YYJSON_READ_SUCCESS;
+        std::uint32_t code_ = yyjson::ReadErrorCode::Success;
 
     public:
         using std::runtime_error::runtime_error;
-        read_error(const std::string& what, yyjson_read_code code) : std::runtime_error(what), code_(code) {}
+        read_error(const std::string& what, std::uint32_t code) : std::runtime_error(what), code_(code) {}
 
         // The code tells a failed allocation from a malformed input without parsing the message.
-        [[nodiscard]] yyjson_read_code code() const noexcept { return code_; }
+        [[nodiscard]] std::uint32_t code() const noexcept { return code_; }
     };
     class write_error : public std::runtime_error
     {
-        yyjson_write_code code_ = YYJSON_WRITE_SUCCESS;
+        std::uint32_t code_ = yyjson::WriteErrorCode::Success;
 
     public:
         using std::runtime_error::runtime_error;
-        write_error(const std::string& what, yyjson_write_code code) : std::runtime_error(what), code_(code) {}
+        write_error(const std::string& what, std::uint32_t code) : std::runtime_error(what), code_(code) {}
 
         // The code is the one that yyjson reports, so the caller need not parse the message.
-        [[nodiscard]] yyjson_write_code code() const noexcept { return code_; }
+        [[nodiscard]] std::uint32_t code() const noexcept { return code_; }
     };
 
-    enum class ReadFlag : yyjson_read_flag
+    enum class ReadFlag : std::uint32_t
     {
-        NoFlag = YYJSON_READ_NOFLAG,
-        ReadInsitu = YYJSON_READ_INSITU,
-        AllowTrailingCommas = YYJSON_READ_ALLOW_TRAILING_COMMAS,
-        AllowComments = YYJSON_READ_ALLOW_COMMENTS,
-        AllowInfAndNan = YYJSON_READ_ALLOW_INF_AND_NAN,
-        NumberAsRaw = YYJSON_READ_NUMBER_AS_RAW,
-        AllowInvalidUnicode = YYJSON_READ_ALLOW_INVALID_UNICODE,
-#if YYJSON_VERSION_HEX >= 0x000700
-        BignumAsRaw = YYJSON_READ_BIGNUM_AS_RAW,
+        NoFlag = CPPYYJSON_CONST(READ_NOFLAG),
+        ReadInsitu = CPPYYJSON_CONST(READ_INSITU),
+        AllowTrailingCommas = CPPYYJSON_CONST(READ_ALLOW_TRAILING_COMMAS),
+        AllowComments = CPPYYJSON_CONST(READ_ALLOW_COMMENTS),
+        AllowInfAndNan = CPPYYJSON_CONST(READ_ALLOW_INF_AND_NAN),
+        NumberAsRaw = CPPYYJSON_CONST(READ_NUMBER_AS_RAW),
+        AllowInvalidUnicode = CPPYYJSON_CONST(READ_ALLOW_INVALID_UNICODE),
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000700
+        BignumAsRaw = CPPYYJSON_CONST(READ_BIGNUM_AS_RAW),
 #endif
-#if YYJSON_VERSION_HEX >= 0x000B00
-        AllowBom = YYJSON_READ_ALLOW_BOM,
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
+        AllowBom = CPPYYJSON_CONST(READ_ALLOW_BOM),
 #endif
-#if YYJSON_VERSION_HEX >= 0x000C00
-        AllowExtNumber = YYJSON_READ_ALLOW_EXT_NUMBER,
-        AllowExtEscape = YYJSON_READ_ALLOW_EXT_ESCAPE,
-        AllowExtWhitespace = YYJSON_READ_ALLOW_EXT_WHITESPACE,
-        AllowSingleQuotedStr = YYJSON_READ_ALLOW_SINGLE_QUOTED_STR,
-        AllowUnquotedKey = YYJSON_READ_ALLOW_UNQUOTED_KEY,
-        Json5 = YYJSON_READ_JSON5,
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
+        AllowExtNumber = CPPYYJSON_CONST(READ_ALLOW_EXT_NUMBER),
+        AllowExtEscape = CPPYYJSON_CONST(READ_ALLOW_EXT_ESCAPE),
+        AllowExtWhitespace = CPPYYJSON_CONST(READ_ALLOW_EXT_WHITESPACE),
+        AllowSingleQuotedStr = CPPYYJSON_CONST(READ_ALLOW_SINGLE_QUOTED_STR),
+        AllowUnquotedKey = CPPYYJSON_CONST(READ_ALLOW_UNQUOTED_KEY),
+        Json5 = CPPYYJSON_CONST(READ_JSON5),
 #endif
     };
 
-    enum class WriteFlag : yyjson_write_flag
+    enum class WriteFlag : std::uint32_t
     {
-        NoFlag = YYJSON_WRITE_NOFLAG,
-        Pretty = YYJSON_WRITE_PRETTY,
-        EscapeUnicode = YYJSON_WRITE_ESCAPE_UNICODE,
-        EscapeSlashes = YYJSON_WRITE_ESCAPE_SLASHES,
-        AllowInfAndNan = YYJSON_WRITE_ALLOW_INF_AND_NAN,
-        InfAndNanAsNull = YYJSON_WRITE_INF_AND_NAN_AS_NULL,
-        AllowInvalidUnicode = YYJSON_WRITE_ALLOW_INVALID_UNICODE,
-#if YYJSON_VERSION_HEX >= 0x000700
-        PrettyTwoSpaces = YYJSON_WRITE_PRETTY_TWO_SPACES,
+        NoFlag = CPPYYJSON_CONST(WRITE_NOFLAG),
+        Pretty = CPPYYJSON_CONST(WRITE_PRETTY),
+        EscapeUnicode = CPPYYJSON_CONST(WRITE_ESCAPE_UNICODE),
+        EscapeSlashes = CPPYYJSON_CONST(WRITE_ESCAPE_SLASHES),
+        AllowInfAndNan = CPPYYJSON_CONST(WRITE_ALLOW_INF_AND_NAN),
+        InfAndNanAsNull = CPPYYJSON_CONST(WRITE_INF_AND_NAN_AS_NULL),
+        AllowInvalidUnicode = CPPYYJSON_CONST(WRITE_ALLOW_INVALID_UNICODE),
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000700
+        PrettyTwoSpaces = CPPYYJSON_CONST(WRITE_PRETTY_TWO_SPACES),
 #endif
-#if YYJSON_VERSION_HEX >= 0x000900
-        NewlineAtEnd = YYJSON_WRITE_NEWLINE_AT_END,
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000900
+        NewlineAtEnd = CPPYYJSON_CONST(WRITE_NEWLINE_AT_END),
 #endif
-#if YYJSON_VERSION_HEX >= 0x000D00
-        LowercaseHex = YYJSON_WRITE_LOWERCASE_HEX,
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
+        FpToFloat = CPPYYJSON_CONST(WRITE_FP_TO_FLOAT),
+#endif
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000D00
+        LowercaseHex = CPPYYJSON_CONST(WRITE_LOWERCASE_HEX),
 #endif
     };
+
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
+    [[nodiscard]] constexpr WriteFlag write_fp_to_fixed(unsigned precision)
+    {
+        if (precision < 1 || precision > 15) throw std::invalid_argument("Precision must be between 1 and 15");
+        return static_cast<WriteFlag>(CPPYYJSON_CONST(WRITE_FP_TO_FIXED)(precision));
+    }
+#endif
 
     namespace detail
     {
@@ -1354,7 +1427,7 @@ namespace yyjson
         return static_cast<yyjson::ReadFlag>(detail::to_underlying(lhs) & detail::to_underlying(rhs));
     }
 
-#if YYJSON_VERSION_HEX >= 0x000D00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000D00
     namespace detail
     {
         // The yyjson writer reserves a temporary space in the output buffer before each value and reuses
@@ -1392,17 +1465,17 @@ namespace yyjson
             {
             }
 
-            void add_scalar(yyjson_type type, std::size_t len, std::size_t depth) noexcept
+            void add_scalar(CPPYYJSON_C(type) type, std::size_t len, std::size_t depth) noexcept
             {
                 switch (type)
                 {
-                    case YYJSON_TYPE_STR:
+                    case CPPYYJSON_CONST(TYPE_STR):
                         reserve((len * write_buf_escaped_char_size) + write_buf_reserve_val + indent(depth));
                         break;
-                    case YYJSON_TYPE_NUM:
+                    case CPPYYJSON_CONST(TYPE_NUM):
                         reserve(write_buf_reserve_num + indent(depth));
                         break;
-                    case YYJSON_TYPE_RAW:
+                    case CPPYYJSON_CONST(TYPE_RAW):
                         reserve(len + write_buf_reserve_val + indent(depth));
                         break;
                     default:
@@ -1424,38 +1497,39 @@ namespace yyjson
             }
         };
 
-        [[nodiscard]] inline std::size_t write_max_memory_usage_impl(const yyjson_val* root, WriteFlag write_flag)
+        [[nodiscard]] inline std::size_t write_max_memory_usage_impl(const CPPYYJSON_C(val)* root, WriteFlag write_flag)
         {
             if (root == nullptr) return 0;
 
             auto counter = write_buf_size_counter(write_flag);
-            if (!unsafe_yyjson_is_ctn(root) || unsafe_yyjson_get_len(root) == 0)
+            if (!CPPYYJSON_UNSAFE(is_ctn)(root) || CPPYYJSON_UNSAFE(get_len)(root) == 0)
             {
-                const auto type = unsafe_yyjson_get_type(root);
-                if (type == YYJSON_TYPE_ARR || type == YYJSON_TYPE_OBJ)
+                const auto type = CPPYYJSON_UNSAFE(get_type)(root);
+                if (type == CPPYYJSON_CONST(TYPE_ARR) || type == CPPYYJSON_CONST(TYPE_OBJ))
                     counter.add_container(0);
                 else
-                    counter.add_scalar(type, unsafe_yyjson_get_len(root), 0);
+                    counter.add_scalar(type, CPPYYJSON_UNSAFE(get_len)(root), 0);
                 return counter.result();
             }
 
             // The values of an immutable document are stored contiguously in depth-first order.
             auto stack = std::vector<std::size_t>();
             counter.add_container(0);
-            auto remaining = unsafe_yyjson_get_len(root) << static_cast<std::uint8_t>(unsafe_yyjson_is_obj(root));
+            auto remaining = CPPYYJSON_UNSAFE(get_len)(root)
+                             << static_cast<std::uint8_t>(CPPYYJSON_UNSAFE(is_obj)(root));
             auto depth = static_cast<std::size_t>(1);
             const auto* val = root + 1;
 
             while (remaining != 0)
             {
-                const auto type = unsafe_yyjson_get_type(val);
-                if (type == YYJSON_TYPE_ARR || type == YYJSON_TYPE_OBJ)
+                const auto type = CPPYYJSON_UNSAFE(get_type)(val);
+                if (type == CPPYYJSON_CONST(TYPE_ARR) || type == CPPYYJSON_CONST(TYPE_OBJ))
                 {
                     counter.add_container(depth);
-                    if (const auto len = unsafe_yyjson_get_len(val); len != 0)
+                    if (const auto len = CPPYYJSON_UNSAFE(get_len)(val); len != 0)
                     {
                         stack.push_back(remaining - 1);
-                        remaining = len << static_cast<std::uint8_t>(type == YYJSON_TYPE_OBJ);
+                        remaining = len << static_cast<std::uint8_t>(type == CPPYYJSON_CONST(TYPE_OBJ));
                         ++depth;
                         ++val;
                         continue;
@@ -1463,7 +1537,7 @@ namespace yyjson
                 }
                 else
                 {
-                    counter.add_scalar(type, unsafe_yyjson_get_len(val), depth);
+                    counter.add_scalar(type, CPPYYJSON_UNSAFE(get_len)(val), depth);
                 }
 
                 ++val;
@@ -1478,43 +1552,45 @@ namespace yyjson
             return counter.result();
         }
 
-        [[nodiscard]] inline std::size_t write_max_memory_usage_impl(const yyjson_mut_val* root, WriteFlag write_flag)
+        [[nodiscard]] inline std::size_t write_max_memory_usage_impl(const CPPYYJSON_C(mut_val) * root,
+                                                                     WriteFlag write_flag)
         {
             if (root == nullptr) return 0;
 
             auto counter = write_buf_size_counter(write_flag);
-            if (!unsafe_yyjson_is_ctn(root) || unsafe_yyjson_get_len(root) == 0)
+            if (!CPPYYJSON_UNSAFE(is_ctn)(root) || CPPYYJSON_UNSAFE(get_len)(root) == 0)
             {
-                const auto type = unsafe_yyjson_get_type(root);
-                if (type == YYJSON_TYPE_ARR || type == YYJSON_TYPE_OBJ)
+                const auto type = CPPYYJSON_UNSAFE(get_type)(root);
+                if (type == CPPYYJSON_CONST(TYPE_ARR) || type == CPPYYJSON_CONST(TYPE_OBJ))
                     counter.add_container(0);
                 else
-                    counter.add_scalar(type, unsafe_yyjson_get_len(root), 0);
+                    counter.add_scalar(type, CPPYYJSON_UNSAFE(get_len)(root), 0);
                 return counter.result();
             }
 
             // The children of a mutable container form a circular linked list whose tail is `uni.ptr`.
-            const auto first_child = [](const yyjson_mut_val* ctn) {
-                const auto* tail = static_cast<const yyjson_mut_val*>(ctn->uni.ptr);
-                return unsafe_yyjson_is_obj(ctn) ? tail->next->next : tail->next;
+            const auto first_child = [](const CPPYYJSON_C(mut_val)* ctn) {
+                const auto* tail = static_cast<const CPPYYJSON_C(mut_val)*>(ctn->uni.ptr);
+                return CPPYYJSON_UNSAFE(is_obj)(ctn) ? tail->next->next : tail->next;
             };
 
-            auto stack = std::vector<std::pair<const yyjson_mut_val*, std::size_t>>();
+            auto stack = std::vector<std::pair<const CPPYYJSON_C(mut_val)*, std::size_t>>();
             counter.add_container(0);
-            auto remaining = unsafe_yyjson_get_len(root) << static_cast<std::uint8_t>(unsafe_yyjson_is_obj(root));
+            auto remaining = CPPYYJSON_UNSAFE(get_len)(root)
+                             << static_cast<std::uint8_t>(CPPYYJSON_UNSAFE(is_obj)(root));
             auto depth = static_cast<std::size_t>(1);
             const auto* val = first_child(root);
 
             while (remaining != 0)
             {
-                const auto type = unsafe_yyjson_get_type(val);
-                if (type == YYJSON_TYPE_ARR || type == YYJSON_TYPE_OBJ)
+                const auto type = CPPYYJSON_UNSAFE(get_type)(val);
+                if (type == CPPYYJSON_CONST(TYPE_ARR) || type == CPPYYJSON_CONST(TYPE_OBJ))
                 {
                     counter.add_container(depth);
-                    if (const auto len = unsafe_yyjson_get_len(val); len != 0)
+                    if (const auto len = CPPYYJSON_UNSAFE(get_len)(val); len != 0)
                     {
                         stack.emplace_back(val->next, remaining - 1);
-                        remaining = len << static_cast<std::uint8_t>(type == YYJSON_TYPE_OBJ);
+                        remaining = len << static_cast<std::uint8_t>(type == CPPYYJSON_CONST(TYPE_OBJ));
                         ++depth;
                         val = first_child(val);
                         continue;
@@ -1522,7 +1598,7 @@ namespace yyjson
                 }
                 else
                 {
-                    counter.add_scalar(type, unsafe_yyjson_get_len(val), depth);
+                    counter.add_scalar(type, CPPYYJSON_UNSAFE(get_len)(val), depth);
                 }
 
                 val = val->next;
@@ -4614,7 +4690,7 @@ namespace yyjson
         return json.template cast<T>(policies...);
     }
 
-    using allocator = yyjson_alc;
+    using allocator = CPPYYJSON_C(alc);
 
     class json_string : public std::string_view
     {
@@ -4696,10 +4772,11 @@ namespace yyjson
     template <typename T, typename U = std::remove_cv_t<T>>
     concept yyjson_allocator = allocator_like<T, U>;
 
-#if YYJSON_VERSION_HEX >= 0x000800
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000800
     class dynamic_allocator
     {
-        std::shared_ptr<allocator> alc_ = {yyjson_alc_dyn_new(), [](auto* ptr) { yyjson_alc_dyn_free(ptr); }};
+        std::shared_ptr<allocator> alc_ = {CPPYYJSON_C(alc_dyn_new)(),
+                                           [](auto* ptr) { CPPYYJSON_C(alc_dyn_free)(ptr); }};
 
     public:
         auto& ptr() & { return alc_; }
@@ -4707,7 +4784,7 @@ namespace yyjson
         auto ptr() && { return std::move(alc_); }
         void reset()
         {
-            alc_ = {yyjson_alc_dyn_new(), [](auto* ptr) { yyjson_alc_dyn_free(ptr); }};
+            alc_ = {CPPYYJSON_C(alc_dyn_new)(), [](auto* ptr) { CPPYYJSON_C(alc_dyn_free)(ptr); }};
         }
     };
 #endif
@@ -4730,7 +4807,7 @@ namespace yyjson
 
             // allocate memory pool
             auto alc = new allocator;
-            yyjson_alc_pool_init(alc, buf_, size);
+            CPPYYJSON_C(alc_pool_init)(alc, buf_, size);
             return std::shared_ptr<allocator>(alc, [b = buf_, s = size_](auto* a) {
                 std::allocator<char_like>().deallocate(b, s);
                 delete a;
@@ -4746,7 +4823,7 @@ namespace yyjson
         pool_allocator(pool_allocator&&) noexcept = default;
         explicit pool_allocator(std::size_t size_byte) : alc_(init(size_byte)) {}
         explicit pool_allocator(std::string_view json, ReadFlag flag = ReadFlag::NoFlag)
-            : alc_(init(yyjson_read_max_memory_usage(json.size(), detail::to_underlying(flag))))
+            : alc_(init(CPPYYJSON_C(read_max_memory_usage)(json.size(), detail::to_underlying(flag))))
         {
         }
         auto& ptr() & { return alc_; }
@@ -4756,7 +4833,7 @@ namespace yyjson
         void reset(std::size_t size_byte = 0) { alc_ = init(size_byte); }
         void reset(std::string_view json, ReadFlag flag = ReadFlag::NoFlag)
         {
-            alc_ = init(yyjson_read_max_memory_usage(json.size(), detail::to_underlying(flag)));
+            alc_ = init(CPPYYJSON_C(read_max_memory_usage)(json.size(), detail::to_underlying(flag)));
         }
         void reserve(std::size_t size_byte)
         {
@@ -4764,11 +4841,11 @@ namespace yyjson
         }
         void reserve(std::string_view json, ReadFlag flag = ReadFlag::NoFlag)
         {
-            reserve(yyjson_read_max_memory_usage(json.size(), detail::to_underlying(flag)));
+            reserve(CPPYYJSON_C(read_max_memory_usage)(json.size(), detail::to_underlying(flag)));
         }
         [[nodiscard]] bool check_capacity(std::string_view json, ReadFlag flag = ReadFlag::NoFlag) const
         {
-            return size() >= yyjson_read_max_memory_usage(json.size(), detail::to_underlying(flag));
+            return size() >= CPPYYJSON_C(read_max_memory_usage)(json.size(), detail::to_underlying(flag));
         }
 
         pool_allocator& operator=(const pool_allocator& r) = default;
@@ -4784,7 +4861,7 @@ namespace yyjson
         allocator init()
         {
             allocator alc;
-            yyjson_alc_pool_init(&alc, buf_.data(), buf_.size());
+            CPPYYJSON_C(alc_pool_init)(&alc, buf_.data(), buf_.size());
             return alc;
         }
 
@@ -4804,7 +4881,7 @@ namespace yyjson
         void reset() noexcept { alc_ = init(); }
         [[nodiscard]] bool check_capacity(std::string_view json, ReadFlag flag = ReadFlag::NoFlag) const
         {
-            return size() >= yyjson_read_max_memory_usage(json.size(), detail::to_underlying(flag));
+            return size() >= CPPYYJSON_C(read_max_memory_usage)(json.size(), detail::to_underlying(flag));
         }
     };
 
@@ -7152,9 +7229,12 @@ namespace yyjson
             const void* value() const noexcept { return reinterpret_cast<const void*>(bits & ~std::uintptr_t(1)); }
             bool mutable_value() const noexcept { return (bits & 1) != 0; }
         };
-        static_assert(alignof(yyjson_val) >= 2 && alignof(yyjson_mut_val) >= 2);
-        inline cast_target target_of(const yyjson_val* v) noexcept { return {reinterpret_cast<std::uintptr_t>(v)}; }
-        inline cast_target target_of(const yyjson_mut_val* v) noexcept
+        static_assert(alignof(CPPYYJSON_C(val)) >= 2 && alignof(CPPYYJSON_C(mut_val)) >= 2);
+        inline cast_target target_of(const CPPYYJSON_C(val) * v) noexcept
+        {
+            return {reinterpret_cast<std::uintptr_t>(v)};
+        }
+        inline cast_target target_of(const CPPYYJSON_C(mut_val)* v) noexcept
         {
             return {reinterpret_cast<std::uintptr_t>(v) | 1};
         }
@@ -7194,21 +7274,21 @@ namespace yyjson
         {
             auto* v = const_cast<void*>(at.value());
             if (v == nullptr) return 0;
-            switch (unsafe_yyjson_get_type(v))
+            switch (CPPYYJSON_UNSAFE(get_type)(v))
             {
-                case YYJSON_TYPE_NULL:
+                case CPPYYJSON_CONST(TYPE_NULL):
                     return json_kind_null;
-                case YYJSON_TYPE_BOOL:
+                case CPPYYJSON_CONST(TYPE_BOOL):
                     return json_kind_bool;
-                case YYJSON_TYPE_NUM:
-                    if (unsafe_yyjson_get_subtype(v) == YYJSON_SUBTYPE_UINT) return json_kind_uint;
-                    if (unsafe_yyjson_get_subtype(v) == YYJSON_SUBTYPE_SINT) return json_kind_sint;
-                    return json_kind_of_real(unsafe_yyjson_get_real(v));
-                case YYJSON_TYPE_STR:
+                case CPPYYJSON_CONST(TYPE_NUM):
+                    if (CPPYYJSON_UNSAFE(get_subtype)(v) == CPPYYJSON_CONST(SUBTYPE_UINT)) return json_kind_uint;
+                    if (CPPYYJSON_UNSAFE(get_subtype)(v) == CPPYYJSON_CONST(SUBTYPE_SINT)) return json_kind_sint;
+                    return json_kind_of_real(CPPYYJSON_UNSAFE(get_real)(v));
+                case CPPYYJSON_CONST(TYPE_STR):
                     return json_kind_string;
-                case YYJSON_TYPE_ARR:
+                case CPPYYJSON_CONST(TYPE_ARR):
                     return json_kind_array;
-                case YYJSON_TYPE_OBJ:
+                case CPPYYJSON_CONST(TYPE_OBJ):
                     return json_kind_object;
                 default:
                     return 0;
@@ -7762,7 +7842,7 @@ namespace yyjson
                                           "give it yyjson::enum_format::integer or name_or_integer, or with C++20 "
                                           "widen field_reflection::enum_range",
                                           type_name<E>(), enum_integer(e)),
-                              YYJSON_WRITE_ERROR_INVALID_VALUE_TYPE);
+                              yyjson::WriteErrorCode::InvalidValueType);
         }
         // The name that `enum_format::name` writes, which the value must have.
         template <typename E>
@@ -8672,13 +8752,14 @@ namespace yyjson
         // with the shortest digits that read back as the same `float`, not those of the `double` of its value.
         template <std::floating_point T>
         inline constexpr std::uint64_t real_format = 0;
-#if YYJSON_VERSION_HEX >= 0x000B00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
         template <>
-        inline constexpr std::uint64_t real_format<float> = std::uint64_t{YYJSON_WRITE_FP_TO_FLOAT} << 32;
+        inline constexpr std::uint64_t real_format<float> = std::uint64_t{CPPYYJSON_CONST(WRITE_FP_TO_FLOAT)} << 32;
 #endif
-#if YYJSON_VERSION_HEX >= 0x000B00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
         // The bits of a `WriteFlag` that choose the format of a real number.
-        inline constexpr std::uint32_t real_format_bits = ~std::uint32_t{0} << (32 - YYJSON_WRITE_FP_FLAG_BITS);
+        inline constexpr std::uint32_t real_format_bits = ~std::uint32_t{0}
+                                                          << (32 - CPPYYJSON_CONST(WRITE_FP_FLAG_BITS));
 #else
         inline constexpr std::uint32_t real_format_bits = 0;
 #endif
@@ -8692,26 +8773,26 @@ namespace yyjson
                 return d;
             else
             {
-#if YYJSON_VERSION_HEX >= 0x000B00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
                 if (!std::isfinite(d)) return d;
                 auto buf = std::array<char, 48>{};
-                auto num = yyjson_val{};
-                num.tag = YYJSON_TYPE_NUM | YYJSON_SUBTYPE_REAL | real_format<V>;
+                auto num = CPPYYJSON_C(val){};
+                num.tag = CPPYYJSON_CONST(TYPE_NUM) | CPPYYJSON_CONST(SUBTYPE_REAL) | real_format<V>;
                 num.uni.f64 = d;
-#if YYJSON_VERSION_HEX >= 0x000C00
-                *yyjson_write_number(&num, buf.data()) = '\0';
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
+                *CPPYYJSON_C(write_number)(&num, buf.data()) = '\0';
 #else
                 alignas(std::max_align_t) auto pool = std::array<char, 512>{};
                 auto alc = allocator{};
                 auto len = std::size_t{0};
-                yyjson_alc_pool_init(&alc, pool.data(), pool.size());
-                const char* text = yyjson_val_write_opts(&num, 0, &alc, &len, nullptr);
+                CPPYYJSON_C(alc_pool_init)(&alc, pool.data(), pool.size());
+                const char* text = CPPYYJSON_C(val_write_opts)(&num, 0, &alc, &len, nullptr);
                 if (text == nullptr || len >= buf.size()) return d;
                 std::memcpy(buf.data(), text, len);
 #endif
-                auto read = yyjson_val{};
-                if (yyjson_read_number(buf.data(), &read, 0, nullptr, nullptr) == nullptr) return d;
-                return yyjson_get_num(&read);
+                auto read = CPPYYJSON_C(val){};
+                if (CPPYYJSON_C(read_number)(buf.data(), &read, 0, nullptr, nullptr) == nullptr) return d;
+                return CPPYYJSON_C(get_num)(&read);
 #else
                 return d;
 #endif
@@ -12448,14 +12529,14 @@ namespace yyjson
         }
         // The keyword of `Schema` on numbers that the JSON number `number` does not satisfy.
         template <typename Schema, typename N>
-        requires std::same_as<N, yyjson_val>
+        requires std::same_as<N, CPPYYJSON_C(val)>
         constraint_kind json_number_violation(const N& number)
         {
             // some versions of yyjson take no const pointer
-            auto* const p = const_cast<yyjson_val*>(&number);
-            if (yyjson_is_real(p)) return number_violation<Schema>(yyjson_get_real(p));
-            if (yyjson_is_uint(p)) return number_violation<Schema>(yyjson_get_uint(p));
-            return number_violation<Schema>(yyjson_get_sint(p));
+            auto* const p = const_cast<CPPYYJSON_C(val)*>(&number);
+            if (CPPYYJSON_C(is_real)(p)) return number_violation<Schema>(CPPYYJSON_C(get_real)(p));
+            if (CPPYYJSON_C(is_uint)(p)) return number_violation<Schema>(CPPYYJSON_C(get_uint)(p));
+            return number_violation<Schema>(CPPYYJSON_C(get_sint)(p));
         }
         // Whether the keywords of `Schema` on numbers compare a value of V as the JSON number that it is read from
         // or written as: a floating-point type rounds a JSON integer, and a float or a long double its double.
@@ -15166,22 +15247,22 @@ namespace yyjson
 
         // Calls `f(key, value)` for each member of the object `obj`.
         template <typename F>
-        void for_each_member(const yyjson_val* obj, F&& f)
+        void for_each_member(const CPPYYJSON_C(val)* obj, F&& f)
         {
-            auto iter = yyjson_obj_iter();
-            yyjson_obj_iter_init(const_cast<yyjson_val*>(obj), &iter);
-            while (auto* key = yyjson_obj_iter_next(&iter))
-                f(std::string_view(unsafe_yyjson_get_str(key), unsafe_yyjson_get_len(key)),
-                  static_cast<const yyjson_val*>(yyjson_obj_iter_get_val(key)));
+            auto iter = CPPYYJSON_C(obj_iter)();
+            CPPYYJSON_C(obj_iter_init)(const_cast<CPPYYJSON_C(val)*>(obj), &iter);
+            while (auto* key = CPPYYJSON_C(obj_iter_next)(&iter))
+                f(std::string_view(CPPYYJSON_UNSAFE(get_str)(key), CPPYYJSON_UNSAFE(get_len)(key)),
+                  static_cast<const CPPYYJSON_C(val)*>(CPPYYJSON_C(obj_iter_get_val)(key)));
         }
         template <typename F>
-        void for_each_member(const yyjson_mut_val* obj, F&& f)
+        void for_each_member(const CPPYYJSON_C(mut_val)* obj, F&& f)
         {
-            auto iter = yyjson_mut_obj_iter();
-            yyjson_mut_obj_iter_init(const_cast<yyjson_mut_val*>(obj), &iter);
-            while (auto* key = yyjson_mut_obj_iter_next(&iter))
-                f(std::string_view(unsafe_yyjson_get_str(key), unsafe_yyjson_get_len(key)),
-                  static_cast<const yyjson_mut_val*>(yyjson_mut_obj_iter_get_val(key)));
+            auto iter = CPPYYJSON_C(mut_obj_iter)();
+            CPPYYJSON_C(mut_obj_iter_init)(const_cast<CPPYYJSON_C(mut_val)*>(obj), &iter);
+            while (auto* key = CPPYYJSON_C(mut_obj_iter_next)(&iter))
+                f(std::string_view(CPPYYJSON_UNSAFE(get_str)(key), CPPYYJSON_UNSAFE(get_len)(key)),
+                  static_cast<const CPPYYJSON_C(mut_val)*>(CPPYYJSON_C(mut_obj_iter_get_val)(key)));
         }
 
         // Whether a pattern of `yyjson::pattern_properties` of S matches `key`.  Defined after the keywords of a map.
@@ -15218,7 +15299,7 @@ namespace yyjson
                         throw_repeated_key(target_of(value), key, rules.type);
                     seen[i] = true;
                     hint = i + 1;
-                    if (unsafe_yyjson_is_null(const_cast<Val*>(value)))
+                    if (CPPYYJSON_UNSAFE(is_null)(const_cast<Val*>(value)))
                     {
                         if (merge && (policies & missing_keys_policy) != 0 && !rules.may_be_absent(i))
                             throw_null_for_required_key(target_of(value), rules.keys[i], rules.type);
@@ -15241,7 +15322,7 @@ namespace yyjson
                 {
                     if constexpr (Closed)
                     {
-                        if (!merge || !unsafe_yyjson_is_null(const_cast<Val*>(value)))
+                        if (!merge || !CPPYYJSON_UNSAFE(is_null)(const_cast<Val*>(value)))
                             throw_closed_key(target_of(value), key, rules.type);
                     }
                     if ((policies & unknown_keys_policy) != 0) throw_unknown_key(target_of(value), key, rules.type);
@@ -15339,7 +15420,7 @@ namespace yyjson
         {
             constexpr std::size_t few = 16;
             auto first = std::size_t(-1);
-            if (const auto size = unsafe_yyjson_get_len(const_cast<Val*>(obj)); size <= few)
+            if (const auto size = CPPYYJSON_UNSAFE(get_len)(const_cast<Val*>(obj)); size <= few)
             {
                 // compared in pairs, which costs less than the sort for a few keys
                 auto keys = std::array<std::string_view, few>();
@@ -15384,7 +15465,7 @@ namespace yyjson
         template <typename T, typename Val>
         void check_struct_members(const Val* obj)
         {
-            const auto members = unsafe_yyjson_get_len(const_cast<Val*>(obj));
+            const auto members = CPPYYJSON_UNSAFE(get_len)(const_cast<Val*>(obj));
             if (const auto kind = struct_count_violation<T>(members); kind != constraint_kind::none) [[unlikely]]
                 throw_keyword_at<struct_count_schema<T>, T>(target_of(obj), kind, "reading {}", type_name<T>());
         }
@@ -15437,7 +15518,7 @@ namespace yyjson
             const auto& rules = struct_rules<T>;
             auto hint = std::size_t{0};
             for_each_member(obj, [&](std::string_view key, const Val* value) {
-                if (merge && unsafe_yyjson_is_null(const_cast<Val*>(value))) return;
+                if (merge && CPPYYJSON_UNSAFE(is_null)(const_cast<Val*>(value))) return;
                 const auto i = rules.find(key, hint);
                 if (i < rules.size) hint = i + 1;
                 if (const auto kind = struct_name_violation<T>(key, i); kind != constraint_kind::none) [[unlikely]]
@@ -15517,7 +15598,8 @@ namespace yyjson
         bool caster_object_rejected(const Val* obj)
         {
             if constexpr (struct_property_counts<T>)
-                if (struct_count_violation<T>(unsafe_yyjson_get_len(const_cast<Val*>(obj))) != constraint_kind::none)
+                if (struct_count_violation<T>(CPPYYJSON_UNSAFE(get_len)(const_cast<Val*>(obj))) !=
+                    constraint_kind::none)
                     return true;
             if constexpr (struct_closed<T> || struct_property_names<T>)
                 return caster_keys_rejected<T>(obj);
@@ -15543,7 +15625,7 @@ namespace yyjson
             if constexpr (caster_checks_object<T> || caster_writes_checked_object<T>)
             {
                 const auto* const v = dependent_t<writer::detail::json_value_access, Json>::get(json);
-                if (unsafe_yyjson_is_obj(const_cast<std::remove_cvref_t<decltype(*v)>*>(v)))
+                if (CPPYYJSON_UNSAFE(is_obj)(const_cast<std::remove_cvref_t<decltype(*v)>*>(v)))
                 {
                     if constexpr (struct_closed<T> || struct_property_names<T>) check_caster_keys<T>(v);
                     if constexpr (struct_property_counts<T>) check_struct_members<T>(v);
@@ -16830,7 +16912,7 @@ namespace yyjson
 
             struct mutable_document_ptrs
             {
-                yyjson_mut_doc* self = yyjson_mut_doc_new(nullptr);
+                CPPYYJSON_C(mut_doc)* self = CPPYYJSON_C(mut_doc_new)(nullptr);
                 std::vector<std::shared_ptr<mutable_document_ptrs>> children;
             };
 
@@ -16838,7 +16920,7 @@ namespace yyjson
             {
                 std::shared_ptr<mutable_document_ptrs> ptrs = std::shared_ptr<mutable_document_ptrs>(
                     new mutable_document_ptrs(), [](mutable_document_ptrs* raw_ptr) {
-                        yyjson_mut_doc_free(raw_ptr->self);
+                        CPPYYJSON_C(mut_doc_free)(raw_ptr->self);
                         delete raw_ptr;
                     });
 
@@ -16846,37 +16928,37 @@ namespace yyjson
                 requires V::is_mutable_reference
                 auto get_empty_value_ref() noexcept
                 {
-                    return V(*this, yyjson_mut_obj(ptrs->self));
+                    return V(*this, CPPYYJSON_C(mut_obj)(ptrs->self));
                 }
                 template <base_of_array V>
                 requires V::is_mutable_reference
                 auto get_empty_value_ref() noexcept
                 {
-                    return V(*this, yyjson_mut_arr(ptrs->self));
+                    return V(*this, CPPYYJSON_C(mut_arr)(ptrs->self));
                 }
                 template <base_of_value V>
                 requires V::is_mutable_reference && (!base_of_array<V>) && (!base_of_object<V>)
                 auto get_empty_value_ref() noexcept
                 {
-                    return V(*this, yyjson_mut_null(ptrs->self));
+                    return V(*this, CPPYYJSON_C(mut_null)(ptrs->self));
                 }
                 template <reader::detail::base_of_value_ref T>
                 auto copy_value(T&& t)
                 {
-                    return yyjson_val_mut_copy(ptrs->self, std::forward<T>(t).val_);
+                    return CPPYYJSON_C(val_mut_copy)(ptrs->self, std::forward<T>(t).val_);
                 }
                 template <base_of_value T>
                 auto copy_value(T&& t)
                 {
-                    return yyjson_mut_val_mut_copy(ptrs->self, std::forward<T>(t).val_);
+                    return CPPYYJSON_C(mut_val_mut_copy)(ptrs->self, std::forward<T>(t).val_);
                 }
-                static void assign_value(yyjson_mut_val* dst, const yyjson_mut_val* src) noexcept
+                static void assign_value(CPPYYJSON_C(mut_val)* dst, const CPPYYJSON_C(mut_val)* src) noexcept
                 {
                     dst->tag = src->tag;
                     dst->uni = src->uni;
                 }
                 template <typename T>
-                void copy_value_to(yyjson_mut_val* dst, T&& json_value)
+                void copy_value_to(CPPYYJSON_C(mut_val)* dst, T&& json_value)
                 {
                     assign_value(dst, copy_value(std::forward<T>(json_value)));
                 }
@@ -16907,33 +16989,33 @@ namespace yyjson
                 }
                 template <std::same_as<std::nullptr_t> T, typename... Ts>
                 requires copy_string_args<Ts...>
-                yyjson_mut_val* create_primitive(T, Ts...) noexcept
+                CPPYYJSON_C(mut_val)* create_primitive(T, Ts...) noexcept
                 {
-                    return yyjson_mut_null(ptrs->self);
+                    return CPPYYJSON_C(mut_null)(ptrs->self);
                 }
                 template <std::same_as<bool> T, typename... Ts>
                 requires copy_string_args<Ts...>
-                yyjson_mut_val* create_primitive(T v, Ts...) noexcept
+                CPPYYJSON_C(mut_val)* create_primitive(T v, Ts...) noexcept
                 {
-                    return yyjson_mut_bool(ptrs->self, v);
+                    return CPPYYJSON_C(mut_bool)(ptrs->self, v);
                 }
                 template <std::unsigned_integral T, typename... Ts>
                 requires copy_string_args<Ts...> && (!std::same_as<T, bool>)
-                yyjson_mut_val* create_primitive(T v, Ts...) noexcept
+                CPPYYJSON_C(mut_val)* create_primitive(T v, Ts...) noexcept
                 {
-                    return yyjson_mut_uint(ptrs->self, v);
+                    return CPPYYJSON_C(mut_uint)(ptrs->self, v);
                 }
                 template <std::signed_integral T, typename... Ts>
                 requires copy_string_args<Ts...>
-                yyjson_mut_val* create_primitive(T v, Ts...) noexcept
+                CPPYYJSON_C(mut_val)* create_primitive(T v, Ts...) noexcept
                 {
-                    return yyjson_mut_sint(ptrs->self, v);
+                    return CPPYYJSON_C(mut_sint)(ptrs->self, v);
                 }
                 template <std::floating_point T, typename... Ts>
                 requires copy_string_args<Ts...>
-                yyjson_mut_val* create_primitive(T v, Ts...) noexcept
+                CPPYYJSON_C(mut_val)* create_primitive(T v, Ts...) noexcept
                 {
-                    auto* const val = yyjson_mut_real(ptrs->self, static_cast<double>(v));
+                    auto* const val = CPPYYJSON_C(mut_real)(ptrs->self, static_cast<double>(v));
                     if constexpr (yyjson::detail::real_format<T> != 0)
                     {
                         if (val != nullptr) [[likely]]
@@ -16943,38 +17025,41 @@ namespace yyjson
                 }
                 auto create_string(std::string_view v, copy_string_t) noexcept
                 {
-                    return yyjson_mut_strncpy(ptrs->self, yyjson::detail::c_chars(v), v.size());
+                    return CPPYYJSON_C(mut_strncpy)(ptrs->self, yyjson::detail::c_chars(v), v.size());
                 }
                 auto create_string(std::string_view v) noexcept
                 {
-                    return yyjson_mut_strn(ptrs->self, yyjson::detail::c_chars(v), v.size());
+                    return CPPYYJSON_C(mut_strn)(ptrs->self, yyjson::detail::c_chars(v), v.size());
                 }
                 // not the string that the wrapper converts to, which would write T without X
                 template <typename T, typename... Ts>
                 requires yyjson::detail::library_cannot_write_with_caster<std::remove_cvref_t<T>>::value
-                yyjson_mut_val* create_primitive(T&&, Ts...) = delete;
-                yyjson_mut_val* create_primitive(const std::string& v, copy_string_t) noexcept
+                CPPYYJSON_C(mut_val)* create_primitive(T&&, Ts...) = delete;
+                CPPYYJSON_C(mut_val)* create_primitive(const std::string& v, copy_string_t) noexcept
                 {
                     return create_string(v, copy_string);
                 }
-                yyjson_mut_val* create_primitive(std::string_view v, copy_string_t) noexcept
+                CPPYYJSON_C(mut_val)* create_primitive(std::string_view v, copy_string_t) noexcept
                 {
                     return create_string(v, copy_string);
                 }
-                yyjson_mut_val* create_primitive(const char* v, copy_string_t) noexcept
+                CPPYYJSON_C(mut_val)* create_primitive(const char* v, copy_string_t) noexcept
                 {
                     return create_primitive(std::string_view(v), copy_string);
                 }
-                yyjson_mut_val* create_primitive(const std::string& v) noexcept { return create_string(v); }
-                yyjson_mut_val* create_primitive(std::string&& v) noexcept { return create_string(v, copy_string); }
-                yyjson_mut_val* create_primitive(std::string_view v) noexcept { return create_string(v); }
-                yyjson_mut_val* create_primitive(const char* v) noexcept
+                CPPYYJSON_C(mut_val)* create_primitive(const std::string& v) noexcept { return create_string(v); }
+                CPPYYJSON_C(mut_val) * create_primitive(std::string&& v) noexcept
+                {
+                    return create_string(v, copy_string);
+                }
+                CPPYYJSON_C(mut_val)* create_primitive(std::string_view v) noexcept { return create_string(v); }
+                CPPYYJSON_C(mut_val)* create_primitive(const char* v) noexcept
                 {
                     return create_primitive(std::string_view(v));
                 }
                 template <to_json_inp_defined T, typename... Ts>
                 requires copy_string_args<Ts...>
-                yyjson_mut_val* create_primitive(T&& t, Ts... ts)
+                CPPYYJSON_C(mut_val)* create_primitive(T&& t, Ts... ts)
                 {
                     // T -(convert)-> value / array / object
                     auto vr = get_empty_value_ref<to_json_input_ref<T>>();
@@ -16984,39 +17069,39 @@ namespace yyjson
                 template <typename T, typename... Ts>
                 requires copy_string_args<Ts...> && (!to_json_inp_defined<T>) &&
                          convertible_to_create_primitive_callable<T>
-                yyjson_mut_val* create_primitive(T&& t, Ts... ts)
+                CPPYYJSON_C(mut_val)* create_primitive(T&& t, Ts... ts)
                 {
                     // T -(convert)-> value
                     return create_primitive(convert(std::forward<T>(t), ts...), ts...);
                 }
                 template <typename T, typename... Ts>
                 requires copy_string_args<Ts...> && (!to_json_inp_defined<T>) && convertible_to_json_value<T>
-                yyjson_mut_val* create_primitive(T&& t, Ts... ts)
+                CPPYYJSON_C(mut_val)* create_primitive(T&& t, Ts... ts)
                 {
                     // T -(convert)-> a JSON value, copied
                     return copy_value(convert(std::forward<T>(t), ts...));
                 }
-                yyjson_mut_val* create_primitive() noexcept
+                CPPYYJSON_C(mut_val)* create_primitive() noexcept
                 {
                     // null value
-                    return yyjson_mut_null(ptrs->self);
+                    return CPPYYJSON_C(mut_null)(ptrs->self);
                 }
 
-                yyjson_mut_val* create_array() noexcept
+                CPPYYJSON_C(mut_val)* create_array() noexcept
                 {
                     // empty array
-                    return yyjson_mut_arr(ptrs->self);
+                    return CPPYYJSON_C(mut_arr)(ptrs->self);
                 }
                 template <typename T, typename... Ts>
                 requires copy_string_args<Ts...> && (!to_json_arr_defined<T>) && convertible_to_create_array_callable<T>
-                yyjson_mut_val* create_array(T&& t, Ts... ts)
+                CPPYYJSON_C(mut_val)* create_array(T&& t, Ts... ts)
                 {
                     // T -(convert)-> array
                     return create_array(convert(std::forward<T>(t), ts...), ts...);
                 }
                 template <std::ranges::input_range Range, typename... Args>
                 requires copy_string_args<Args...> && create_value_range<Range>
-                yyjson_mut_val* create_array(Range&& range, Args... args)
+                CPPYYJSON_C(mut_val)* create_array(Range&& range, Args... args)
                 {
                     // range<T> -> array
                     if constexpr (sized_create_value_range<Range>)
@@ -17026,10 +17111,10 @@ namespace yyjson
                     else
                     {
                         auto& doc = ptrs->self;
-                        auto* result = yyjson_mut_arr(doc);
+                        auto* result = CPPYYJSON_C(mut_arr)(doc);
                         for (auto&& v : std::forward<Range>(range))
                         {
-                            [[maybe_unused]] auto success = yyjson_mut_arr_append(
+                            [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_append)(
                                 result, create_value(forward_element<Range&&>(std::forward<decltype(v)>(v)), args...));
                             assert(success);
                         }
@@ -17038,12 +17123,12 @@ namespace yyjson
                 }
                 template <std::ranges::input_range Range>
                 requires mutable_value_range<Range>
-                yyjson_mut_val* create_array(Range&& range, copy_string_t = copy_string)
+                CPPYYJSON_C(mut_val)* create_array(Range&& range, copy_string_t = copy_string)
                 {
                     // range<value> -> array<value>
                     using value_type = std::ranges::range_value_t<Range>;
                     auto& doc = ptrs->self;
-                    auto* result = yyjson_mut_arr(doc);
+                    auto* result = CPPYYJSON_C(mut_arr)(doc);
                     if constexpr (is_initializer_list<Range&&> && value_type::is_value_type)
                         reserve_list_children(range, std::identity{});
                     for (auto&& v : range)
@@ -17056,13 +17141,13 @@ namespace yyjson
                                 // named twice is linked once and copied after that.
                                 if (v.get_has_parent())
                                 {
-                                    [[maybe_unused]] auto success = yyjson_mut_arr_add_val(result, copy_value(v));
+                                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_add_val)(result, copy_value(v));
                                     assert(success);
                                 }
                                 else
                                 {
                                     add_child_document(v);
-                                    [[maybe_unused]] auto success = yyjson_mut_arr_add_val(result, v.val_);
+                                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_add_val)(result, v.val_);
                                     assert(success);
                                     *v.has_parent_ = true;
                                 }
@@ -17070,7 +17155,7 @@ namespace yyjson
                             else
                             {
                                 // force copy
-                                [[maybe_unused]] auto success = yyjson_mut_arr_add_val(result, copy_value(v));
+                                [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_add_val)(result, copy_value(v));
                                 assert(success);
                             }
                         }
@@ -17079,7 +17164,7 @@ namespace yyjson
                         {
                             // no copy; move
                             add_child_document(forward_element<Range&&>(std::forward<decltype(v)>(v)));
-                            [[maybe_unused]] auto success = yyjson_mut_arr_add_val(result, v.val_);
+                            [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_add_val)(result, v.val_);
                             assert(success);
                         }
                         else
@@ -17087,14 +17172,14 @@ namespace yyjson
                             if (v.get_has_parent()) [[unlikely]]
                             {
                                 // copy
-                                [[maybe_unused]] auto success = yyjson_mut_arr_add_val(result, copy_value(v));
+                                [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_add_val)(result, copy_value(v));
                                 assert(success);
                             }
                             else
                             {
                                 // no copy
                                 add_child_document(forward_element<Range&&>(std::forward<decltype(v)>(v)));
-                                [[maybe_unused]] auto success = yyjson_mut_arr_add_val(result, v.val_);
+                                [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_add_val)(result, v.val_);
                                 assert(success);
                                 if constexpr (!std::is_rvalue_reference_v<forward_element_type<Range&&, decltype(v)>> &&
                                               value_type::is_value_type)
@@ -17108,21 +17193,21 @@ namespace yyjson
                 }
                 template <std::ranges::input_range Range>
                 requires reader_value_ref_range<Range>
-                yyjson_mut_val* create_array(Range&& range, copy_string_t = copy_string) noexcept
+                CPPYYJSON_C(mut_val)* create_array(Range&& range, copy_string_t = copy_string) noexcept
                 {
                     // range<immut_value> -> array<value>
                     auto& doc = ptrs->self;
-                    auto* result = yyjson_mut_arr(doc);
+                    auto* result = CPPYYJSON_C(mut_arr)(doc);
                     for (auto&& v : std::forward<Range>(range))
                     {
-                        [[maybe_unused]] auto success = yyjson_mut_arr_add_val(result, copy_value(v));
+                        [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_add_val)(result, copy_value(v));
                         assert(success);
                     }
                     return result;
                 }
                 template <to_json_arr_defined T, typename... Ts>
                 requires copy_string_args<Ts...>
-                yyjson_mut_val* create_array(T&& t, Ts... ts)
+                CPPYYJSON_C(mut_val)* create_array(T&& t, Ts... ts)
                 {
                     // T -(convert)-> array
                     using reference_type =
@@ -17132,33 +17217,33 @@ namespace yyjson
                     return vr.val_;
                 }
 
-                yyjson_mut_val* create_object() noexcept
+                CPPYYJSON_C(mut_val)* create_object() noexcept
                 {
                     // empty object
-                    return yyjson_mut_obj(ptrs->self);
+                    return CPPYYJSON_C(mut_obj)(ptrs->self);
                 }
                 template <typename T, typename... Ts>
                 requires copy_string_args<Ts...> && (!to_json_obj_defined<T>) &&
                          convertible_to_create_object_callable<T>
-                yyjson_mut_val* create_object(T&& t, Ts... ts)
+                CPPYYJSON_C(mut_val)* create_object(T&& t, Ts... ts)
                 {
                     // T -(convert)-> object
                     return create_object(convert(std::forward<T>(t), ts...), ts...);
                 }
                 template <std::ranges::input_range Range, typename... Ts>
                 requires copy_string_args<Ts...> && create_value_key_value_range<Range>
-                yyjson_mut_val* create_object(Range&& range, Ts... ts)
+                CPPYYJSON_C(mut_val)* create_object(Range&& range, Ts... ts)
                 {
                     // range<T> -> object
                     return yyjson_mut_obj_with_range(nullptr, std::forward<Range>(range), ts...);
                 }
                 template <std::ranges::input_range Range, typename... Ts>
                 requires copy_string_args<Ts...> && mutable_value_key_value_range<Range>
-                yyjson_mut_val* create_object(Range&& range, Ts... ts)
+                CPPYYJSON_C(mut_val)* create_object(Range&& range, Ts... ts)
                 {
                     // range<pair<key, value>> -> object
                     using value_type = std::remove_cvref_t<std::tuple_element_t<1, std::ranges::range_value_t<Range>>>;
-                    auto result = yyjson_mut_obj(ptrs->self);
+                    auto result = CPPYYJSON_C(mut_obj)(ptrs->self);
                     if constexpr (is_initializer_list<Range&&> && value_type::is_value_type)
                         reserve_list_children(range,
                                               [](const auto& pair) -> decltype(auto) { return std::get<1>(pair); });
@@ -17176,13 +17261,14 @@ namespace yyjson
                                 if (value.get_has_parent())
                                 {
                                     [[maybe_unused]] auto success =
-                                        yyjson_mut_obj_add(result, member_key, copy_value(value));
+                                        CPPYYJSON_C(mut_obj_add)(result, member_key, copy_value(value));
                                     assert(success);
                                 }
                                 else
                                 {
                                     add_child_document(std::forward<decltype(value)>(value));
-                                    [[maybe_unused]] auto success = yyjson_mut_obj_add(result, member_key, value.val_);
+                                    [[maybe_unused]] auto success =
+                                        CPPYYJSON_C(mut_obj_add)(result, member_key, value.val_);
                                     assert(success);
                                     *value.has_parent_ = true;
                                 }
@@ -17191,7 +17277,7 @@ namespace yyjson
                             {
                                 // force copy
                                 [[maybe_unused]] auto success =
-                                    yyjson_mut_obj_add(result, member_key, copy_value(value));
+                                    CPPYYJSON_C(mut_obj_add)(result, member_key, copy_value(value));
                                 assert(success);
                             }
                         }
@@ -17199,7 +17285,7 @@ namespace yyjson
                         {
                             // no copy; move
                             add_child_document(std::forward<decltype(value)>(value));
-                            [[maybe_unused]] auto success = yyjson_mut_obj_add(result, member_key, value.val_);
+                            [[maybe_unused]] auto success = CPPYYJSON_C(mut_obj_add)(result, member_key, value.val_);
                             assert(success);
                         }
                         else
@@ -17208,14 +17294,15 @@ namespace yyjson
                             {
                                 // copy
                                 [[maybe_unused]] auto success =
-                                    yyjson_mut_obj_add(result, member_key, copy_value(value));
+                                    CPPYYJSON_C(mut_obj_add)(result, member_key, copy_value(value));
                                 assert(success);
                             }
                             else
                             {
                                 // no copy
                                 add_child_document(std::forward<decltype(value)>(value));
-                                [[maybe_unused]] auto success = yyjson_mut_obj_add(result, member_key, value.val_);
+                                [[maybe_unused]] auto success =
+                                    CPPYYJSON_C(mut_obj_add)(result, member_key, value.val_);
                                 assert(success);
                                 if constexpr (!std::is_rvalue_reference_v<decltype(value)> && value_type::is_value_type)
                                 {
@@ -17228,14 +17315,14 @@ namespace yyjson
                 }
                 template <std::ranges::input_range Range, typename... Ts>
                 requires copy_string_args<Ts...> && reader_value_ref_key_value_range<Range>
-                yyjson_mut_val* create_object(Range&& range, Ts... ts)
+                CPPYYJSON_C(mut_val)* create_object(Range&& range, Ts... ts)
                 {
                     // range<pair<key, immut_value>> -> object
-                    auto result = yyjson_mut_obj(ptrs->self);
+                    auto result = CPPYYJSON_C(mut_obj)(ptrs->self);
                     for (auto&& v : std::forward<Range>(range))
                     {
                         auto&& key = forward_key<Range&&>(std::get<0>(std::forward<decltype(v)>(v)));
-                        [[maybe_unused]] auto success = yyjson_mut_obj_add(
+                        [[maybe_unused]] auto success = CPPYYJSON_C(mut_obj_add)(
                             result, create_key(std::forward<decltype(key)>(key), ts...), copy_value(std::get<1>(v)));
                         assert(success);
                     }
@@ -17243,7 +17330,7 @@ namespace yyjson
                 }
                 template <to_json_obj_defined T, typename... Ts>
                 requires copy_string_args<Ts...>
-                yyjson_mut_val* create_object(T&& t, Ts... ts)
+                CPPYYJSON_C(mut_val)* create_object(T&& t, Ts... ts)
                 {
                     // T -(convert)-> object
                     using reference_type =
@@ -17255,82 +17342,86 @@ namespace yyjson
 
                 template <create_primitive_callable T, typename... Ts>
                 requires copy_string_args<Ts...>
-                yyjson_mut_val* create_value(T&& t, Ts... ts)
+                CPPYYJSON_C(mut_val)* create_value(T&& t, Ts... ts)
                 {
                     return create_primitive(char_array_as_string(std::forward<T>(t)), ts...);
                 }
                 template <create_array_callable T, typename... Ts>
                 requires copy_string_args<Ts...> && (!create_primitive_callable<T>) && (!create_object_callable<T>)
-                yyjson_mut_val* create_value(T&& t, Ts... ts)
+                CPPYYJSON_C(mut_val)* create_value(T&& t, Ts... ts)
                 {
                     return create_array(std::forward<T>(t), ts...);
                 }
                 template <create_object_callable T, typename... Ts>
                 requires copy_string_args<Ts...> && (!create_primitive_callable<T>)
-                yyjson_mut_val* create_value(T&& t, Ts... ts)
+                CPPYYJSON_C(mut_val)* create_value(T&& t, Ts... ts)
                 {
                     return create_object(std::forward<T>(t), ts...);
                 }
 
                 template <create_value_callable T, typename... Ts>
                 requires copy_string_args<Ts...>
-                auto set_value(yyjson_mut_val* dst, T&& t, Ts... ts)
+                auto set_value(CPPYYJSON_C(mut_val)* dst, T&& t, Ts... ts)
                 {
                     using value_type = std::remove_cvref_t<T>;
                     constexpr auto copy = (sizeof...(Ts) != 0);
 
                     if constexpr (std::same_as<value_type, std::nullptr_t>)
                     {
-                        dst->tag = YYJSON_TYPE_NULL | YYJSON_SUBTYPE_NONE;
+                        dst->tag = CPPYYJSON_CONST(TYPE_NULL) | CPPYYJSON_CONST(SUBTYPE_NONE);
                     }
                     else if constexpr (std::same_as<value_type, bool>)
                     {
-                        dst->tag = YYJSON_TYPE_BOOL | static_cast<std::uint8_t>(static_cast<std::uint8_t>(t) << 3);
+                        dst->tag =
+                            CPPYYJSON_CONST(TYPE_BOOL) | static_cast<std::uint8_t>(static_cast<std::uint8_t>(t) << 3);
                     }
                     else if constexpr (std::signed_integral<value_type>)
                     {
-                        dst->tag = YYJSON_TYPE_NUM | YYJSON_SUBTYPE_SINT;
+                        dst->tag = CPPYYJSON_CONST(TYPE_NUM) | CPPYYJSON_CONST(SUBTYPE_SINT);
                         dst->uni.i64 = static_cast<std::int64_t>(t);
                     }
                     else if constexpr (std::unsigned_integral<value_type>)
                     {
-                        dst->tag = YYJSON_TYPE_NUM | YYJSON_SUBTYPE_UINT;
+                        dst->tag = CPPYYJSON_CONST(TYPE_NUM) | CPPYYJSON_CONST(SUBTYPE_UINT);
                         dst->uni.u64 = static_cast<std::uint64_t>(t);
                     }
                     else if constexpr (std::floating_point<value_type>)
                     {
-                        dst->tag = YYJSON_TYPE_NUM | YYJSON_SUBTYPE_REAL | yyjson::detail::real_format<value_type>;
+                        dst->tag = CPPYYJSON_CONST(TYPE_NUM) | CPPYYJSON_CONST(SUBTYPE_REAL) |
+                                   yyjson::detail::real_format<value_type>;
                         dst->uni.f64 = static_cast<double>(t);
                     }
                     else if constexpr (std::same_as<const char*, value_type>)
                     {
                         if (t == nullptr) return false;
                         const auto sv = std::string_view(t);
-                        dst->tag = (sv.size() << YYJSON_TAG_BIT) | YYJSON_TYPE_STR;
+                        dst->tag = (sv.size() << CPPYYJSON_CONST(TAG_BIT)) | CPPYYJSON_CONST(TYPE_STR);
                         if constexpr (copy)
                         {
-                            dst->uni.str = unsafe_yyjson_mut_strncpy(ptrs->self, sv.data(), sv.size());
+                            dst->uni.str = CPPYYJSON_UNSAFE(mut_strncpy)(ptrs->self, sv.data(), sv.size());
                         }
                         else
                         {
                             dst->uni.str = sv.data();
                         }
-                        if (yyjson_unlikely(!dst->uni.str)) return false;
+                        if (CPPYYJSON_C(unlikely)(!dst->uni.str)) return false;
                     }
                     else if constexpr (std::same_as<std::string_view, value_type> ||
                                        std::same_as<std::string, value_type>)
                     {
-                        dst->tag = (static_cast<std::uint64_t>(t.size()) << YYJSON_TAG_BIT) | YYJSON_TYPE_STR;
+                        dst->tag = (static_cast<std::uint64_t>(t.size()) << CPPYYJSON_CONST(TAG_BIT)) |
+                                   CPPYYJSON_CONST(TYPE_STR);
                         if constexpr (copy ||
                                       (std::same_as<std::string, value_type> && std::is_rvalue_reference_v<T&&>))
                         {
-                            dst->uni.str = unsafe_yyjson_mut_strncpy(ptrs->self, yyjson::detail::c_chars(t), t.size());
+                            dst->uni.str =
+                                CPPYYJSON_UNSAFE(mut_strncpy)(ptrs->self, yyjson::detail::c_chars(t), t.size());
                         }
                         else
                         {
                             dst->uni.str = yyjson::detail::c_chars(t);
                         }
-                        if (yyjson_unlikely(!dst->uni.str)) return false;
+                        if (CPPYYJSON_C(unlikely)(!dst->uni.str)) return false;
                     }
                     else
                     {
@@ -17342,7 +17433,7 @@ namespace yyjson
                 }
 
                 template <base_of_value T>
-                auto set_value(yyjson_mut_val* dst, T&& json_value, bool set_has_parent)
+                auto set_value(CPPYYJSON_C(mut_val)* dst, T&& json_value, bool set_has_parent)
                 {
                     if constexpr (!std::is_assignable_v<decltype(json_value.get_has_parent()), bool>)
                     {
@@ -17375,7 +17466,7 @@ namespace yyjson
                 }
 
                 template <reader::detail::base_of_value_ref T>
-                auto set_value(yyjson_mut_val* dst, T&& json_value)
+                auto set_value(CPPYYJSON_C(mut_val)* dst, T&& json_value)
                 {
                     copy_value_to(dst, json_value);
                     return;
@@ -17385,7 +17476,7 @@ namespace yyjson
                 // has static storage, or an integer, which is copied.  Neither needs an escape if no name does.
                 template <typename Key, typename... Ts>
                 requires copy_string_args<Ts...>
-                bool set_key(yyjson_mut_val* dst, Key&& key, Ts... ts)
+                bool set_key(CPPYYJSON_C(mut_val)* dst, Key&& key, Ts... ts)
                 {
                     using E = std::remove_cvref_t<Key>;
                     if constexpr (yyjson::detail::enum_key<E>)
@@ -17395,8 +17486,8 @@ namespace yyjson
                         const auto named = text.data() != buf.data();
                         if (!(named ? set_value(dst, text) : set_value(dst, text, copy_string))) [[unlikely]]
                             return false;
-#if YYJSON_VERSION_HEX >= 0x000800
-                        if (yyjson::detail::enum_names_plain<E> || !named) dst->tag |= YYJSON_SUBTYPE_NOESC;
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000800
+                        if (yyjson::detail::enum_names_plain<E> || !named) dst->tag |= CPPYYJSON_CONST(SUBTYPE_NOESC);
 #endif
                         return true;
                     }
@@ -17405,11 +17496,11 @@ namespace yyjson
                 }
                 template <typename Key, typename... Ts>
                 requires copy_string_args<Ts...>
-                yyjson_mut_val* create_key(Key&& key, Ts... ts)
+                CPPYYJSON_C(mut_val)* create_key(Key&& key, Ts... ts)
                 {
                     if constexpr (yyjson::detail::enum_key<std::remove_cvref_t<Key>>)
                     {
-                        auto* val = yyjson_mut_null(ptrs->self);
+                        auto* val = CPPYYJSON_C(mut_null)(ptrs->self);
                         return val != nullptr && set_key(val, key) ? val : nullptr;
                     }
                     else
@@ -17421,7 +17512,7 @@ namespace yyjson
                 // copied into `dst`.  The cases follow the order in which `create_value` picks them.
                 template <create_value_callable T, typename... Ts>
                 requires copy_string_args<Ts...>
-                bool set_new_value(yyjson_mut_val* dst, T&& t, Ts... ts)
+                bool set_new_value(CPPYYJSON_C(mut_val)* dst, T&& t, Ts... ts)
                 {
                     if constexpr (set_value_in_place<std::remove_cvref_t<T>>)
                     {
@@ -17432,11 +17523,11 @@ namespace yyjson
                         // the same as `create_primitive` for T with `to_json`
                         using reference_type = to_json_input_ref<T>;
                         if constexpr (base_of_object<reference_type>)
-                            dst->tag = YYJSON_TYPE_OBJ | YYJSON_SUBTYPE_NONE;
+                            dst->tag = CPPYYJSON_CONST(TYPE_OBJ) | CPPYYJSON_CONST(SUBTYPE_NONE);
                         else if constexpr (base_of_array<reference_type>)
-                            dst->tag = YYJSON_TYPE_ARR | YYJSON_SUBTYPE_NONE;
+                            dst->tag = CPPYYJSON_CONST(TYPE_ARR) | CPPYYJSON_CONST(SUBTYPE_NONE);
                         else
-                            dst->tag = YYJSON_TYPE_NULL | YYJSON_SUBTYPE_NONE;
+                            dst->tag = CPPYYJSON_CONST(TYPE_NULL) | CPPYYJSON_CONST(SUBTYPE_NONE);
                         auto vr = reference_type(*this, dst);
                         to_json_wrapper(vr, std::forward<T>(t), ts...);
                         return true;
@@ -17459,26 +17550,27 @@ namespace yyjson
 
                 // Allocates `count` values for the members of a new array or object, and returns its
                 // header: `dst` if it is given, or else a value allocated in front of the members.
-                yyjson_mut_val* allocate_container(yyjson_mut_val* dst, std::size_t count,
-                                                   yyjson_mut_val*& members) noexcept
+                CPPYYJSON_C(mut_val) * allocate_container(CPPYYJSON_C(mut_val) * dst, std::size_t count,
+                                                          CPPYYJSON_C(mut_val) * &members) noexcept
                 {
                     auto* doc = ptrs->self;
-                    if (yyjson_unlikely(!doc)) return nullptr;
+                    if (CPPYYJSON_C(unlikely)(!doc)) return nullptr;
                     if (dst == nullptr)
                     {
-                        dst = unsafe_yyjson_mut_val(doc, 1 + count);
-                        if (yyjson_likely(dst)) members = dst + 1;
+                        dst = CPPYYJSON_UNSAFE(mut_val)(doc, 1 + count);
+                        if (CPPYYJSON_C(likely)(dst)) members = dst + 1;
                         return dst;
                     }
                     if (count == 0) return dst;
-                    members = unsafe_yyjson_mut_val(doc, count);
-                    return yyjson_likely(members) ? dst : nullptr;
+                    members = CPPYYJSON_UNSAFE(mut_val)(doc, count);
+                    return CPPYYJSON_C(likely)(members) ? dst : nullptr;
                 }
 
                 // Builds an array of a sized range on `dst`, or on a new value if `dst` is null.
                 template <std::ranges::input_range Range, typename... Ts>
                 requires copy_string_args<Ts...> && sized_create_value_range<Range>
-                yyjson_mut_val* yyjson_mut_arr_with_sized_range(yyjson_mut_val* dst, Range&& range, Ts... ts)
+                                                    CPPYYJSON_C(mut_val) *
+                         yyjson_mut_arr_with_sized_range(CPPYYJSON_C(mut_val) * dst, Range&& range, Ts... ts)
                 {
                     using value_type = std::remove_cvref_t<std::ranges::range_value_t<Range>>;
                     if constexpr (directly_create_visitable_object<value_type>)
@@ -17497,24 +17589,26 @@ namespace yyjson
 
                 template <std::ranges::input_range Range, typename... Ts>
                 requires copy_string_args<Ts...> && create_element_callable<std::ranges::range_value_t<Range>>
-                yyjson_mut_val* yyjson_mut_arr_with_range(yyjson_mut_val* dst, Range&& range, Ts... ts)
+                CPPYYJSON_C(mut_val)* yyjson_mut_arr_with_range(CPPYYJSON_C(mut_val)* dst, Range&& range, Ts... ts)
                 {
                     const auto count = std::ranges::size(range);
-                    if (yyjson_likely((0 < count && count < (~static_cast<std::size_t>(0)) / sizeof(yyjson_mut_val)) ||
-                                      count == 0))
+                    if (CPPYYJSON_C(likely)(
+                            (0 < count && count < (~static_cast<std::size_t>(0)) / sizeof(CPPYYJSON_C(mut_val))) ||
+                            count == 0))
                     {
-                        yyjson_mut_val* values = nullptr;
+                        CPPYYJSON_C(mut_val)* values = nullptr;
                         auto* arr = allocate_container(dst, count, values);
-                        if (yyjson_likely(arr))
+                        if (CPPYYJSON_C(likely)(arr))
                         {
-                            arr->tag = (static_cast<std::uint64_t>(count) << YYJSON_TAG_BIT) | YYJSON_TYPE_ARR;
+                            arr->tag = (static_cast<std::uint64_t>(count) << CPPYYJSON_CONST(TAG_BIT)) |
+                                       CPPYYJSON_CONST(TYPE_ARR);
                             if (count > 0)
                             {
                                 for (auto* val = values; auto&& v : range)
                                 {
                                     auto result = set_new_value(
                                         val, forward_element<Range&&>(std::forward<decltype(v)>(v)), ts...);
-                                    if (yyjson_unlikely(!result)) [[unlikely]]
+                                    if (CPPYYJSON_C(unlikely)(!result)) [[unlikely]]
                                         return nullptr;
 
                                     val->next = val + 1;
@@ -17531,23 +17625,25 @@ namespace yyjson
 
                 template <tuple_like Tuple, std::size_t... Is, typename... Ts>
                 requires copy_string_args<Ts...>
-                yyjson_mut_val* yyjson_mut_arr_with_tuple_impl(Tuple&& tuple, std::index_sequence<Is...>, Ts... ts)
+                CPPYYJSON_C(mut_val) *
+                    yyjson_mut_arr_with_tuple_impl(Tuple&& tuple, std::index_sequence<Is...>, Ts... ts)
                 {
                     constexpr auto count = sizeof...(Is);
                     auto* doc = ptrs->self;
-                    if (yyjson_likely(doc))
+                    if (CPPYYJSON_C(likely)(doc))
                     {
-                        auto* arr = unsafe_yyjson_mut_val(doc, 1 + count);
-                        if (yyjson_likely(arr))
+                        auto* arr = CPPYYJSON_UNSAFE(mut_val)(doc, 1 + count);
+                        if (CPPYYJSON_C(likely)(arr))
                         {
-                            arr->tag = (static_cast<std::uint64_t>(count) << YYJSON_TAG_BIT) | YYJSON_TYPE_ARR;
+                            arr->tag = (static_cast<std::uint64_t>(count) << CPPYYJSON_CONST(TAG_BIT)) |
+                                       CPPYYJSON_CONST(TYPE_ARR);
                             if constexpr (count > 0)
                             {
                                 auto success = true;
                                 ((success = success && set_new_value(arr + Is + 1,
                                                                      std::get<Is>(std::forward<Tuple>(tuple)), ts...)),
                                  ...);
-                                if (yyjson_unlikely(!success)) [[unlikely]]
+                                if (CPPYYJSON_C(unlikely)(!success)) [[unlikely]]
                                     return nullptr;
 
                                 ((arr[Is + 1].next = arr + Is + 2), ...);
@@ -17562,7 +17658,7 @@ namespace yyjson
 
                 template <tuple_like Tuple, typename... Ts>
                 requires copy_string_args<Ts...>
-                yyjson_mut_val* yyjson_mut_arr_with_tuple(Tuple&& tuple, Ts... ts)
+                CPPYYJSON_C(mut_val)* yyjson_mut_arr_with_tuple(Tuple&& tuple, Ts... ts)
                 {
                     using tuple_type = std::remove_cvref_t<Tuple>;
                     return yyjson_mut_arr_with_tuple_impl(
@@ -17571,19 +17667,21 @@ namespace yyjson
 
                 template <std::ranges::sized_range Range, typename... Ts>
                 requires copy_string_args<Ts...>
-                yyjson_mut_val* yyjson_mut_arr_with_visitable_objects(yyjson_mut_val* dst, Range&& range, Ts... ts)
+                CPPYYJSON_C(mut_val) *
+                    yyjson_mut_arr_with_visitable_objects(CPPYYJSON_C(mut_val) * dst, Range&& range, Ts... ts)
                 {
                     using value_type = std::remove_cvref_t<std::ranges::range_value_t<Range>>;
                     constexpr auto field_count = yyjson::detail::struct_member_capacity<value_type>;
                     const auto count = std::ranges::size(range);
-                    constexpr auto max_values = ~static_cast<std::size_t>(0) / sizeof(yyjson_mut_val);
-                    if (yyjson_likely(count <= (max_values - 1) / ((field_count * 2) + 1)))
+                    constexpr auto max_values = ~static_cast<std::size_t>(0) / sizeof(CPPYYJSON_C(mut_val));
+                    if (CPPYYJSON_C(likely)(count <= (max_values - 1) / ((field_count * 2) + 1)))
                     {
-                        yyjson_mut_val* values = nullptr;
+                        CPPYYJSON_C(mut_val)* values = nullptr;
                         auto* arr = allocate_container(dst, count * ((field_count * 2) + 1), values);
-                        if (yyjson_likely(arr))
+                        if (CPPYYJSON_C(likely)(arr))
                         {
-                            arr->tag = (static_cast<std::uint64_t>(count) << YYJSON_TAG_BIT) | YYJSON_TYPE_ARR;
+                            arr->tag = (static_cast<std::uint64_t>(count) << CPPYYJSON_CONST(TAG_BIT)) |
+                                       CPPYYJSON_CONST(TYPE_ARR);
                             if (count > 0)
                             {
                                 auto* fields = values + count;
@@ -17594,7 +17692,7 @@ namespace yyjson
                                     auto emitter = reflected_field_emitter{*this, obj, field_values, field_count};
                                     visit_struct<value_type>::to_json_impl(
                                         emitter, forward_element<Range&&>(std::forward<decltype(v)>(v)), ts...);
-                                    if (yyjson_unlikely(!emitter.success)) [[unlikely]]
+                                    if (CPPYYJSON_C(unlikely)(!emitter.success)) [[unlikely]]
                                         return nullptr;
 
                                     finish_reflected_object(obj, field_values, emitter.count);
@@ -17616,7 +17714,8 @@ namespace yyjson
 
                 template <std::ranges::sized_range Range, typename... Ts>
                 requires copy_string_args<Ts...>
-                yyjson_mut_val* yyjson_mut_arr_with_reflected_objects(yyjson_mut_val* dst, Range&& range, Ts... ts)
+                CPPYYJSON_C(mut_val) *
+                    yyjson_mut_arr_with_reflected_objects(CPPYYJSON_C(mut_val) * dst, Range&& range, Ts... ts)
                 {
                     using value_type = std::remove_cvref_t<std::ranges::range_value_t<Range>>;
                     return yyjson_mut_arr_with_reflected_objects_impl(
@@ -17625,20 +17724,22 @@ namespace yyjson
 
                 template <std::ranges::sized_range Range, std::size_t... Is, typename... Ts>
                 requires copy_string_args<Ts...>
-                yyjson_mut_val* yyjson_mut_arr_with_reflected_objects_impl(yyjson_mut_val* dst, Range&& range,
-                                                                           std::index_sequence<Is...>, Ts... ts)
+                CPPYYJSON_C(mut_val) *
+                    yyjson_mut_arr_with_reflected_objects_impl(CPPYYJSON_C(mut_val) * dst, Range&& range,
+                                                               std::index_sequence<Is...>, Ts... ts)
                 {
                     using value_type = std::remove_cvref_t<std::ranges::range_value_t<Range>>;
                     constexpr auto field_count = yyjson::detail::struct_member_capacity<value_type>;
                     const auto count = std::ranges::size(range);
-                    constexpr auto max_values = ~static_cast<std::size_t>(0) / sizeof(yyjson_mut_val);
-                    if (yyjson_likely(count <= (max_values - 1) / ((field_count * 2) + 1)))
+                    constexpr auto max_values = ~static_cast<std::size_t>(0) / sizeof(CPPYYJSON_C(mut_val));
+                    if (CPPYYJSON_C(likely)(count <= (max_values - 1) / ((field_count * 2) + 1)))
                     {
-                        yyjson_mut_val* values = nullptr;
+                        CPPYYJSON_C(mut_val)* values = nullptr;
                         auto* arr = allocate_container(dst, count * ((field_count * 2) + 1), values);
-                        if (yyjson_likely(arr))
+                        if (CPPYYJSON_C(likely)(arr))
                         {
-                            arr->tag = (static_cast<std::uint64_t>(count) << YYJSON_TAG_BIT) | YYJSON_TYPE_ARR;
+                            arr->tag = (static_cast<std::uint64_t>(count) << CPPYYJSON_CONST(TAG_BIT)) |
+                                       CPPYYJSON_CONST(TYPE_ARR);
                             if (count > 0)
                             {
                                 auto* fields = values + count;
@@ -17656,7 +17757,7 @@ namespace yyjson
                                          yyjson::detail::forward_field<Is>(std::forward<decltype(element)>(element)),
                                          ts...),
                                      ...);
-                                    if (yyjson_unlikely(!emitter.success)) [[unlikely]]
+                                    if (CPPYYJSON_C(unlikely)(!emitter.success)) [[unlikely]]
                                         return nullptr;
 
                                     finish_reflected_object(obj, field_values, emitter.count);
@@ -17679,20 +17780,20 @@ namespace yyjson
                 template <std::ranges::input_range Range, typename... Ts>
                 requires copy_string_args<Ts...> && (!std::ranges::sized_range<Range>) &&
                          key_value_like_create_value_callable<std::ranges::range_value_t<Range>>
-                yyjson_mut_val* yyjson_mut_obj_with_range(yyjson_mut_val* dst, Range&& range, Ts... ts)
+                CPPYYJSON_C(mut_val)* yyjson_mut_obj_with_range(CPPYYJSON_C(mut_val)* dst, Range&& range, Ts... ts)
                 {
                     if (dst)
-                        yyjson_mut_set_obj(dst);
-                    else if (!(dst = yyjson_mut_obj(ptrs->self)))
+                        CPPYYJSON_C(mut_set_obj)(dst);
+                    else if (!(dst = CPPYYJSON_C(mut_obj)(ptrs->self)))
                         return nullptr;
                     for (auto&& v : range)
                     {
-                        auto* pair = unsafe_yyjson_mut_val(ptrs->self, 2);
+                        auto* pair = CPPYYJSON_UNSAFE(mut_val)(ptrs->self, 2);
                         if (!pair ||
                             !set_key(pair, forward_key<Range&&>(std::get<0>(std::forward<decltype(v)>(v))), ts...) ||
                             !set_new_value(
                                 pair + 1, forward_element<Range&&>(std::get<1>(std::forward<decltype(v)>(v))), ts...) ||
-                            !yyjson_mut_obj_add(dst, pair, pair + 1))
+                            !CPPYYJSON_C(mut_obj_add)(dst, pair, pair + 1))
                             return nullptr;
                     }
                     return dst;
@@ -17701,16 +17802,17 @@ namespace yyjson
                 template <std::ranges::sized_range Range, typename... Ts>
                 requires copy_string_args<Ts...> &&
                          key_value_like_create_value_callable<std::ranges::range_value_t<Range>>
-                yyjson_mut_val* yyjson_mut_obj_with_range(yyjson_mut_val* dst, Range&& range, Ts... ts)
+                CPPYYJSON_C(mut_val)* yyjson_mut_obj_with_range(CPPYYJSON_C(mut_val)* dst, Range&& range, Ts... ts)
                 {
                     const auto count = std::ranges::size(range);
-                    if (yyjson_likely(count >= 0))
+                    if (CPPYYJSON_C(likely)(count >= 0))
                     {
-                        yyjson_mut_val* members = nullptr;
-                        yyjson_mut_val* obj = allocate_container(dst, count * 2, members);
-                        if (yyjson_likely(obj))
+                        CPPYYJSON_C(mut_val)* members = nullptr;
+                        CPPYYJSON_C(mut_val)* obj = allocate_container(dst, count * 2, members);
+                        if (CPPYYJSON_C(likely)(obj))
                         {
-                            obj->tag = (static_cast<std::uint64_t>(count) << YYJSON_TAG_BIT) | YYJSON_TYPE_OBJ;
+                            obj->tag = (static_cast<std::uint64_t>(count) << CPPYYJSON_CONST(TAG_BIT)) |
+                                       CPPYYJSON_CONST(TYPE_OBJ);
                             if (count > 0)
                             {
                                 for (size_t i = 0; auto&& v : std::forward<Range>(range))
@@ -17723,7 +17825,7 @@ namespace yyjson
                                         const auto result = set_key(
                                             key, forward_key<Range&&>(std::get<0>(std::forward<decltype(v)>(v))),
                                             ts...);
-                                        if (yyjson_unlikely(!result)) [[unlikely]]
+                                        if (CPPYYJSON_C(unlikely)(!result)) [[unlikely]]
                                             return nullptr;
                                     }
 
@@ -17732,7 +17834,7 @@ namespace yyjson
                                         const auto result = set_new_value(
                                             val, forward_element<Range&&>(std::get<1>(std::forward<decltype(v)>(v))),
                                             ts...);
-                                        if (yyjson_unlikely(!result)) [[unlikely]]
+                                        if (CPPYYJSON_C(unlikely)(!result)) [[unlikely]]
                                             return nullptr;
                                     }
 
@@ -17753,8 +17855,8 @@ namespace yyjson
                 struct reflected_field_emitter
                 {
                     mutable_document& doc;
-                    yyjson_mut_val* obj;
-                    yyjson_mut_val* fields;
+                    CPPYYJSON_C(mut_val)* obj;
+                    CPPYYJSON_C(mut_val)* fields;
                     std::size_t capacity = 0;
                     std::size_t count = 0;
                     bool success = true;
@@ -17782,8 +17884,8 @@ namespace yyjson
                         success = doc.set_value(key, field_name, ts...);
                         if (!success) [[unlikely]]
                             return;
-#if YYJSON_VERSION_HEX >= 0x000800
-                        if constexpr (NoEsc) key->tag |= YYJSON_SUBTYPE_NOESC;
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000800
+                        if constexpr (NoEsc) key->tag |= CPPYYJSON_CONST(SUBTYPE_NOESC);
 #endif
 
                         if constexpr (base_of_value<Field>)
@@ -17840,10 +17942,11 @@ namespace yyjson
                     }
                 };
 
-                static void finish_reflected_object(yyjson_mut_val* obj, yyjson_mut_val* fields,
+                static void finish_reflected_object(CPPYYJSON_C(mut_val) * obj, CPPYYJSON_C(mut_val) * fields,
                                                     std::size_t count) noexcept
                 {
-                    obj->tag = (static_cast<std::uint64_t>(count) << YYJSON_TAG_BIT) | YYJSON_TYPE_OBJ;
+                    obj->tag =
+                        (static_cast<std::uint64_t>(count) << CPPYYJSON_CONST(TAG_BIT)) | CPPYYJSON_CONST(TYPE_OBJ);
                     if (count > 0)
                     {
                         fields[(count * 2) - 1].next = fields;
@@ -17857,21 +17960,22 @@ namespace yyjson
 
                 // Builds an object of the fields that `func` emits on `obj`, which is left as it is on failure.
                 template <typename Func>
-                bool set_object_with_reflected_fields(yyjson_mut_val* obj, std::size_t capacity, Func&& func,
+                bool set_object_with_reflected_fields(CPPYYJSON_C(mut_val) * obj, std::size_t capacity, Func&& func,
                                                       bool exact_count = true)
                 {
                     auto* doc = ptrs->self;
-                    if (yyjson_likely(doc && capacity < (~static_cast<std::size_t>(0)) / (sizeof(yyjson_mut_val) * 2)))
+                    if (CPPYYJSON_C(likely)(doc && capacity < (~static_cast<std::size_t>(0)) /
+                                                                  (sizeof(CPPYYJSON_C(mut_val)) * 2)))
                     {
-                        yyjson_mut_val* fields = nullptr;
+                        CPPYYJSON_C(mut_val)* fields = nullptr;
                         if (capacity > 0)
                         {
-                            fields = unsafe_yyjson_mut_val(doc, capacity * 2);
-                            if (yyjson_unlikely(!fields)) return false;
+                            fields = CPPYYJSON_UNSAFE(mut_val)(doc, capacity * 2);
+                            if (CPPYYJSON_C(unlikely)(!fields)) return false;
                         }
                         auto emitter = reflected_field_emitter{*this, obj, fields, capacity};
                         std::forward<Func>(func)(emitter);
-                        if (yyjson_unlikely(!emitter.success || (exact_count && emitter.count != capacity)))
+                        if (CPPYYJSON_C(unlikely)(!emitter.success || (exact_count && emitter.count != capacity)))
                             [[unlikely]]
                             return false;
 
@@ -17910,7 +18014,7 @@ namespace yyjson
                 }
 
                 void check_error() const { assert(doc_.ptrs->self != nullptr && val_ != nullptr); }
-                void set_root() const noexcept { yyjson_mut_doc_set_root(doc_.ptrs->self, val_); }
+                void set_root() const noexcept { CPPYYJSON_C(mut_doc_set_root)(doc_.ptrs->self, val_); }
 
             protected:
                 struct construct_value_type_t
@@ -17933,7 +18037,7 @@ namespace yyjson
                 using bool_type = std::conditional_t<is_value_type, std::shared_ptr<bool>, bool>;
 
                 DocType doc_ = DocType();
-                yyjson_mut_val* val_ = nullptr;
+                CPPYYJSON_C(mut_val)* val_ = nullptr;
                 bool_type has_parent_ = convert_to_bool_type(false);
 
                 auto& get_has_parent() & noexcept
@@ -17961,7 +18065,7 @@ namespace yyjson
                 template <typename D>
                 requires std::same_as<std::remove_cvref_t<D>, std::remove_cvref_t<DocType>> && is_reference &&
                              (is_const || !std::is_const_v<std::remove_reference_t<D &&>>)
-                abstract_value(D&& doc, yyjson_mut_val* val)
+                abstract_value(D&& doc, CPPYYJSON_C(mut_val)* val)
                     : doc_(std::forward<D>(doc)), val_(val), has_parent_(convert_to_bool_type(is_reference))
                 {
                     // value_ref and const_value_ref always have a "parent"
@@ -18151,12 +18255,12 @@ namespace yyjson
                 {
                     const auto write_func = [this]<typename... Args>(Args&&... args) {
                         const auto write_doc =
-                            doc_.ptrs->self != nullptr && val_ == yyjson_mut_doc_get_root(doc_.ptrs->self);
-                        return write_doc ? yyjson_mut_write_opts(doc_.ptrs->self, std::forward<Args>(args)...)
-                                         : yyjson_mut_val_write_opts(val_, std::forward<Args>(args)...);
+                            doc_.ptrs->self != nullptr && val_ == CPPYYJSON_C(mut_doc_get_root)(doc_.ptrs->self);
+                        return write_doc ? CPPYYJSON_C(mut_write_opts)(doc_.ptrs->self, std::forward<Args>(args)...)
+                                         : CPPYYJSON_C(mut_val_write_opts)(val_, std::forward<Args>(args)...);
                     };
 
-                    auto err = yyjson_write_err();
+                    auto err = CPPYYJSON_C(write_err)();
                     auto len = static_cast<std::size_t>(0);
                     auto result = write_func(detail::to_underlying(write_flag), nullptr, &len, &err);
                     if (result != nullptr) [[likely]]
@@ -18170,12 +18274,12 @@ namespace yyjson
                 {
                     const auto write_func = [this]<typename... Args>(Args&&... args) {
                         const auto write_doc =
-                            doc_.ptrs->self != nullptr && val_ == yyjson_mut_doc_get_root(doc_.ptrs->self);
-                        return write_doc ? yyjson_mut_write_opts(doc_.ptrs->self, std::forward<Args>(args)...)
-                                         : yyjson_mut_val_write_opts(val_, std::forward<Args>(args)...);
+                            doc_.ptrs->self != nullptr && val_ == CPPYYJSON_C(mut_doc_get_root)(doc_.ptrs->self);
+                        return write_doc ? CPPYYJSON_C(mut_write_opts)(doc_.ptrs->self, std::forward<Args>(args)...)
+                                         : CPPYYJSON_C(mut_val_write_opts)(val_, std::forward<Args>(args)...);
                     };
 
-                    auto err = yyjson_write_err();
+                    auto err = CPPYYJSON_C(write_err)();
                     auto len = static_cast<std::size_t>(0);
                     auto result =
                         write_func(detail::to_underlying(write_flag), detail::get_allocator_pointer(alc), &len, &err);
@@ -18193,17 +18297,18 @@ namespace yyjson
 
                     throw write_error(std::format("write JSON error: {}", err.msg), err.code);
                 }
-#if YYJSON_VERSION_HEX >= 0x000D00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000D00
                 [[nodiscard]] std::string_view write(std::span<char> buffer,
                                                      WriteFlag write_flag = WriteFlag::NoFlag) const
                 {
                     const auto write_doc =
-                        doc_.ptrs->self != nullptr && val_ == yyjson_mut_doc_get_root(doc_.ptrs->self);
+                        doc_.ptrs->self != nullptr && val_ == CPPYYJSON_C(mut_doc_get_root)(doc_.ptrs->self);
 
-                    auto err = yyjson_write_err();
-                    const auto len = write_doc ? yyjson_mut_write_buf(buffer.data(), buffer.size(), doc_.ptrs->self,
+                    auto err = CPPYYJSON_C(write_err)();
+                    const auto len = write_doc
+                                         ? CPPYYJSON_C(mut_write_buf)(buffer.data(), buffer.size(), doc_.ptrs->self,
                                                                       detail::to_underlying(write_flag), &err)
-                                               : yyjson_mut_val_write_buf(buffer.data(), buffer.size(), val_,
+                                         : CPPYYJSON_C(mut_val_write_buf)(buffer.data(), buffer.size(), val_,
                                                                           detail::to_underlying(write_flag), &err);
                     if (len != 0) [[likely]]
                     {
@@ -18245,20 +18350,20 @@ namespace yyjson
                 const_value_base& operator=(const const_value_base&) = delete;
                 const_value_base& operator=(const_value_base&&) = delete;
 
-                [[nodiscard]] auto is_null() const noexcept { return yyjson_mut_is_null(base::val_); }
-                [[nodiscard]] auto is_true() const noexcept { return yyjson_mut_is_true(base::val_); }
-                [[nodiscard]] auto is_false() const noexcept { return yyjson_mut_is_false(base::val_); }
-                [[nodiscard]] auto is_bool() const noexcept { return yyjson_mut_is_bool(base::val_); }
-                [[nodiscard]] auto is_uint() const noexcept { return yyjson_mut_is_uint(base::val_); }
-                [[nodiscard]] auto is_sint() const noexcept { return yyjson_mut_is_sint(base::val_); }
-                [[nodiscard]] auto is_int() const noexcept { return yyjson_mut_is_int(base::val_); }
-                [[nodiscard]] auto is_real() const noexcept { return yyjson_mut_is_real(base::val_); }
-                [[nodiscard]] auto is_num() const noexcept { return yyjson_mut_is_num(base::val_); }
-                [[nodiscard]] auto is_string() const noexcept { return yyjson_mut_is_str(base::val_); }
-                [[nodiscard]] auto is_raw() const noexcept { return yyjson_mut_is_raw(base::val_); }
-                [[nodiscard]] auto is_array() const noexcept { return yyjson_mut_is_arr(base::val_); }
-                [[nodiscard]] auto is_object() const noexcept { return yyjson_mut_is_obj(base::val_); }
-                [[nodiscard]] auto is_container() const noexcept { return yyjson_mut_is_ctn(base::val_); }
+                [[nodiscard]] auto is_null() const noexcept { return CPPYYJSON_C(mut_is_null)(base::val_); }
+                [[nodiscard]] auto is_true() const noexcept { return CPPYYJSON_C(mut_is_true)(base::val_); }
+                [[nodiscard]] auto is_false() const noexcept { return CPPYYJSON_C(mut_is_false)(base::val_); }
+                [[nodiscard]] auto is_bool() const noexcept { return CPPYYJSON_C(mut_is_bool)(base::val_); }
+                [[nodiscard]] auto is_uint() const noexcept { return CPPYYJSON_C(mut_is_uint)(base::val_); }
+                [[nodiscard]] auto is_sint() const noexcept { return CPPYYJSON_C(mut_is_sint)(base::val_); }
+                [[nodiscard]] auto is_int() const noexcept { return CPPYYJSON_C(mut_is_int)(base::val_); }
+                [[nodiscard]] auto is_real() const noexcept { return CPPYYJSON_C(mut_is_real)(base::val_); }
+                [[nodiscard]] auto is_num() const noexcept { return CPPYYJSON_C(mut_is_num)(base::val_); }
+                [[nodiscard]] auto is_string() const noexcept { return CPPYYJSON_C(mut_is_str)(base::val_); }
+                [[nodiscard]] auto is_raw() const noexcept { return CPPYYJSON_C(mut_is_raw)(base::val_); }
+                [[nodiscard]] auto is_array() const noexcept { return CPPYYJSON_C(mut_is_arr)(base::val_); }
+                [[nodiscard]] auto is_object() const noexcept { return CPPYYJSON_C(mut_is_obj)(base::val_); }
+                [[nodiscard]] auto is_container() const noexcept { return CPPYYJSON_C(mut_is_ctn)(base::val_); }
 
                 [[nodiscard]] std::optional<std::nullptr_t> as_null() const noexcept
                 {
@@ -18269,15 +18374,15 @@ namespace yyjson
                 [[nodiscard]] std::optional<bool> as_bool() const noexcept
                 {
                     if (is_bool()) [[likely]]
-                        return yyjson_mut_get_bool(base::val_);
+                        return CPPYYJSON_C(mut_get_bool)(base::val_);
                     return std::nullopt;
                 }
                 [[nodiscard]] std::optional<std::uint64_t> as_uint() const noexcept
                 {
-                    if (is_uint()) return yyjson_mut_get_uint(base::val_);
+                    if (is_uint()) return CPPYYJSON_C(mut_get_uint)(base::val_);
                     if (is_int()) [[likely]]
                     {
-                        auto ret = yyjson_mut_get_sint(base::val_);
+                        auto ret = CPPYYJSON_C(mut_get_sint)(base::val_);
                         if (ret >= 0) return ret;
                     }
                     return std::nullopt;
@@ -18285,10 +18390,10 @@ namespace yyjson
                 // with checking overflow
                 [[nodiscard]] std::optional<std::int64_t> as_sint() const noexcept
                 {
-                    if (is_sint()) return yyjson_mut_get_sint(base::val_);
+                    if (is_sint()) return CPPYYJSON_C(mut_get_sint)(base::val_);
                     if (is_uint()) [[likely]]
                     {
-                        auto ret = yyjson_mut_get_uint(base::val_);
+                        auto ret = CPPYYJSON_C(mut_get_uint)(base::val_);
                         if (ret <= std::numeric_limits<std::int64_t>::max()) return ret;
                     }
                     return std::nullopt;
@@ -18297,39 +18402,41 @@ namespace yyjson
                 [[nodiscard]] std::optional<std::int64_t> as_int() const noexcept
                 {
                     if (is_int()) [[likely]]
-                        return yyjson_mut_get_sint(base::val_);
+                        return CPPYYJSON_C(mut_get_sint)(base::val_);
                     return std::nullopt;
                 }
                 [[nodiscard]] std::optional<double> as_real() const noexcept
                 {
                     if (is_real()) [[likely]]
-                        return yyjson_mut_get_real(base::val_);
+                        return CPPYYJSON_C(mut_get_real)(base::val_);
                     return std::nullopt;
                 }
                 [[nodiscard]] std::optional<double> as_num() const noexcept
                 {
-#if YYJSON_VERSION_HEX >= 0x000700
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000700
                     if (is_num()) [[likely]]
-                        return yyjson_mut_get_num(base::val_);
+                        return CPPYYJSON_C(mut_get_num)(base::val_);
 #else
-                    if (is_real()) return yyjson_mut_get_real(base::val_);
-                    if (is_uint()) return static_cast<double>(yyjson_mut_get_uint(base::val_));
+                    if (is_real()) return CPPYYJSON_C(mut_get_real)(base::val_);
+                    if (is_uint()) return static_cast<double>(CPPYYJSON_C(mut_get_uint)(base::val_));
                     if (is_sint()) [[likely]]
-                        return static_cast<double>(yyjson_mut_get_sint(base::val_));
+                        return static_cast<double>(CPPYYJSON_C(mut_get_sint)(base::val_));
 #endif
                     return std::nullopt;
                 }
                 [[nodiscard]] std::optional<std::string_view> as_string() const noexcept
                 {
                     if (is_string()) [[likely]]
-                        return std::string_view(yyjson_mut_get_str(base::val_), yyjson_mut_get_len(base::val_));
+                        return std::string_view(CPPYYJSON_C(mut_get_str)(base::val_),
+                                                CPPYYJSON_C(mut_get_len)(base::val_));
                     return std::nullopt;
                 }
                 // the text of a number read with `NumberAsRaw` or `BignumAsRaw`
                 [[nodiscard]] std::optional<std::string_view> as_raw() const noexcept
                 {
                     if (is_raw()) [[likely]]
-                        return std::string_view(yyjson_mut_get_raw(base::val_), yyjson_mut_get_len(base::val_));
+                        return std::string_view(CPPYYJSON_C(mut_get_raw)(base::val_),
+                                                CPPYYJSON_C(mut_get_len)(base::val_));
                     return std::nullopt;
                 }
                 [[nodiscard]] std::optional<const_array_ref> as_array() const noexcept;
@@ -18438,13 +18545,14 @@ namespace yyjson
                 friend class const_array_base<DocType>;
 
                 const const_array_base<DocType>* parent_;
-                yyjson_mut_arr_iter iter_;
+                CPPYYJSON_C(mut_arr_iter) iter_;
 
-                explicit const_array_iter(const const_array_base<DocType>& parent, const yyjson_mut_arr_iter& iter)
+                explicit const_array_iter(const const_array_base<DocType>& parent,
+                                          const CPPYYJSON_C(mut_arr_iter) & iter)
                     : parent_(&parent), iter_(iter)
                 {
                 }
-                explicit const_array_iter(const const_array_base<DocType>& parent, yyjson_mut_arr_iter&& iter)
+                explicit const_array_iter(const const_array_base<DocType>& parent, CPPYYJSON_C(mut_arr_iter)&& iter)
                     : parent_(&parent), iter_(std::move(iter))
                 {
                 }
@@ -18484,14 +18592,14 @@ namespace yyjson
                 friend class mutable_array_base<DocType>;
 
                 mutable_array_base<DocType>* parent_;
-                yyjson_mut_arr_iter iter_;
+                CPPYYJSON_C(mut_arr_iter) iter_;
 
-                explicit array_iter(mutable_array_base<DocType>& parent, const yyjson_mut_arr_iter& iter)
+                explicit array_iter(mutable_array_base<DocType>& parent, const CPPYYJSON_C(mut_arr_iter)& iter)
                 requires (!std::is_const_v<std::remove_reference_t<DocType>>)
                     : parent_(&parent), iter_(iter)
                 {
                 }
-                explicit array_iter(mutable_array_base<DocType>& parent, yyjson_mut_arr_iter&& iter)
+                explicit array_iter(mutable_array_base<DocType>& parent, CPPYYJSON_C(mut_arr_iter)&& iter)
                 requires (!std::is_const_v<std::remove_reference_t<DocType>>)
                     : parent_(&parent), iter_(std::move(iter))
                 {
@@ -18537,38 +18645,38 @@ namespace yyjson
             protected:
                 [[nodiscard]] auto array_iter_end() const noexcept
                 {
-                    return yyjson_mut_arr_iter{0, 0, nullptr, nullptr, base::val_};
+                    return CPPYYJSON_C(mut_arr_iter){0, 0, nullptr, nullptr, base::val_};
                 }
                 [[nodiscard]] auto array_iter_begin() const noexcept
                 {
-                    if (yyjson_mut_arr_size(base::val_) == 0) return array_iter_end();
-                    auto iter = yyjson_mut_arr_iter();
-                    [[maybe_unused]] auto success = yyjson_mut_arr_iter_init(base::val_, &iter);
+                    if (CPPYYJSON_C(mut_arr_size)(base::val_) == 0) return array_iter_end();
+                    auto iter = CPPYYJSON_C(mut_arr_iter)();
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_iter_init)(base::val_, &iter);
                     assert(success);
                     return iter;
                 }
-                void array_iter_next(yyjson_mut_arr_iter& iter) const noexcept
+                void array_iter_next(CPPYYJSON_C(mut_arr_iter)& iter) const noexcept
                 {
                     if (iter.idx + 1 < iter.max)
                     {
-                        yyjson_mut_arr_iter_next(&iter);
+                        CPPYYJSON_C(mut_arr_iter_next)(&iter);
                     }
                     else
                     {
                         iter = array_iter_end();
                     }
                 }
-                [[nodiscard]] auto array_size() const noexcept { return yyjson_mut_arr_size(base::val_); }
-                [[nodiscard]] auto array_empty() const noexcept { return yyjson_mut_arr_size(base::val_) == 0; }
-                [[nodiscard]] auto array_front() const noexcept { return yyjson_mut_arr_get_first(base::val_); }
-                [[nodiscard]] auto array_back() const noexcept { return yyjson_mut_arr_get_last(base::val_); }
+                [[nodiscard]] auto array_size() const noexcept { return CPPYYJSON_C(mut_arr_size)(base::val_); }
+                [[nodiscard]] auto array_empty() const noexcept { return CPPYYJSON_C(mut_arr_size)(base::val_) == 0; }
+                [[nodiscard]] auto array_front() const noexcept { return CPPYYJSON_C(mut_arr_get_first)(base::val_); }
+                [[nodiscard]] auto array_back() const noexcept { return CPPYYJSON_C(mut_arr_get_last)(base::val_); }
                 [[nodiscard]] auto array_get(std::size_t idx) const noexcept
                 {
-                    return yyjson_mut_arr_get(base::val_, idx);
+                    return CPPYYJSON_C(mut_arr_get)(base::val_, idx);
                 }
 
                 template <typename D>
-                const_array_base(D&& doc, yyjson_mut_val* val) : base(std::forward<D>(doc), val)
+                const_array_base(D&& doc, CPPYYJSON_C(mut_val)* val) : base(std::forward<D>(doc), val)
                 {
                 }
 
@@ -18614,7 +18722,7 @@ namespace yyjson
                 requires requires(T&& t) { base(std::forward<T>(t)); }
                 explicit const_array_base(T&& t) : base(std::forward<T>(t))
                 {
-                    if (!yyjson_mut_is_arr(base::val_)) [[unlikely]]
+                    if (!CPPYYJSON_C(mut_is_arr)(base::val_)) [[unlikely]]
                         yyjson::detail::throw_kind_mismatch<yyjson::detail::json_kind_array>(
                             yyjson::detail::target_of(this->val_), "");
                 }
@@ -18689,18 +18797,18 @@ namespace yyjson
                 // once a single element closes the ring. Both are known before the append, so the array does
                 // not have to be read back once it has been written.
                 // XXX: pre is left unset, exactly as yyjson_mut_arr_iter_init leaves it.
-                [[nodiscard]] auto appended_iter(yyjson_mut_val* prev_tail, yyjson_mut_val* appended,
+                [[nodiscard]] auto appended_iter(CPPYYJSON_C(mut_val) * prev_tail, CPPYYJSON_C(mut_val) * appended,
                                                  std::size_t prev_size) const noexcept
                 {
-                    return yyjson_mut_arr_iter{prev_size, prev_size + 1, prev_size != 0 ? prev_tail : appended,
-                                               nullptr, base::val_};
+                    return CPPYYJSON_C(mut_arr_iter){prev_size, prev_size + 1, prev_size != 0 ? prev_tail : appended,
+                                                     nullptr, base::val_};
                 }
                 template <create_value_callable T, typename... Ts>
                 requires copy_string_args<Ts...>
                 auto array_append_no_iter(T&& t, Ts... ts)
                 {
                     auto new_val = base::doc_.create_value(std::forward<T>(t), ts...);
-                    [[maybe_unused]] auto success = yyjson_mut_arr_append(base::val_, new_val);
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_append)(base::val_, new_val);
                     assert(success);
                     return new_val;
                 }
@@ -18708,18 +18816,18 @@ namespace yyjson
                 requires copy_string_args<Ts...>
                 auto array_append(T&& t, Ts... ts)
                 {
-                    auto* const prev_tail = static_cast<yyjson_mut_val*>(base::val_->uni.ptr);
-                    const auto prev_size = yyjson_mut_arr_size(base::val_);
+                    auto* const prev_tail = static_cast<CPPYYJSON_C(mut_val)*>(base::val_->uni.ptr);
+                    const auto prev_size = CPPYYJSON_C(mut_arr_size)(base::val_);
                     return appended_iter(prev_tail, array_append_no_iter(std::forward<T>(t), ts...), prev_size);
                 }
                 template <base_of_value T>
-                auto array_append_no_iter(T&& json_value) -> yyjson_mut_val*
+                auto array_append_no_iter(T&& json_value) -> CPPYYJSON_C(mut_val)*
                 {
                     if constexpr (!std::is_assignable_v<decltype(json_value.get_has_parent()), bool>)
                     {
                         // force copy
                         auto* new_val = base::doc_.copy_value(json_value);
-                        [[maybe_unused]] auto success = yyjson_mut_arr_append(base::val_, new_val);
+                        [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_append)(base::val_, new_val);
                         assert(success);
                         return new_val;
                     }
@@ -18728,7 +18836,7 @@ namespace yyjson
                         // no copy; move
                         base::doc_.add_child_document(std::forward<T>(json_value));
                         auto* new_val = json_value.val_;
-                        [[maybe_unused]] auto success = yyjson_mut_arr_append(base::val_, new_val);
+                        [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_append)(base::val_, new_val);
                         assert(success);
                         return new_val;
                     }
@@ -18738,7 +18846,7 @@ namespace yyjson
                         {
                             // copy
                             auto* new_val = base::doc_.copy_value(json_value);
-                            [[maybe_unused]] auto success = yyjson_mut_arr_append(base::val_, new_val);
+                            [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_append)(base::val_, new_val);
                             assert(success);
                             return new_val;
                         }
@@ -18747,7 +18855,7 @@ namespace yyjson
                             // no copy
                             base::doc_.add_child_document(std::forward<T>(json_value));
                             auto* new_val = json_value.val_;
-                            [[maybe_unused]] auto success = yyjson_mut_arr_append(base::val_, new_val);
+                            [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_append)(base::val_, new_val);
                             assert(success);
                             json_value.get_has_parent() = true;
                             return new_val;
@@ -18757,23 +18865,23 @@ namespace yyjson
                 template <base_of_value T>
                 auto array_append(T&& json_value)
                 {
-                    auto* const prev_tail = static_cast<yyjson_mut_val*>(base::val_->uni.ptr);
-                    const auto prev_size = yyjson_mut_arr_size(base::val_);
+                    auto* const prev_tail = static_cast<CPPYYJSON_C(mut_val)*>(base::val_->uni.ptr);
+                    const auto prev_size = CPPYYJSON_C(mut_arr_size)(base::val_);
                     return appended_iter(prev_tail, array_append_no_iter(std::forward<T>(json_value)), prev_size);
                 }
                 template <reader::detail::base_of_value_ref T>
                 auto array_append_no_iter(T&& json_value) noexcept
                 {
                     auto val_copy = base::doc_.copy_value(json_value);
-                    [[maybe_unused]] auto success = yyjson_mut_arr_append(base::val_, val_copy);
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_append)(base::val_, val_copy);
                     assert(success);
                     return val_copy;
                 }
                 template <reader::detail::base_of_value_ref T>
                 auto array_append(T&& json_value) noexcept
                 {
-                    auto* const prev_tail = static_cast<yyjson_mut_val*>(base::val_->uni.ptr);
-                    const auto prev_size = yyjson_mut_arr_size(base::val_);
+                    auto* const prev_tail = static_cast<CPPYYJSON_C(mut_val)*>(base::val_->uni.ptr);
+                    const auto prev_size = CPPYYJSON_C(mut_arr_size)(base::val_);
                     return appended_iter(prev_tail, array_append_no_iter(std::forward<T>(json_value)), prev_size);
                 }
                 template <create_value_callable T, typename... Ts>
@@ -18781,7 +18889,7 @@ namespace yyjson
                 auto array_prepend(T&& t, Ts... ts)
                 {
                     auto new_val = base::doc_.create_value(std::forward<T>(t), ts...);
-                    [[maybe_unused]] auto success = yyjson_mut_arr_prepend(base::val_, new_val);
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_prepend)(base::val_, new_val);
                     assert(success);
                     return base::array_iter_begin();
                 }
@@ -18792,14 +18900,14 @@ namespace yyjson
                     {
                         // force copy
                         [[maybe_unused]] auto success =
-                            yyjson_mut_arr_prepend(base::val_, base::doc_.copy_value(json_value));
+                            CPPYYJSON_C(mut_arr_prepend)(base::val_, base::doc_.copy_value(json_value));
                         assert(success);
                     }
                     else if constexpr (std::is_rvalue_reference_v<T&&>)
                     {
                         // no copy; move
                         base::doc_.add_child_document(std::forward<T>(json_value));
-                        [[maybe_unused]] auto success = yyjson_mut_arr_prepend(base::val_, json_value.val_);
+                        [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_prepend)(base::val_, json_value.val_);
                         assert(success);
                     }
                     else
@@ -18808,14 +18916,14 @@ namespace yyjson
                         {
                             // copy
                             [[maybe_unused]] auto success =
-                                yyjson_mut_arr_prepend(base::val_, base::doc_.copy_value(json_value));
+                                CPPYYJSON_C(mut_arr_prepend)(base::val_, base::doc_.copy_value(json_value));
                             assert(success);
                         }
                         else
                         {
                             // no copy
                             base::doc_.add_child_document(std::forward<T>(json_value));
-                            [[maybe_unused]] auto success = yyjson_mut_arr_prepend(base::val_, json_value.val_);
+                            [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_prepend)(base::val_, json_value.val_);
                             assert(success);
                             json_value.get_has_parent() = true;
                         }
@@ -18826,7 +18934,7 @@ namespace yyjson
                 auto array_prepend(T&& json_value)
                 {
                     auto val_copy = base::doc_.copy_value(json_value);
-                    [[maybe_unused]] auto success = yyjson_mut_arr_prepend(base::val_, val_copy);
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_prepend)(base::val_, val_copy);
                     assert(success);
                     return base::array_iter_begin();
                 }
@@ -18835,7 +18943,7 @@ namespace yyjson
                 auto array_insert(const std::size_t idx, T&& t, Ts... ts)
                 {
                     auto new_val = base::doc_.create_value(std::forward<T>(t), ts...);
-                    [[maybe_unused]] auto success = yyjson_mut_arr_insert(base::val_, new_val, idx);
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_insert)(base::val_, new_val, idx);
                     assert(success);
 
                     auto iter = base::array_iter_begin();
@@ -18849,14 +18957,14 @@ namespace yyjson
                     {
                         // force copy
                         [[maybe_unused]] auto success =
-                            yyjson_mut_arr_insert(base::val_, base::doc_.copy_value(json_value), idx);
+                            CPPYYJSON_C(mut_arr_insert)(base::val_, base::doc_.copy_value(json_value), idx);
                         assert(success);
                     }
                     else if constexpr (std::is_rvalue_reference_v<T&&>)
                     {
                         // no copy; move
                         base::doc_.add_child_document(std::forward<T>(json_value));
-                        [[maybe_unused]] auto success = yyjson_mut_arr_insert(base::val_, json_value.val_, idx);
+                        [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_insert)(base::val_, json_value.val_, idx);
                         assert(success);
                     }
                     else
@@ -18865,14 +18973,15 @@ namespace yyjson
                         {
                             // copy
                             [[maybe_unused]] auto success =
-                                yyjson_mut_arr_insert(base::val_, base::doc_.copy_value(json_value), idx);
+                                CPPYYJSON_C(mut_arr_insert)(base::val_, base::doc_.copy_value(json_value), idx);
                             assert(success);
                         }
                         else
                         {
                             // no copy
                             base::doc_.add_child_document(std::forward<T>(json_value));
-                            [[maybe_unused]] auto success = yyjson_mut_arr_insert(base::val_, json_value.val_, idx);
+                            [[maybe_unused]] auto success =
+                                CPPYYJSON_C(mut_arr_insert)(base::val_, json_value.val_, idx);
                             assert(success);
                             json_value.get_has_parent() = true;
                         }
@@ -18886,7 +18995,7 @@ namespace yyjson
                 auto array_insert(const std::size_t idx, T&& json_value)
                 {
                     auto val_copy = base::doc_.copy_value(json_value);
-                    [[maybe_unused]] auto success = yyjson_mut_arr_insert(base::val_, val_copy, idx);
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_insert)(base::val_, val_copy, idx);
                     assert(success);
 
                     auto iter = base::array_iter_begin();
@@ -18896,12 +19005,12 @@ namespace yyjson
                 auto array_erase(std::size_t idx) noexcept
                 {
                     idx = std::min(idx, base::array_size());
-                    [[maybe_unused]] auto removed = yyjson_mut_arr_remove(base::val_, idx);
+                    [[maybe_unused]] auto removed = CPPYYJSON_C(mut_arr_remove)(base::val_, idx);
                     assert(removed);
                 }
                 void array_clear() noexcept
                 {
-                    [[maybe_unused]] auto success = yyjson_mut_arr_clear(base::val_);
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_clear)(base::val_);
                     assert(success);
                 }
 
@@ -18986,14 +19095,14 @@ namespace yyjson
                 auto emplace_back(empty_array_t) noexcept
                 {
                     auto result = base::doc_.template get_empty_value_ref<array_ref>();
-                    [[maybe_unused]] auto success = yyjson_mut_arr_append(base::val_, result.val_);
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_append)(base::val_, result.val_);
                     assert(success);
                     return result;
                 }
                 auto emplace_back(empty_object_t) noexcept
                 {
                     auto result = base::doc_.template get_empty_value_ref<object_ref>();
-                    [[maybe_unused]] auto success = yyjson_mut_arr_append(base::val_, result.val_);
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_append)(base::val_, result.val_);
                     assert(success);
                     return result;
                 }
@@ -19054,14 +19163,14 @@ namespace yyjson
                 auto emplace_front(empty_array_t) noexcept
                 {
                     auto result = base::doc_.template get_empty_value_ref<array_ref>();
-                    [[maybe_unused]] auto success = yyjson_mut_arr_prepend(base::val_, result.val_);
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_prepend)(base::val_, result.val_);
                     assert(success);
                     return result;
                 }
                 auto emplace_front(empty_object_t) noexcept
                 {
                     auto result = base::doc_.template get_empty_value_ref<object_ref>();
-                    [[maybe_unused]] auto success = yyjson_mut_arr_prepend(base::val_, result.val_);
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_prepend)(base::val_, result.val_);
                     assert(success);
                     return result;
                 }
@@ -19104,14 +19213,14 @@ namespace yyjson
                 auto emplace(const std::size_t idx, empty_array_t) noexcept
                 {
                     auto result = base::doc_.template get_empty_value_ref<array_ref>();
-                    [[maybe_unused]] auto success = yyjson_mut_arr_insert(base::val_, result.val_, idx);
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_insert)(base::val_, result.val_, idx);
                     assert(success);
                     return result;
                 }
                 auto emplace(const std::size_t idx, empty_object_t) noexcept
                 {
                     auto result = base::doc_.template get_empty_value_ref<object_ref>();
-                    [[maybe_unused]] auto success = yyjson_mut_arr_insert(base::val_, result.val_, idx);
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_arr_insert)(base::val_, result.val_, idx);
                     assert(success);
                     return result;
                 }
@@ -19203,13 +19312,14 @@ namespace yyjson
                 friend class const_object_base<DocType>;
 
                 const const_object_base<DocType>* parent_;
-                yyjson_mut_obj_iter iter_;
+                CPPYYJSON_C(mut_obj_iter) iter_;
 
-                explicit const_object_iter(const const_object_base<DocType>& parent, const yyjson_mut_obj_iter& iter)
+                explicit const_object_iter(const const_object_base<DocType>& parent,
+                                           const CPPYYJSON_C(mut_obj_iter) & iter)
                     : parent_(&parent), iter_(iter)
                 {
                 }
-                explicit const_object_iter(const const_object_base<DocType>& parent, yyjson_mut_obj_iter&& iter)
+                explicit const_object_iter(const const_object_base<DocType>& parent, CPPYYJSON_C(mut_obj_iter)&& iter)
                     : parent_(&parent), iter_(std::move(iter))
                 {
                 }
@@ -19242,9 +19352,10 @@ namespace yyjson
                 auto operator*() const noexcept
                 {
                     auto key = iter_.cur->next->next;
-                    assert(yyjson_mut_is_str(key));
-                    return const_key_value_ref_pair(std::string_view(yyjson_mut_get_str(key), yyjson_mut_get_len(key)),
-                                                    const_value_ref(parent_->doc_, yyjson_mut_obj_iter_get_val(key)));
+                    assert(CPPYYJSON_C(mut_is_str)(key));
+                    return const_key_value_ref_pair(
+                        std::string_view(CPPYYJSON_C(mut_get_str)(key), CPPYYJSON_C(mut_get_len)(key)),
+                        const_value_ref(parent_->doc_, CPPYYJSON_C(mut_obj_iter_get_val)(key)));
                 }
                 auto operator->() const noexcept { return proxy(**this); }
             };
@@ -19255,13 +19366,13 @@ namespace yyjson
                 friend class mutable_object_base<DocType>;
 
                 mutable_object_base<DocType>* parent_;
-                yyjson_mut_obj_iter iter_;
+                CPPYYJSON_C(mut_obj_iter) iter_;
 
-                explicit object_iter(mutable_object_base<DocType>& parent, const yyjson_mut_obj_iter& iter)
+                explicit object_iter(mutable_object_base<DocType>& parent, const CPPYYJSON_C(mut_obj_iter)& iter)
                     : parent_(&parent), iter_(iter)
                 {
                 }
-                explicit object_iter(mutable_object_base<DocType>& parent, yyjson_mut_obj_iter&& iter)
+                explicit object_iter(mutable_object_base<DocType>& parent, CPPYYJSON_C(mut_obj_iter)&& iter)
                     : parent_(&parent), iter_(std::move(iter))
                 {
                 }
@@ -19294,9 +19405,10 @@ namespace yyjson
                 auto operator*() const noexcept
                 {
                     auto key = iter_.cur->next->next;
-                    assert(yyjson_mut_is_str(key));
-                    return key_value_ref_pair(std::string_view(yyjson_mut_get_str(key), yyjson_mut_get_len(key)),
-                                              value_ref(parent_->doc_, yyjson_mut_obj_iter_get_val(key)));
+                    assert(CPPYYJSON_C(mut_is_str)(key));
+                    return key_value_ref_pair(
+                        std::string_view(CPPYYJSON_C(mut_get_str)(key), CPPYYJSON_C(mut_get_len)(key)),
+                        value_ref(parent_->doc_, CPPYYJSON_C(mut_obj_iter_get_val)(key)));
                 }
                 auto operator->() const noexcept { return proxy(**this); }
             };
@@ -19312,43 +19424,43 @@ namespace yyjson
             protected:
                 [[nodiscard]] auto object_iter_end() const noexcept
                 {
-                    return yyjson_mut_obj_iter{0, 0, nullptr, nullptr, base::val_};
+                    return CPPYYJSON_C(mut_obj_iter){0, 0, nullptr, nullptr, base::val_};
                 }
                 [[nodiscard]] auto object_iter_begin() const noexcept
                 {
-                    if (yyjson_mut_obj_size(base::val_) == 0) return object_iter_end();
-                    auto iter = yyjson_mut_obj_iter();
-                    [[maybe_unused]] auto success = yyjson_mut_obj_iter_init(base::val_, &iter);
+                    if (CPPYYJSON_C(mut_obj_size)(base::val_) == 0) return object_iter_end();
+                    auto iter = CPPYYJSON_C(mut_obj_iter)();
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_obj_iter_init)(base::val_, &iter);
                     assert(success);
                     return iter;
                 }
-                void object_iter_next(yyjson_mut_obj_iter& iter) const noexcept
+                void object_iter_next(CPPYYJSON_C(mut_obj_iter)& iter) const noexcept
                 {
                     if (iter.idx + 1 < iter.max)
                     {
-                        yyjson_mut_obj_iter_next(&iter);
+                        CPPYYJSON_C(mut_obj_iter_next)(&iter);
                     }
                     else
                     {
                         iter = object_iter_end();
                     }
                 }
-                [[nodiscard]] auto object_size() const noexcept { return yyjson_mut_obj_size(base::val_); }
-                [[nodiscard]] auto object_empty() const noexcept { return yyjson_mut_obj_size(base::val_) == 0; }
+                [[nodiscard]] auto object_size() const noexcept { return CPPYYJSON_C(mut_obj_size)(base::val_); }
+                [[nodiscard]] auto object_empty() const noexcept { return CPPYYJSON_C(mut_obj_size)(base::val_) == 0; }
                 [[nodiscard]] auto object_get(std::string_view key) const
                 {
-                    auto result = yyjson_mut_obj_getn(base::val_, yyjson::detail::c_chars(key), key.size());
+                    auto result = CPPYYJSON_C(mut_obj_getn)(base::val_, yyjson::detail::c_chars(key), key.size());
                     if (result == nullptr) [[unlikely]]
                         throw std::out_of_range(std::format("JSON object key not found: {}", key));
                     return result;
                 }
                 [[nodiscard]] bool object_contains(std::string_view key) const noexcept
                 {
-                    return yyjson_mut_obj_getn(base::val_, yyjson::detail::c_chars(key), key.size()) != nullptr;
+                    return CPPYYJSON_C(mut_obj_getn)(base::val_, yyjson::detail::c_chars(key), key.size()) != nullptr;
                 }
 
                 template <typename D>
-                const_object_base(D&& doc, yyjson_mut_val* val) : base(std::forward<D>(doc), val)
+                const_object_base(D&& doc, CPPYYJSON_C(mut_val)* val) : base(std::forward<D>(doc), val)
                 {
                 }
 
@@ -19399,7 +19511,7 @@ namespace yyjson
                 requires requires(T&& t) { base(std::forward<T>(t)); }
                 explicit const_object_base(T&& t) : base(std::forward<T>(t))
                 {
-                    if (!yyjson_mut_is_obj(base::val_)) [[unlikely]]
+                    if (!CPPYYJSON_C(mut_is_obj)(base::val_)) [[unlikely]]
                         yyjson::detail::throw_kind_mismatch<yyjson::detail::json_kind_object>(
                             yyjson::detail::target_of(this->val_), "");
                 }
@@ -19484,11 +19596,11 @@ namespace yyjson
                 // beforehand, or the new key once a single member closes the ring. yyjson makes the key the
                 // tail, so that is what an append hands back. Nothing here reads the object after the write.
                 // XXX: pre is left unset, exactly as yyjson_mut_obj_iter_init leaves it.
-                [[nodiscard]] auto appended_iter(yyjson_mut_val* prev_tail, yyjson_mut_val* appended_key,
+                [[nodiscard]] auto appended_iter(CPPYYJSON_C(mut_val) * prev_tail, CPPYYJSON_C(mut_val) * appended_key,
                                                  std::size_t prev_size) const noexcept
                 {
-                    return yyjson_mut_obj_iter{prev_size, prev_size + 1, prev_size != 0 ? prev_tail : appended_key,
-                                               nullptr, base::val_};
+                    return CPPYYJSON_C(mut_obj_iter){prev_size, prev_size + 1,
+                                                     prev_size != 0 ? prev_tail : appended_key, nullptr, base::val_};
                 }
                 template <typename Key, create_value_callable T, typename... Ts>
                 requires copy_string_args<Ts...> && key_type<std::remove_cvref_t<Key&&>>
@@ -19497,7 +19609,7 @@ namespace yyjson
                     const auto add_key =
                         base::doc_.create_primitive(char_array_as_string(std::forward<Key>(key)), ts...);
                     auto add_val = base::doc_.create_value(std::forward<T>(t), ts...);
-                    [[maybe_unused]] auto success = yyjson_mut_obj_add(base::val_, add_key, add_val);
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_obj_add)(base::val_, add_key, add_val);
                     assert(success);
                     return add_key;
                 }
@@ -19505,8 +19617,8 @@ namespace yyjson
                 requires copy_string_args<Ts...> && key_type<std::remove_cvref_t<Key&&>>
                 auto object_append(Key&& key, T&& t, Ts... ts)
                 {
-                    auto* const prev_tail = static_cast<yyjson_mut_val*>(base::val_->uni.ptr);
-                    const auto prev_size = yyjson_mut_obj_size(base::val_);
+                    auto* const prev_tail = static_cast<CPPYYJSON_C(mut_val)*>(base::val_->uni.ptr);
+                    const auto prev_size = CPPYYJSON_C(mut_obj_size)(base::val_);
                     return appended_iter(
                         prev_tail, object_append_no_iter(std::forward<Key>(key), std::forward<T>(t), ts...),
                         prev_size);
@@ -19522,14 +19634,14 @@ namespace yyjson
                     {
                         // force copy
                         [[maybe_unused]] auto success =
-                            yyjson_mut_obj_add(base::val_, add_key, base::doc_.copy_value(json_value));
+                            CPPYYJSON_C(mut_obj_add)(base::val_, add_key, base::doc_.copy_value(json_value));
                         assert(success);
                     }
                     else if constexpr (std::is_rvalue_reference_v<T&&>)
                     {
                         // no copy; move
                         base::doc_.add_child_document(std::forward<T>(json_value));
-                        [[maybe_unused]] auto success = yyjson_mut_obj_add(base::val_, add_key, json_value.val_);
+                        [[maybe_unused]] auto success = CPPYYJSON_C(mut_obj_add)(base::val_, add_key, json_value.val_);
                         assert(success);
                     }
                     else
@@ -19538,14 +19650,15 @@ namespace yyjson
                         {
                             // copy
                             [[maybe_unused]] auto success =
-                                yyjson_mut_obj_add(base::val_, add_key, base::doc_.copy_value(json_value));
+                                CPPYYJSON_C(mut_obj_add)(base::val_, add_key, base::doc_.copy_value(json_value));
                             assert(success);
                         }
                         else
                         {
                             // no copy
                             base::doc_.add_child_document(std::forward<T>(json_value));
-                            [[maybe_unused]] auto success = yyjson_mut_obj_add(base::val_, add_key, json_value.val_);
+                            [[maybe_unused]] auto success =
+                                CPPYYJSON_C(mut_obj_add)(base::val_, add_key, json_value.val_);
                             assert(success);
                             json_value.get_has_parent() = true;
                         }
@@ -19556,8 +19669,8 @@ namespace yyjson
                 requires copy_string_args<Ts...>
                 auto object_append(Key&& key, T&& json_value, Ts... ts)
                 {
-                    auto* const prev_tail = static_cast<yyjson_mut_val*>(base::val_->uni.ptr);
-                    const auto prev_size = yyjson_mut_obj_size(base::val_);
+                    auto* const prev_tail = static_cast<CPPYYJSON_C(mut_val)*>(base::val_->uni.ptr);
+                    const auto prev_size = CPPYYJSON_C(mut_obj_size)(base::val_);
                     return appended_iter(
                         prev_tail,
                         object_append_no_iter(std::forward<Key>(key), std::forward<T>(json_value), ts...),
@@ -19570,7 +19683,7 @@ namespace yyjson
                     const auto add_key =
                         base::doc_.create_primitive(char_array_as_string(std::forward<Key>(key)), ts...);
                     auto val_copy = base::doc_.copy_value(json_value);
-                    [[maybe_unused]] auto success = yyjson_mut_obj_add(base::val_, add_key, val_copy);
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_obj_add)(base::val_, add_key, val_copy);
                     assert(success);
                     return add_key;
                 }
@@ -19578,8 +19691,8 @@ namespace yyjson
                 requires copy_string_args<Ts...>
                 auto object_append(Key&& key, T&& json_value, Ts... ts) noexcept
                 {
-                    auto* const prev_tail = static_cast<yyjson_mut_val*>(base::val_->uni.ptr);
-                    const auto prev_size = yyjson_mut_obj_size(base::val_);
+                    auto* const prev_tail = static_cast<CPPYYJSON_C(mut_val)*>(base::val_->uni.ptr);
+                    const auto prev_size = CPPYYJSON_C(mut_obj_size)(base::val_);
                     return appended_iter(
                         prev_tail,
                         object_append_no_iter(std::forward<Key>(key), std::forward<T>(json_value), ts...),
@@ -19588,11 +19701,11 @@ namespace yyjson
                 void object_erase(std::string_view key) noexcept
                 {
                     // remove all key-value pairs
-                    yyjson_mut_obj_remove_strn(base::val_, yyjson::detail::c_chars(key), key.size());
+                    CPPYYJSON_C(mut_obj_remove_strn)(base::val_, yyjson::detail::c_chars(key), key.size());
                 }
                 void object_clear() noexcept
                 {
-                    [[maybe_unused]] auto success = yyjson_mut_obj_clear(base::val_);
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_obj_clear)(base::val_);
                     assert(success);
                 }
 
@@ -19690,7 +19803,7 @@ namespace yyjson
                     auto result = base::doc_.template get_empty_value_ref<array_ref>();
                     const auto add_key =
                         base::doc_.create_primitive(char_array_as_string(std::forward<KeyType>(key)), ts...);
-                    [[maybe_unused]] auto success = yyjson_mut_obj_add(base::val_, add_key, result.val_);
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_obj_add)(base::val_, add_key, result.val_);
                     assert(success);
                     return result;
                 }
@@ -19701,7 +19814,7 @@ namespace yyjson
                     auto result = base::doc_.template get_empty_value_ref<object_ref>();
                     const auto add_key =
                         base::doc_.create_primitive(char_array_as_string(std::forward<KeyType>(key)), ts...);
-                    [[maybe_unused]] auto success = yyjson_mut_obj_add(base::val_, add_key, result.val_);
+                    [[maybe_unused]] auto success = CPPYYJSON_C(mut_obj_add)(base::val_, add_key, result.val_);
                     assert(success);
                     return result;
                 }
@@ -19999,11 +20112,11 @@ namespace yyjson
             friend class object;
 
         protected:
-            yyjson_val* val_;
+            CPPYYJSON_C(val)* val_;
 
             void check_error() { assert(val_ != nullptr); }
             abstract_value_ref() = default;
-            explicit abstract_value_ref(yyjson_val* val) noexcept : val_(val) { check_error(); }  // NOLINT
+            explicit abstract_value_ref(CPPYYJSON_C(val)* val) noexcept : val_(val) { check_error(); }  // NOLINT
         public:
             template <detail::base_of_value_ref T>
             explicit abstract_value_ref(T&& t) noexcept : val_(t.val_)
@@ -20012,9 +20125,9 @@ namespace yyjson
             }
             [[nodiscard]] auto write(const WriteFlag write_flag = WriteFlag::NoFlag) const
             {
-                auto err = yyjson_write_err();
+                auto err = CPPYYJSON_C(write_err)();
                 auto len = static_cast<std::size_t>(0);
-                auto result = yyjson_val_write_opts(val_, detail::to_underlying(write_flag), nullptr, &len, &err);
+                auto result = CPPYYJSON_C(val_write_opts)(val_, detail::to_underlying(write_flag), nullptr, &len, &err);
                 if (result != nullptr)
                 {
                     return json_string(result, len);
@@ -20024,10 +20137,10 @@ namespace yyjson
             template <detail::allocator_argument Alloc>
             [[nodiscard]] auto write(Alloc&& alc, const WriteFlag write_flag = WriteFlag::NoFlag) const
             {
-                auto err = yyjson_write_err();
+                auto err = CPPYYJSON_C(write_err)();
                 auto len = static_cast<std::size_t>(0);
-                auto result = yyjson_val_write_opts(val_, detail::to_underlying(write_flag),
-                                                    detail::get_allocator_pointer(alc), &len, &err);
+                auto result = CPPYYJSON_C(val_write_opts)(val_, detail::to_underlying(write_flag),
+                                                          detail::get_allocator_pointer(alc), &len, &err);
                 if constexpr (detail::owning_allocator<Alloc>)
                 {
                     if (result != nullptr) [[likely]]
@@ -20040,13 +20153,13 @@ namespace yyjson
                 }
                 throw write_error(std::format("write JSON error: {}", err.msg), err.code);
             }
-#if YYJSON_VERSION_HEX >= 0x000D00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000D00
             [[nodiscard]] std::string_view write(std::span<char> buffer,
                                                  const WriteFlag write_flag = WriteFlag::NoFlag) const
             {
-                auto err = yyjson_write_err();
-                const auto len =
-                    yyjson_val_write_buf(buffer.data(), buffer.size(), val_, detail::to_underlying(write_flag), &err);
+                auto err = CPPYYJSON_C(write_err)();
+                const auto len = CPPYYJSON_C(val_write_buf)(buffer.data(), buffer.size(), val_,
+                                                            detail::to_underlying(write_flag), &err);
                 if (len != 0) [[likely]]
                 {
                     return {buffer.data(), len};
@@ -20088,20 +20201,20 @@ namespace yyjson
             const_value_ref(const const_value_ref&) = default;
             const_value_ref(const_value_ref&&) = default;
 
-            [[nodiscard]] auto is_null() const noexcept { return yyjson_is_null(val_); }
-            [[nodiscard]] auto is_true() const noexcept { return yyjson_is_true(val_); }
-            [[nodiscard]] auto is_false() const noexcept { return yyjson_is_false(val_); }
-            [[nodiscard]] auto is_bool() const noexcept { return yyjson_is_bool(val_); }
-            [[nodiscard]] auto is_uint() const noexcept { return yyjson_is_uint(val_); }
-            [[nodiscard]] auto is_sint() const noexcept { return yyjson_is_sint(val_); }
-            [[nodiscard]] auto is_int() const noexcept { return yyjson_is_int(val_); }
-            [[nodiscard]] auto is_real() const noexcept { return yyjson_is_real(val_); }
-            [[nodiscard]] auto is_num() const noexcept { return yyjson_is_num(val_); }
-            [[nodiscard]] auto is_string() const noexcept { return yyjson_is_str(val_); }
-            [[nodiscard]] auto is_raw() const noexcept { return yyjson_is_raw(val_); }
-            [[nodiscard]] auto is_array() const noexcept { return yyjson_is_arr(val_); }
-            [[nodiscard]] auto is_object() const noexcept { return yyjson_is_obj(val_); }
-            [[nodiscard]] auto is_container() const noexcept { return yyjson_is_ctn(val_); }
+            [[nodiscard]] auto is_null() const noexcept { return CPPYYJSON_C(is_null)(val_); }
+            [[nodiscard]] auto is_true() const noexcept { return CPPYYJSON_C(is_true)(val_); }
+            [[nodiscard]] auto is_false() const noexcept { return CPPYYJSON_C(is_false)(val_); }
+            [[nodiscard]] auto is_bool() const noexcept { return CPPYYJSON_C(is_bool)(val_); }
+            [[nodiscard]] auto is_uint() const noexcept { return CPPYYJSON_C(is_uint)(val_); }
+            [[nodiscard]] auto is_sint() const noexcept { return CPPYYJSON_C(is_sint)(val_); }
+            [[nodiscard]] auto is_int() const noexcept { return CPPYYJSON_C(is_int)(val_); }
+            [[nodiscard]] auto is_real() const noexcept { return CPPYYJSON_C(is_real)(val_); }
+            [[nodiscard]] auto is_num() const noexcept { return CPPYYJSON_C(is_num)(val_); }
+            [[nodiscard]] auto is_string() const noexcept { return CPPYYJSON_C(is_str)(val_); }
+            [[nodiscard]] auto is_raw() const noexcept { return CPPYYJSON_C(is_raw)(val_); }
+            [[nodiscard]] auto is_array() const noexcept { return CPPYYJSON_C(is_arr)(val_); }
+            [[nodiscard]] auto is_object() const noexcept { return CPPYYJSON_C(is_obj)(val_); }
+            [[nodiscard]] auto is_container() const noexcept { return CPPYYJSON_C(is_ctn)(val_); }
 
             [[nodiscard]] std::optional<std::nullptr_t> as_null() const noexcept
             {
@@ -20112,15 +20225,15 @@ namespace yyjson
             [[nodiscard]] std::optional<bool> as_bool() const noexcept
             {
                 if (is_bool()) [[likely]]
-                    return yyjson_get_bool(val_);
+                    return CPPYYJSON_C(get_bool)(val_);
                 return std::nullopt;
             }
             [[nodiscard]] std::optional<std::uint64_t> as_uint() const noexcept
             {
-                if (is_uint()) return yyjson_get_uint(val_);
+                if (is_uint()) return CPPYYJSON_C(get_uint)(val_);
                 if (is_int()) [[likely]]
                 {
-                    auto ret = yyjson_get_sint(val_);
+                    auto ret = CPPYYJSON_C(get_sint)(val_);
                     if (ret >= 0) return ret;
                 }
                 return std::nullopt;
@@ -20128,10 +20241,10 @@ namespace yyjson
             // with checking overflow
             [[nodiscard]] std::optional<std::int64_t> as_sint() const noexcept
             {
-                if (is_sint()) return yyjson_get_sint(val_);
+                if (is_sint()) return CPPYYJSON_C(get_sint)(val_);
                 if (is_uint()) [[likely]]
                 {
-                    auto ret = yyjson_get_uint(val_);
+                    auto ret = CPPYYJSON_C(get_uint)(val_);
                     if (ret <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) return ret;
                 }
                 return std::nullopt;
@@ -20140,39 +20253,39 @@ namespace yyjson
             [[nodiscard]] std::optional<std::int64_t> as_int() const noexcept
             {
                 if (is_int()) [[likely]]
-                    return yyjson_get_sint(val_);
+                    return CPPYYJSON_C(get_sint)(val_);
                 return std::nullopt;
             }
             [[nodiscard]] std::optional<double> as_real() const noexcept
             {
                 if (is_real()) [[likely]]
-                    return yyjson_get_real(val_);
+                    return CPPYYJSON_C(get_real)(val_);
                 return std::nullopt;
             }
             [[nodiscard]] std::optional<double> as_num() const noexcept
             {
-#if YYJSON_VERSION_HEX >= 0x000700
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000700
                 if (is_num()) [[likely]]
-                    return yyjson_get_num(val_);
+                    return CPPYYJSON_C(get_num)(val_);
 #else
-                if (is_real()) return yyjson_get_real(val_);
-                if (is_uint()) return static_cast<double>(yyjson_get_uint(val_));
+                if (is_real()) return CPPYYJSON_C(get_real)(val_);
+                if (is_uint()) return static_cast<double>(CPPYYJSON_C(get_uint)(val_));
                 if (is_sint()) [[likely]]
-                    return static_cast<double>(yyjson_get_sint(val_));
+                    return static_cast<double>(CPPYYJSON_C(get_sint)(val_));
 #endif
                 return std::nullopt;
             }
             [[nodiscard]] std::optional<std::string_view> as_string() const noexcept
             {
                 if (is_string()) [[likely]]
-                    return std::string_view(yyjson_get_str(val_), yyjson_get_len(val_));
+                    return std::string_view(CPPYYJSON_C(get_str)(val_), CPPYYJSON_C(get_len)(val_));
                 return std::nullopt;
             }
             // the text of a number read with `NumberAsRaw` or `BignumAsRaw`
             [[nodiscard]] std::optional<std::string_view> as_raw() const noexcept
             {
                 if (is_raw()) [[likely]]
-                    return std::string_view(yyjson_get_raw(val_), yyjson_get_len(val_));
+                    return std::string_view(CPPYYJSON_C(get_raw)(val_), CPPYYJSON_C(get_len)(val_));
                 return std::nullopt;
             }
             [[nodiscard]] value_variant inspect() const noexcept;
@@ -20230,10 +20343,10 @@ namespace yyjson
         {
             friend class const_array_ref;
 
-            yyjson_arr_iter iter_;
+            CPPYYJSON_C(arr_iter) iter_;
 
-            explicit const_array_iter(const yyjson_arr_iter& iter) : iter_(iter) {}
-            explicit const_array_iter(yyjson_arr_iter&& iter) : iter_(std::move(iter)) {}
+            explicit const_array_iter(const CPPYYJSON_C(arr_iter)& iter) : iter_(iter) {}
+            explicit const_array_iter(CPPYYJSON_C(arr_iter)&& iter) : iter_(std::move(iter)) {}
 
         public:
             const_array_iter() = default;
@@ -20267,23 +20380,26 @@ namespace yyjson
             friend class const_array_iter;
 
         protected:
-            [[nodiscard]] static auto array_iter_end() noexcept { return yyjson_arr_iter{0, 0, nullptr}; }
+            [[nodiscard]] static auto array_iter_end() noexcept { return CPPYYJSON_C(arr_iter){0, 0, nullptr}; }
             [[nodiscard]] auto array_iter_begin() const noexcept
             {
-                if (yyjson_arr_size(base::val_) == 0) return array_iter_end();
-                auto iter = yyjson_arr_iter();
-                [[maybe_unused]] auto success = yyjson_arr_iter_init(base::val_, &iter);
+                if (CPPYYJSON_C(arr_size)(base::val_) == 0) return array_iter_end();
+                auto iter = CPPYYJSON_C(arr_iter)();
+                [[maybe_unused]] auto success = CPPYYJSON_C(arr_iter_init)(base::val_, &iter);
                 assert(success);
                 return iter;
             }
-            static void array_iter_next(yyjson_arr_iter& iter) noexcept { yyjson_arr_iter_next(&iter); }
-            [[nodiscard]] auto array_size() const noexcept { return yyjson_arr_size(base::val_); }
-            [[nodiscard]] auto array_empty() const noexcept { return yyjson_arr_size(base::val_) == 0; }
-            [[nodiscard]] auto array_front() const noexcept { return yyjson_arr_get_first(base::val_); }
-            [[nodiscard]] auto array_back() const noexcept { return yyjson_arr_get_last(base::val_); }
-            [[nodiscard]] auto array_get(std::size_t idx) const noexcept { return yyjson_arr_get(base::val_, idx); }
+            static void array_iter_next(CPPYYJSON_C(arr_iter)& iter) noexcept { CPPYYJSON_C(arr_iter_next)(&iter); }
+            [[nodiscard]] auto array_size() const noexcept { return CPPYYJSON_C(arr_size)(base::val_); }
+            [[nodiscard]] auto array_empty() const noexcept { return CPPYYJSON_C(arr_size)(base::val_) == 0; }
+            [[nodiscard]] auto array_front() const noexcept { return CPPYYJSON_C(arr_get_first)(base::val_); }
+            [[nodiscard]] auto array_back() const noexcept { return CPPYYJSON_C(arr_get_last)(base::val_); }
+            [[nodiscard]] auto array_get(std::size_t idx) const noexcept
+            {
+                return CPPYYJSON_C(arr_get)(base::val_, idx);
+            }
 
-            explicit const_array_ref(yyjson_val* val) : base(val) {}
+            explicit const_array_ref(CPPYYJSON_C(val)* val) : base(val) {}
 
             const_array_ref& operator=(const const_array_ref&) = default;
             const_array_ref& operator=(const_array_ref&&) = default;
@@ -20366,10 +20482,10 @@ namespace yyjson
         {
             friend class const_object_ref;
 
-            yyjson_obj_iter iter_;
+            CPPYYJSON_C(obj_iter) iter_;
 
-            explicit const_object_iter(const yyjson_obj_iter& iter) : iter_(iter) {}
-            explicit const_object_iter(yyjson_obj_iter&& iter) : iter_(std::move(iter)) {}
+            explicit const_object_iter(const CPPYYJSON_C(obj_iter)& iter) : iter_(iter) {}
+            explicit const_object_iter(CPPYYJSON_C(obj_iter)&& iter) : iter_(std::move(iter)) {}
 
         public:
             const_object_iter() = default;
@@ -20394,8 +20510,9 @@ namespace yyjson
             }
             CPPYYJSON_ALWAYS_INLINE auto operator*() const noexcept
             {
-                return const_key_value_ref_pair(std::string_view(yyjson_get_str(iter_.cur), yyjson_get_len(iter_.cur)),
-                                                const_value_ref(yyjson_obj_iter_get_val(iter_.cur)));
+                return const_key_value_ref_pair(
+                    std::string_view(CPPYYJSON_C(get_str)(iter_.cur), CPPYYJSON_C(get_len)(iter_.cur)),
+                    const_value_ref(CPPYYJSON_C(obj_iter_get_val)(iter_.cur)));
             }
             auto operator->() const noexcept { return detail::proxy(**this); }
         };
@@ -20407,31 +20524,34 @@ namespace yyjson
             friend class const_object_iter;
 
         protected:
-            [[nodiscard]] static auto object_iter_end() noexcept { return yyjson_obj_iter{0, 0, nullptr, nullptr}; }
+            [[nodiscard]] static auto object_iter_end() noexcept
+            {
+                return CPPYYJSON_C(obj_iter){0, 0, nullptr, nullptr};
+            }
             [[nodiscard]] CPPYYJSON_ALWAYS_INLINE auto object_iter_begin() const noexcept
             {
-                if (yyjson_obj_size(base::val_) == 0) return object_iter_end();
-                auto iter = yyjson_obj_iter();
-                [[maybe_unused]] auto success = yyjson_obj_iter_init(base::val_, &iter);
+                if (CPPYYJSON_C(obj_size)(base::val_) == 0) return object_iter_end();
+                auto iter = CPPYYJSON_C(obj_iter)();
+                [[maybe_unused]] auto success = CPPYYJSON_C(obj_iter_init)(base::val_, &iter);
                 assert(success);
                 return iter;
             }
-            static void object_iter_next(yyjson_obj_iter& iter) noexcept { yyjson_obj_iter_next(&iter); }
-            [[nodiscard]] auto object_size() const noexcept { return yyjson_obj_size(base::val_); }
-            [[nodiscard]] auto object_empty() const noexcept { return yyjson_obj_size(base::val_) == 0; }
+            static void object_iter_next(CPPYYJSON_C(obj_iter)& iter) noexcept { CPPYYJSON_C(obj_iter_next)(&iter); }
+            [[nodiscard]] auto object_size() const noexcept { return CPPYYJSON_C(obj_size)(base::val_); }
+            [[nodiscard]] auto object_empty() const noexcept { return CPPYYJSON_C(obj_size)(base::val_) == 0; }
             [[nodiscard]] auto object_get(std::string_view key) const
             {
-                auto result = yyjson_obj_getn(base::val_, yyjson::detail::c_chars(key), key.size());
+                auto result = CPPYYJSON_C(obj_getn)(base::val_, yyjson::detail::c_chars(key), key.size());
                 if (result == nullptr) [[unlikely]]
                     throw std::out_of_range(std::format("JSON object key not found: {}", key));
                 return result;
             }
             [[nodiscard]] bool object_contains(std::string_view key) const noexcept
             {
-                return yyjson_obj_getn(base::val_, yyjson::detail::c_chars(key), key.size()) != nullptr;
+                return CPPYYJSON_C(obj_getn)(base::val_, yyjson::detail::c_chars(key), key.size()) != nullptr;
             }
 
-            explicit const_object_ref(yyjson_val* val) : base(val) {}
+            explicit const_object_ref(CPPYYJSON_C(val)* val) : base(val) {}
 
             const_object_ref& operator=(const const_object_ref&) = default;
             const_object_ref& operator=(const_object_ref&&) = default;
@@ -20508,39 +20628,41 @@ namespace yyjson
         };
         [[nodiscard]] inline value_variant const_value_ref::inspect() const noexcept
         {
-            if (yyjson_is_arr(base::val_)) return const_array_ref(base::val_);
-            if (yyjson_is_obj(base::val_)) return const_object_ref(base::val_);
-            if (yyjson_is_str(base::val_))
+            if (CPPYYJSON_C(is_arr)(base::val_)) return const_array_ref(base::val_);
+            if (CPPYYJSON_C(is_obj)(base::val_)) return const_object_ref(base::val_);
+            if (CPPYYJSON_C(is_str)(base::val_))
             {
-                return std::string_view(yyjson_get_str(base::val_), yyjson_get_len(base::val_));
+                return std::string_view(CPPYYJSON_C(get_str)(base::val_), CPPYYJSON_C(get_len)(base::val_));
             }
-            if (yyjson_is_int(base::val_))
+            if (CPPYYJSON_C(is_int)(base::val_))
             {
-                if (yyjson_is_uint(base::val_)) return yyjson_get_uint(base::val_);
-                return yyjson_get_sint(base::val_);
+                if (CPPYYJSON_C(is_uint)(base::val_)) return CPPYYJSON_C(get_uint)(base::val_);
+                return CPPYYJSON_C(get_sint)(base::val_);
             }
-            if (yyjson_is_real(base::val_)) return yyjson_get_real(base::val_);
-            if (yyjson_is_null(base::val_)) return nullptr;
-            return yyjson_get_bool(base::val_);
+            if (CPPYYJSON_C(is_real)(base::val_)) return CPPYYJSON_C(get_real)(base::val_);
+            if (CPPYYJSON_C(is_null)(base::val_)) return nullptr;
+            return CPPYYJSON_C(get_bool)(base::val_);
         }
         template <typename Visitor>
         decltype(auto) const_value_ref::inspect(Visitor&& visitor) const
         {
-            if (yyjson_is_arr(base::val_)) return std::forward<Visitor>(visitor)(const_array_ref(base::val_));
-            if (yyjson_is_obj(base::val_)) return std::forward<Visitor>(visitor)(const_object_ref(base::val_));
-            if (yyjson_is_str(base::val_))
+            if (CPPYYJSON_C(is_arr)(base::val_)) return std::forward<Visitor>(visitor)(const_array_ref(base::val_));
+            if (CPPYYJSON_C(is_obj)(base::val_)) return std::forward<Visitor>(visitor)(const_object_ref(base::val_));
+            if (CPPYYJSON_C(is_str)(base::val_))
             {
                 return std::forward<Visitor>(visitor)(
-                    std::string_view(yyjson_get_str(base::val_), yyjson_get_len(base::val_)));
+                    std::string_view(CPPYYJSON_C(get_str)(base::val_), CPPYYJSON_C(get_len)(base::val_)));
             }
-            if (yyjson_is_int(base::val_))
+            if (CPPYYJSON_C(is_int)(base::val_))
             {
-                if (yyjson_is_uint(base::val_)) return std::forward<Visitor>(visitor)(yyjson_get_uint(base::val_));
-                return std::forward<Visitor>(visitor)(yyjson_get_sint(base::val_));
+                if (CPPYYJSON_C(is_uint)(base::val_))
+                    return std::forward<Visitor>(visitor)(CPPYYJSON_C(get_uint)(base::val_));
+                return std::forward<Visitor>(visitor)(CPPYYJSON_C(get_sint)(base::val_));
             }
-            if (yyjson_is_real(base::val_)) return std::forward<Visitor>(visitor)(yyjson_get_real(base::val_));
-            if (yyjson_is_null(base::val_)) return std::forward<Visitor>(visitor)(nullptr);
-            return std::forward<Visitor>(visitor)(yyjson_get_bool(base::val_));
+            if (CPPYYJSON_C(is_real)(base::val_))
+                return std::forward<Visitor>(visitor)(CPPYYJSON_C(get_real)(base::val_));
+            if (CPPYYJSON_C(is_null)(base::val_)) return std::forward<Visitor>(visitor)(nullptr);
+            return std::forward<Visitor>(visitor)(CPPYYJSON_C(get_bool)(base::val_));
         }
         [[nodiscard]] inline std::optional<const_object_ref> const_value_ref::as_object() const noexcept
         {
@@ -20560,16 +20682,17 @@ namespace yyjson
         class value final : public const_value_ref
         {
             using base = const_value_ref;
-            std::shared_ptr<yyjson_doc> doc_;
+            std::shared_ptr<CPPYYJSON_C(doc)> doc_;
 
-            explicit value(yyjson_doc* doc)
-                : base(yyjson_doc_get_root(doc)),
-                  doc_(std::shared_ptr<yyjson_doc>(doc, [](auto* ptr) { yyjson_doc_free(ptr); }))
+            explicit value(CPPYYJSON_C(doc) * doc)
+                : base(CPPYYJSON_C(doc_get_root)(doc)),
+                  doc_(std::shared_ptr<CPPYYJSON_C(doc)>(doc, [](auto* ptr) { CPPYYJSON_C(doc_free)(ptr); }))
             {
             }
-            value(yyjson_doc* doc, const std::shared_ptr<allocator>& alc)
-                : base(yyjson_doc_get_root(doc)), doc_(std::shared_ptr<yyjson_doc>(doc, [alc = alc](auto* ptr) mutable {
-                      yyjson_doc_free(ptr);
+            value(CPPYYJSON_C(doc) * doc, const std::shared_ptr<allocator>& alc)
+                : base(CPPYYJSON_C(doc_get_root)(doc)),
+                  doc_(std::shared_ptr<CPPYYJSON_C(doc)>(doc, [alc = alc](auto* ptr) mutable {
+                      CPPYYJSON_C(doc_free)(ptr);
                       alc.reset();
                   }))
             {
@@ -20583,9 +20706,10 @@ namespace yyjson
 
             [[nodiscard]] auto write(const WriteFlag write_flag = WriteFlag::NoFlag) const
             {
-                auto err = yyjson_write_err();
+                auto err = CPPYYJSON_C(write_err)();
                 auto len = static_cast<std::size_t>(0);
-                auto result = yyjson_write_opts(doc_.get(), detail::to_underlying(write_flag), nullptr, &len, &err);
+                auto result =
+                    CPPYYJSON_C(write_opts)(doc_.get(), detail::to_underlying(write_flag), nullptr, &len, &err);
                 if (result != nullptr)
                 {
                     return json_string(result, len);
@@ -20596,10 +20720,10 @@ namespace yyjson
             template <detail::allocator_argument Alloc>
             [[nodiscard]] auto write(Alloc&& alc, const WriteFlag write_flag = WriteFlag::NoFlag) const
             {
-                auto err = yyjson_write_err();
+                auto err = CPPYYJSON_C(write_err)();
                 auto len = static_cast<std::size_t>(0);
-                auto result = yyjson_write_opts(doc_.get(), detail::to_underlying(write_flag),
-                                                detail::get_allocator_pointer(alc), &len, &err);
+                auto result = CPPYYJSON_C(write_opts)(doc_.get(), detail::to_underlying(write_flag),
+                                                      detail::get_allocator_pointer(alc), &len, &err);
                 if constexpr (detail::owning_allocator<Alloc>)
                 {
                     if (result != nullptr) [[likely]]
@@ -20613,13 +20737,13 @@ namespace yyjson
                 throw write_error(std::format("write JSON error: {}", err.msg), err.code);
             }
 
-#if YYJSON_VERSION_HEX >= 0x000D00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000D00
             [[nodiscard]] std::string_view write(std::span<char> buffer,
                                                  const WriteFlag write_flag = WriteFlag::NoFlag) const
             {
-                auto err = yyjson_write_err();
-                const auto len =
-                    yyjson_write_buf(buffer.data(), buffer.size(), doc_.get(), detail::to_underlying(write_flag), &err);
+                auto err = CPPYYJSON_C(write_err)();
+                const auto len = CPPYYJSON_C(write_buf)(buffer.data(), buffer.size(), doc_.get(),
+                                                        detail::to_underlying(write_flag), &err);
                 if (len != 0) [[likely]]
                 {
                     return {buffer.data(), len};
@@ -20628,7 +20752,7 @@ namespace yyjson
             }
             [[nodiscard]] std::size_t write_max_memory_usage(const WriteFlag write_flag = WriteFlag::NoFlag) const
             {
-                return yyjson::detail::write_max_memory_usage_impl(yyjson_doc_get_root(doc_.get()), write_flag);
+                return yyjson::detail::write_max_memory_usage_impl(CPPYYJSON_C(doc_get_root)(doc_.get()), write_flag);
             }
 #endif
 
@@ -20641,14 +20765,14 @@ namespace yyjson
             std::optional<std::string> as_string() &&
             {
                 if (is_string()) [[likely]]
-                    return std::string(yyjson_get_str(val_), yyjson_get_len(val_));
+                    return std::string(CPPYYJSON_C(get_str)(val_), CPPYYJSON_C(get_len)(val_));
                 return std::nullopt;
             };
             [[nodiscard]] auto as_string() const& noexcept { return base::as_string(); }
             std::optional<std::string> as_raw() &&
             {
                 if (is_raw()) [[likely]]
-                    return std::string(yyjson_get_raw(val_), yyjson_get_len(val_));
+                    return std::string(CPPYYJSON_C(get_raw)(val_), CPPYYJSON_C(get_len)(val_));
                 return std::nullopt;
             }
             [[nodiscard]] auto as_raw() const& noexcept { return base::as_raw(); }
@@ -20661,7 +20785,7 @@ namespace yyjson
         class array final : public const_array_ref
         {
             using base = const_array_ref;
-            std::shared_ptr<yyjson_doc> doc_;
+            std::shared_ptr<CPPYYJSON_C(doc)> doc_;
 
         public:
             array(const array&) = default;
@@ -20692,7 +20816,7 @@ namespace yyjson
         class object final : public const_object_ref
         {
             using base = const_object_ref;
-            std::shared_ptr<yyjson_doc> doc_;
+            std::shared_ptr<CPPYYJSON_C(doc)> doc_;
 
         public:
             object(const object&) = default;
@@ -20722,13 +20846,14 @@ namespace yyjson
 
 #pragma region read
         [[nodiscard]] inline read_error make_read_error([[maybe_unused]] const char* str,
-                                                        [[maybe_unused]] std::size_t len, const yyjson_read_err& err)
+                                                        [[maybe_unused]] std::size_t len,
+                                                        const CPPYYJSON_C(read_err) & err)
         {
-#if YYJSON_VERSION_HEX >= 0x000A00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000A00
             auto line = std::size_t{0};
             auto col = std::size_t{0};
             auto chr = std::size_t{0};
-            auto success = yyjson_locate_pos(str, len, err.pos, &line, &col, &chr);
+            auto success = CPPYYJSON_C(locate_pos)(str, len, err.pos, &line, &col, &chr);
             if (success)
                 return read_error(
                     std::format("Read JSON error: {} at line {}, column {}, pos {}", err.msg, line, col, err.pos),
@@ -20740,8 +20865,8 @@ namespace yyjson
         template <detail::allocator_argument Alloc>
         value read(char* str, std::size_t len, Alloc&& alc, ReadFlag read_flag)
         {
-            auto err = yyjson_read_err();
-            yyjson_doc* result;
+            auto err = CPPYYJSON_C(read_err)();
+            CPPYYJSON_C(doc)* result;
 
             if constexpr (requires { alc.allocate({str, len}, read_flag); })
             {
@@ -20753,11 +20878,11 @@ namespace yyjson
                 {
                     throw read_error(
                         std::format("Insufficient capacity in the pool allocator for {}", detail::type_name<std::remove_cvref_t<Alloc>>()),
-                        YYJSON_READ_ERROR_MEMORY_ALLOCATION);
+                        yyjson::ReadErrorCode::MemoryAllocation);
                 }
             }
-            result =
-                yyjson_read_opts(str, len, detail::to_underlying(read_flag), detail::get_allocator_pointer(alc), &err);
+            result = CPPYYJSON_C(read_opts)(str, len, detail::to_underlying(read_flag),
+                                            detail::get_allocator_pointer(alc), &err);
 
             if constexpr (detail::owning_allocator<Alloc>)
             {
@@ -20783,7 +20908,7 @@ namespace yyjson
         {
             if ((read_flag & ReadFlag::ReadInsitu) != ReadFlag::NoFlag)
             {
-                if (str.size() < len + YYJSON_PADDING_SIZE)
+                if (str.size() < len + yyjson::padding_size)
                     throw std::invalid_argument(
                         "The specified JSON length is greater than the string size with ReadInsitu flag");
             }
@@ -20838,8 +20963,8 @@ namespace yyjson
 
         inline value read(char* str, std::size_t len, ReadFlag read_flag = ReadFlag::NoFlag)
         {
-            auto err = yyjson_read_err();
-            auto* result = yyjson_read_opts(str, len, detail::to_underlying(read_flag), nullptr, &err);
+            auto err = CPPYYJSON_C(read_err)();
+            auto* result = CPPYYJSON_C(read_opts)(str, len, detail::to_underlying(read_flag), nullptr, &err);
             if (result != nullptr) return value(result);
             throw make_read_error(str, len, err);
         }
@@ -20855,7 +20980,7 @@ namespace yyjson
         {
             if ((read_flag & ReadFlag::ReadInsitu) != ReadFlag::NoFlag)
             {
-                if (str.size() < len + YYJSON_PADDING_SIZE)
+                if (str.size() < len + yyjson::padding_size)
                     throw std::invalid_argument(
                         "The specified JSON length is greater than the string size with ReadInsitu flag");
             }
@@ -23378,19 +23503,19 @@ namespace yyjson
         // Reads into `number` the raw text `text` of a number, which a document keeps with `ReadFlag::NumberAsRaw`,
         // as yyjson reads it without that flag.  It returns false if the text is not a number.
         template <typename Text>
-        bool read_raw_number(const Text& text, yyjson_val& number)
+        bool read_raw_number(const Text& text, CPPYYJSON_C(val)& number)
         {
             // the read flags of the document allowed the text, and a flag that relaxes the syntax changes no number
-            constexpr auto flags = yyjson_read_flag{YYJSON_READ_ALLOW_INF_AND_NAN
-#if YYJSON_VERSION_HEX >= 0x000C00
-                                                    | YYJSON_READ_ALLOW_EXT_NUMBER
+            constexpr auto flags = std::uint32_t{CPPYYJSON_CONST(READ_ALLOW_INF_AND_NAN)
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
+                                                    | CPPYYJSON_CONST(READ_ALLOW_EXT_NUMBER)
 #endif
             };
             const auto terminated = std::string(text);
-#if YYJSON_VERSION_HEX >= 0x000700
-            const char* const end = yyjson_read_number(terminated.c_str(), &number, flags, nullptr, nullptr);
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000700
+            const char* const end = CPPYYJSON_C(read_number)(terminated.c_str(), &number, flags, nullptr, nullptr);
 #else
-            const char* const end = yyjson_read_number(terminated.c_str(), &number, flags, nullptr);
+            const char* const end = CPPYYJSON_C(read_number)(terminated.c_str(), &number, flags, nullptr);
 #endif
             return end == terminated.c_str() + terminated.size();
         }
@@ -23416,11 +23541,13 @@ namespace yyjson
                 return v.is_string() && *v.as_string() == Schema::values[I].string();
             else if (const auto raw = v.as_raw(); raw.has_value())
             {
-                auto number = yyjson_val{};
+                auto number = CPPYYJSON_C(val){};
                 if (!read_raw_number(*raw, number)) return false;
-                if (yyjson_is_real(&number)) return equals_scalar(yyjson_get_real(&number), Schema::values[I]);
-                if (yyjson_is_uint(&number)) return equals_scalar(yyjson_get_uint(&number), Schema::values[I]);
-                return equals_scalar(yyjson_get_sint(&number), Schema::values[I]);
+                if (CPPYYJSON_C(is_real)(&number))
+                    return equals_scalar(CPPYYJSON_C(get_real)(&number), Schema::values[I]);
+                if (CPPYYJSON_C(is_uint)(&number))
+                    return equals_scalar(CPPYYJSON_C(get_uint)(&number), Schema::values[I]);
+                return equals_scalar(CPPYYJSON_C(get_sint)(&number), Schema::values[I]);
             }
             else if (v.is_real())
                 return equals_scalar(*v.as_real(), Schema::values[I]);
@@ -23499,11 +23626,11 @@ namespace yyjson
         template <typename Schema>
         constraint_kind raw_number_violation(std::string_view text)
         {
-            auto number = yyjson_val{};
+            auto number = CPPYYJSON_C(val){};
             if (!read_raw_number(text, number)) return constraint_kind::none;
-            if (yyjson_is_real(&number)) return json_real_violation<Schema>(yyjson_get_real(&number));
-            if (yyjson_is_uint(&number)) return value_violation<Schema, false>(yyjson_get_uint(&number));
-            return value_violation<Schema, false>(yyjson_get_sint(&number));
+            if (CPPYYJSON_C(is_real)(&number)) return json_real_violation<Schema>(CPPYYJSON_C(get_real)(&number));
+            if (CPPYYJSON_C(is_uint)(&number)) return value_violation<Schema, false>(CPPYYJSON_C(get_uint)(&number));
+            return value_violation<Schema, false>(CPPYYJSON_C(get_sint)(&number));
         }
 
         template <typename Input>
@@ -23512,7 +23639,7 @@ namespace yyjson
             if constexpr (json_input<Input>)
                 return input->is_num();
             else if constexpr (record_input<Input>)
-                return yyjson_is_num(&input->number);
+                return CPPYYJSON_C(is_num)(&input->number);
             else
                 return false;
         }
@@ -23531,7 +23658,7 @@ namespace yyjson
             else if constexpr (record_input<Input>)
             {
                 // some versions of yyjson take no const pointer
-                if (yyjson_is_num(const_cast<yyjson_val*>(&input->number)))
+                if (CPPYYJSON_C(is_num)(const_cast<CPPYYJSON_C(val)*>(&input->number)))
                     return json_number_violation<Schema>(input->number);
             }
             return number_violation<Schema>(written_real(v));
@@ -25502,26 +25629,26 @@ namespace yyjson
                  (std::floating_point<T> || std::integral<T>)
         CPPYYJSON_ALWAYS_INLINE static bool assign_usual_type(T& field, const Json& json)
         {
-            auto* val = const_cast<yyjson_val*>(json.val_);
+            auto* val = const_cast<CPPYYJSON_C(val)*>(json.val_);
             if constexpr (std::same_as<T, bool>)
             {
-                if (!unsafe_yyjson_is_bool(val)) [[unlikely]]
+                if (!CPPYYJSON_UNSAFE(is_bool)(val)) [[unlikely]]
                     return false;
-                field = unsafe_yyjson_get_bool(val);
+                field = CPPYYJSON_UNSAFE(get_bool)(val);
             }
             else if constexpr (std::floating_point<T>)
             {
-                if (!unsafe_yyjson_is_real(val)) [[unlikely]]
+                if (!CPPYYJSON_UNSAFE(is_real)(val)) [[unlikely]]
                     return false;
-                field = from_json_real(unsafe_yyjson_get_real(val), detail::target_of(json));
+                field = from_json_real(CPPYYJSON_UNSAFE(get_real)(val), detail::target_of(json));
             }
             else
             {
                 // yyjson tags a non-negative integer as unsigned
-                if (unsafe_yyjson_is_uint(val)) [[likely]]
-                    field = from_json_uint(unsafe_yyjson_get_uint(val), detail::target_of(json));
-                else if (unsafe_yyjson_is_sint(val))
-                    field = from_json_sint(unsafe_yyjson_get_sint(val), detail::target_of(json));
+                if (CPPYYJSON_UNSAFE(is_uint)(val)) [[likely]]
+                    field = from_json_uint(CPPYYJSON_UNSAFE(get_uint)(val), detail::target_of(json));
+                else if (CPPYYJSON_UNSAFE(is_sint)(val))
+                    field = from_json_sint(CPPYYJSON_UNSAFE(get_sint)(val), detail::target_of(json));
                 else
                     return false;
             }
@@ -25536,12 +25663,12 @@ namespace yyjson
         CPPYYJSON_ALWAYS_INLINE static bool assign_in_place(T& field, const Json& json, bool replaceable)
         {
             // `unsafe_yyjson_*` take a non-const pointer before yyjson 0.13
-            auto* val = const_cast<yyjson_val*>(json.val_);
+            auto* val = const_cast<CPPYYJSON_C(val)*>(json.val_);
             if constexpr (std::same_as<T, std::string>)
             {
-                if (unsafe_yyjson_is_str(val)) [[likely]]
+                if (CPPYYJSON_UNSAFE(is_str)(val)) [[likely]]
                 {
-                    field.assign(unsafe_yyjson_get_str(val), unsafe_yyjson_get_len(val));
+                    field.assign(CPPYYJSON_UNSAFE(get_str)(val), CPPYYJSON_UNSAFE(get_len)(val));
                     return true;
                 }
             }
@@ -25570,40 +25697,40 @@ namespace yyjson
                 // Checks first the JSON type that T is usually read from, and converts it in the same way
                 // as `inspect` below does.  The value is read from the tag directly, since returning it
                 // through `std::optional` makes the compiler spill it to the stack.
-                auto* val = const_cast<yyjson_val*>(json.val_);
+                auto* val = const_cast<CPPYYJSON_C(val)*>(json.val_);
                 if constexpr (std::same_as<T, bool>)
                 {
-                    if (unsafe_yyjson_is_bool(val)) [[likely]]
-                        return from_json_bool(unsafe_yyjson_get_bool(val), detail::target_of(json));
+                    if (CPPYYJSON_UNSAFE(is_bool)(val)) [[likely]]
+                        return from_json_bool(CPPYYJSON_UNSAFE(get_bool)(val), detail::target_of(json));
                 }
                 else if constexpr (std::floating_point<T>)
                 {
-                    if (unsafe_yyjson_is_real(val)) [[likely]]
-                        return from_json_real(unsafe_yyjson_get_real(val), detail::target_of(json));
+                    if (CPPYYJSON_UNSAFE(is_real)(val)) [[likely]]
+                        return from_json_real(CPPYYJSON_UNSAFE(get_real)(val), detail::target_of(json));
                 }
                 else if constexpr (std::integral<T> || enum_integer_only<T>)
                 {
                     // yyjson tags a non-negative integer as unsigned
-                    if (unsafe_yyjson_is_uint(val)) [[likely]]
-                        return from_json_uint(unsafe_yyjson_get_uint(val), detail::target_of(json));
-                    if (unsafe_yyjson_is_sint(val))
-                        return from_json_sint(unsafe_yyjson_get_sint(val), detail::target_of(json));
+                    if (CPPYYJSON_UNSAFE(is_uint)(val)) [[likely]]
+                        return from_json_uint(CPPYYJSON_UNSAFE(get_uint)(val), detail::target_of(json));
+                    if (CPPYYJSON_UNSAFE(is_sint)(val))
+                        return from_json_sint(CPPYYJSON_UNSAFE(get_sint)(val), detail::target_of(json));
                     if constexpr (std::integral<T>)
-                        if (unsafe_yyjson_is_real(val))
-                            return from_json_real(unsafe_yyjson_get_real(val), detail::target_of(json));
+                        if (CPPYYJSON_UNSAFE(is_real)(val))
+                            return from_json_real(CPPYYJSON_UNSAFE(get_real)(val), detail::target_of(json));
                 }
                 else if constexpr (json_string_constructible<T> || enum_by_name<T>)
                 {
-                    if (unsafe_yyjson_is_str(val)) [[likely]]
+                    if (CPPYYJSON_UNSAFE(is_str)(val)) [[likely]]
                         return from_json_string(
-                            std::string_view(unsafe_yyjson_get_str(val), unsafe_yyjson_get_len(val)),
+                            std::string_view(CPPYYJSON_UNSAFE(get_str)(val), CPPYYJSON_UNSAFE(get_len)(val)),
                             detail::target_of(json));
                 }
             }
             if constexpr (requires { json.inspect(); })
             {
                 // `inspect` takes raw JSON for a bool
-                if (yyjson_is_raw(const_cast<yyjson_val*>(json.val_))) [[unlikely]]
+                if (CPPYYJSON_C(is_raw)(const_cast<CPPYYJSON_C(val)*>(json.val_))) [[unlikely]]
                     detail::throw_bad_cast_at<yyjson::error_kind::type, T>(detail::target_of(json), "");
                 return json.inspect([&json](const auto& value) -> T {
                     using value_type = std::remove_cvref_t<decltype(value)>;
@@ -26516,7 +26643,7 @@ namespace yyjson
         requires ((std::floating_point<V> || enum_name_or_integer<V>) && !caster_json_type<V>)
         struct input_record<V>
         {
-            yyjson_val number{};
+            CPPYYJSON_C(val) number{};
         };
         // A range keeps the number of the elements of the array, and each element as read, in their order, unless
         // a caster of the user reads it.
@@ -26571,7 +26698,7 @@ namespace yyjson
         requires (object_struct_value<V>())
         struct input_record<V>
         {
-            std::shared_ptr<yyjson_doc> doc;
+            std::shared_ptr<CPPYYJSON_C(doc)> doc;
             std::shared_ptr<const reader::const_value_ref> root;
         };
         // A variant or a tuple keeps its JSON value in a document of its own, as the alternative that it reads may
@@ -26584,7 +26711,7 @@ namespace yyjson
                     (caster_reads_json<V> || (!array_written_range<V> && !object_written_range<V>)))))
         struct input_record<V>
         {
-            std::shared_ptr<yyjson_doc> doc;
+            std::shared_ptr<CPPYYJSON_C(doc)> doc;
             std::shared_ptr<const reader::const_value_ref> root;
         };
 
@@ -26650,7 +26777,7 @@ namespace yyjson
             throw write_error(std::format("{} cannot be written as an array: the field \"{}\" at the element {} has no "
                                           "value and a later element has one",
                                           type_name<T>(), keys[k], k),
-                              YYJSON_WRITE_ERROR_INVALID_VALUE_TYPE);
+                              yyjson::WriteErrorCode::InvalidValueType);
         }
 
         template <typename S, std::size_t K>
@@ -29247,29 +29374,29 @@ namespace yyjson
                     const auto* const raw = dependent_t<writer::detail::json_value_access, Object>::get(value);
                     auto* const v = const_cast<std::remove_cvref_t<decltype(*raw)>*>(raw);
                     auto kind = std::uint16_t{0};
-                    switch (unsafe_yyjson_get_type(v))
+                    switch (CPPYYJSON_UNSAFE(get_type)(v))
                     {
-                        case YYJSON_TYPE_NULL:
+                        case CPPYYJSON_CONST(TYPE_NULL):
                             kind = json_kind_null;
                             break;
-                        case YYJSON_TYPE_BOOL:
+                        case CPPYYJSON_CONST(TYPE_BOOL):
                             kind = json_kind_bool;
                             break;
-                        case YYJSON_TYPE_NUM:
-                            if (unsafe_yyjson_get_subtype(v) == YYJSON_SUBTYPE_UINT)
+                        case CPPYYJSON_CONST(TYPE_NUM):
+                            if (CPPYYJSON_UNSAFE(get_subtype)(v) == CPPYYJSON_CONST(SUBTYPE_UINT))
                                 kind = json_kind_uint;
-                            else if (unsafe_yyjson_get_subtype(v) == YYJSON_SUBTYPE_SINT)
+                            else if (CPPYYJSON_UNSAFE(get_subtype)(v) == CPPYYJSON_CONST(SUBTYPE_SINT))
                                 kind = json_kind_sint;
                             else
-                                kind = json_kind_of_real(unsafe_yyjson_get_real(v));
+                                kind = json_kind_of_real(CPPYYJSON_UNSAFE(get_real)(v));
                             break;
-                        case YYJSON_TYPE_STR:
+                        case CPPYYJSON_CONST(TYPE_STR):
                             kind = json_kind_string;
                             break;
-                        case YYJSON_TYPE_ARR:
+                        case CPPYYJSON_CONST(TYPE_ARR):
                             kind = json_kind_array;
                             break;
-                        case YYJSON_TYPE_OBJ:
+                        case CPPYYJSON_CONST(TYPE_OBJ):
                             kind = json_kind_object;
                             break;
                         default:
@@ -31504,13 +31631,13 @@ namespace yyjson
         struct json_value_access
         {
             template <typename DocType>
-            static const yyjson_mut_val* get(const abstract_value<DocType>& v) noexcept
+            static const CPPYYJSON_C(mut_val)* get(const abstract_value<DocType>& v) noexcept
             {
                 return v.val_;
             }
-            static const yyjson_val* get(const reader::abstract_value_ref& v) noexcept { return v.val_; }
+            static const CPPYYJSON_C(val)* get(const reader::abstract_value_ref& v) noexcept { return v.val_; }
             template <typename DocType>
-            static yyjson_mut_doc* document(const abstract_value<DocType>& v) noexcept
+            static CPPYYJSON_C(mut_doc)* document(const abstract_value<DocType>& v) noexcept
             {
                 return v.doc_.ptrs->self;
             }
@@ -31526,77 +31653,104 @@ namespace yyjson
     namespace detail::json_compare
     {
         // the accessors of yyjson for both kinds of value; the yyjson before 0.13.0 takes no const pointers
-        inline yyjson_type type_of(yyjson_val* v) noexcept { return yyjson_get_type(v); }
-        inline yyjson_type type_of(yyjson_mut_val* v) noexcept { return yyjson_mut_get_type(v); }
-        inline yyjson_subtype subtype_of(yyjson_val* v) noexcept { return yyjson_get_subtype(v); }
-        inline yyjson_subtype subtype_of(yyjson_mut_val* v) noexcept { return yyjson_mut_get_subtype(v); }
-        inline bool bool_of(yyjson_val* v) noexcept { return yyjson_get_bool(v); }
-        inline bool bool_of(yyjson_mut_val* v) noexcept { return yyjson_mut_get_bool(v); }
-        inline std::uint64_t uint_of(yyjson_val* v) noexcept { return yyjson_get_uint(v); }
-        inline std::uint64_t uint_of(yyjson_mut_val* v) noexcept { return yyjson_mut_get_uint(v); }
-        inline std::int64_t sint_of(yyjson_val* v) noexcept { return yyjson_get_sint(v); }
-        inline std::int64_t sint_of(yyjson_mut_val* v) noexcept { return yyjson_mut_get_sint(v); }
-        inline double real_of(yyjson_val* v) noexcept { return yyjson_get_real(v); }
-        inline double real_of(yyjson_mut_val* v) noexcept { return yyjson_mut_get_real(v); }
-        inline std::string_view text_of(yyjson_val* v) noexcept { return {yyjson_get_str(v), yyjson_get_len(v)}; }
-        inline std::string_view text_of(yyjson_mut_val* v) noexcept
+        inline CPPYYJSON_C(type) type_of(CPPYYJSON_C(val)* v) noexcept { return CPPYYJSON_C(get_type)(v); }
+        inline CPPYYJSON_C(type) type_of(CPPYYJSON_C(mut_val)* v) noexcept { return CPPYYJSON_C(mut_get_type)(v); }
+        inline CPPYYJSON_C(subtype) subtype_of(CPPYYJSON_C(val)* v) noexcept { return CPPYYJSON_C(get_subtype)(v); }
+        inline CPPYYJSON_C(subtype) subtype_of(CPPYYJSON_C(mut_val) * v) noexcept
         {
-            return {yyjson_mut_get_str(v), yyjson_mut_get_len(v)};
+            return CPPYYJSON_C(mut_get_subtype)(v);
         }
-        inline std::string_view raw_of(yyjson_val* v) noexcept { return {yyjson_get_raw(v), yyjson_get_len(v)}; }
-        inline std::string_view raw_of(yyjson_mut_val* v) noexcept
+        inline bool bool_of(CPPYYJSON_C(val)* v) noexcept { return CPPYYJSON_C(get_bool)(v); }
+        inline bool bool_of(CPPYYJSON_C(mut_val)* v) noexcept { return CPPYYJSON_C(mut_get_bool)(v); }
+        inline std::uint64_t uint_of(CPPYYJSON_C(val)* v) noexcept { return CPPYYJSON_C(get_uint)(v); }
+        inline std::uint64_t uint_of(CPPYYJSON_C(mut_val)* v) noexcept { return CPPYYJSON_C(mut_get_uint)(v); }
+        inline std::int64_t sint_of(CPPYYJSON_C(val)* v) noexcept { return CPPYYJSON_C(get_sint)(v); }
+        inline std::int64_t sint_of(CPPYYJSON_C(mut_val)* v) noexcept { return CPPYYJSON_C(mut_get_sint)(v); }
+        inline double real_of(CPPYYJSON_C(val)* v) noexcept { return CPPYYJSON_C(get_real)(v); }
+        inline double real_of(CPPYYJSON_C(mut_val)* v) noexcept { return CPPYYJSON_C(mut_get_real)(v); }
+        inline std::string_view text_of(CPPYYJSON_C(val) * v) noexcept
         {
-            return {yyjson_mut_get_raw(v), yyjson_mut_get_len(v)};
+            return {CPPYYJSON_C(get_str)(v), CPPYYJSON_C(get_len)(v)};
         }
-        inline std::size_t size_of(yyjson_val* v) noexcept { return yyjson_get_len(v); }
-        inline std::size_t size_of(yyjson_mut_val* v) noexcept { return yyjson_mut_get_len(v); }
+        inline std::string_view text_of(CPPYYJSON_C(mut_val)* v) noexcept
+        {
+            return {CPPYYJSON_C(mut_get_str)(v), CPPYYJSON_C(mut_get_len)(v)};
+        }
+        inline std::string_view raw_of(CPPYYJSON_C(val) * v) noexcept
+        {
+            return {CPPYYJSON_C(get_raw)(v), CPPYYJSON_C(get_len)(v)};
+        }
+        inline std::string_view raw_of(CPPYYJSON_C(mut_val)* v) noexcept
+        {
+            return {CPPYYJSON_C(mut_get_raw)(v), CPPYYJSON_C(mut_get_len)(v)};
+        }
+        inline std::size_t size_of(CPPYYJSON_C(val)* v) noexcept { return CPPYYJSON_C(get_len)(v); }
+        inline std::size_t size_of(CPPYYJSON_C(mut_val)* v) noexcept { return CPPYYJSON_C(mut_get_len)(v); }
 
         template <typename V>
         struct node;
         template <>
-        struct node<yyjson_val>
+        struct node<CPPYYJSON_C(val)>
         {
-            static yyjson_arr_iter arr_iter(yyjson_val* v) noexcept
+            static CPPYYJSON_C(arr_iter) arr_iter(CPPYYJSON_C(val)* v) noexcept
             {
-                auto it = yyjson_arr_iter();
-                yyjson_arr_iter_init(v, &it);
+                auto it = CPPYYJSON_C(arr_iter)();
+                CPPYYJSON_C(arr_iter_init)(v, &it);
                 return it;
             }
-            static yyjson_val* arr_next(yyjson_arr_iter& it) noexcept { return yyjson_arr_iter_next(&it); }
-            static yyjson_obj_iter obj_iter(yyjson_val* v) noexcept
+            static CPPYYJSON_C(val) * arr_next(CPPYYJSON_C(arr_iter) & it) noexcept
             {
-                auto it = yyjson_obj_iter();
-                yyjson_obj_iter_init(v, &it);
+                return CPPYYJSON_C(arr_iter_next)(&it);
+            }
+            static CPPYYJSON_C(obj_iter) obj_iter(CPPYYJSON_C(val)* v) noexcept
+            {
+                auto it = CPPYYJSON_C(obj_iter)();
+                CPPYYJSON_C(obj_iter_init)(v, &it);
                 return it;
             }
-            static yyjson_val* obj_next(yyjson_obj_iter& it) noexcept { return yyjson_obj_iter_next(&it); }
-            static yyjson_val* obj_value(yyjson_val* key) noexcept { return yyjson_obj_iter_get_val(key); }
-            static yyjson_val* obj_find(yyjson_obj_iter& it, std::string_view key) noexcept
+            static CPPYYJSON_C(val) * obj_next(CPPYYJSON_C(obj_iter) & it) noexcept
             {
-                return yyjson_obj_iter_getn(&it, yyjson::detail::c_chars(key), key.size());
+                return CPPYYJSON_C(obj_iter_next)(&it);
+            }
+            static CPPYYJSON_C(val) * obj_value(CPPYYJSON_C(val) * key) noexcept
+            {
+                return CPPYYJSON_C(obj_iter_get_val)(key);
+            }
+            static CPPYYJSON_C(val)* obj_find(CPPYYJSON_C(obj_iter)& it, std::string_view key) noexcept
+            {
+                return CPPYYJSON_C(obj_iter_getn)(&it, yyjson::detail::c_chars(key), key.size());
             }
         };
         template <>
-        struct node<yyjson_mut_val>
+        struct node<CPPYYJSON_C(mut_val)>
         {
-            static yyjson_mut_arr_iter arr_iter(yyjson_mut_val* v) noexcept
+            static CPPYYJSON_C(mut_arr_iter) arr_iter(CPPYYJSON_C(mut_val)* v) noexcept
             {
-                auto it = yyjson_mut_arr_iter();
-                yyjson_mut_arr_iter_init(v, &it);
+                auto it = CPPYYJSON_C(mut_arr_iter)();
+                CPPYYJSON_C(mut_arr_iter_init)(v, &it);
                 return it;
             }
-            static yyjson_mut_val* arr_next(yyjson_mut_arr_iter& it) noexcept { return yyjson_mut_arr_iter_next(&it); }
-            static yyjson_mut_obj_iter obj_iter(yyjson_mut_val* v) noexcept
+            static CPPYYJSON_C(mut_val) * arr_next(CPPYYJSON_C(mut_arr_iter) & it) noexcept
             {
-                auto it = yyjson_mut_obj_iter();
-                yyjson_mut_obj_iter_init(v, &it);
+                return CPPYYJSON_C(mut_arr_iter_next)(&it);
+            }
+            static CPPYYJSON_C(mut_obj_iter) obj_iter(CPPYYJSON_C(mut_val)* v) noexcept
+            {
+                auto it = CPPYYJSON_C(mut_obj_iter)();
+                CPPYYJSON_C(mut_obj_iter_init)(v, &it);
                 return it;
             }
-            static yyjson_mut_val* obj_next(yyjson_mut_obj_iter& it) noexcept { return yyjson_mut_obj_iter_next(&it); }
-            static yyjson_mut_val* obj_value(yyjson_mut_val* key) noexcept { return yyjson_mut_obj_iter_get_val(key); }
-            static yyjson_mut_val* obj_find(yyjson_mut_obj_iter& it, std::string_view key) noexcept
+            static CPPYYJSON_C(mut_val) * obj_next(CPPYYJSON_C(mut_obj_iter) & it) noexcept
             {
-                return yyjson_mut_obj_iter_getn(&it, yyjson::detail::c_chars(key), key.size());
+                return CPPYYJSON_C(mut_obj_iter_next)(&it);
+            }
+            static CPPYYJSON_C(mut_val) * obj_value(CPPYYJSON_C(mut_val) * key) noexcept
+            {
+                return CPPYYJSON_C(mut_obj_iter_get_val)(key);
+            }
+            static CPPYYJSON_C(mut_val)* obj_find(CPPYYJSON_C(mut_obj_iter)& it, std::string_view key) noexcept
+            {
+                return CPPYYJSON_C(mut_obj_iter_getn)(&it, yyjson::detail::c_chars(key), key.size());
             }
         };
 
@@ -31618,8 +31772,8 @@ namespace yyjson
             const auto d = real_of(v);
             const auto format = v->tag >> 32;
             if (format == 0) return d;
-#if YYJSON_VERSION_HEX >= 0x000B00
-            if (format == YYJSON_WRITE_FP_TO_FLOAT &&
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
+            if (format == CPPYYJSON_CONST(WRITE_FP_TO_FLOAT) &&
                 !(std::fabs(d) > static_cast<double>(std::numeric_limits<float>::max())))
                 return written_real(static_cast<float>(d));
 #endif
@@ -31648,16 +31802,17 @@ namespace yyjson
         {
             const auto sa = subtype_of(a);
             const auto sb = subtype_of(b);
-            if (sa != YYJSON_SUBTYPE_REAL && sb != YYJSON_SUBTYPE_REAL) return false;
-            if (sb != YYJSON_SUBTYPE_REAL) return written_numbers_equal(b, a);
+            if (sa != CPPYYJSON_CONST(SUBTYPE_REAL) && sb != CPPYYJSON_CONST(SUBTYPE_REAL)) return false;
+            if (sb != CPPYYJSON_CONST(SUBTYPE_REAL)) return written_numbers_equal(b, a);
             const auto w = written_real_of(b);
             if (!w.has_value()) return false;
-            if (sa == YYJSON_SUBTYPE_REAL)
+            if (sa == CPPYYJSON_CONST(SUBTYPE_REAL))
             {
                 const auto x = written_real_of(a);
                 return x.has_value() && *x == *w;
             }
-            return sa == YYJSON_SUBTYPE_UINT ? same_written_number(uint_of(a), *w) : same_written_number(sint_of(a), *w);
+            return sa == CPPYYJSON_CONST(SUBTYPE_UINT) ? same_written_number(uint_of(a), *w)
+                                                       : same_written_number(sint_of(a), *w);
         }
 
         // Whether `a` and `b` are the same number, and in a search of duplicates under `checks_written_numbers`
@@ -31667,16 +31822,17 @@ namespace yyjson
         {
             const auto sa = subtype_of(a);
             const auto sb = subtype_of(b);
-            if (sa == YYJSON_SUBTYPE_REAL && sb == YYJSON_SUBTYPE_REAL)
+            if (sa == CPPYYJSON_CONST(SUBTYPE_REAL) && sb == CPPYYJSON_CONST(SUBTYPE_REAL))
                 return real_of(a) == real_of(b) || (compares_written_numbers && written_numbers_equal(a, b));
-            if (sa == YYJSON_SUBTYPE_REAL) return numbers_equal(b, a);
-            if (sb == YYJSON_SUBTYPE_REAL)
-                return (sa == YYJSON_SUBTYPE_UINT ? same_number(uint_of(a), real_of(b))
+            if (sa == CPPYYJSON_CONST(SUBTYPE_REAL)) return numbers_equal(b, a);
+            if (sb == CPPYYJSON_CONST(SUBTYPE_REAL))
+                return (sa == CPPYYJSON_CONST(SUBTYPE_UINT) ? same_number(uint_of(a), real_of(b))
                                                   : same_number(sint_of(a), real_of(b))) ||
                        (compares_written_numbers && written_numbers_equal(a, b));
             if (sa == sb) return uint_of(a) == uint_of(b);
-            const auto i = sa == YYJSON_SUBTYPE_SINT ? sint_of(a) : sint_of(b);
-            return i >= 0 && static_cast<std::uint64_t>(i) == (sa == YYJSON_SUBTYPE_UINT ? uint_of(a) : uint_of(b));
+            const auto i = sa == CPPYYJSON_CONST(SUBTYPE_SINT) ? sint_of(a) : sint_of(b);
+            return i >= 0 &&
+                   static_cast<std::uint64_t>(i) == (sa == CPPYYJSON_CONST(SUBTYPE_UINT) ? uint_of(a) : uint_of(b));
         }
 
         template <bool RawAsNumber, typename A, typename B, typename IA, typename IB>
@@ -31688,17 +31844,17 @@ namespace yyjson
         {
             const auto type = type_of(a);
             if constexpr (RawAsNumber)
-                if ((type == YYJSON_TYPE_RAW) != (type_of(b) == YYJSON_TYPE_RAW) ||
-                    (type == YYJSON_TYPE_RAW && raw_of(a) != raw_of(b)))
+                if ((type == CPPYYJSON_CONST(TYPE_RAW)) != (type_of(b) == CPPYYJSON_CONST(TYPE_RAW)) ||
+                    (type == CPPYYJSON_CONST(TYPE_RAW) && raw_of(a) != raw_of(b)))
                 {
-                    auto x = yyjson_val{};
-                    auto y = yyjson_val{};
-                    const auto number = [](auto* v, yyjson_val& n) {
-                        if (type_of(v) == YYJSON_TYPE_RAW) return read_raw_number(raw_of(v), n);
-                        if (type_of(v) != YYJSON_TYPE_NUM) return false;
+                    auto x = CPPYYJSON_C(val){};
+                    auto y = CPPYYJSON_C(val){};
+                    const auto number = [](auto* v, CPPYYJSON_C(val)& n) {
+                        if (type_of(v) == CPPYYJSON_CONST(TYPE_RAW)) return read_raw_number(raw_of(v), n);
+                        if (type_of(v) != CPPYYJSON_CONST(TYPE_NUM)) return false;
                         const auto subtype = subtype_of(v);
-                        n.tag = YYJSON_TYPE_NUM | subtype | (v->tag >> 32 << 32);
-                        if (subtype == YYJSON_SUBTYPE_REAL)
+                        n.tag = CPPYYJSON_CONST(TYPE_NUM) | subtype | (v->tag >> 32 << 32);
+                        if (subtype == CPPYYJSON_CONST(SUBTYPE_REAL))
                             n.uni.f64 = real_of(v);
                         else
                             n.uni.u64 = uint_of(v);
@@ -31709,17 +31865,17 @@ namespace yyjson
             if (type != type_of(b)) return false;
             switch (type)
             {
-                case YYJSON_TYPE_NULL:
+                case CPPYYJSON_CONST(TYPE_NULL):
                     return true;
-                case YYJSON_TYPE_BOOL:
+                case CPPYYJSON_CONST(TYPE_BOOL):
                     return bool_of(a) == bool_of(b);
-                case YYJSON_TYPE_NUM:
+                case CPPYYJSON_CONST(TYPE_NUM):
                     return numbers_equal(a, b);
-                case YYJSON_TYPE_STR:
+                case CPPYYJSON_CONST(TYPE_STR):
                     return text_of(a) == text_of(b);
-                case YYJSON_TYPE_RAW:
+                case CPPYYJSON_CONST(TYPE_RAW):
                     return raw_of(a) == raw_of(b);
-                case YYJSON_TYPE_ARR:
+                case CPPYYJSON_CONST(TYPE_ARR):
                 {
                     if (size_of(a) != size_of(b)) return false;
                     auto ia = node<A>::arr_iter(a);
@@ -31728,7 +31884,7 @@ namespace yyjson
                         if (!values_equal<RawAsNumber>(node<A>::arr_next(ia), node<B>::arr_next(ib))) return false;
                     return true;
                 }
-                case YYJSON_TYPE_OBJ:
+                case CPPYYJSON_CONST(TYPE_OBJ):
                 {
                     const auto n = size_of(a);
                     if (n != size_of(b)) return false;
@@ -31852,27 +32008,28 @@ namespace yyjson
                                        std::string_view type)
         {
             using access = writer::detail::json_value_access;
-            auto* const obj = const_cast<yyjson_mut_val*>(access::get(val));
-            if (!yyjson_mut_is_obj(obj))
+            auto* const obj = const_cast<CPPYYJSON_C(mut_val)*>(access::get(val));
+            if (!CPPYYJSON_C(mut_is_obj)(obj))
                 throw std::invalid_argument(std::format(
                     "the alternative \"{}\" of {}, which yyjson::internal_tag tags, is not written as a JSON object",
                     id, type));
-            if (auto* const tag = yyjson_mut_obj_getn(obj, yyjson::detail::c_chars(key), key.size()); tag != nullptr)
+            if (auto* const tag = CPPYYJSON_C(mut_obj_getn)(obj, yyjson::detail::c_chars(key), key.size());
+                tag != nullptr)
             {
-                if (!yyjson_mut_equals_strn(tag, yyjson::detail::c_chars(id), id.size()))
+                if (!CPPYYJSON_C(mut_equals_strn)(tag, yyjson::detail::c_chars(id), id.size()))
                     throw std::invalid_argument(
                         std::format("the alternative \"{}\" of {} is written with another \"{}\"", id, type, key));
                 return;
             }
             auto* const doc = access::document(val);
-            auto* const k = yyjson_mut_strn(doc, yyjson::detail::c_chars(key), key.size());
-            auto* const v = yyjson_mut_strn(doc, yyjson::detail::c_chars(id), id.size());
-            if (k == nullptr || v == nullptr || !yyjson_mut_obj_insert(obj, k, v, 0)) [[unlikely]]
+            auto* const k = CPPYYJSON_C(mut_strn)(doc, yyjson::detail::c_chars(key), key.size());
+            auto* const v = CPPYYJSON_C(mut_strn)(doc, yyjson::detail::c_chars(id), id.size());
+            if (k == nullptr || v == nullptr || !CPPYYJSON_C(mut_obj_insert)(obj, k, v, 0)) [[unlikely]]
                 throw std::bad_alloc();
         }
     }  // namespace detail
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     namespace reader::detail
     {
         class direct_reader;
@@ -32000,7 +32157,7 @@ namespace yyjson
             void (*grow)(direct_write_buffer&, std::size_t) = nullptr;
         };
 
-        CPPYYJSON_COLD inline void throw_write_error(const char* msg, yyjson_write_code code)
+        CPPYYJSON_COLD inline void throw_write_error(const char* msg, std::uint32_t code)
         {
             throw write_error(std::format("write JSON error: {}", msg), code);
         }
@@ -32025,7 +32182,7 @@ namespace yyjson
             direct_write_buffer buf_;
             const std::uint8_t* enc_table_;
             const char* hex_;
-            yyjson_write_flag flg_;
+            std::uint32_t flg_;
             std::size_t level_ = 0;
             std::size_t spaces_;
             bool pretty_;
@@ -32037,28 +32194,28 @@ namespace yyjson
             std::optional<mutable_document> doc_;
 
         public:
-            direct_writer(direct_write_buffer& buf, yyjson_write_flag flg) noexcept
+            direct_writer(direct_write_buffer& buf, std::uint32_t flg) noexcept
                 : out_(buf),
                   buf_(buf),
-                  enc_table_(enc_tables[((flg & YYJSON_WRITE_ESCAPE_UNICODE) ? 2 : 0) +
-                                        ((flg & YYJSON_WRITE_ESCAPE_SLASHES) ? 1 : 0)]
+                  enc_table_(enc_tables[((flg & CPPYYJSON_CONST(WRITE_ESCAPE_UNICODE)) ? 2 : 0) +
+                                        ((flg & CPPYYJSON_CONST(WRITE_ESCAPE_SLASHES)) ? 1 : 0)]
                                  .data()),
                   hex_(
-#if YYJSON_VERSION_HEX >= 0x000D00
-                      (flg & YYJSON_WRITE_LOWERCASE_HEX) ? "0123456789abcdef" :
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000D00
+                      (flg & CPPYYJSON_CONST(WRITE_LOWERCASE_HEX)) ? "0123456789abcdef" :
 #endif
-                                                         "0123456789ABCDEF"),
+                                                                   "0123456789ABCDEF"),
                   flg_(flg),
-#if YYJSON_VERSION_HEX >= 0x000700
-                  spaces_((flg & YYJSON_WRITE_PRETTY_TWO_SPACES) ? 2 : 4),
-                  pretty_((flg & (YYJSON_WRITE_PRETTY | YYJSON_WRITE_PRETTY_TWO_SPACES)) != 0),
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000700
+                  spaces_((flg & CPPYYJSON_CONST(WRITE_PRETTY_TWO_SPACES)) ? 2 : 4),
+                  pretty_((flg & (CPPYYJSON_CONST(WRITE_PRETTY) | CPPYYJSON_CONST(WRITE_PRETTY_TWO_SPACES))) != 0),
 #else
                   spaces_(4),
-                  pretty_((flg & YYJSON_WRITE_PRETTY) != 0),
+                  pretty_((flg & CPPYYJSON_CONST(WRITE_PRETTY)) != 0),
 #endif
-                  cpy_((flg & (YYJSON_WRITE_ESCAPE_UNICODE | YYJSON_WRITE_ESCAPE_SLASHES)) == 0),
-                  esc_((flg & YYJSON_WRITE_ESCAPE_UNICODE) != 0),
-                  inv_((flg & YYJSON_WRITE_ALLOW_INVALID_UNICODE) != 0)
+                  cpy_((flg & (CPPYYJSON_CONST(WRITE_ESCAPE_UNICODE) | CPPYYJSON_CONST(WRITE_ESCAPE_SLASHES))) == 0),
+                  esc_((flg & CPPYYJSON_CONST(WRITE_ESCAPE_UNICODE)) != 0),
+                  inv_((flg & CPPYYJSON_CONST(WRITE_ALLOW_INVALID_UNICODE)) != 0)
             {
             }
             direct_writer(const direct_writer&) = delete;
@@ -32069,8 +32226,8 @@ namespace yyjson
             void write_root(T&& t)
             {
                 write_value(std::forward<T>(t));
-#if YYJSON_VERSION_HEX >= 0x000900
-                if (flg_ & YYJSON_WRITE_NEWLINE_AT_END)
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000900
+                if (flg_ & CPPYYJSON_CONST(WRITE_NEWLINE_AT_END))
                 {
                     ensure(1);
                     *buf_.cur++ = '\n';
@@ -32450,7 +32607,7 @@ namespace yyjson
             {
                 using U = std::remove_cvref_t<T>;
                 if constexpr (std::floating_point<U>)
-                    return 41;  // `yyjson_write_number` writes up to 40 characters and a null terminator
+                    return 41;  // `CPPYYJSON_C(write_number)` writes up to 40 characters and a null terminator
                 else if constexpr (std::integral<U>)
                     return bounded_size<U>();
                 else if constexpr (is_variant<U>::value && !yyjson::detail::union_variant<U>)
@@ -32495,10 +32652,11 @@ namespace yyjson
                     const auto d = static_cast<double>(v);
                     if (!std::isfinite(d)) [[unlikely]]
                         return nullptr;
-                    auto num = yyjson_val{};
-                    num.tag = YYJSON_TYPE_NUM | YYJSON_SUBTYPE_REAL | yyjson::detail::real_format<U>;
+                    auto num = CPPYYJSON_C(val){};
+                    num.tag =
+                        CPPYYJSON_CONST(TYPE_NUM) | CPPYYJSON_CONST(SUBTYPE_REAL) | yyjson::detail::real_format<U>;
                     num.uni.f64 = d;
-                    return yyjson_write_number(&num, p);
+                    return CPPYYJSON_C(write_number)(&num, p);
                 }
                 else if constexpr (std::integral<U>)
                     return put_bounded(p, v);
@@ -32546,9 +32704,9 @@ namespace yyjson
             }
             CPPYYJSON_COLD void write_non_finite(double v)
             {
-                if (flg_ & YYJSON_WRITE_INF_AND_NAN_AS_NULL)
+                if (flg_ & CPPYYJSON_CONST(WRITE_INF_AND_NAN_AS_NULL))
                     write_null();
-                else if (flg_ & YYJSON_WRITE_ALLOW_INF_AND_NAN)
+                else if (flg_ & CPPYYJSON_CONST(WRITE_ALLOW_INF_AND_NAN))
                 {
                     if (std::isnan(v))
                         write_raw("NaN", 3);
@@ -32558,13 +32716,13 @@ namespace yyjson
                         write_raw("Infinity", 8);
                 }
                 else
-                    throw_write_error("nan or inf number is not allowed", YYJSON_WRITE_ERROR_NAN_OR_INF);
+                    throw_write_error("nan or inf number is not allowed", yyjson::WriteErrorCode::NanOrInf);
             }
             // `val_fmt` is the number format that a yyjson value carries in the upper half of its tag.
             void write_real(double v, std::uint32_t val_fmt = 0)
             {
-                constexpr auto flag_shift = 32 - YYJSON_WRITE_FP_FLAG_BITS;
-                constexpr auto prec_shift = 32 - YYJSON_WRITE_FP_PREC_BITS;
+                constexpr auto flag_shift = 32 - CPPYYJSON_CONST(WRITE_FP_FLAG_BITS);
+                constexpr auto prec_shift = 32 - CPPYYJSON_CONST(WRITE_FP_PREC_BITS);
                 const auto all_fmt = static_cast<std::uint32_t>(flg_);
                 const auto fmt = val_fmt | all_fmt;
                 auto num_fmt = std::uint32_t{0};
@@ -32576,20 +32734,21 @@ namespace yyjson
                         const auto val_prec = val_fmt >> prec_shift;
                         num_fmt = (val_prec != 0 ? val_prec : all_fmt >> prec_shift) << prec_shift;
                     }
-                    else if (fmt & YYJSON_WRITE_FP_TO_FLOAT)
+                    else if (fmt & CPPYYJSON_CONST(WRITE_FP_TO_FLOAT))
                     {
-                        num_fmt = YYJSON_WRITE_FP_TO_FLOAT;
+                        num_fmt = CPPYYJSON_CONST(WRITE_FP_TO_FLOAT);
                         check = static_cast<double>(static_cast<float>(v));
                     }
                 }
                 if (!std::isfinite(check)) [[unlikely]]
                     return write_non_finite(check);
 
-                auto num = yyjson_val{};
-                num.tag = YYJSON_TYPE_NUM | YYJSON_SUBTYPE_REAL | (static_cast<std::uint64_t>(num_fmt) << 32);
+                auto num = CPPYYJSON_C(val){};
+                num.tag = CPPYYJSON_CONST(TYPE_NUM) | CPPYYJSON_CONST(SUBTYPE_REAL) |
+                          (static_cast<std::uint64_t>(num_fmt) << 32);
                 num.uni.f64 = v;
                 ensure(48);
-                buf_.cur = yyjson_write_number(&num, buf_.cur);
+                buf_.cur = CPPYYJSON_C(write_number)(&num, buf_.cur);
             }
 #pragma endregion scalars
 
@@ -32948,7 +33107,7 @@ namespace yyjson
                                                                     0, 0, 0,   0, '\\', 0, 0, '/'};
                 alignas(16) static constexpr char without_slash[16] = {0, 0, '"', 0, 0, 0, 0, 0,
                                                                        0, 0, 0,   0, '\\', 0, 0, 0};
-                return B::table((flg_ & YYJSON_WRITE_ESCAPE_SLASHES) ? with_slash : without_slash);
+                return B::table((flg_ & CPPYYJSON_CONST(WRITE_ESCAPE_SLASHES)) ? with_slash : without_slash);
             }
 
             // Copies the string in blocks of `B::width` bytes, and writes the ASCII characters to escape in
@@ -33292,7 +33451,7 @@ namespace yyjson
             }
             string_pos write_invalid(const std::uint8_t* src, char* dst) const
             {
-                if (!inv_) throw_write_error("invalid utf-8 encoding in string", YYJSON_WRITE_ERROR_INVALID_STRING);
+                if (!inv_) throw_write_error("invalid utf-8 encoding in string", yyjson::WriteErrorCode::InvalidString);
                 if (esc_)
                 {
                     write_hex4(dst, 0xFFFD);
@@ -33394,7 +33553,7 @@ namespace yyjson
                         const auto ctrl = _mm_set1_epi8(0x20);
                         const auto quote = _mm_set1_epi8('"');
                         const auto bslash = _mm_set1_epi8('\\');
-                        const auto slash = _mm_set1_epi8((flg_ & YYJSON_WRITE_ESCAPE_SLASHES) ? '/' : '"');
+                        const auto slash = _mm_set1_epi8((flg_ & CPPYYJSON_CONST(WRITE_ESCAPE_SLASHES)) ? '/' : '"');
                         while (end - src >= 16)
                         {
                             const auto v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src));
@@ -33421,7 +33580,7 @@ namespace yyjson
                     // the last bytes, or a byte that the table marks
                     if constexpr (std::endian::native == std::endian::little)
                     {
-                        const auto slash = (flg_ & YYJSON_WRITE_ESCAPE_SLASHES) ? '/' : '"';
+                        const auto slash = (flg_ & CPPYYJSON_CONST(WRITE_ESCAPE_SLASHES)) ? '/' : '"';
                         while (end - src >= 8)
                         {
                             const auto x = load_word<std::uint64_t>(src);
@@ -33582,8 +33741,8 @@ namespace yyjson
             void write_json_string(const Val* cval)
             {
                 auto* const val = const_cast<Val*>(cval);
-                const auto str = std::string_view(unsafe_yyjson_get_str(val), unsafe_yyjson_get_len(val));
-                if (cpy_ && unsafe_yyjson_get_subtype(val) != 0)
+                const auto str = std::string_view(CPPYYJSON_UNSAFE(get_str)(val), CPPYYJSON_UNSAFE(get_len)(val));
+                if (cpy_ && CPPYYJSON_UNSAFE(get_subtype)(val) != 0)
                 {
                     const auto n = str.size();
                     ensure(n + 2);
@@ -33651,9 +33810,9 @@ namespace yyjson
             {
                 const auto alc = allocator{yyjson_alc_malloc, yyjson_alc_realloc, yyjson_alc_free, this};
                 auto len = std::size_t{0};
-                auto err = yyjson_write_err{};
-#if YYJSON_VERSION_HEX >= 0x000900
-                const auto flg = flg_ & ~YYJSON_WRITE_NEWLINE_AT_END;
+                auto err = CPPYYJSON_C(write_err){};
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000900
+                const auto flg = flg_ & ~CPPYYJSON_CONST(WRITE_NEWLINE_AT_END);
 #else
                 const auto flg = flg_;
 #endif
@@ -33666,7 +33825,7 @@ namespace yyjson
             // Writes a value built in `doc_`, and frees the document once its pools have grown past a megabyte or
             // it holds many documents that values were moved in from: it would otherwise keep every value built in
             // it until the end of the write.
-            void write_in_document(const yyjson_mut_val* val)
+            void write_in_document(const CPPYYJSON_C(mut_val)* val)
             {
                 write_json(val);
                 const auto& ptrs = *doc_->ptrs;
@@ -33675,39 +33834,39 @@ namespace yyjson
                     ptrs.children.size() > 64) [[unlikely]]
                     doc_.reset();
             }
-            void write_json(const yyjson_mut_val* val)
+            void write_json(const CPPYYJSON_C(mut_val)* val)
             {
-                if (yyjson_writes_here()) return write_json_by_yyjson(val, yyjson_mut_val_write_opts);
-                write_json_value(val, [](const yyjson_mut_val* cctn, auto&& func) {
-                    auto* const ctn = const_cast<yyjson_mut_val*>(cctn);
-                    const auto len = unsafe_yyjson_get_len(ctn);
+                if (yyjson_writes_here()) return write_json_by_yyjson(val, CPPYYJSON_C(mut_val_write_opts));
+                write_json_value(val, [](const CPPYYJSON_C(mut_val)* cctn, auto&& func) {
+                    auto* const ctn = const_cast<CPPYYJSON_C(mut_val)*>(cctn);
+                    const auto len = CPPYYJSON_UNSAFE(get_len)(ctn);
                     if (len == 0) return;
-                    if (unsafe_yyjson_get_type(ctn) == YYJSON_TYPE_ARR)
+                    if (CPPYYJSON_UNSAFE(get_type)(ctn) == CPPYYJSON_CONST(TYPE_ARR))
                     {
-                        const auto* v = static_cast<const yyjson_mut_val*>(ctn->uni.ptr)->next;
+                        const auto* v = static_cast<const CPPYYJSON_C(mut_val)*>(ctn->uni.ptr)->next;
                         for (std::size_t i = 0; i < len; ++i, v = v->next) func(v, nullptr);
                     }
                     else
                     {
-                        const auto* k = static_cast<const yyjson_mut_val*>(ctn->uni.ptr)->next->next;
+                        const auto* k = static_cast<const CPPYYJSON_C(mut_val)*>(ctn->uni.ptr)->next->next;
                         for (std::size_t i = 0; i < len; ++i, k = k->next->next) func(k, k->next);
                     }
                 });
             }
-            void write_json(const yyjson_val* val)
+            void write_json(const CPPYYJSON_C(val)* val)
             {
-                if (yyjson_writes_here()) return write_json_by_yyjson(val, yyjson_val_write_opts);
-                write_json_value(val, [](const yyjson_val* cctn, auto&& func) {
-                    auto* const ctn = const_cast<yyjson_val*>(cctn);
-                    const auto len = unsafe_yyjson_get_len(ctn);
+                if (yyjson_writes_here()) return write_json_by_yyjson(val, CPPYYJSON_C(val_write_opts));
+                write_json_value(val, [](const CPPYYJSON_C(val)* cctn, auto&& func) {
+                    auto* const ctn = const_cast<CPPYYJSON_C(val)*>(cctn);
+                    const auto len = CPPYYJSON_UNSAFE(get_len)(ctn);
                     auto* v = ctn + 1;
-                    if (unsafe_yyjson_get_type(ctn) == YYJSON_TYPE_ARR)
+                    if (CPPYYJSON_UNSAFE(get_type)(ctn) == CPPYYJSON_CONST(TYPE_ARR))
                     {
-                        for (std::size_t i = 0; i < len; ++i, v = unsafe_yyjson_get_next(v)) func(v, nullptr);
+                        for (std::size_t i = 0; i < len; ++i, v = CPPYYJSON_UNSAFE(get_next)(v)) func(v, nullptr);
                     }
                     else
                     {
-                        for (std::size_t i = 0; i < len; ++i, v = unsafe_yyjson_get_next(v + 1)) func(v, v + 1);
+                        for (std::size_t i = 0; i < len; ++i, v = CPPYYJSON_UNSAFE(get_next)(v + 1)) func(v, v + 1);
                     }
                 });
             }
@@ -33715,8 +33874,8 @@ namespace yyjson
             void write_json_value(const Val* cval, const ForEach& for_each)
             {
                 if (cval == nullptr) [[unlikely]]
-                    throw_write_error("input JSON is NULL", YYJSON_WRITE_ERROR_INVALID_PARAMETER);
-                if (unsafe_yyjson_is_ctn(const_cast<Val*>(cval)))
+                    throw_write_error("input JSON is NULL", yyjson::WriteErrorCode::InvalidParameter);
+                if (CPPYYJSON_UNSAFE(is_ctn)(const_cast<Val*>(cval)))
                     write_json_container(cval, for_each);
                 else
                     write_json_scalar(cval);
@@ -33726,11 +33885,11 @@ namespace yyjson
             void write_json_container(const Val* cval, const ForEach& for_each)
             {
                 auto* const val = const_cast<Val*>(cval);
-                const auto is_obj = unsafe_yyjson_get_type(val) == YYJSON_TYPE_OBJ;
+                const auto is_obj = CPPYYJSON_UNSAFE(get_type)(val) == CPPYYJSON_CONST(TYPE_OBJ);
                 open(is_obj ? '{' : '[');
                 auto first = true;
                 const auto write_element = [&](const Val* v) {
-                    if (unsafe_yyjson_is_ctn(const_cast<Val*>(v)))
+                    if (CPPYYJSON_UNSAFE(is_ctn)(const_cast<Val*>(v)))
                         write_json_container(v, for_each);
                     else
                         write_json_scalar(v);
@@ -33744,17 +33903,18 @@ namespace yyjson
                     }
                     auto* const key = const_cast<Val*>(key_or_value);
                     if (!pretty_ && cpy_ &&
-                        (static_cast<std::uint8_t>(key->tag) & (YYJSON_TYPE_MASK | YYJSON_SUBTYPE_MASK)) ==
-                            (YYJSON_TYPE_STR | YYJSON_SUBTYPE_NOESC))
+                        (static_cast<std::uint8_t>(key->tag) &
+                         (CPPYYJSON_CONST(TYPE_MASK) | CPPYYJSON_CONST(SUBTYPE_MASK))) ==
+                            (CPPYYJSON_CONST(TYPE_STR) | CPPYYJSON_CONST(SUBTYPE_NOESC)))
                     {
                         // the separator, the key and the colon after one check of the space
-                        const auto n = unsafe_yyjson_get_len(key);
+                        const auto n = CPPYYJSON_UNSAFE(get_len)(key);
                         ensure(n + 4);
                         auto* dst = buf_.cur;
                         *dst = ',';
                         dst += !first;
                         *dst++ = '"';
-                        copy_short(dst, unsafe_yyjson_get_str(key), n);
+                        copy_short(dst, CPPYYJSON_UNSAFE(get_str)(key), n);
                         dst += n;
                         dst[0] = '"';
                         dst[1] = ':';
@@ -33777,27 +33937,28 @@ namespace yyjson
                 // yyjson before 0.13 takes the values of its accessors as non-const pointers.
                 auto* const val = const_cast<Val*>(cval);
                 // the type and the subtype in one jump
-                switch (static_cast<std::uint8_t>(val->tag) & (YYJSON_TYPE_MASK | YYJSON_SUBTYPE_MASK))
+                switch (static_cast<std::uint8_t>(val->tag) &
+                        (CPPYYJSON_CONST(TYPE_MASK) | CPPYYJSON_CONST(SUBTYPE_MASK)))
                 {
-                    case YYJSON_TYPE_NULL | YYJSON_SUBTYPE_NONE:
+                    case CPPYYJSON_CONST(TYPE_NULL) | CPPYYJSON_CONST(SUBTYPE_NONE):
                         return write_null();
-                    case YYJSON_TYPE_BOOL | YYJSON_SUBTYPE_FALSE:
+                    case CPPYYJSON_CONST(TYPE_BOOL) | CPPYYJSON_CONST(SUBTYPE_FALSE):
                         return write_bool(false);
-                    case YYJSON_TYPE_BOOL | YYJSON_SUBTYPE_TRUE:
+                    case CPPYYJSON_CONST(TYPE_BOOL) | CPPYYJSON_CONST(SUBTYPE_TRUE):
                         return write_bool(true);
-                    case YYJSON_TYPE_NUM | YYJSON_SUBTYPE_UINT:
+                    case CPPYYJSON_CONST(TYPE_NUM) | CPPYYJSON_CONST(SUBTYPE_UINT):
                         return write_integer(val->uni.u64);
-                    case YYJSON_TYPE_NUM | YYJSON_SUBTYPE_SINT:
+                    case CPPYYJSON_CONST(TYPE_NUM) | CPPYYJSON_CONST(SUBTYPE_SINT):
                         return write_integer(val->uni.i64);
-                    case YYJSON_TYPE_NUM | YYJSON_SUBTYPE_REAL:
+                    case CPPYYJSON_CONST(TYPE_NUM) | CPPYYJSON_CONST(SUBTYPE_REAL):
                         return write_real(val->uni.f64, static_cast<std::uint32_t>(val->tag >> 32));
-                    case YYJSON_TYPE_STR | YYJSON_SUBTYPE_NONE:
-                    case YYJSON_TYPE_STR | YYJSON_SUBTYPE_NOESC:
+                    case CPPYYJSON_CONST(TYPE_STR) | CPPYYJSON_CONST(SUBTYPE_NONE):
+                    case CPPYYJSON_CONST(TYPE_STR) | CPPYYJSON_CONST(SUBTYPE_NOESC):
                         return write_json_string(val);
-                    case YYJSON_TYPE_RAW | YYJSON_SUBTYPE_NONE:
-                        return write_raw(unsafe_yyjson_get_str(val), unsafe_yyjson_get_len(val));
+                    case CPPYYJSON_CONST(TYPE_RAW) | CPPYYJSON_CONST(SUBTYPE_NONE):
+                        return write_raw(CPPYYJSON_UNSAFE(get_str)(val), CPPYYJSON_UNSAFE(get_len)(val));
                     default:
-                        throw_write_error("invalid JSON value type", YYJSON_WRITE_ERROR_INVALID_VALUE_TYPE);
+                        throw_write_error("invalid JSON value type", yyjson::WriteErrorCode::InvalidValueType);
                 }
             }
 #pragma endregion JSON values
@@ -33850,7 +34011,7 @@ namespace yyjson
             void write_primitive(const char* v)
             {
                 if (v == nullptr) [[unlikely]]
-                    throw_write_error("null string", YYJSON_WRITE_ERROR_INVALID_PARAMETER);
+                    throw_write_error("null string", yyjson::WriteErrorCode::InvalidParameter);
                 write_string(v);
             }
             template <to_json_inp_defined T>
@@ -33911,7 +34072,7 @@ namespace yyjson
                 }
                 if constexpr (flat_size<E>() != 0)
                 {
-                    if (!pretty_ && !(static_cast<std::uint32_t>(flg_) >> (32 - YYJSON_WRITE_FP_FLAG_BITS)))
+                    if (!pretty_ && !(static_cast<std::uint32_t>(flg_) >> (32 - CPPYYJSON_CONST(WRITE_FP_FLAG_BITS))))
                         return write_flat_elements(std::forward<Range>(range));
                 }
                 open('[');
@@ -34541,7 +34702,8 @@ namespace yyjson
             // Release the small initial block for the next write. Larger blocks can grow in place.
             const bool first = capacity == direct_write_initial_size;
             auto* ptr = static_cast<char*>(std::realloc(first ? nullptr : buf.beg, size));
-            if (ptr == nullptr) throw_write_error("failed to allocate memory", YYJSON_WRITE_ERROR_MEMORY_ALLOCATION);
+            if (ptr == nullptr)
+                throw_write_error("failed to allocate memory", yyjson::WriteErrorCode::MemoryAllocation);
             if (first)
             {
                 std::memcpy(ptr, buf.beg, used);
@@ -34593,7 +34755,7 @@ namespace yyjson
         auto buf = writer::detail::direct_write_buffer{};
         buf.beg = static_cast<char*>(std::malloc(writer::detail::direct_write_initial_size));
         if (buf.beg == nullptr)
-            writer::detail::throw_write_error("failed to allocate memory", YYJSON_WRITE_ERROR_MEMORY_ALLOCATION);
+            writer::detail::throw_write_error("failed to allocate memory", yyjson::WriteErrorCode::MemoryAllocation);
         buf.cur = buf.beg;
         buf.end = buf.beg + writer::detail::direct_write_initial_size;
         buf.grow = writer::detail::grow_malloc_buffer;
@@ -34867,11 +35029,11 @@ namespace yyjson
 
         // Whether the value `v` of an immutable document holds null, which the document stores after it and before
         // the value that follows it.
-        inline bool holds_null(const yyjson_val* v) noexcept
+        inline bool holds_null(const CPPYYJSON_C(val)* v) noexcept
         {
-            auto* p = const_cast<yyjson_val*>(v);  // NOLINT(*-const-cast): not const before yyjson 0.13
-            for (const auto* const end = unsafe_yyjson_get_next(p); p != end; ++p)
-                if (unsafe_yyjson_get_type(p) == YYJSON_TYPE_NULL) return true;
+            auto* p = const_cast<CPPYYJSON_C(val)*>(v);  // NOLINT(*-const-cast): not const before yyjson 0.13
+            for (const auto* const end = CPPYYJSON_UNSAFE(get_next)(p); p != end; ++p)
+                if (CPPYYJSON_UNSAFE(get_type)(p) == CPPYYJSON_CONST(TYPE_NULL)) return true;
             return false;
         }
 
@@ -35408,7 +35570,7 @@ namespace yyjson
             }
             catch (bad_cast& e)
             {
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
                 if ((read_flag & ReadFlag::AllowExtWhitespace) == ReadFlag::NoFlag)
 #endif
                     bad_cast_access::add_position(e, json);
@@ -35582,7 +35744,7 @@ namespace yyjson
         // Appends the JSON text of `v`, without an allocation for a scalar.
         inline void append_json_text(const reader::const_value_ref& v, std::string& out)
         {
-#if YYJSON_VERSION_HEX >= 0x000D00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000D00
             if (const auto str = v.as_string(); str.has_value())
             {
                 append_json_string(*str, out);
@@ -35614,35 +35776,38 @@ namespace yyjson
             struct node
             {
                 kind k;
-                yyjson_val* v;
+                CPPYYJSON_C(val)* v;
                 std::vector<std::pair<std::string_view, std::size_t>> members;
             };
             std::vector<node> nodes_;
 
-            static std::string_view key_of(yyjson_val* k) noexcept { return {yyjson_get_str(k), yyjson_get_len(k)}; }
+            static std::string_view key_of(CPPYYJSON_C(val) * k) noexcept
+            {
+                return {CPPYYJSON_C(get_str)(k), CPPYYJSON_C(get_len)(k)};
+            }
 
             // Calls `f(key, value)` for each member of the object `obj` that no null of its key at or after it
             // removes, as a merge reads a value that was absent before it.
             template <typename F>
-            static void each_kept(yyjson_val* obj, const F& f)
+            static void each_kept(CPPYYJSON_C(val)* obj, const F& f)
             {
                 auto nulls = false;
-                auto it = yyjson_obj_iter{};
-                yyjson_obj_iter_init(obj, &it);
-                for (auto* k = yyjson_obj_iter_next(&it); k != nullptr; k = yyjson_obj_iter_next(&it))
-                    nulls = nulls || yyjson_is_null(yyjson_obj_iter_get_val(k));
-                yyjson_obj_iter_init(obj, &it);
-                for (auto* k = yyjson_obj_iter_next(&it); k != nullptr; k = yyjson_obj_iter_next(&it))
+                auto it = CPPYYJSON_C(obj_iter){};
+                CPPYYJSON_C(obj_iter_init)(obj, &it);
+                for (auto* k = CPPYYJSON_C(obj_iter_next)(&it); k != nullptr; k = CPPYYJSON_C(obj_iter_next)(&it))
+                    nulls = nulls || CPPYYJSON_C(is_null)(CPPYYJSON_C(obj_iter_get_val)(k));
+                CPPYYJSON_C(obj_iter_init)(obj, &it);
+                for (auto* k = CPPYYJSON_C(obj_iter_next)(&it); k != nullptr; k = CPPYYJSON_C(obj_iter_next)(&it))
                 {
                     auto removed = false;
                     auto rest = it;
-                    for (auto* q = k; nulls && !removed && q != nullptr; q = yyjson_obj_iter_next(&rest))
-                        removed = yyjson_is_null(yyjson_obj_iter_get_val(q)) && key_of(q) == key_of(k);
-                    if (!removed) f(key_of(k), yyjson_obj_iter_get_val(k));
+                    for (auto* q = k; nulls && !removed && q != nullptr; q = CPPYYJSON_C(obj_iter_next)(&rest))
+                        removed = CPPYYJSON_C(is_null)(CPPYYJSON_C(obj_iter_get_val)(q)) && key_of(q) == key_of(k);
+                    if (!removed) f(key_of(k), CPPYYJSON_C(obj_iter_get_val)(k));
                 }
             }
 
-            std::size_t add(kind k, yyjson_val* v)
+            std::size_t add(kind k, CPPYYJSON_C(val)* v)
             {
                 nodes_.push_back(node{k, v, {}});
                 return nodes_.size() - 1;
@@ -35654,17 +35819,17 @@ namespace yyjson
                 if (nodes_[i].k == kind::object) return;
                 const auto copy = nodes_[i].k == kind::copy;
                 auto members = std::vector<std::pair<std::string_view, std::size_t>>();
-                const auto take = [&](std::string_view key, yyjson_val* v) {
-                    members.emplace_back(key, add(copy && yyjson_is_obj(v) ? kind::copy : kind::raw, v));
+                const auto take = [&](std::string_view key, CPPYYJSON_C(val)* v) {
+                    members.emplace_back(key, add(copy && CPPYYJSON_C(is_obj)(v) ? kind::copy : kind::raw, v));
                 };
                 if (copy)
                     each_kept(nodes_[i].v, take);
                 else
                 {
-                    auto it = yyjson_obj_iter{};
-                    yyjson_obj_iter_init(nodes_[i].v, &it);
-                    for (auto* k = yyjson_obj_iter_next(&it); k != nullptr; k = yyjson_obj_iter_next(&it))
-                        take(key_of(k), yyjson_obj_iter_get_val(k));
+                    auto it = CPPYYJSON_C(obj_iter){};
+                    CPPYYJSON_C(obj_iter_init)(nodes_[i].v, &it);
+                    for (auto* k = CPPYYJSON_C(obj_iter_next)(&it); k != nullptr; k = CPPYYJSON_C(obj_iter_next)(&it))
+                        take(key_of(k), CPPYYJSON_C(obj_iter_get_val)(k));
                 }
                 nodes_[i].k = kind::object;
                 nodes_[i].members = std::move(members);
@@ -35672,27 +35837,27 @@ namespace yyjson
 
             [[nodiscard]] bool is_object(std::size_t i) const noexcept
             {
-                return nodes_[i].k == kind::object || (nodes_[i].k != kind::absent && yyjson_is_obj(nodes_[i].v));
+                return nodes_[i].k == kind::object || (nodes_[i].k != kind::absent && CPPYYJSON_C(is_obj)(nodes_[i].v));
             }
 
             // Merges the patch object `patch` into the node `root` of an object.  Each member replaces the node of
             // its key with a new one, so that a later member of a repeated key leaves an earlier merge into the
             // node before it without effect, and the merges into one node run in the order of the patch.
-            void merge(std::size_t root, yyjson_val* patch)
+            void merge(std::size_t root, CPPYYJSON_C(val)* patch)
             {
-                auto work = std::deque<std::pair<std::size_t, yyjson_val*>>{{root, patch}};
+                auto work = std::deque<std::pair<std::size_t, CPPYYJSON_C(val)*>>{{root, patch}};
                 auto slots = std::vector<std::size_t>();
                 while (!work.empty())
                 {
                     const auto [n, p] = work.front();
                     work.pop_front();
                     expand(n);
-                    auto it = yyjson_obj_iter{};
-                    yyjson_obj_iter_init(p, &it);
-                    for (auto* k = yyjson_obj_iter_next(&it); k != nullptr; k = yyjson_obj_iter_next(&it))
+                    auto it = CPPYYJSON_C(obj_iter){};
+                    CPPYYJSON_C(obj_iter_init)(p, &it);
+                    for (auto* k = CPPYYJSON_C(obj_iter_next)(&it); k != nullptr; k = CPPYYJSON_C(obj_iter_next)(&it))
                     {
                         const auto key = key_of(k);
-                        auto* v = yyjson_obj_iter_get_val(k);
+                        auto* v = CPPYYJSON_C(obj_iter_get_val)(k);
                         slots.clear();
                         for (std::size_t s = 0; s < nodes_[n].members.size(); ++s)
                             if (nodes_[n].members[s].first == key) slots.push_back(s);
@@ -35706,12 +35871,12 @@ namespace yyjson
                         for (const auto s : slots)
                         {
                             const auto old = nodes_[n].members[s].second;
-                            if (yyjson_is_obj(v) && is_object(old))
+                            if (CPPYYJSON_C(is_obj)(v) && is_object(old))
                                 work.emplace_back(old, v);
                             else
                             {
-                                const auto next = add(yyjson_is_null(v)  ? kind::absent
-                                                      : yyjson_is_obj(v) ? kind::copy
+                                const auto next = add(CPPYYJSON_C(is_null)(v)  ? kind::absent
+                                                      : CPPYYJSON_C(is_obj)(v) ? kind::copy
                                                                          : kind::raw,
                                                       v);
                                 nodes_[n].members[s].second = next;
@@ -35721,11 +35886,11 @@ namespace yyjson
                 }
             }
 
-            static void append_raw(yyjson_val* v, std::string& out)
+            static void append_raw(CPPYYJSON_C(val)* v, std::string& out)
             {
-                if (yyjson_is_str(v))
+                if (CPPYYJSON_C(is_str)(v))
                 {
-                    append_json_string(std::string_view(yyjson_get_str(v), yyjson_get_len(v)), out);
+                    append_json_string(std::string_view(CPPYYJSON_C(get_str)(v), CPPYYJSON_C(get_len)(v)), out);
                     return;
                 }
                 auto len = std::size_t();
@@ -35733,7 +35898,9 @@ namespace yyjson
                     std::free(p);  // NOLINT(cppcoreguidelines-no-malloc, cppcoreguidelines-owning-memory)
                 };
                 const auto text = std::unique_ptr<char, decltype(free_text)>(
-                    yyjson_val_write(v, YYJSON_WRITE_ALLOW_INF_AND_NAN | YYJSON_WRITE_ALLOW_INVALID_UNICODE, &len),
+                    CPPYYJSON_C(val_write)(
+                        v, CPPYYJSON_CONST(WRITE_ALLOW_INF_AND_NAN) | CPPYYJSON_CONST(WRITE_ALLOW_INVALID_UNICODE),
+                        &len),
                     free_text);
                 if (text == nullptr) throw std::bad_alloc();
                 out.append(text.get(), len);
@@ -35753,7 +35920,7 @@ namespace yyjson
                     } w;
                     std::string_view s;
                     std::size_t n = 0;
-                    yyjson_val* v = nullptr;
+                    CPPYYJSON_C(val)* v = nullptr;
                 };
                 using what = item::what;
                 auto stack = std::vector<item>{item{what::node, {}, root}};
@@ -35786,8 +35953,8 @@ namespace yyjson
                             append_raw(top.v, out);
                             break;
                         case what::copy:
-                            each_kept(top.v, [&](std::string_view key, yyjson_val* v) {
-                                members.push_back(item{yyjson_is_obj(v) ? what::copy : what::raw, key, 0, v});
+                            each_kept(top.v, [&](std::string_view key, CPPYYJSON_C(val)* v) {
+                                members.push_back(item{CPPYYJSON_C(is_obj)(v) ? what::copy : what::raw, key, 0, v});
                             });
                             push_object();
                             break;
@@ -35811,13 +35978,16 @@ namespace yyjson
             // Appends the JSON that the patch object `patch` gives for the value `before`, or for a value absent
             // before the merge if `before` is null or no object: the patch without the members that its nulls
             // remove, as the merge reads it then.
-            static void append(const yyjson_val* before_value, const yyjson_val* patch_value, std::string& out)
+            static void append(const CPPYYJSON_C(val) * before_value, const CPPYYJSON_C(val) * patch_value,
+                               std::string& out)
             {
                 // the iterators of yyjson take no pointer to const, and change no value
-                auto* before = const_cast<yyjson_val*>(before_value);  // NOLINT(cppcoreguidelines-pro-type-const-cast)
-                auto* patch = const_cast<yyjson_val*>(patch_value);    // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                auto* before =
+                    const_cast<CPPYYJSON_C(val)*>(before_value);  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                auto* patch =
+                    const_cast<CPPYYJSON_C(val)*>(patch_value);   // NOLINT(cppcoreguidelines-pro-type-const-cast)
                 auto m = generic_merge();
-                if (before == nullptr || !yyjson_is_obj(before))
+                if (before == nullptr || !CPPYYJSON_C(is_obj)(before))
                 {
                     m.write(m.add(kind::copy, patch), out);
                     return;
@@ -36351,7 +36521,7 @@ namespace yyjson
         // Frees a document. GCC cannot take the address of `yyjson_doc_free`, which is always inlined, at -O1.
         struct free_doc
         {
-            void operator()(yyjson_doc* doc) const noexcept { yyjson_doc_free(doc); }
+            void operator()(CPPYYJSON_C(doc)* doc) const noexcept { CPPYYJSON_C(doc_free)(doc); }
         };
 
         // The value of the reader is excluded first: Clang before 19 can take the lambda of `base_of_value` as
@@ -36367,17 +36537,17 @@ namespace yyjson
             static decltype(auto) with_root(const Json& json, F&& f)
             {
                 const auto* const original = writer::detail::json_value_access::get(json);
-                const auto doc = std::unique_ptr<yyjson_doc, free_doc>(
+                const auto doc = std::unique_ptr<CPPYYJSON_C(doc), free_doc>(
                     // the value is const from yyjson 0.13, and not modified before
-                    yyjson_mut_val_imut_copy(const_cast<yyjson_mut_val*>(original), nullptr));
+                    CPPYYJSON_C(mut_val_imut_copy)(const_cast<CPPYYJSON_C(mut_val)*>(original), nullptr));
                 if (doc == nullptr) [[unlikely]]
                     throw std::bad_alloc();
-                return with_copy_of(original, yyjson_doc_get_root(doc.get()), std::forward<F>(f));
+                return with_copy_of(original, CPPYYJSON_C(doc_get_root)(doc.get()), std::forward<F>(f));
             }
             template <typename F>
             static decltype(auto) apply(const Json& json, F&& f)
             {
-                return with_root(json, [&](yyjson_val* root) -> decltype(auto) {
+                return with_root(json, [&](CPPYYJSON_C(val)* root) -> decltype(auto) {
                     return std::forward<F>(f)(other(root));
                 });
             }
@@ -36395,10 +36565,10 @@ namespace yyjson
                 const auto doc = writer::detail::mutable_document();
                 const auto* const original = writer::detail::json_value_access::get(json);
                 // the value is const from yyjson 0.13, and not modified before
-                auto* const root = yyjson_val_mut_copy(doc.ptrs->self, const_cast<yyjson_val*>(original));
+                auto* const root = CPPYYJSON_C(val_mut_copy)(doc.ptrs->self, const_cast<CPPYYJSON_C(val)*>(original));
                 if (root == nullptr) [[unlikely]]
                     throw std::bad_alloc();
-                return with_copy_of(original, root, [&](yyjson_mut_val* copy) -> decltype(auto) {
+                return with_copy_of(original, root, [&](CPPYYJSON_C(mut_val)* copy) -> decltype(auto) {
                     return std::forward<F>(f)(other(doc, copy));
                 });
             }
@@ -36409,18 +36579,18 @@ namespace yyjson
     {
         // Removes the null members of the object `obj` and of each object that is a member of it.  A null member
         // removes the earlier members with its key too, as a merge of the members one by one does.
-        inline void remove_null_members(yyjson_mut_val* obj)
+        inline void remove_null_members(CPPYYJSON_C(mut_val)* obj)
         {
-            const auto key_of = [](yyjson_mut_val* key) {
-                return std::string_view(yyjson_mut_get_str(key), yyjson_mut_get_len(key));
+            const auto key_of = [](CPPYYJSON_C(mut_val)* key) {
+                return std::string_view(CPPYYJSON_C(mut_get_str)(key), CPPYYJSON_C(mut_get_len)(key));
             };
             // yyjson 0.6 has no `yyjson_mut_obj_iter_with`
-            const auto iter_with = [](yyjson_mut_val* o) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
-                yyjson_mut_obj_iter iter;
-                yyjson_mut_obj_iter_init(o, &iter);
+            const auto iter_with = [](CPPYYJSON_C(mut_val)* o) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
+                CPPYYJSON_C(mut_obj_iter) iter;
+                CPPYYJSON_C(mut_obj_iter_init)(o, &iter);
                 return iter;
             };
-            auto objects = std::vector<yyjson_mut_val*>{obj};
+            auto objects = std::vector<CPPYYJSON_C(mut_val)*>{obj};
             // the key and the index of each null member, sorted by the key and then by the index
             auto nulls = std::vector<std::pair<std::string_view, std::size_t>>();
             while (!objects.empty())
@@ -36429,32 +36599,33 @@ namespace yyjson
                 objects.pop_back();
                 nulls.clear();
                 auto iter = iter_with(current);
-                for (std::size_t i = 0; auto* const key = yyjson_mut_obj_iter_next(&iter); ++i)
-                    if (yyjson_mut_is_null(yyjson_mut_obj_iter_get_val(key))) nulls.emplace_back(key_of(key), i);
+                for (std::size_t i = 0; auto* const key = CPPYYJSON_C(mut_obj_iter_next)(&iter); ++i)
+                    if (CPPYYJSON_C(mut_is_null)(CPPYYJSON_C(mut_obj_iter_get_val)(key)))
+                        nulls.emplace_back(key_of(key), i);
                 if (nulls.empty()) [[likely]]
                 {
                     iter = iter_with(current);
-                    while (auto* const key = yyjson_mut_obj_iter_next(&iter))
-                        if (auto* const value = yyjson_mut_obj_iter_get_val(key); yyjson_mut_is_obj(value))
+                    while (auto* const key = CPPYYJSON_C(mut_obj_iter_next)(&iter))
+                        if (auto* const value = CPPYYJSON_C(mut_obj_iter_get_val)(key); CPPYYJSON_C(mut_is_obj)(value))
                             objects.push_back(value);
                     continue;
                 }
                 std::ranges::sort(nulls);
                 iter = iter_with(current);
-                for (std::size_t i = 0; auto* const key = yyjson_mut_obj_iter_next(&iter); ++i)
+                for (std::size_t i = 0; auto* const key = CPPYYJSON_C(mut_obj_iter_next)(&iter); ++i)
                 {
-                    auto* const value = yyjson_mut_obj_iter_get_val(key);
+                    auto* const value = CPPYYJSON_C(mut_obj_iter_get_val)(key);
                     const auto k = key_of(key);
                     const auto last =
                         std::ranges::upper_bound(nulls, k, {}, &std::pair<std::string_view, std::size_t>::first);
                     if (last != nulls.begin() && std::prev(last)->first == k && i <= std::prev(last)->second)
                     {
-                        yyjson_mut_obj_iter_remove(&iter);
-#if YYJSON_VERSION_HEX < 0x000700
+                        CPPYYJSON_C(mut_obj_iter_remove)(&iter);
+#if CPPYYJSON_BACKEND_VERSION_HEX < 0x000700
                         iter.cur = iter.pre;  // yyjson 0.6 moves the iterator past the next member
 #endif
                     }
-                    else if (yyjson_mut_is_obj(value))
+                    else if (CPPYYJSON_C(mut_is_obj)(value))
                         objects.push_back(value);
                 }
             }
@@ -36464,7 +36635,7 @@ namespace yyjson
         {
             // Calls `f` with the JSON number, string or bool `val`, which no document holds.
             template <typename F>
-            static decltype(auto) apply(yyjson_val* val, F&& f)
+            static decltype(auto) apply(CPPYYJSON_C(val)* val, F&& f)
             {
                 return std::forward<F>(f)(const_value_ref(val));
             }
@@ -36474,29 +36645,29 @@ namespace yyjson
         {
             // Calls `call(context, json)` with `json` a copy of the object `original` without the null members that
             // `read_absent` removes.
-            CPPYYJSON_NOINLINE CPPYYJSON_COLD static void read(const yyjson_val* original,
+            CPPYYJSON_NOINLINE CPPYYJSON_COLD static void read(const CPPYYJSON_C(val) * original,
                                                                void (*call)(void*, const const_value_ref&),
                                                                void* context)
             {
                 const auto mut = writer::detail::mutable_document();
                 // the value is const from yyjson 0.13, and not modified before
-                auto* const copy = yyjson_val_mut_copy(mut.ptrs->self, const_cast<yyjson_val*>(original));
+                auto* const copy = CPPYYJSON_C(val_mut_copy)(mut.ptrs->self, const_cast<CPPYYJSON_C(val)*>(original));
                 if (copy == nullptr) [[unlikely]]
                     throw std::bad_alloc();
                 remove_null_members(copy);
-                const auto doc =
-                    std::unique_ptr<yyjson_doc, yyjson::detail::free_doc>(yyjson_mut_val_imut_copy(copy, nullptr));
+                const auto doc = std::unique_ptr<CPPYYJSON_C(doc), yyjson::detail::free_doc>(
+                    CPPYYJSON_C(mut_val_imut_copy)(copy, nullptr));
                 if (doc == nullptr) [[unlikely]]
                     throw std::bad_alloc();
-                auto* const root = yyjson_doc_get_root(doc.get());
+                auto* const root = CPPYYJSON_C(doc_get_root)(doc.get());
                 try
                 {
                     yyjson::detail::with_copy_of(original, root,
-                                                 [=](yyjson_val* r) { call(context, const_value_ref(r)); });
+                                                 [=](CPPYYJSON_C(val)* r) { call(context, const_value_ref(r)); });
                 }
                 catch (bad_cast& e)
                 {
-                    yyjson::detail::bad_cast_access::map_ordinals(e, const_cast<yyjson_val*>(original), root);
+                    yyjson::detail::bad_cast_access::map_ordinals(e, const_cast<CPPYYJSON_C(val)*>(original), root);
                     throw;
                 }
             }
@@ -36524,7 +36695,7 @@ namespace yyjson
         }(std::make_index_sequence<std::tuple_size_v<T>>{});
     }  // namespace reader::detail
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     namespace detail
     {
         template <typename = void>
@@ -37029,11 +37200,11 @@ namespace yyjson
             const char* scalar_from_ = nullptr;  // where the text has the scalar root
             struct free_alc
             {
-                CPPYYJSON_COLD void operator()(allocator* alc) const noexcept { yyjson_alc_dyn_free(alc); }
+                CPPYYJSON_COLD void operator()(allocator* alc) const noexcept { CPPYYJSON_C(alc_dyn_free)(alc); }
             };
             struct free_doc
             {
-                void operator()(yyjson_doc* doc) const noexcept { yyjson_doc_free(doc); }
+                void operator()(CPPYYJSON_C(doc)* doc) const noexcept { CPPYYJSON_C(doc_free)(doc); }
             };
             // The dyn allocator of yyjson for the documents that are freed before the next one is read.  It grows
             // the values of a document to `hint` bytes at once when they reach 1 MiB.
@@ -37042,7 +37213,7 @@ namespace yyjson
                 allocator self;
                 std::unique_ptr<allocator, free_alc> dyn;
                 std::size_t hint = 0;
-                local_alc() : self{&malloc, &realloc, &free, this}, dyn(yyjson_alc_dyn_new())
+                local_alc() : self{&malloc, &realloc, &free, this}, dyn(CPPYYJSON_C(alc_dyn_new)())
                 {
                     if (dyn == nullptr) throw std::bad_alloc();
                 }
@@ -37100,7 +37271,7 @@ namespace yyjson
             // A document that the views keep, and the value at the start of the text that its root was read from.
             struct view_doc
             {
-                std::unique_ptr<yyjson_doc, free_doc> doc;
+                std::unique_ptr<CPPYYJSON_C(doc), free_doc> doc;
                 const char* begin;
                 const char* end;
             };
@@ -37113,7 +37284,7 @@ namespace yyjson
             // The number that a view read last, which a caster often asks for again, as in `is_uint()` and then
             // `as_uint()`.
             const char* view_number_at_ = nullptr;
-            yyjson_val view_number_{};
+            CPPYYJSON_C(val) view_number_{};
             // The array whose elements `may_read` counted last, which the next alternative of a variant asks for
             // again.
             const char* counted_at_ = nullptr;
@@ -37127,7 +37298,7 @@ namespace yyjson
                     std::string_view key;
                     const char* at;
                     const char* value;
-                    yyjson_val* val;
+                    CPPYYJSON_C(val)* val;
                 };
                 const char* open = nullptr;
                 std::vector<entry> members;
@@ -37166,7 +37337,7 @@ namespace yyjson
 
             // The flags that yyjson honors and this reader reads by, which yyjson ignores if it is built without the
             // non-standard features.
-#if YYJSON_DISABLE_NON_STANDARD
+#if CPPYYJSON_CONST(DISABLE_NON_STANDARD)
             static constexpr auto reader_flags = ReadFlag::NoFlag;
 #else
             static constexpr auto reader_flags = ReadFlag::AllowInvalidUnicode;
@@ -37198,11 +37369,12 @@ namespace yyjson
 
             // The flags that only allow text that is not strict JSON, and read strict JSON as without them.  A
             // reader that reads the text as strict JSON gives the same result as yyjson with them, or fails.
-            static constexpr auto relaxing_flags = yyjson_read_flag{
-                YYJSON_READ_ALLOW_TRAILING_COMMAS | YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_INF_AND_NAN |
-                YYJSON_READ_ALLOW_INVALID_UNICODE | YYJSON_READ_ALLOW_BOM | YYJSON_READ_ALLOW_EXT_NUMBER |
-                YYJSON_READ_ALLOW_EXT_ESCAPE | YYJSON_READ_ALLOW_EXT_WHITESPACE | YYJSON_READ_ALLOW_SINGLE_QUOTED_STR |
-                YYJSON_READ_ALLOW_UNQUOTED_KEY};
+            static constexpr auto relaxing_flags =
+                std::uint32_t{CPPYYJSON_CONST(READ_ALLOW_TRAILING_COMMAS) | CPPYYJSON_CONST(READ_ALLOW_COMMENTS) |
+                              CPPYYJSON_CONST(READ_ALLOW_INF_AND_NAN) | CPPYYJSON_CONST(READ_ALLOW_INVALID_UNICODE) |
+                              CPPYYJSON_CONST(READ_ALLOW_BOM) | CPPYYJSON_CONST(READ_ALLOW_EXT_NUMBER) |
+                              CPPYYJSON_CONST(READ_ALLOW_EXT_ESCAPE) | CPPYYJSON_CONST(READ_ALLOW_EXT_WHITESPACE) |
+                              CPPYYJSON_CONST(READ_ALLOW_SINGLE_QUOTED_STR) | CPPYYJSON_CONST(READ_ALLOW_UNQUOTED_KEY)};
 
             // Finds the root of `json` between white space, and returns whether this reader reads it: the root is an
             // object or an array, or a string, a number or a literal, and no flag but those that only relax the
@@ -37210,7 +37382,7 @@ namespace yyjson
             CPPYYJSON_ALWAYS_INLINE static root_kind find_root(std::string_view json, ReadFlag flg, const char*& first,
                                                                const char*& last) noexcept
             {
-#if YYJSON_DISABLE_NON_STANDARD
+#if CPPYYJSON_CONST(DISABLE_NON_STANDARD)
                 // yyjson ignores them
                 flg = static_cast<ReadFlag>(detail::to_underlying(flg) & ~relaxing_flags);
 #endif
@@ -37225,7 +37397,7 @@ namespace yyjson
                 if (last - first >= 2 && ((*first == '{' && last[-1] == '}') || (*first == '[' && last[-1] == ']')))
                     [[likely]]
                 {
-#if YYJSON_READER_DEPTH_LIMIT
+#if CPPYYJSON_CONST(READER_DEPTH_LIMIT)
                     // yyjson rejects the text, and this reader would not count the depth
                     if (!within_depth_limit(first, last)) return root_kind::none;
 #endif
@@ -38108,7 +38280,7 @@ namespace yyjson
                 return c == ' ' || c == '\n' || c == '\r' || c == '\t';
             }
 
-#if YYJSON_READER_DEPTH_LIMIT
+#if CPPYYJSON_CONST(READER_DEPTH_LIMIT)
             // Whether the containers of the text are nested no deeper than `YYJSON_READER_DEPTH_LIMIT`, counting the
             // root, as yyjson checks them.  The text is not checked otherwise.
             static bool within_depth_limit(const char* first, const char* last) noexcept
@@ -38129,7 +38301,7 @@ namespace yyjson
                         in_string = true;
                     else if (*first == '[' || *first == '{')
                     {
-                        if (++depth > std::size_t{YYJSON_READER_DEPTH_LIMIT}) return false;
+                        if (++depth > std::size_t{CPPYYJSON_CONST(READER_DEPTH_LIMIT)}) return false;
                     }
                     else if ((*first == ']' || *first == '}') && depth != 0)
                         --depth;
@@ -38654,8 +38826,8 @@ namespace yyjson
             // the latest, unless it is built to copy the number first, for which it has to be terminated.
             CPPYYJSON_COLD double read_real()
             {
-                auto val = yyjson_val();
-#if YYJSON_DISABLE_FAST_FP_CONV
+                auto val = CPPYYJSON_C(val)();
+#if CPPYYJSON_CONST(DISABLE_FAST_FP_CONV)
                 char buf[128];
                 const auto* p = cur_;
                 while (p != last_ && (is_digit(*p) || *p == '-' || *p == '+' || *p == '.' || (*p | 0x20) == 'e')) ++p;
@@ -38663,18 +38835,18 @@ namespace yyjson
                 if (len >= sizeof(buf)) unsupported();
                 std::memcpy(buf, cur_, len);
                 buf[len] = '\0';
-                const auto* end = yyjson_read_number(buf, &val, 0, nullptr, nullptr);
+                const auto* end = CPPYYJSON_C(read_number)(buf, &val, 0, nullptr, nullptr);
                 if (end == nullptr) fail();
                 end = cur_ + (end - buf);
 #else
-                const auto* end = yyjson_read_number(cur_, &val, 0, nullptr, nullptr);
+                const auto* end = CPPYYJSON_C(read_number)(cur_, &val, 0, nullptr, nullptr);
                 if (end == nullptr) [[unlikely]]
                     fail();
 #endif
-                if (!unsafe_yyjson_is_real(&val)) [[unlikely]]
+                if (!CPPYYJSON_UNSAFE(is_real)(&val)) [[unlikely]]
                     fail();
                 cur_ = end;
-                return unsafe_yyjson_get_real(&val);
+                return CPPYYJSON_UNSAFE(get_real)(&val);
             }
 
             // Strings -----------------------------------------------------------------------------------------
@@ -39357,7 +39529,7 @@ namespace yyjson
                 retained
             };
 
-            yyjson_doc* read_local_document(document_lifetime lifetime)
+            CPPYYJSON_C(doc)* read_local_document(document_lifetime lifetime)
             {
                 if (documents_left_) unsupported();
                 const char* const p = cur_;
@@ -39374,7 +39546,7 @@ namespace yyjson
                         local_kept_ = nullptr;
                     }
                     local_ = std::make_unique_for_overwrite<char[]>(static_cast<std::size_t>(last_ + 1 - p) +
-                                                                    YYJSON_PADDING_SIZE);
+                                                                    yyjson::padding_size);
                     local_from_ = local_to_ = local_used_ = p;
                 }
                 // the copy from `local_used_` to `local_to_` is the text
@@ -39396,16 +39568,19 @@ namespace yyjson
                         local_to_ = to;
                     }
                     const auto len = static_cast<std::size_t>(local_to_ - p);
-                    auto err = yyjson_read_err();
+                    auto err = CPPYYJSON_C(read_err)();
                     // Limit the estimate when a long string has few JSON values.
-                    if (sized) sized_alc_->hint = (std::min(len, std::size_t{64} << 20) / 6 + 8) * sizeof(yyjson_val);
-                    auto* const doc = yyjson_read_opts(
-                        copy, len, detail::to_underlying(flg_) | YYJSON_READ_INSITU | YYJSON_READ_STOP_WHEN_DONE, alc,
-                        &err);
+                    if (sized)
+                        sized_alc_->hint = (std::min(len, std::size_t{64} << 20) / 6 + 8) * sizeof(CPPYYJSON_C(val));
+                    auto* const doc =
+                        CPPYYJSON_C(read_opts)(copy, len,
+                                               detail::to_underlying(flg_) | CPPYYJSON_CONST(READ_INSITU) |
+                                                   CPPYYJSON_CONST(READ_STOP_WHEN_DONE),
+                                               alc, &err);
                     if (sized) sized_alc_->hint = 0;
                     if (doc != nullptr)
                     {
-                        const auto read = yyjson_doc_get_read_size(doc);
+                        const auto read = CPPYYJSON_C(doc_get_read_size)(doc);
                         // a number that the chunk cuts short reads as a shorter number
                         if (read < len || local_to_ == end)
                         {
@@ -39414,9 +39589,9 @@ namespace yyjson
                             cur_ = p + read;
                             return doc;
                         }
-                        yyjson_doc_free(doc);
+                        CPPYYJSON_C(doc_free)(doc);
                     }
-                    else if (err.code == YYJSON_READ_ERROR_MEMORY_ALLOCATION)
+                    else if (err.code == yyjson::ReadErrorCode::MemoryAllocation)
                         throw std::bad_alloc();
                     if (local_to_ == end)
                     {
@@ -39431,32 +39606,32 @@ namespace yyjson
             {
                 if (alc_ == nullptr)
                 {
-                    alc_.reset(yyjson_alc_dyn_new());
+                    alc_.reset(CPPYYJSON_C(alc_dyn_new)());
                     if (alc_ == nullptr) throw std::bad_alloc();
                 }
                 return alc_.get();
             }
             // Reads the value at `cur_` into a document that holds its own copy of the text and moves past it, for
             // a document that lives while other values are read, which may write into or free the shared copy.
-            yyjson_doc* read_own_document()
+            CPPYYJSON_C(doc)* read_own_document()
             {
                 if (documents_left_) unsupported();
                 const char* const p = cur_;
                 skip_value();
                 return copy_document(p, cur_);
             }
-            yyjson_doc* copy_document(const char* p, const char* end)
+            CPPYYJSON_C(doc)* copy_document(const char* p, const char* end)
             {
                 if (auto* doc = try_copy_document(p, end)) return doc;
                 fail();
             }
-            yyjson_doc* try_copy_document(const char* p, const char* end)
+            CPPYYJSON_C(doc)* try_copy_document(const char* p, const char* end)
             {
-                auto err = yyjson_read_err();
-                auto* const doc = yyjson_read_opts(const_cast<char*>(p), static_cast<std::size_t>(end - p),
-                                                   detail::to_underlying(flg_) & ~YYJSON_READ_INSITU,
-                                                   local_allocator(), &err);
-                if (!doc && err.code == YYJSON_READ_ERROR_MEMORY_ALLOCATION) throw std::bad_alloc();
+                auto err = CPPYYJSON_C(read_err)();
+                auto* const doc = CPPYYJSON_C(read_opts)(const_cast<char*>(p), static_cast<std::size_t>(end - p),
+                                                         detail::to_underlying(flg_) & ~CPPYYJSON_CONST(READ_INSITU),
+                                                         local_allocator(), &err);
+                if (!doc && err.code == yyjson::ReadErrorCode::MemoryAllocation) throw std::bad_alloc();
                 return doc;
             }
 
@@ -39496,19 +39671,19 @@ namespace yyjson
                 else
                 {
                     const auto doc =
-                        std::unique_ptr<yyjson_doc, free_doc>(read_local_document(document_lifetime::temporary));
-                    return with_checked_root<T>(yyjson_doc_get_root(doc.get()), check, std::forward<F>(f));
+                        std::unique_ptr<CPPYYJSON_C(doc), free_doc>(read_local_document(document_lifetime::temporary));
+                    return with_checked_root<T>(CPPYYJSON_C(doc_get_root)(doc.get()), check, std::forward<F>(f));
                 }
             }
             template <typename T, typename F>
-            decltype(auto) with_checked_root(yyjson_val* val, [[maybe_unused]] caster_check* check, F&& f)
+            decltype(auto) with_checked_root(CPPYYJSON_C(val)* val, [[maybe_unused]] caster_check* check, F&& f)
             {
                 const auto root = const_value_ref(val);
                 if constexpr (caster_checked<T>)
                     if (check != nullptr && check->json(root)) [[unlikely]]
                         fail();
                 if constexpr (caster_counted<T>)
-                    if (yyjson_is_obj(val) && yyjson::detail::caster_object_rejected<T>(val)) [[unlikely]]
+                    if (CPPYYJSON_C(is_obj)(val) && yyjson::detail::caster_object_rejected<T>(val)) [[unlikely]]
                         fail();
                 if constexpr (caster_typed<T>)
                     if (yyjson::detail::constraint_violation<yyjson::detail::caster_type_schema<T>>(root) !=
@@ -39691,15 +39866,15 @@ namespace yyjson
             template <typename S>
             static bool source_rejected(const S& source, const caster_check& check)
             {
-                auto val = yyjson_val{};
+                auto val = CPPYYJSON_C(val){};
                 if constexpr (std::same_as<S, bool>)
-                    unsafe_yyjson_set_bool(&val, source);
+                    CPPYYJSON_UNSAFE(set_bool)(&val, source);
                 else if constexpr (std::is_signed_v<S>)
-                    unsafe_yyjson_set_sint(&val, source);
+                    CPPYYJSON_UNSAFE(set_sint)(&val, source);
                 else if constexpr (std::is_integral_v<S>)
-                    unsafe_yyjson_set_uint(&val, source);
+                    CPPYYJSON_UNSAFE(set_uint)(&val, source);
                 else
-                    unsafe_yyjson_set_strn(&val, source.data(), source.size());
+                    CPPYYJSON_UNSAFE(set_strn)(&val, source.data(), source.size());
                 return check.json(const_value_ref(&val));
             }
 
@@ -39707,16 +39882,16 @@ namespace yyjson
             // value of the DOM with it, which moves `cur_` past it if it is.  `Plain` if no string of `b` holds a
             // character that a JSON string escapes.
             template <bool Plain>
-            bool text_equals(yyjson_mut_val* b)
+            bool text_equals(CPPYYJSON_C(mut_val)* b)
             {
                 namespace jc = yyjson::detail::json_compare;
-                using node = jc::node<yyjson_mut_val>;
+                using node = jc::node<CPPYYJSON_C(mut_val)>;
                 const auto type = jc::type_of(b);
                 switch (*cur_)
                 {
                     case '[':
                     {
-                        if (type != YYJSON_TYPE_ARR) return false;
+                        if (type != CPPYYJSON_CONST(TYPE_ARR)) return false;
                         auto n = jc::size_of(b);
                         auto it = node::arr_iter(b);
                         ++cur_;
@@ -39734,7 +39909,7 @@ namespace yyjson
                     }
                     case '{':
                     {
-                        if (type != YYJSON_TYPE_OBJ) return false;
+                        if (type != CPPYYJSON_CONST(TYPE_OBJ)) return false;
                         auto n = jc::size_of(b);
                         auto it = node::obj_iter(b);
                         auto key = std::string();
@@ -39763,7 +39938,7 @@ namespace yyjson
                     }
                     case '"':
                     {
-                        if (type != YYJSON_TYPE_STR) return false;
+                        if (type != CPPYYJSON_CONST(TYPE_STR)) return false;
                         // the same bytes, with none that a JSON string escapes, are the same string
                         if constexpr (Plain)
                         {
@@ -39785,46 +39960,46 @@ namespace yyjson
                         return jc::text_of(b) == text;
                     }
                     case 't':
-                        if (type != YYJSON_TYPE_BOOL) return false;
+                        if (type != CPPYYJSON_CONST(TYPE_BOOL)) return false;
                         read_literal("true");
                         return jc::bool_of(b);
                     case 'f':
-                        if (type != YYJSON_TYPE_BOOL) return false;
+                        if (type != CPPYYJSON_CONST(TYPE_BOOL)) return false;
                         read_literal("false");
                         return !jc::bool_of(b);
                     case 'n':
-                        if (type != YYJSON_TYPE_NULL) return false;
+                        if (type != CPPYYJSON_CONST(TYPE_NULL)) return false;
                         read_literal("null");
                         return true;
                     default:
                     {
-                        if (type != YYJSON_TYPE_NUM) return false;
+                        if (type != CPPYYJSON_CONST(TYPE_NUM)) return false;
                         auto number = scan_number();
                         return jc::numbers_equal(&number, b);
                     }
                 }
             }
             // Whether no string of `v` holds a character that a JSON string escapes.
-            static bool plain_strings(yyjson_mut_val* v)
+            static bool plain_strings(CPPYYJSON_C(mut_val)* v)
             {
                 namespace jc = yyjson::detail::json_compare;
-                using node = jc::node<yyjson_mut_val>;
+                using node = jc::node<CPPYYJSON_C(mut_val)>;
                 const auto plain = [](std::string_view s) {
                     return std::ranges::none_of(
                         s, [](char c) { return c == '"' || c == '\\' || static_cast<unsigned char>(c) < 0x20; });
                 };
                 switch (jc::type_of(v))
                 {
-                    case YYJSON_TYPE_STR:
+                    case CPPYYJSON_CONST(TYPE_STR):
                         return plain(jc::text_of(v));
-                    case YYJSON_TYPE_ARR:
+                    case CPPYYJSON_CONST(TYPE_ARR):
                     {
                         auto it = node::arr_iter(v);
                         for (auto n = jc::size_of(v); n > 0; --n)
                             if (!plain_strings(node::arr_next(it))) return false;
                         return true;
                     }
-                    case YYJSON_TYPE_OBJ:
+                    case CPPYYJSON_CONST(TYPE_OBJ):
                     {
                         auto it = node::obj_iter(v);
                         for (auto n = jc::size_of(v); n > 0; --n)
@@ -39857,7 +40032,7 @@ namespace yyjson
                     {
                         const auto& constant = d::json_text_constant<Schema, I, writer::value>();
                         if (!constant.has_value()) return false;
-                        auto* const b = const_cast<yyjson_mut_val*>(access::get(*constant));
+                        auto* const b = const_cast<CPPYYJSON_C(mut_val)*>(access::get(*constant));
                         static const bool plain = plain_strings(b);
                         cur_ = p;
                         return plain ? text_equals<true>(b) : text_equals<false>(b);
@@ -39887,7 +40062,7 @@ namespace yyjson
                 namespace d = yyjson::detail;
                 constexpr const d::field_constraints& c = Schema::constraints;
                 constexpr bool listed = !Schema::values.empty();
-                const auto rejects = [](yyjson_val val) {
+                const auto rejects = [](CPPYYJSON_C(val) val) {
                     return d::dom_violation<Schema>(const_value_ref(&val)) != d::constraint_kind::none;
                 };
                 switch (*p)
@@ -39930,8 +40105,8 @@ namespace yyjson
                         if constexpr (listed || (c.bits & d::string_kind_constraints) != 0)
                         {
                             const auto s = r.view_string(p);
-                            auto val = yyjson_val{};
-                            unsafe_yyjson_set_strn(&val, s.data(), s.size());
+                            auto val = CPPYYJSON_C(val){};
+                            CPPYYJSON_UNSAFE(set_strn)(&val, s.data(), s.size());
                             return rejects(val);
                         }
                         else
@@ -39941,11 +40116,11 @@ namespace yyjson
                     case 'n':
                         if constexpr (listed)
                         {
-                            auto val = yyjson_val{};
+                            auto val = CPPYYJSON_C(val){};
                             if (*p == 'n')
-                                unsafe_yyjson_set_null(&val);
+                                CPPYYJSON_UNSAFE(set_null)(&val);
                             else
-                                unsafe_yyjson_set_bool(&val, *p == 't');
+                                CPPYYJSON_UNSAFE(set_bool)(&val, *p == 't');
                             return rejects(val);
                         }
                         else
@@ -39965,8 +40140,8 @@ namespace yyjson
                 const auto guard = cursor_guard{*this, cur_};
                 cur_ = at;
                 const auto doc =
-                    std::unique_ptr<yyjson_doc, free_doc>(read_local_document(document_lifetime::temporary));
-                const auto root = const_value_ref(yyjson_doc_get_root(doc.get()));
+                    std::unique_ptr<CPPYYJSON_C(doc), free_doc>(read_local_document(document_lifetime::temporary));
+                const auto root = const_value_ref(CPPYYJSON_C(doc_get_root)(doc.get()));
                 return yyjson::detail::combinator_violation<Schema, Schema::node.combinators>(field, &root) !=
                        yyjson::detail::constraint_kind::none;
             }
@@ -40022,9 +40197,10 @@ namespace yyjson
                     {
                         // some versions of yyjson take no const pointer
                         auto number = view_number(cur_);
-                        const auto kind = yyjson_is_real(&number)   ? d::json_real_violation<Schema>(number.uni.f64)
-                                          : yyjson_is_uint(&number) ? d::value_violation<Schema, false>(number.uni.u64)
-                                                                    : d::value_violation<Schema, false>(number.uni.i64);
+                        const auto kind = CPPYYJSON_C(is_real)(&number) ? d::json_real_violation<Schema>(number.uni.f64)
+                                          : CPPYYJSON_C(is_uint)(&number)
+                                              ? d::value_violation<Schema, false>(number.uni.u64)
+                                              : d::value_violation<Schema, false>(number.uni.i64);
                         if (kind != d::constraint_kind::none) [[unlikely]]
                             fail();
                     }
@@ -40299,7 +40475,7 @@ namespace yyjson
 
             // The number at `p` as a value of a document.  A decimal fraction is read here and inline, which keeps
             // `as_num()` as fast as `cast<double>()`.
-            CPPYYJSON_ALWAYS_INLINE yyjson_val view_number(const char* p)
+            CPPYYJSON_ALWAYS_INLINE CPPYYJSON_C(val) view_number(const char* p)
             {
                 if (p == view_number_at_) return view_number_;
 #if defined(CPPYYJSON_READ_DECIMAL)
@@ -40308,8 +40484,8 @@ namespace yyjson
                 // yyjson types a decimal fraction as a real number
                 if (auto d = 0.0; read_decimal(d))
                 {
-                    auto val = yyjson_val{};
-                    val.tag = YYJSON_TYPE_NUM | YYJSON_SUBTYPE_REAL;
+                    auto val = CPPYYJSON_C(val){};
+                    val.tag = CPPYYJSON_CONST(TYPE_NUM) | CPPYYJSON_CONST(SUBTYPE_REAL);
                     val.uni.f64 = d;
                     view_add_number(p, val);
                     cur_ = saved;
@@ -40319,7 +40495,7 @@ namespace yyjson
 #endif
                 return view_other_number(p);
             }
-            yyjson_val view_other_number(const char* p)
+            CPPYYJSON_C(val) view_other_number(const char* p)
             {
                 const auto guard = cursor_guard{*this, cur_};
                 cur_ = p;
@@ -40328,30 +40504,30 @@ namespace yyjson
                 return val;
             }
             // The number at `cur_` as a value of a document, which moves `cur_` past it.
-            yyjson_val scan_number()
+            CPPYYJSON_C(val) scan_number()
             {
-                auto val = yyjson_val{};
+                auto val = CPPYYJSON_C(val){};
                 read_number([&](auto v) {
                     if constexpr (std::same_as<decltype(v), std::uint64_t>)
                     {
-                        val.tag = YYJSON_TYPE_NUM | YYJSON_SUBTYPE_UINT;
+                        val.tag = CPPYYJSON_CONST(TYPE_NUM) | CPPYYJSON_CONST(SUBTYPE_UINT);
                         val.uni.u64 = v;
                     }
                     else if constexpr (std::same_as<decltype(v), std::int64_t>)
                     {
-                        val.tag = YYJSON_TYPE_NUM | YYJSON_SUBTYPE_SINT;
+                        val.tag = CPPYYJSON_CONST(TYPE_NUM) | CPPYYJSON_CONST(SUBTYPE_SINT);
                         val.uni.i64 = v;
                     }
                     else
                     {
-                        val.tag = YYJSON_TYPE_NUM | YYJSON_SUBTYPE_REAL;
+                        val.tag = CPPYYJSON_CONST(TYPE_NUM) | CPPYYJSON_CONST(SUBTYPE_REAL);
                         val.uni.f64 = v;
                     }
                 });
                 return val;
             }
             // Records the end of the number at `p`, at `cur_`, and keeps its value for the next call at `p`.
-            void view_add_number(const char* p, const yyjson_val& val) noexcept
+            void view_add_number(const char* p, const CPPYYJSON_C(val)& val) noexcept
             {
                 view_add_end(p, cur_);
                 view_number_at_ = p;
@@ -40381,7 +40557,7 @@ namespace yyjson
             // Casts `root`, the copy of the value at `open`, to T with the keys of the tags in `tags` of that value.
             // A view in T would outlive those keys, so a tagged T that holds views is left to a document.
             template <typename T>
-            static T cast_tagged(yyjson_val* root, const char* open, const tag_context* tags)
+            static T cast_tagged(CPPYYJSON_C(val)* root, const char* open, const tag_context* tags)
             {
                 for (; tags != nullptr; tags = tags->outer)
                 {
@@ -40396,7 +40572,7 @@ namespace yyjson
             // The value at `p` in a document that is kept until the outermost caster that takes a view returns,
             // and in `end` the end of the value.  A value that is read again before the copy that is kept is found
             // among the documents, which would otherwise copy the rest of the text again each time.
-            yyjson_val* view_document(const char* p, const char*& end)
+            CPPYYJSON_C(val)* view_document(const char* p, const char*& end)
             {
                 // a document that is kept from before would be cast under the policies of the call too
                 if (documents_left_) unsupported();
@@ -40405,19 +40581,19 @@ namespace yyjson
                         if (it->begin == p)
                         {
                             end = it->end;
-                            return yyjson_doc_get_root(it->doc.get());
+                            return CPPYYJSON_C(doc_get_root)(it->doc.get());
                         }
                 const auto guard = cursor_guard{*this, cur_};
                 cur_ = p;
                 view_docs_.reserve(view_docs_.size() + 1);
                 auto* const doc = read_local_document(document_lifetime::retained);
                 end = cur_;
-                view_docs_.push_back({std::unique_ptr<yyjson_doc, free_doc>(doc), p, end});
+                view_docs_.push_back({std::unique_ptr<CPPYYJSON_C(doc), free_doc>(doc), p, end});
                 local_kept_ = local_used_;
                 view_add_end(p, end);
-                return yyjson_doc_get_root(doc);
+                return CPPYYJSON_C(doc_get_root)(doc);
             }
-            yyjson_val* view_document(const char* p)
+            CPPYYJSON_C(val)* view_document(const char* p)
             {
                 const char* end;
                 return view_document(p, end);
@@ -40441,12 +40617,12 @@ namespace yyjson
                 using access = yyjson::detail::bad_cast_access;
                 if (access::text_value(e) != nullptr) return;
                 const auto* const target = access::immutable_target(e);
-                const auto less = std::less<const yyjson_val*>();
+                const auto less = std::less<const CPPYYJSON_C(val)*>();
                 if (target != nullptr)
                     for (const auto& d : view_docs_)
                     {
-                        auto* const root = yyjson_doc_get_root(d.doc.get());
-                        if (!less(target, root) && less(target, unsafe_yyjson_get_next(root)))
+                        auto* const root = CPPYYJSON_C(doc_get_root)(d.doc.get());
+                        if (!less(target, root) && less(target, CPPYYJSON_UNSAFE(get_next)(root)))
                         {
                             access::add_path(e, root);
                             fallback = d.begin;
@@ -40592,8 +40768,8 @@ namespace yyjson
                 auto scan = yyjson::detail::bad_cast_access::text_scan({p, static_cast<std::size_t>(end_ - p)});
                 if (!scan.skip_value()) fail();
                 const auto* const end = p + scan.i;
-                auto doc = std::unique_ptr<yyjson_doc, free_doc>(copy_document(p, end));
-                auto* const root = yyjson_doc_get_root(doc.get());
+                auto doc = std::unique_ptr<CPPYYJSON_C(doc), free_doc>(copy_document(p, end));
+                auto* const root = CPPYYJSON_C(doc_get_root)(doc.get());
                 view_docs_.push_back({std::move(doc), p, end});
                 view_add_end(p, end);
                 return cast_tagged<U>(root, p, tags_);
@@ -41011,7 +41187,7 @@ namespace yyjson
             {
                 const char* open;
                 std::array<const char*, struct_field_count<T>> at = {};
-                std::array<std::unique_ptr<yyjson_doc, free_doc>, struct_field_count<T>> docs = {};
+                std::array<std::unique_ptr<CPPYYJSON_C(doc), free_doc>, struct_field_count<T>> docs = {};
             };
             struct no_adjacent_fields
             {
@@ -41094,7 +41270,7 @@ namespace yyjson
 
             // For a flat container, let yyjson verify the first possible end instead of scanning all tokens twice.
             // A string or a nested container can contain that delimiter. In that case the full scan finds the end.
-            yyjson_doc* container_document_at_cursor()
+            CPPYYJSON_C(doc)* container_document_at_cursor()
             {
                 if (documents_left_) unsupported();
                 if ((*cur_ == '[' || *cur_ == '{') && cur_ < last_)
@@ -41130,7 +41306,7 @@ namespace yyjson
 
             // A transparent wrapper shares the opening brace but can still reject the completed object.
             // No later check may force a retry after the variant has called a user caster.
-            yyjson_doc* final_variant_document(const char* open)
+            CPPYYJSON_C(doc)* final_variant_document(const char* open)
             {
                 if (!root_object_ || open != first_ || policies_ || documents_left_ || view_scope_active_ || tags_)
                     unsupported();
@@ -41146,9 +41322,9 @@ namespace yyjson
             CPPYYJSON_NOINLINE void read_field_document(F& field, const char* open = nullptr)
             {
                 const char* const at = cur_;
-                const auto doc = std::unique_ptr<yyjson_doc, free_doc>(
+                const auto doc = std::unique_ptr<CPPYYJSON_C(doc), free_doc>(
                     builtin_variant<F> ? final_variant_document(open) : container_document_at_cursor());
-                auto* const root = yyjson_doc_get_root(doc.get());
+                auto* const root = CPPYYJSON_C(doc_get_root)(doc.get());
                 try
                 {
                     yyjson::detail::assign_reflected_field(field, const_value_ref(root), false);
@@ -41459,14 +41635,14 @@ namespace yyjson
                 else
                     index = find_variant_tag<V, tags>(adjacent.open);
                 auto doc = std::move(adjacent.docs[I]);
-                auto* const root = yyjson_doc_get_root(doc.get());
+                auto* const root = CPPYYJSON_C(doc_get_root)(doc.get());
                 const auto value = const_value_ref(root);
                 // the views in the field, or in an exception from its caster, see the document until the outermost
                 // caster that takes a view returns
                 if (keeps_views<V> || view_scope_active_)
                 {
                     const auto* const start = adjacent.at[I];
-                    const auto* const after = start + yyjson_doc_get_read_size(doc.get());
+                    const auto* const after = start + CPPYYJSON_C(doc_get_read_size)(doc.get());
                     view_docs_.push_back({std::move(doc), start, after});
                 }
                 try
@@ -42423,7 +42599,7 @@ namespace yyjson
             {
                 struct
                 {
-                    std::shared_ptr<yyjson_doc> doc;
+                    std::shared_ptr<CPPYYJSON_C(doc)> doc;
                     std::shared_ptr<const const_value_ref> root;
                 } rec;
                 record_document(rec, open);
@@ -42446,18 +42622,18 @@ namespace yyjson
             template <typename R>
             void record_document(R& rec, const char* start)
             {
-                auto err = yyjson_read_err();
-                auto* const doc =
-                    yyjson_read_opts(const_cast<char*>(start),  // NOLINT(*-const-cast)
-                                     static_cast<std::size_t>(cur_ - start),
-                                     yyjson::detail::to_underlying(flg_) & ~YYJSON_READ_INSITU, nullptr, &err);
+                auto err = CPPYYJSON_C(read_err)();
+                auto* const doc = CPPYYJSON_C(read_opts)(
+                    const_cast<char*>(start),  // NOLINT(*-const-cast)
+                    static_cast<std::size_t>(cur_ - start),
+                    yyjson::detail::to_underlying(flg_) & ~CPPYYJSON_CONST(READ_INSITU), nullptr, &err);
                 if (doc == nullptr) [[unlikely]]
                 {
-                    if (err.code == YYJSON_READ_ERROR_MEMORY_ALLOCATION) throw std::bad_alloc();
+                    if (err.code == yyjson::ReadErrorCode::MemoryAllocation) throw std::bad_alloc();
                     fail();
                 }
                 rec.doc.reset(doc, free_doc());
-                rec.root.reset(new const_value_ref(yyjson_doc_get_root(doc)));
+                rec.root.reset(new const_value_ref(CPPYYJSON_C(doc_get_root)(doc)));
             }
 
             // Appends to `records` the element `e`, read with its record `rec`, as a range of R keeps it.
@@ -42576,7 +42752,7 @@ namespace yyjson
 
             // Reads the value at `cur_` into the real V as `read_value` does, and keeps in `number` the JSON number.
             template <typename V>
-            V read_recorded_number(yyjson_val& number)
+            V read_recorded_number(CPPYYJSON_C(val)& number)
             {
                 using dc = yyjson::detail::default_caster<V>;
                 [[maybe_unused]] const char* const start = cur_;
@@ -42596,7 +42772,7 @@ namespace yyjson
                 if constexpr (yyjson::detail::reads_by_default<V> && std::floating_point<V>)
                     if (auto d = 0.0; read_decimal(d)) [[likely]]
                     {
-                        number.tag = YYJSON_TYPE_NUM | YYJSON_SUBTYPE_REAL;
+                        number.tag = CPPYYJSON_CONST(TYPE_NUM) | CPPYYJSON_CONST(SUBTYPE_REAL);
                         number.uni.f64 = d;
                         return dc::from_json_real(d);
                     }
@@ -42608,12 +42784,12 @@ namespace yyjson
                     cur_ = start;
                     return read_value<V>();
                 }
-                else if (yyjson_is_real(&number))
-                    return dc::from_json_real(yyjson_get_real(&number));
-                else if (yyjson_is_uint(&number))
-                    return dc::from_json_uint(yyjson_get_uint(&number));
+                else if (CPPYYJSON_C(is_real)(&number))
+                    return dc::from_json_real(CPPYYJSON_C(get_real)(&number));
+                else if (CPPYYJSON_C(is_uint)(&number))
+                    return dc::from_json_uint(CPPYYJSON_C(get_uint)(&number));
                 else
-                    return dc::from_json_sint(yyjson_get_sint(&number));
+                    return dc::from_json_sint(CPPYYJSON_C(get_sint)(&number));
             }
 
             template <typename V>
@@ -44235,7 +44411,7 @@ namespace yyjson
                     catch (bad_cast& e)
                     {
                         yyjson::detail::bad_cast_access::add_path(
-                            e, static_cast<const yyjson_val*>(yyjson::detail::target_of(json).value()));
+                            e, static_cast<const CPPYYJSON_C(val)*>(yyjson::detail::target_of(json).value()));
                         throw;
                     }
                 });
@@ -44276,16 +44452,17 @@ namespace yyjson
                     const auto violation = [&] {
                         if constexpr (std::floating_point<E>)
                         {
-                            yyjson_val num{};
+                            CPPYYJSON_C(val) num{};
                             (void)read_recorded_number<E>(num);
-                            return yyjson_is_num(&num) ? d::json_number_violation<item>(num) : d::constraint_kind::none;
+                            return CPPYYJSON_C(is_num)(&num) ? d::json_number_violation<item>(num)
+                                                             : d::constraint_kind::none;
                         }
                         else
                             return d::number_violation<item>(read_element<E>());
                     }();
                     if (i >= Schema::node.prefix_count && violation != d::constraint_kind::none)
                         throw_at(start, [violation] {
-                            d::throw_constraint_violation<S, K, item>(static_cast<const yyjson_val*>(nullptr),
+                            d::throw_constraint_violation<S, K, item>(static_cast<const CPPYYJSON_C(val)*>(nullptr),
                                                                       violation, d::constraint_subject::element);
                         });
                     skip_ws();
@@ -44310,7 +44487,7 @@ namespace yyjson
                 constexpr bool tail = d::as_array_struct<S> && K == d::array_position_count<S>;
                 if constexpr (!tail && (schema::constraints.bits & d::structure_constraints) == 0)
                     throw_at(at, [kind] {
-                        d::throw_constraint_violation<S, K, schema>(static_cast<const yyjson_val*>(nullptr), kind,
+                        d::throw_constraint_violation<S, K, schema>(static_cast<const CPPYYJSON_C(val)*>(nullptr), kind,
                                                                     d::constraint_subject::value);
                     });
                 if constexpr (!tail)
@@ -44318,8 +44495,8 @@ namespace yyjson
                         kind == d::constraint_kind::min_contains || kind == d::constraint_kind::max_contains ||
                         kind == d::constraint_kind::contains)
                         throw_at(at, [kind] {
-                            d::throw_constraint_violation<S, K, schema>(static_cast<const yyjson_val*>(nullptr), kind,
-                                                                        d::constraint_subject::value);
+                            d::throw_constraint_violation<S, K, schema>(static_cast<const CPPYYJSON_C(val)*>(nullptr),
+                                                                        kind, d::constraint_subject::value);
                         });
                 using V = d::constrained_value_t<F>;
                 if constexpr (schema::node.items != 0 && d::ordered_array_range<V>)
@@ -45865,10 +46042,10 @@ namespace yyjson
         friend struct detail::json_view_of_copy;
 
         reader::detail::direct_reader* rd_ = nullptr;
-        yyjson_val* val_ = nullptr;
+        CPPYYJSON_C(val)* val_ = nullptr;
         const char* pos_ = nullptr;
 
-        explicit json_view(yyjson_val* val) noexcept : val_(val) {}
+        explicit json_view(CPPYYJSON_C(val)* val) noexcept : val_(val) {}
         json_view(reader::detail::direct_reader& rd, const char* pos) noexcept : rd_(&rd), pos_(pos) {}
         static json_view of(const reader::const_value_ref& v) noexcept { return json_view(v.val_); }
 
@@ -45886,7 +46063,7 @@ namespace yyjson
         decltype(auto) number(F&& f) const
         {
             if (rd_ == nullptr) return f(reader::const_value_ref(val_));
-            auto val = yyjson_val{};
+            auto val = CPPYYJSON_C(val){};
             if (*pos_ == '-' || (*pos_ >= '0' && *pos_ <= '9')) val = rd_->view_number(pos_);
             return f(reader::const_value_ref(&val));
         }
@@ -45894,9 +46071,18 @@ namespace yyjson
     public:
         json_view() = delete;
 
-        [[nodiscard]] bool is_null() const noexcept { return rd_ != nullptr ? *pos_ == 'n' : yyjson_is_null(val_); }
-        [[nodiscard]] bool is_true() const noexcept { return rd_ != nullptr ? *pos_ == 't' : yyjson_is_true(val_); }
-        [[nodiscard]] bool is_false() const noexcept { return rd_ != nullptr ? *pos_ == 'f' : yyjson_is_false(val_); }
+        [[nodiscard]] bool is_null() const noexcept
+        {
+            return rd_ != nullptr ? *pos_ == 'n' : CPPYYJSON_C(is_null)(val_);
+        }
+        [[nodiscard]] bool is_true() const noexcept
+        {
+            return rd_ != nullptr ? *pos_ == 't' : CPPYYJSON_C(is_true)(val_);
+        }
+        [[nodiscard]] bool is_false() const noexcept
+        {
+            return rd_ != nullptr ? *pos_ == 'f' : CPPYYJSON_C(is_false)(val_);
+        }
         [[nodiscard]] bool is_bool() const noexcept { return is_true() || is_false(); }
         [[nodiscard]] bool is_uint() const
         {
@@ -45916,11 +46102,20 @@ namespace yyjson
         }
         [[nodiscard]] bool is_num() const noexcept
         {
-            return rd_ != nullptr ? *pos_ == '-' || (*pos_ >= '0' && *pos_ <= '9') : yyjson_is_num(val_);
+            return rd_ != nullptr ? *pos_ == '-' || (*pos_ >= '0' && *pos_ <= '9') : CPPYYJSON_C(is_num)(val_);
         }
-        [[nodiscard]] bool is_string() const noexcept { return rd_ != nullptr ? *pos_ == '"' : yyjson_is_str(val_); }
-        [[nodiscard]] bool is_array() const noexcept { return rd_ != nullptr ? *pos_ == '[' : yyjson_is_arr(val_); }
-        [[nodiscard]] bool is_object() const noexcept { return rd_ != nullptr ? *pos_ == '{' : yyjson_is_obj(val_); }
+        [[nodiscard]] bool is_string() const noexcept
+        {
+            return rd_ != nullptr ? *pos_ == '"' : CPPYYJSON_C(is_str)(val_);
+        }
+        [[nodiscard]] bool is_array() const noexcept
+        {
+            return rd_ != nullptr ? *pos_ == '[' : CPPYYJSON_C(is_arr)(val_);
+        }
+        [[nodiscard]] bool is_object() const noexcept
+        {
+            return rd_ != nullptr ? *pos_ == '{' : CPPYYJSON_C(is_obj)(val_);
+        }
         [[nodiscard]] bool is_container() const noexcept { return is_array() || is_object(); }
 
         [[nodiscard]] std::optional<std::nullptr_t> as_null() const noexcept
@@ -45959,7 +46154,7 @@ namespace yyjson
         {
             if (!is_string()) return std::nullopt;
             if (rd_ != nullptr) return rd_->view_string(pos_);
-            return std::string_view(unsafe_yyjson_get_str(val_), unsafe_yyjson_get_len(val_));
+            return std::string_view(CPPYYJSON_UNSAFE(get_str)(val_), CPPYYJSON_UNSAFE(get_len)(val_));
         }
         [[nodiscard]] std::optional<json_array_view> as_array() const;
         [[nodiscard]] std::optional<json_object_view> as_object() const;
@@ -46006,7 +46201,7 @@ namespace yyjson
         friend class json_view;
 
         reader::detail::direct_reader* rd_ = nullptr;
-        yyjson_val* val_ = nullptr;
+        CPPYYJSON_C(val)* val_ = nullptr;
         const char* pos_ = nullptr;
 
         explicit json_object_view(const json_view& v) noexcept : rd_(v.rd_), val_(v.val_), pos_(v.pos_) {}
@@ -46029,11 +46224,11 @@ namespace yyjson
 
         private:
             reader::detail::direct_reader* rd_ = nullptr;
-            yyjson_val* key_ = nullptr;
+            CPPYYJSON_C(val)* key_ = nullptr;
             std::size_t rest_ = 0;
             const char* open_ = nullptr;
             const char* value_ = nullptr;
-            value_type m_{std::string_view(), json_view(static_cast<yyjson_val*>(nullptr))};
+            value_type m_{std::string_view(), json_view(static_cast<CPPYYJSON_C(val)*>(nullptr))};
 
             void load()
             {
@@ -46050,7 +46245,7 @@ namespace yyjson
                 }
                 else if (rest_ != 0)
                 {
-                    m_.first = std::string_view(unsafe_yyjson_get_str(key_), unsafe_yyjson_get_len(key_));
+                    m_.first = std::string_view(CPPYYJSON_UNSAFE(get_str)(key_), CPPYYJSON_UNSAFE(get_len)(key_));
                     m_.second.val_ = key_ + 1;
                 }
             }
@@ -46063,7 +46258,7 @@ namespace yyjson
                 if (rd_ != nullptr)
                     value_ = rd_->view_next(open_, value_);
                 else if (--rest_ != 0)
-                    key_ = unsafe_yyjson_get_next(key_ + 1);
+                    key_ = CPPYYJSON_UNSAFE(get_next)(key_ + 1);
                 load();
                 return *this;
             }
@@ -46085,8 +46280,8 @@ namespace yyjson
             }
             else
             {
-                it.rest_ = unsafe_yyjson_get_len(val_);
-                it.key_ = it.rest_ != 0 ? unsafe_yyjson_get_first(val_) : nullptr;
+                it.rest_ = CPPYYJSON_UNSAFE(get_len)(val_);
+                it.key_ = it.rest_ != 0 ? CPPYYJSON_UNSAFE(get_first)(val_) : nullptr;
             }
             it.load();
             return it;
@@ -46115,14 +46310,14 @@ namespace yyjson
         }
         [[nodiscard]] bool contains(std::string_view key) const
         {
-            if (rd_ == nullptr) return yyjson_obj_getn(val_, yyjson::detail::c_chars(key), key.size()) != nullptr;
+            if (rd_ == nullptr) return CPPYYJSON_C(obj_getn)(val_, yyjson::detail::c_chars(key), key.size()) != nullptr;
             return rd_->view_find(pos_, key) != nullptr;
         }
         [[nodiscard]] json_view operator[](std::string_view key) const
         {
             if (rd_ == nullptr)
             {
-                auto* const v = yyjson_obj_getn(val_, yyjson::detail::c_chars(key), key.size());
+                auto* const v = CPPYYJSON_C(obj_getn)(val_, yyjson::detail::c_chars(key), key.size());
                 if (v == nullptr) [[unlikely]]
                     throw std::out_of_range(std::format("JSON object key not found: {}", key));
                 return json_view(v);
@@ -46134,7 +46329,7 @@ namespace yyjson
         }
         [[nodiscard]] std::size_t size() const
         {
-            return rd_ != nullptr ? rd_->view_object_size(pos_) : unsafe_yyjson_get_len(val_);
+            return rd_ != nullptr ? rd_->view_object_size(pos_) : CPPYYJSON_UNSAFE(get_len)(val_);
         }
         [[nodiscard]] bool empty() const { return begin() == end(); }
 
@@ -46156,7 +46351,7 @@ namespace yyjson
         friend class json_view;
 
         reader::detail::direct_reader* rd_ = nullptr;
-        yyjson_val* val_ = nullptr;
+        CPPYYJSON_C(val)* val_ = nullptr;
         const char* pos_ = nullptr;
 
         explicit json_array_view(const json_view& v) noexcept : rd_(v.rd_), val_(v.val_), pos_(v.pos_) {}
@@ -46169,7 +46364,7 @@ namespace yyjson
             friend class json_array_view;
 
             reader::detail::direct_reader* rd_ = nullptr;
-            yyjson_val* val_ = nullptr;
+            CPPYYJSON_C(val)* val_ = nullptr;
             std::size_t rest_ = 0;
             const char* open_ = nullptr;
             const char* pos_ = nullptr;
@@ -46190,7 +46385,7 @@ namespace yyjson
                     if (pos_ == nullptr) rd_->view_add_count(open_, count_);
                 }
                 else if (--rest_ != 0)
-                    val_ = unsafe_yyjson_get_next(val_);
+                    val_ = CPPYYJSON_UNSAFE(get_next)(val_);
                 return *this;
             }
             void operator++(int) { ++*this; }
@@ -46212,15 +46407,15 @@ namespace yyjson
             }
             else
             {
-                it.rest_ = unsafe_yyjson_get_len(val_);
-                it.val_ = it.rest_ != 0 ? unsafe_yyjson_get_first(val_) : nullptr;
+                it.rest_ = CPPYYJSON_UNSAFE(get_len)(val_);
+                it.val_ = it.rest_ != 0 ? CPPYYJSON_UNSAFE(get_first)(val_) : nullptr;
             }
             return it;
         }
         [[nodiscard]] std::default_sentinel_t end() const noexcept { return {}; }
         [[nodiscard]] std::size_t size() const
         {
-            return rd_ != nullptr ? rd_->view_array_size(pos_) : unsafe_yyjson_get_len(val_);
+            return rd_ != nullptr ? rd_->view_array_size(pos_) : CPPYYJSON_UNSAFE(get_len)(val_);
         }
         [[nodiscard]] bool empty() const { return begin() == end(); }
         // The element at `index`, which in the text is found by reading the elements before it.
@@ -46228,7 +46423,7 @@ namespace yyjson
         {
             if (rd_ == nullptr)
             {
-                auto* const v = yyjson_arr_get(val_, index);
+                auto* const v = CPPYYJSON_C(arr_get)(val_, index);
                 if (v == nullptr) [[unlikely]]
                     throw std::out_of_range(std::format("JSON array index out of range: {}", index));
                 return json_view(v);
@@ -46278,7 +46473,7 @@ namespace yyjson
             template <typename F>
             static decltype(auto) apply(const Json& json, F&& f)
             {
-                return json_value_of_copy<Json>::with_root(json, [&](yyjson_val* root) -> decltype(auto) {
+                return json_value_of_copy<Json>::with_root(json, [&](CPPYYJSON_C(val)* root) -> decltype(auto) {
                     return std::forward<F>(f)(json_view(root));
                 });
             }
@@ -46288,12 +46483,12 @@ namespace yyjson
         template <typename = void>
         CPPYYJSON_COLD std::uint16_t json_kind_of_text(std::string_view text, ReadFlag read_flag) noexcept
         {
-            const auto flg =
-                (detail::to_underlying(read_flag) & ~yyjson_read_flag{YYJSON_READ_INSITU}) | YYJSON_READ_STOP_WHEN_DONE;
-            auto* doc = yyjson_read_opts(const_cast<char*>(text.data()), text.size(), flg, nullptr, nullptr);
+            const auto flg = (detail::to_underlying(read_flag) & ~std::uint32_t{CPPYYJSON_CONST(READ_INSITU)}) |
+                             CPPYYJSON_CONST(READ_STOP_WHEN_DONE);
+            auto* doc = CPPYYJSON_C(read_opts)(const_cast<char*>(text.data()), text.size(), flg, nullptr, nullptr);
             if (doc == nullptr) return 0;
-            const auto kind = json_kind_at(target_of(yyjson_doc_get_root(doc)));
-            yyjson_doc_free(doc);
+            const auto kind = json_kind_at(target_of(CPPYYJSON_C(doc_get_root)(doc)));
+            CPPYYJSON_C(doc_free)(doc);
             return kind;
         }
 
@@ -47112,7 +47307,8 @@ namespace yyjson
         template <typename T>
         CPPYYJSON_NOINLINE CPPYYJSON_COLD bool writes_non_finite_number(const T& v, WriteFlag flag)
         {
-            constexpr auto non_finite = YYJSON_WRITE_INF_AND_NAN_AS_NULL | YYJSON_WRITE_ALLOW_INF_AND_NAN;
+            constexpr auto non_finite =
+                CPPYYJSON_CONST(WRITE_INF_AND_NAN_AS_NULL) | CPPYYJSON_CONST(WRITE_ALLOW_INF_AND_NAN);
             auto text = std::string();
             try
             {
@@ -47120,7 +47316,7 @@ namespace yyjson
             }
             catch (const write_error& e)
             {
-                if (e.code() != YYJSON_WRITE_ERROR_NAN_OR_INF) throw;
+                if (e.code() != yyjson::WriteErrorCode::NanOrInf) throw;
                 return true;
             }
             return false;
@@ -47137,10 +47333,10 @@ namespace yyjson
         bool written_non_finite(V v, WriteFlag flag) noexcept
         {
             const auto d = static_cast<double>(v);
-#if YYJSON_VERSION_HEX >= 0x000B00
-            constexpr auto prec_bits = ~std::uint32_t{0} << (32 - YYJSON_WRITE_FP_PREC_BITS);
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
+            constexpr auto prec_bits = ~std::uint32_t{0} << (32 - CPPYYJSON_CONST(WRITE_FP_PREC_BITS));
             const auto format = static_cast<std::uint32_t>(real_format<V> >> 32 | to_underlying(flag));
-            if ((format & YYJSON_WRITE_FP_TO_FLOAT) != 0 && (format & prec_bits) == 0)
+            if ((format & CPPYYJSON_CONST(WRITE_FP_TO_FLOAT)) != 0 && (format & prec_bits) == 0)
                 return !std::isfinite(static_cast<float>(d));
 #else
             (void)flag;
@@ -47194,7 +47390,7 @@ namespace yyjson
 
         inline bool writes_non_finite_as_null(WriteFlag flag) noexcept
         {
-            return (to_underlying(flag) & YYJSON_WRITE_INF_AND_NAN_AS_NULL) != 0;
+            return (to_underlying(flag) & CPPYYJSON_CONST(WRITE_INF_AND_NAN_AS_NULL)) != 0;
         }
 
         // A node of the graph of `conversion_node`, marked for a value of the DOM.
@@ -47461,9 +47657,9 @@ namespace yyjson
         inline ReadFlag written_read_flag(WriteFlag flag) noexcept
         {
             auto read_flag = ReadFlag::NoFlag;
-            if ((to_underlying(flag) & YYJSON_WRITE_ALLOW_INF_AND_NAN) != 0)
+            if ((to_underlying(flag) & CPPYYJSON_CONST(WRITE_ALLOW_INF_AND_NAN)) != 0)
                 read_flag = read_flag | ReadFlag::AllowInfAndNan;
-            if ((to_underlying(flag) & YYJSON_WRITE_ALLOW_INVALID_UNICODE) != 0)
+            if ((to_underlying(flag) & CPPYYJSON_CONST(WRITE_ALLOW_INVALID_UNICODE)) != 0)
                 read_flag = read_flag | ReadFlag::AllowInvalidUnicode;
             return read_flag;
         }
@@ -47510,7 +47706,7 @@ namespace yyjson
         template <typename S>
         std::optional<std::string> written_object_text(const S& s, WriteFlag& flag, const validated_tag* tag);
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         // A C++ type that write gives as a JSON number, string or bool of the same value.
         template <typename U>
         concept exact_json_scalar =
@@ -47535,25 +47731,25 @@ namespace yyjson
             using U = std::remove_cvref_t<decltype(caster<V>::to_json(*v))>;
             if constexpr (std::same_as<U, double>)
             {
-                constexpr auto real_form = static_cast<std::uint32_t>(YYJSON_WRITE_FP_TO_FIXED(15)) |
-                                           static_cast<std::uint32_t>(YYJSON_WRITE_FP_TO_FLOAT);
+                constexpr auto real_form = static_cast<std::uint32_t>(CPPYYJSON_CONST(WRITE_FP_TO_FIXED)(15)) |
+                                           static_cast<std::uint32_t>(CPPYYJSON_CONST(WRITE_FP_TO_FLOAT));
                 if ((to_underlying(flag) & real_form) != 0) return true;
             }
             const auto& u = caster<V>::to_json(*v);
-            auto val = yyjson_val{};
+            auto val = CPPYYJSON_C(val){};
             if constexpr (std::same_as<U, bool>)
-                unsafe_yyjson_set_bool(&val, u);
+                CPPYYJSON_UNSAFE(set_bool)(&val, u);
             else if constexpr (std::same_as<U, double>)
             {
                 if (!std::isfinite(u)) return true;
-                unsafe_yyjson_set_real(&val, u);
+                CPPYYJSON_UNSAFE(set_real)(&val, u);
             }
             else if constexpr (std::is_signed_v<U>)
-                unsafe_yyjson_set_sint(&val, u);
+                CPPYYJSON_UNSAFE(set_sint)(&val, u);
             else if constexpr (std::is_integral_v<U>)
-                unsafe_yyjson_set_uint(&val, u);
+                CPPYYJSON_UNSAFE(set_uint)(&val, u);
             else
-                unsafe_yyjson_set_strn(&val, u.data(), u.size());
+                CPPYYJSON_UNSAFE(set_strn)(&val, u.data(), u.size());
             return reader::detail::scalar_json::apply(&val, [&](const reader::const_value_ref& json) {
                 return field_violation<S, K>(field, &json) != constraint_kind::none;
             });
@@ -47578,7 +47774,7 @@ namespace yyjson
                 throw_in_document(*json, check);
                 return;
             }
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
             if constexpr (!field_counts_input<S, K, F> && scalar_translated<constrained_value_t<F>>)
                 if (!scalar_field_rejected<S, K>(field, flag)) return;
 #endif
@@ -49326,7 +49522,7 @@ namespace yyjson
             {
                 if ((to_underlying(flag) & real_format_bits) != 0) return true;
                 if constexpr (may_hold_dom<T>)
-#if YYJSON_VERSION_HEX >= 0x000B00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
                     return true;
 #else
                     return writes_non_finite_as_null(flag);
@@ -49354,7 +49550,7 @@ namespace yyjson
         template <typename T>
         consteval bool checks_text_without_flag()
         {
-            if constexpr (YYJSON_VERSION_HEX >= 0x000B00 && may_hold_dom<T>)
+            if constexpr (CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00 && may_hold_dom<T>)
                 return reads_written_text<T>;
             else
                 return false;
@@ -50215,7 +50411,7 @@ namespace yyjson
     {
         friend struct writer::detail::emitter_access;
         friend class array_emitter;
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         friend class writer::detail::direct_writer;
 
         writer::detail::direct_writer* direct_ = nullptr;
@@ -50239,7 +50435,7 @@ namespace yyjson
         explicit object_emitter(writer::object_ref& obj) noexcept : object_(&obj) {}
         writer::object_ref& document_object() const
         {
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
             // `direct_` is null as well while a function given to this emitter writes
             if (object_ == nullptr) [[unlikely]]
                 writer::detail::throw_emitter_misuse();
@@ -50259,23 +50455,24 @@ namespace yyjson
         {
             using access = writer::detail::json_value_access;
             auto& obj = document_object();
-            auto* const dst = const_cast<yyjson_mut_val*>(access::get(obj));
+            auto* const dst = const_cast<CPPYYJSON_C(mut_val)*>(access::get(obj));
             auto* const src = access::builder(obj).create_value(std::forward<T>(t), copy_string);
             if (src == nullptr) [[unlikely]]
                 throw std::bad_alloc();
-            const auto n = yyjson_mut_obj_size(src);
+            const auto n = CPPYYJSON_C(mut_obj_size)(src);
             if (n == 0) return;
-            const auto m = yyjson_mut_obj_size(dst);
+            const auto m = CPPYYJSON_C(mut_obj_size)(dst);
             // the members of an object are a ring, whose last value is followed by the first key
-            auto* const last = static_cast<yyjson_mut_val*>(src->uni.ptr);
+            auto* const last = static_cast<CPPYYJSON_C(mut_val)*>(src->uni.ptr);
             if (m != 0)
             {
-                auto* const dst_last = static_cast<yyjson_mut_val*>(dst->uni.ptr);
+                auto* const dst_last = static_cast<CPPYYJSON_C(mut_val)*>(dst->uni.ptr);
                 auto* const first = last->next->next;
                 last->next->next = dst_last->next->next;
                 dst_last->next->next = first;
             }
-            dst->tag = (dst->tag & YYJSON_TAG_MASK) | (static_cast<std::uint64_t>(m + n) << YYJSON_TAG_BIT);
+            dst->tag = (dst->tag & CPPYYJSON_CONST(TAG_MASK)) |
+                       (static_cast<std::uint64_t>(m + n) << CPPYYJSON_CONST(TAG_BIT));
             dst->uni.ptr = last;
         }
 
@@ -50289,7 +50486,7 @@ namespace yyjson
         requires detail::copy_string_args<Ts...> && detail::key_type<std::remove_cvref_t<Key>>
         void emplace(Key&& key, T&& t, Ts...)
         {
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
             if (direct_ != nullptr)
             {
                 write_key(std::forward<Key>(key));
@@ -50308,7 +50505,7 @@ namespace yyjson
         {
             if constexpr (writer::detail::to_json_obj_emit<T>)
             {
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
                 if (direct_ == nullptr)
 #endif
                     // rejects the use of this emitter while a function given to it writes
@@ -50317,7 +50514,7 @@ namespace yyjson
             }
             else
             {
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
                 if (direct_ != nullptr)
                 {
                     direct_->write_members(first_, std::forward<T>(t));
@@ -50343,7 +50540,7 @@ namespace yyjson
     {
         friend struct writer::detail::emitter_access;
         friend class object_emitter;
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         friend class writer::detail::direct_writer;
 
         writer::detail::direct_writer* direct_ = nullptr;
@@ -50354,7 +50551,7 @@ namespace yyjson
         explicit array_emitter(writer::array_ref& arr) noexcept : array_(&arr) {}
         writer::array_ref& document_array() const
         {
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
             if (array_ == nullptr) [[unlikely]]
                 writer::detail::throw_emitter_misuse();
 #endif
@@ -50371,7 +50568,7 @@ namespace yyjson
         requires detail::copy_string_args<Ts...>
         void emplace_back(T&& t, Ts...)
         {
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
             if (direct_ != nullptr)
             {
                 direct_->next_element(first_);
@@ -50385,7 +50582,7 @@ namespace yyjson
         template <std::invocable<object_emitter&> Func>
         void emplace_back_object(Func&& func)
         {
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
             if (direct_ != nullptr)
             {
                 direct_->next_element(first_);
@@ -50407,7 +50604,7 @@ namespace yyjson
         template <std::invocable<array_emitter&> Func>
         void emplace_back_array(Func&& func)
         {
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
             if (direct_ != nullptr)
             {
                 direct_->next_element(first_);
@@ -50431,7 +50628,7 @@ namespace yyjson
     requires detail::copy_string_args<Ts...> && detail::key_type<std::remove_cvref_t<Key>>
     void object_emitter::emplace_object(Key&& key, Func&& func, Ts...)
     {
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         if (direct_ != nullptr)
         {
             write_key(std::forward<Key>(key));
@@ -50453,7 +50650,7 @@ namespace yyjson
     requires detail::copy_string_args<Ts...> && detail::key_type<std::remove_cvref_t<Key>>
     void object_emitter::emplace_array(Key&& key, Func&& func, Ts...)
     {
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         if (direct_ != nullptr)
         {
             write_key(std::forward<Key>(key));

@@ -101,7 +101,7 @@ namespace
     void check_range()
     {
         using R = Result<F>;
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         EXPECT_FALSE(yyjson::reader::detail::direct_reader::reads_documents<R>);
 #endif
         auto value = yyjson::read<R>(R"({"spins":[1,-1],"flags":[true,false]})");
@@ -126,7 +126,7 @@ namespace
 #endif
     }
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     TEST(RangeDispatch, ReportsFirstInvalidElementBeforeDuplicateKey)
     {
         struct Record

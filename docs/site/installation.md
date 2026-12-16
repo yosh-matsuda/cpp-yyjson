@@ -54,7 +54,9 @@ This supplies the include path, enables C++20 and links the backend. Include `cp
 
 ## Use an existing yyjson
 
-By default, cpp-yyjson builds its [bundled backend](acknowledgements.md). If your project already supplies a yyjson CMake package, configure the **source build** of cpp-yyjson with `-DCPPYYJSON_USE_BUNDLED_YYJSON=OFF`. An installed cpp-yyjson package already has its backend selected.
+From 2.7, the [bundled backend](acknowledgements.md) and upstream yyjson can coexist. If another dependency uses yyjson, you can keep the default. To share its yyjson library, configure the **source build** of cpp-yyjson with `-DCPPYYJSON_USE_BUNDLED_YYJSON=OFF`. An installed cpp-yyjson package already has its backend selected.
+
+Use the same backend in all translation units that include cpp-yyjson. If you use C names directly, see [migration from 2.6](api-build.md#backend-migration).
 
 External yyjson 0.6.0 or later is supported. Use 0.12.0 or later for direct reads and writes. With older versions, the library builds an intermediate document. See [backend versions](api-build.md#backend-versions).
 

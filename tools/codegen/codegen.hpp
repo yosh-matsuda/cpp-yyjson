@@ -202,9 +202,9 @@ namespace cpp_yyjson_codegen
             parsed_number n{decimal_of(*raw)};
             const auto& d = n.exact;
             const std::string text(*raw);
-            yyjson_val val;
-            n.finite = yyjson_read_number(text.c_str(), &val, 0, nullptr, nullptr) != nullptr;
-            if (n.finite) n.real = d.digits.empty() && d.negative ? -0.0 : yyjson_get_num(&val);
+            CPPYYJSON_C(val) val;
+            n.finite = CPPYYJSON_C(read_number)(text.c_str(), &val, 0, nullptr, nullptr) != nullptr;
+            if (n.finite) n.real = d.digits.empty() && d.negative ? -0.0 : CPPYYJSON_C(get_num)(&val);
             if (d.exponent >= 0 && d.exponent + static_cast<std::int64_t>(d.digits.size()) <= 20)
             {
                 auto whole = (d.negative ? "-" : "") + (d.digits.empty() ? "0" : d.digits) +

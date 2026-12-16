@@ -284,7 +284,7 @@ TEST(DirectReader, DeferredTranslatorErrors)
     check([&] { (void)yyjson::read<Record>(missing, yyjson::strict); }, yyjson::error_kind::missing_key, "", "");
     using Alternative = std::variant<TranslatedRows, std::vector<std::map<std::string, std::vector<int>>>>;
     EXPECT_EQ(yyjson::read<Alternative>(R"([{"numbers":[6]}])").index(), 1u);
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     struct Nested
     {
         static Record from_json(yyjson::json_view v) { return v.cast<Record>(); }
@@ -562,7 +562,7 @@ TEST(DirectReader, DistinguishesFieldDocumentsFromWholeInput)
     EXPECT_EQ(parses.largest, input.size());
 }
 
-#if !YYJSON_DISABLE_NON_STANDARD
+#if !CPPYYJSON_CONST(DISABLE_NON_STANDARD)
 TEST(DirectReader, RetriesOnlyWhenTheInputUsesRelaxedSyntax)
 {
     using Record = PartialRecord<StorageRange>;
@@ -622,7 +622,7 @@ TEST(ArraySink, NumericItemsFailBeforeDelivery)
                 }
                 EXPECT_TRUE(BoundedSink::delivered.empty());
             }
-#if defined(CPPYYJSON_TEST_PARSER_BYTES) && YYJSON_VERSION_HEX >= 0x000C00
+#if defined(CPPYYJSON_TEST_PARSER_BYTES) && CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
             EXPECT_EQ(parses.attempts, 0u);
 #endif
         }
@@ -655,7 +655,7 @@ TEST(DirectReader, DoesNotConstructWrongSizeTuple)
     ASSERT_FALSE(values.empty());
     EXPECT_EQ(std::get<LongTuple>(values.front()), (LongTuple{1, 2, 3}));
     EXPECT_EQ(CountedObject::constructions, 0);
-#if defined(CPPYYJSON_TEST_PARSER_BYTES) && YYJSON_VERSION_HEX >= 0x000C00
+#if defined(CPPYYJSON_TEST_PARSER_BYTES) && CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     EXPECT_EQ(parses.attempts, 0u);
 #endif
 }
@@ -685,7 +685,7 @@ TEST(DirectReader, AdjacentTuplesRetainAlternativeOrder)
     using NestedRows = std::vector<std::variant<Nested, std::vector<std::vector<int>>>>;
     EXPECT_EQ(yyjson::read<NestedRows>("[[[1,2,3],4],                        [[5],6]]"),
               (NestedRows{Nested{{1, 2, 3}, 4}, Nested{{5}, 6}}));
-#if defined(CPPYYJSON_TEST_PARSER_BYTES) && YYJSON_VERSION_HEX >= 0x000C00
+#if defined(CPPYYJSON_TEST_PARSER_BYTES) && CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     EXPECT_EQ(parses.attempts, 0u);
 #endif
 }

@@ -24,10 +24,10 @@ The library also throws these standard exceptions:
 The parser rejected the input or could not allocate memory.
 
 ```cpp
-yyjson_read_code code() const noexcept;
+std::uint32_t code() const noexcept;
 ```
 
-`what()` tells the reason and the position of the error. `code()` returns the [`yyjson_read_code`](https://ibireme.github.io/yyjson/doc/doxygen/html/yyjson_8h.html) of the failure, so that the caller can tell a failed allocation, `YYJSON_READ_ERROR_MEMORY_ALLOCATION`, from a malformed input without parsing the message. A `read_error` that is constructed from a message alone returns `YYJSON_READ_SUCCESS`.
+`what()` gives the reason and position of the error. `code()` returns the error code as a `std::uint32_t`. Check for `yyjson::ReadErrorCode::MemoryAllocation` to distinguish an allocation failure from malformed input without parsing the message. A `read_error` constructed from a message alone returns `yyjson::ReadErrorCode::Success`.
 
 ```cpp
 try
@@ -49,14 +49,14 @@ Serialization can fail because of the value or the available space:
 
 *   A non-finite number with the default [write flags](api-options.md#yyjsonwriteflag).
 *   An empty `std::optional` before a later element in an [`as_array` struct](api-annotations.md#yyjsonas_array-yyjsonextra_items).
-*   An unnamed enumerator when the [enum format](api-annotations.md#yyjsonenum_format-yyjsonenumerator) requires a name. `code()` returns `YYJSON_WRITE_ERROR_INVALID_VALUE_TYPE`. `validate`, `value(t)` and `object(t)` can report the same error.
+*   An unnamed enumerator when the [enum format](api-annotations.md#yyjsonenum_format-yyjsonenumerator) requires a name. `code()` returns `yyjson::WriteErrorCode::InvalidValueType`. `validate`, `value(t)` and `object(t)` can report the same error.
 *   An exhausted allocator or an undersized [output buffer](api-dom.md#writing-into-a-buffer).
 
 ```cpp
-yyjson_write_code code() const noexcept;
+std::uint32_t code() const noexcept;
 ```
 
-`code()` returns the [`yyjson_write_code`](https://ibireme.github.io/yyjson/doc/doxygen/html/yyjson_8h.html) of the failure. A `write_error` that is constructed from a message alone returns `YYJSON_WRITE_SUCCESS`.
+`code()` returns the error code as a `std::uint32_t`. A `write_error` that is constructed from a message alone returns `yyjson::WriteErrorCode::Success`.
 
 ## `yyjson::bad_cast`
 

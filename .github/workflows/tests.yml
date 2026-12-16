@@ -376,6 +376,18 @@ jobs:
         cmake --build ${{ runner.temp }}/yyjson/build
         cmake --install ${{ runner.temp }}/yyjson/build
 
+    - name: Use the installed SIMD backend alongside upstream yyjson
+      if: matrix.yyjson == '0.12.0' || matrix.yyjson == '0.13.0'
+      run: |
+        export CC=${{ matrix.compiler.c }} CXX=${{ matrix.compiler.cxx }}
+        cmake -S . -B build-bundled -G Ninja -DCPPYYJSON_BUILD_TEST=OFF
+        cmake --build build-bundled
+        cmake --install build-bundled --prefix "${{ runner.temp }}/cpp-install"
+        cmake -S test/coexist -B build-coexist -G Ninja \
+          -DCMAKE_PREFIX_PATH="${{ runner.temp }}/cpp-install;${{ runner.temp }}/yyjson-install"
+        cmake --build build-coexist
+        ctest --test-dir build-coexist --output-on-failure
+
     - name: Build and test
       run: |
         export CC=${{ matrix.compiler.c }} CXX=${{ matrix.compiler.cxx }}

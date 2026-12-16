@@ -28,14 +28,14 @@ yyjson::reader::value read(char* json_string, [std::size_t len,] [Allocator&& al
 
 [`ReadFlag::ReadInsitu`](https://ibireme.github.io/yyjson/doc/doxygen/html/api.html#yyjson_read_insitu) を指定すると、yyjson は入力を変更し、入力内を指すポインタを保存できます。書き込み可能な領域（`std::string&` または `char*`）と、パディングを除いた JSON の長さを渡してください。ドキュメントの使用中は、バッファを同じアドレスに保持し、再利用も変更もしないでください。
 
-テキストの末尾に少なくとも [`YYJSON_PADDING_SIZE`](https://ibireme.github.io/yyjson/doc/doxygen/html/yyjson_8h.html#abbe8e69f634b1a5a78c1dae08b88e0ef) バイトの領域を追加してください。`std::string` の場合、この領域を `size()` に含める必要があり、`reserve()` だけでは不十分です。`char*` の場合、`read` はパディングをチェックできません。
+テキストの末尾に少なくとも [`yyjson::padding_size`](https://ibireme.github.io/yyjson/doc/doxygen/html/yyjson_8h.html#abbe8e69f634b1a5a78c1dae08b88e0ef) バイトの領域を追加してください。`std::string` の場合、この領域を `size()` に含める必要があり、`reserve()` だけでは不十分です。`char*` の場合、`read` はパディングをチェックできません。
 
 ### 解析に失敗したときの例外 { #parse-failures }
 
 *   テキストが有効な JSON でない場合、またはアロケータのメモリが不足した場合は [`yyjson::read_error`](api-exceptions.md#yyjsonread_error) が発生します。
 *   `len` が `std::string` または `std::string_view` のサイズを超えると、`std::invalid_argument` が発生します。
 *   `flag` に `ReadFlag::ReadInsitu` が含まれ、文字列が `const` または `std::string_view` の場合は、`std::invalid_argument` が発生します。
-*   `flag` に `ReadFlag::ReadInsitu` を含めて `std::string&` を渡す場合は、`len` の指定が必要です。指定を省略した場合や、文字列が `len` と `YYJSON_PADDING_SIZE` の合計より短い場合は、`std::invalid_argument` が発生します。
+*   `flag` に `ReadFlag::ReadInsitu` を含めて `std::string&` を渡す場合は、`len` の指定が必要です。指定を省略した場合や、文字列が `len` と `yyjson::padding_size` の合計より短い場合は、`std::invalid_argument` が発生します。
 
 ```cpp
 auto doc = yyjson::read(R"({"id":1,"name":"cpp-yyjson"})");

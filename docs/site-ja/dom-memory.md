@@ -44,7 +44,7 @@ int main()
 
 *   出力バッファは、ドキュメントがまだ使っている入力とは別にしてください。戻り値のビューが示す `size()` バイトだけを送信します。ビューが借用するのは、ドキュメントではなくバッファです。次の書き出しや、バッファの移動、スコープの終了より前にビューの使用を終えてください。
 *   キューで後からテキストが必要になる場合は、代わりに `auto line = doc.write(flags);` で戻り値を保持します。戻り値の [`yyjson::json_string`](api-lifetimes.md#written-strings-and-allocators) がテキストを所有します。`std::string_view` に代入しても、元の文字列の寿命は延びません。
-*   サイズの確認を省略して容量が不足すると、`write` は [`yyjson::write_error`](api-exceptions.md#yyjsonwrite_error) を送出します。バッファの内容は破棄してください。同梱のバックエンドでは、`code()` は容量不足の場合に `YYJSON_WRITE_ERROR_MEMORY_ALLOCATION` を、空の span の場合に `YYJSON_WRITE_ERROR_INVALID_PARAMETER` を返します。容量不足と関係のないエラーを容量不足と見なして再試行しないでください。
+*   サイズの確認を省略して容量が不足すると、`write` は [`yyjson::write_error`](api-exceptions.md#yyjsonwrite_error) を送出します。バッファの内容は破棄してください。同梱のバックエンドでは、`code()` は容量不足の場合に `yyjson::WriteErrorCode::MemoryAllocation` を、空の span の場合に `yyjson::WriteErrorCode::InvalidParameter` を返します。容量不足と関係のないエラーを容量不足と見なして再試行しないでください。
 
 span を受け取るオーバーロードとサイズの見積もりには、[同梱のバックエンドまたは外部の yyjson 0.13.0 以降](api-build.md#backend-versions)が必要です。DOM ではなく C++ の構造体を扱う場合は、[`std::string` を再利用してください](updates-and-memory-reuse.md#reuse-the-output-string)。
 
@@ -63,7 +63,7 @@ int main()
 {
     std::string input = R"({"path":"logs\/today",})";
     const auto length = input.size();
-    input.append(YYJSON_PADDING_SIZE, '\0');
+    input.append(yyjson::padding_size, '\0');
     const auto flags = yyjson::ReadFlag::ReadInsitu | yyjson::ReadFlag::AllowTrailingCommas;
     {
         auto doc = yyjson::read(input, length, flags);
@@ -77,7 +77,7 @@ int main()
 {"path":"logs/today"}
 ```
 
-*   JSON 本文の直後に、書き込み可能な領域を `YYJSON_PADDING_SIZE` バイト以上用意します。この領域は `input.size()` に含めますが、パーサに渡す本文の長さには含めません。`reserve()` だけでは不十分です。`char*` を渡す場合は、呼び出し側で十分な領域があることを確認してください。
+*   JSON 本文の直後に、書き込み可能な領域を `yyjson::padding_size` バイト以上用意します。この領域は `input.size()` に含めますが、パーサに渡す本文の長さには含めません。`reserve()` だけでは不十分です。`char*` を渡す場合は、呼び出し側で十分な領域があることを確認してください。
 *   ドキュメント **と** 借用したすべてのキーや文字列ビューを使い終わるまで、バッファを破棄せず、内容もアドレスも変えないでください。解析エラーが発生した場合でも、元のテキストがそのまま残っているとは限りません。
 *   [DOM の `read`](api-dom-functions.md#in-place-parsing) は、`const` 文字列や `std::string_view` を渡した場合、または `std::string&` を渡す際に長さの明示か十分なパディングのいずれかを欠いた場合に、`std::invalid_argument` を送出します。[`read<T>`、`read_into`、`merge_into`](api-options.md#flags-of-yyjsonreadt) は、元のバッファが書き込み可能であっても `ReadInsitu` を拒否します。
 
@@ -120,4 +120,4 @@ web
 | サイズが既知または測定できる入力を繰り返し読む場合は [`pool_allocator`](updates-and-memory-reuse.md#reuse-a-dom-allocator) | ヒープ上の固定長バッファです。次の読み込みに備えて領域を広げるには、`reserve(input)` を呼び出します。ドキュメントや書き出した文字列が存在する間は、そのバッファも存続します。 |
 | サイズを予測できない入力には [`dynamic_allocator`](api-allocators.md#yyjsondynamic_allocator) | 必要に応じて拡張します。ドキュメントや書き出した文字列が存在する間は、アロケータも存続します。 |
 
-`check_capacity(input, flags)` は、指定したフラグで 1 回読み込むのに **空の** プールの容量が足りるかどうかを確認します。既存のドキュメントが使っている容量は考慮せず、書き出し用の領域も確保しません。プールが小さすぎる場合、`read` は `YYJSON_READ_ERROR_MEMORY_ALLOCATION` を伴う `yyjson::read_error` を送出し、自動的にアロケータを切り替えることはありません。どのアロケータも、[借用した入力文字列](api-lifetimes.md#strings-that-a-document-returns)の寿命は延ばしません。
+`check_capacity(input, flags)` は、指定したフラグで 1 回読み込むのに **空の** プールの容量が足りるかどうかを確認します。既存のドキュメントが使っている容量は考慮せず、書き出し用の領域も確保しません。プールが小さすぎる場合、`read` は `yyjson::ReadErrorCode::MemoryAllocation` を伴う `yyjson::read_error` を送出し、自動的にアロケータを切り替えることはありません。どのアロケータも、[借用した入力文字列](api-lifetimes.md#strings-that-a-document-returns)の寿命は延ばしません。

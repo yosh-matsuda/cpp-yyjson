@@ -54,7 +54,9 @@ target_link_libraries(my_app PRIVATE cpp_yyjson::cpp_yyjson)
 
 ## 既存の yyjson を使う { #use-an-existing-yyjson }
 
-デフォルトでは、cpp-yyjson は[同梱のバックエンド](acknowledgements.md)をビルドします。プロジェクト側で yyjson の CMake パッケージをすでに用意している場合は、cpp-yyjson を**ソースからビルドする際に** `-DCPPYYJSON_USE_BUNDLED_YYJSON=OFF` を指定してください。インストール済みの cpp-yyjson パッケージでは、使用するバックエンドがすでに決まっています。
+2.7 以降は[同梱のバックエンド](acknowledgements.md)と開発元の yyjson を併用できます。ほかの依存ライブラリが yyjson を使っていても、デフォルトの設定のままでかまいません。cpp-yyjson でも同じ yyjson を使うには、**ソースからビルドする際に** `-DCPPYYJSON_USE_BUNDLED_YYJSON=OFF` を指定してください。インストール済みの cpp-yyjson パッケージでは、使用するバックエンドがすでに決まっています。
+
+cpp-yyjson をインクルードするすべての翻訳単位で、同じバックエンドを使ってください。C API の名前を直接使っている場合は、[2.6 からの移行](api-build.md#backend-migration)を参照してください。
 
 外部の yyjson は 0.6.0 以降に対応しています。直接読み書きするには 0.12.0 以降を使ってください。それより古いバージョンでは、変換の途中でライブラリがドキュメントを作成します。詳しくは[バックエンドのバージョン](api-build.md#backend-versions)を参照してください。
 

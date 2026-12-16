@@ -63,7 +63,7 @@ TEST(ManyLiterals, ReadWriteValidateAndSchema)
     EXPECT_EQ(examples.at(299).as<int>(), 123);
 }
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 namespace many_literals
 {
     struct ViewCaster

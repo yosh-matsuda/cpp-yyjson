@@ -181,18 +181,18 @@ TEST(ReadInto, Roots)
                              R"({"a":"5","b":"6","a":"7"})", R"({"a":"5","c":"6","a":"7","c":"8"})",
                              R"({"x":"5"})", "{}"})
     {
-        EXPECT_TRUE(expect_read_into(ordered, json) || YYJSON_VERSION_HEX < 0x000C00) << json;
+        EXPECT_TRUE(expect_read_into(ordered, json) || CPPYYJSON_BACKEND_VERSION_HEX < 0x000C00) << json;
         EXPECT_TRUE(expect_read_into(std::unordered_map(ordered.begin(), ordered.end()), json) ||
-                    YYJSON_VERSION_HEX < 0x000C00)
+                    CPPYYJSON_BACKEND_VERSION_HEX < 0x000C00)
             << json;
     }
     // many members out of the order of the map, some of them twice
     auto many = std::string(R"({"c":"0")");
     for (auto i = 40; i-- > 0;) many += std::format(R"(,"k{}":"{}")", i % 30, i);
     many += R"(,"a":"1","d":"2"})";
-    EXPECT_TRUE(expect_read_into(ordered, many) || YYJSON_VERSION_HEX < 0x000C00);
+    EXPECT_TRUE(expect_read_into(ordered, many) || CPPYYJSON_BACKEND_VERSION_HEX < 0x000C00);
     EXPECT_TRUE(expect_read_into(std::unordered_map(ordered.begin(), ordered.end()), many) ||
-                YYJSON_VERSION_HEX < 0x000C00);
+                CPPYYJSON_BACKEND_VERSION_HEX < 0x000C00);
     expect_read_into(std::map<std::string, int>{}, R"({"b":1,"a":2})");
     expect_read_into(std::map<std::string, int, std::greater<>>{{"a", 1}, {"b", 2}}, R"({"b":3,"a":4,"c":5})");
     expect_read_into(std::map<std::string, int, std::greater<>>{{"a", 1}, {"b", 2}}, R"({"c":3,"b":4,"a":5})");
@@ -288,7 +288,7 @@ TEST(MergeInto, UsesMapComparisonForEnumKeys)
 }
 
 // `yyjson::read_into` assigns what `yyjson::read<T>` gives before yyjson 0.12
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 TEST(ReadInto, ReusesMemory)
 {
     auto r = full_into_record();

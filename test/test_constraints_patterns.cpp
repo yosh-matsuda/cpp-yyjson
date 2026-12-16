@@ -80,7 +80,7 @@ TEST(Constraints, PatternProperties)
     expect_rejected<PatternOptional>(R"({"ax":null})", "expected an integer, got null at /ax; reading int", "/ax",
                                      false);
     EXPECT_EQ(yyjson::read<PatternOptional>(R"({"nx":null})"), (PatternOptional{{}, {}, {{"nx", std::nullopt}}}));
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     EXPECT_TRUE(read_directly<PatternOptional>(R"({"nx":null})", yyjson::ReadFlag::NoFlag).has_value());
 #endif
 
@@ -249,7 +249,7 @@ template <>
 inline constexpr auto yyjson::annotations<PatternFirstExtra> =
     yyjson::annotate(yyjson::field("extra", yyjson::extra_keys));
 // a caster that reads PatternNamedX from a view, and gives -1 for any exception
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 struct PatternViewed
 {
     double x = 0;
@@ -293,7 +293,7 @@ TEST(Constraints, PatternPropertiesOnFieldsOfAlternatives)
     EXPECT_EQ(yyjson::read<one_named>(R"({"x":9})").index(), 1);
     EXPECT_EQ(yyjson::read<std_named>(R"({"x":9})").index(), 1);
     EXPECT_EQ(yyjson::read<std_named>(R"({"x":3})"), std_named(PatternNamedX{3, {}}));
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     // a caster that reads a view gets the struct that a document gives
     EXPECT_EQ(yyjson::read<PatternViewed>(R"({"x":3})").x, 3);
     EXPECT_EQ(yyjson::read<PatternViewed>(R"({"x":9})").x, -1);

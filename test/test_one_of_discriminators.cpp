@@ -158,7 +158,7 @@ namespace discriminators
             const std::size_t i = std::string_view(tag) == "A" ? 0 : 1;
             EXPECT_EQ(yyjson::read<AB>(j).index(), i);
             EXPECT_EQ(yyjson::read<BA>(j).index(), 1 - i);
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
             using yyjson::reader::detail::direct_reader;
             const char* first;
             const char* last;
@@ -170,7 +170,7 @@ namespace discriminators
             const auto outer = R"({"outer":"pair",)" + j.substr(1);
             EXPECT_EQ(std::get<0>(yyjson::read<Closed>(outer, yyjson::reject_unknown_keys)).index(), i);
             EXPECT_EQ(std::get<0>(yyjson::read(outer).cast<Closed>(yyjson::reject_unknown_keys)).index(), i);
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
             {
                 const auto closed = yyjson::detail::exact_policy_scope(yyjson::detail::unknown_keys_policy);
                 const auto enclosing = direct_reader::find_root(outer, flag, first, last);

@@ -431,14 +431,14 @@ yyjson::reader::value read(char* json_string, [std::size_t len,] [Allocator&& al
 
 `alc` can be a temporary `dynamic_allocator` or `pool_allocator`, because the document keeps their memory alive. A `stack_pool_allocator` or an `yyjson::allocator` must be a variable that outlives the document. A temporary of either is a compile error.
 
-With [`ReadFlag::ReadInsitu`](https://ibireme.github.io/yyjson/doc/doxygen/html/api.html#yyjson_read_insitu), yyjson parses the string in place. Pass the string as writable (`std::string&` or `char*`) together with its length. The buffer must have at least [`YYJSON_PADDING_SIZE`](https://ibireme.github.io/yyjson/doc/doxygen/html/yyjson_8h.html#abbe8e69f634b1a5a78c1dae08b88e0ef) bytes of padding after the string, and `len` must not include the padding. `read` checks the padding only for a `std::string&`.
+With [`ReadFlag::ReadInsitu`](https://ibireme.github.io/yyjson/doc/doxygen/html/api.html#yyjson_read_insitu), yyjson parses the string in place. Pass the string as writable (`std::string&` or `char*`) together with its length. The buffer must have at least [`yyjson::padding_size`](https://ibireme.github.io/yyjson/doc/doxygen/html/yyjson_8h.html#abbe8e69f634b1a5a78c1dae08b88e0ef) bytes of padding after the string, and `len` must not include the padding. `read` checks the padding only for a `std::string&`.
 
 Throws:
 
 *   [`yyjson::read_error`](#exceptions) if the text is not valid JSON, or if the allocator runs out of memory.
 *   `std::invalid_argument` if `len` is greater than the size of a `std::string` or a `std::string_view`.
 *   `std::invalid_argument` if `flag` has `ReadFlag::ReadInsitu` and the string is `const` or a `std::string_view`.
-*   `std::invalid_argument` if `flag` has `ReadFlag::ReadInsitu` and a `std::string&` comes without `len`, or is shorter than `len` plus `YYJSON_PADDING_SIZE`.
+*   `std::invalid_argument` if `flag` has `ReadFlag::ReadInsitu` and a `std::string&` comes without `len`, or is shorter than `len` plus `yyjson::padding_size`.
 
 ```cpp
 auto doc = yyjson::read(R"({"id":1,"name":"cpp-yyjson"})");
@@ -1508,23 +1508,23 @@ The flags of reading and writing are the flags of yyjson, and apply to both APIs
 Flags of reading, which `yyjson::read`, `yyjson::read<T>`, `yyjson::read_into` and `yyjson::merge_into` take. Combine them with `|`.
 
 ```cpp
-enum class yyjson::ReadFlag : yyjson_read_flag
+enum class yyjson::ReadFlag : std::uint32_t
 {
-    NoFlag = YYJSON_READ_NOFLAG,
-    ReadInsitu = YYJSON_READ_INSITU,
-    AllowTrailingCommas = YYJSON_READ_ALLOW_TRAILING_COMMAS,
-    AllowComments = YYJSON_READ_ALLOW_COMMENTS,
-    AllowInfAndNan = YYJSON_READ_ALLOW_INF_AND_NAN,
-    NumberAsRaw = YYJSON_READ_NUMBER_AS_RAW,
-    AllowInvalidUnicode = YYJSON_READ_ALLOW_INVALID_UNICODE,
-    BignumAsRaw = YYJSON_READ_BIGNUM_AS_RAW,                         // for yyjson >= v0.7.0
-    AllowBom = YYJSON_READ_ALLOW_BOM,                                // for yyjson >= v0.11.0
-    AllowExtNumber = YYJSON_READ_ALLOW_EXT_NUMBER,                   // for yyjson >= v0.12.0
-    AllowExtEscape = YYJSON_READ_ALLOW_EXT_ESCAPE,                   // for yyjson >= v0.12.0
-    AllowExtWhitespace = YYJSON_READ_ALLOW_EXT_WHITESPACE,           // for yyjson >= v0.12.0
-    AllowSingleQuotedStr = YYJSON_READ_ALLOW_SINGLE_QUOTED_STR,      // for yyjson >= v0.12.0
-    AllowUnquotedKey = YYJSON_READ_ALLOW_UNQUOTED_KEY,               // for yyjson >= v0.12.0
-    Json5 = YYJSON_READ_JSON5                                        // for yyjson >= v0.12.0
+    NoFlag = YYJSON_SIMD_READ_NOFLAG,
+    ReadInsitu = YYJSON_SIMD_READ_INSITU,
+    AllowTrailingCommas = YYJSON_SIMD_READ_ALLOW_TRAILING_COMMAS,
+    AllowComments = YYJSON_SIMD_READ_ALLOW_COMMENTS,
+    AllowInfAndNan = YYJSON_SIMD_READ_ALLOW_INF_AND_NAN,
+    NumberAsRaw = YYJSON_SIMD_READ_NUMBER_AS_RAW,
+    AllowInvalidUnicode = YYJSON_SIMD_READ_ALLOW_INVALID_UNICODE,
+    BignumAsRaw = YYJSON_SIMD_READ_BIGNUM_AS_RAW,                         // for yyjson >= v0.7.0
+    AllowBom = YYJSON_SIMD_READ_ALLOW_BOM,                                // for yyjson >= v0.11.0
+    AllowExtNumber = YYJSON_SIMD_READ_ALLOW_EXT_NUMBER,                   // for yyjson >= v0.12.0
+    AllowExtEscape = YYJSON_SIMD_READ_ALLOW_EXT_ESCAPE,                   // for yyjson >= v0.12.0
+    AllowExtWhitespace = YYJSON_SIMD_READ_ALLOW_EXT_WHITESPACE,           // for yyjson >= v0.12.0
+    AllowSingleQuotedStr = YYJSON_SIMD_READ_ALLOW_SINGLE_QUOTED_STR,      // for yyjson >= v0.12.0
+    AllowUnquotedKey = YYJSON_SIMD_READ_ALLOW_UNQUOTED_KEY,               // for yyjson >= v0.12.0
+    Json5 = YYJSON_SIMD_READ_JSON5                                        // for yyjson >= v0.12.0
 };
 ```
 
@@ -1541,18 +1541,19 @@ std::cout << doc.write() << std::endl;
 Flags of writing, which `yyjson::write` and the `write` member functions of the DOM classes take. Combine them with `|`.
 
 ```cpp
-enum class yyjson::WriteFlag : yyjson_write_flag
+enum class yyjson::WriteFlag : std::uint32_t
 {
-    NoFlag = YYJSON_WRITE_NOFLAG,
-    Pretty = YYJSON_WRITE_PRETTY,
-    EscapeUnicode = YYJSON_WRITE_ESCAPE_UNICODE,
-    EscapeSlashes = YYJSON_WRITE_ESCAPE_SLASHES,
-    AllowInfAndNan = YYJSON_WRITE_ALLOW_INF_AND_NAN,
-    InfAndNanAsNull = YYJSON_WRITE_INF_AND_NAN_AS_NULL,
-    AllowInvalidUnicode = YYJSON_WRITE_ALLOW_INVALID_UNICODE,
-    PrettyTwoSpaces = YYJSON_WRITE_PRETTY_TWO_SPACES,    // for yyjson >= v0.7.0
-    NewlineAtEnd = YYJSON_WRITE_NEWLINE_AT_END,          // for yyjson >= v0.9.0
-    LowercaseHex = YYJSON_WRITE_LOWERCASE_HEX            // for yyjson >= v0.13.0
+    NoFlag = YYJSON_SIMD_WRITE_NOFLAG,
+    Pretty = YYJSON_SIMD_WRITE_PRETTY,
+    EscapeUnicode = YYJSON_SIMD_WRITE_ESCAPE_UNICODE,
+    EscapeSlashes = YYJSON_SIMD_WRITE_ESCAPE_SLASHES,
+    AllowInfAndNan = YYJSON_SIMD_WRITE_ALLOW_INF_AND_NAN,
+    InfAndNanAsNull = YYJSON_SIMD_WRITE_INF_AND_NAN_AS_NULL,
+    AllowInvalidUnicode = YYJSON_SIMD_WRITE_ALLOW_INVALID_UNICODE,
+    PrettyTwoSpaces = YYJSON_SIMD_WRITE_PRETTY_TWO_SPACES,    // for yyjson >= v0.7.0
+    NewlineAtEnd = YYJSON_SIMD_WRITE_NEWLINE_AT_END,          // for yyjson >= v0.9.0
+    FpToFloat = YYJSON_SIMD_WRITE_FP_TO_FLOAT,         // for yyjson >= v0.11.0
+    LowercaseHex = YYJSON_SIMD_WRITE_LOWERCASE_HEX            // for yyjson >= v0.13.0
 };
 ```
 
@@ -2581,10 +2582,10 @@ The library also throws these standard exceptions:
 Thrown when the JSON string is not valid JSON, or when the allocator cannot supply the memory.
 
 ```cpp
-yyjson_read_code code() const noexcept;
+std::uint32_t code() const noexcept;
 ```
 
-`what()` tells the reason and the position of the error. `code()` returns the [`yyjson_read_code`](https://ibireme.github.io/yyjson/doc/doxygen/html/yyjson_8h.html) of the failure, so that the caller can tell a failed allocation, `YYJSON_READ_ERROR_MEMORY_ALLOCATION`, from a malformed input without parsing the message. A `read_error` that is constructed from a message alone returns `YYJSON_READ_SUCCESS`.
+`what()` gives the reason and position of the error. `code()` returns the error code as a `std::uint32_t`. Check for `yyjson::ReadErrorCode::MemoryAllocation` to distinguish an allocation failure from malformed input without parsing the message. A `read_error` constructed from a message alone returns `yyjson::ReadErrorCode::Success`.
 
 ```cpp
 try
@@ -2602,13 +2603,13 @@ With an external yyjson older than 0.10.0, the position is given as `at pos 3` o
 
 ### `yyjson::write_error`
 
-Thrown when a value cannot be written as JSON. NaN without `WriteFlag::AllowInfAndNan` is such a value, and so is a struct with [`yyjson::as_array`](#yyjsonas_array-yyjsonextra_items) that has an empty `std::optional` before a value. An enumeration value that has no name and is not written as an integer is such a value too. `yyjson::validate` also throws `write_error` for it. Then `code()` returns `YYJSON_WRITE_ERROR_INVALID_VALUE_TYPE`, and `yyjson::value(t)` and `yyjson::object(t)` throw it as `yyjson::write` does. It is also thrown when the allocator cannot supply the memory, or when the buffer given to `write(std::span<char>)` is too small.
+Thrown when a value cannot be written as JSON. NaN without `WriteFlag::AllowInfAndNan` is such a value, and so is a struct with [`yyjson::as_array`](#yyjsonas_array-yyjsonextra_items) that has an empty `std::optional` before a value. An enumeration value that has no name and is not written as an integer is such a value too. `yyjson::validate` also throws `write_error` for it. Then `code()` returns `yyjson::WriteErrorCode::InvalidValueType`, and `yyjson::value(t)` and `yyjson::object(t)` throw it as `yyjson::write` does. It is also thrown when the allocator cannot supply the memory, or when the buffer given to `write(std::span<char>)` is too small.
 
 ```cpp
-yyjson_write_code code() const noexcept;
+std::uint32_t code() const noexcept;
 ```
 
-`code()` returns the [`yyjson_write_code`](https://ibireme.github.io/yyjson/doc/doxygen/html/yyjson_8h.html) of the failure. A `write_error` that is constructed from a message alone returns `YYJSON_WRITE_SUCCESS`.
+`code()` returns the error code as a `std::uint32_t`. A `write_error` that is constructed from a message alone returns `yyjson::WriteErrorCode::Success`.
 
 ### `yyjson::bad_cast`
 
@@ -2733,7 +2734,7 @@ Wraps the pool allocator of yyjson, with a fixed-size buffer on the heap. Use it
 
 If the buffer has not enough free space:
 
-*   `yyjson::read` throws `yyjson::read_error` with `YYJSON_READ_ERROR_MEMORY_ALLOCATION`;
+*   `yyjson::read` throws `yyjson::read_error` with `yyjson::ReadErrorCode::MemoryAllocation`;
 *   a `write` member function throws `yyjson::write_error`.
 
 `reset` replaces the buffer with a new one of the given size. `reserve` does the same only if the given size is larger than the buffer. Documents made before keep the old buffer alive.
@@ -3221,9 +3222,9 @@ The CMake options are listed in [Installation](../README.md#cmake-options) of th
 
 ### Options with an external yyjson
 
-`CPPYYJSON_READER_DEPTH_LIMIT`, `CPPYYJSON_WRITER_DEPTH_LIMIT` and `CPPYYJSON_DISABLE_FILE` require the bundled backend. They define the yyjson [compile-time options](https://ibireme.github.io/yyjson/doc/doxygen/html/building-and-testing.html#compile-time-options) of the same name with the prefix `YYJSON_`, both for the backend and for your code.
+`CPPYYJSON_READER_DEPTH_LIMIT`, `CPPYYJSON_WRITER_DEPTH_LIMIT` and `CPPYYJSON_DISABLE_FILE` require the bundled backend. They define the yyjson [compile-time options](https://ibireme.github.io/yyjson/doc/doxygen/html/building-and-testing.html#compile-time-options) of the same name with the prefix `YYJSON_SIMD_`, both for the backend and for your code.
 
-`CPPYYJSON_DISABLE_HUGE_PAGES` also requires the bundled backend. It defines `YYJSON_DISABLE_HUGE_PAGES` only for the backend, because only the bundled yyjson has this option.
+`CPPYYJSON_DISABLE_HUGE_PAGES` also requires the bundled backend. It defines `YYJSON_SIMD_DISABLE_HUGE_PAGES` only for the backend, because only the bundled yyjson has this option.
 
 With an external yyjson:
 

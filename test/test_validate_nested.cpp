@@ -332,9 +332,9 @@ TEST(Validate, UniqueWrittenJson)
     // both optionals write null
     expect_invalid(VdUniqueWritten{.defaulted = {}, .reals = {}, .nulls = {std::nullopt, std::optional<int>{}}},
                    at("nulls", "/nulls/1"), "/nulls/1");
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     // the flags write the two doubles as the same number
-    const auto fixed = static_cast<yyjson::WriteFlag>(YYJSON_WRITE_FP_TO_FIXED(3));
+    const auto fixed = yyjson::write_fp_to_fixed(3);
     const auto reals = VdUniqueWritten{.defaulted = {}, .reals = {1.0, 1.0000000000000002}, .nulls = {}};
     expect_valid(reals);
     EXPECT_EQ(std::string(validation_error([&] { (void)yyjson::write(reals, fixed, with_validation); }).what()),
@@ -433,7 +433,7 @@ TEST(Validate, UniqueWrittenNumbers)
         VdUniqueNumbers{.numbers = {N{std::int64_t{0}}, N{1e20}, N{1.0000000000000002e20}}, .boxes = {}, .values = {}});
     EXPECT_NO_THROW(
         yyjson::validate(VdUniqueNumbers{.numbers = {N{i}, N{1000000000000000256.0}}, .boxes = {}, .values = {}}));
-#if YYJSON_VERSION_HEX >= 0x000B00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000B00
     // a float is written with the shortest text of the float: 100000000000.0 and 0.1
     const auto floats = [](std::string_view key) {
         return std::format(R"(the item is equal to an earlier item at /{}/1; reading an element of the value at the )"
@@ -443,9 +443,9 @@ TEST(Validate, UniqueWrittenNumbers)
     expect_invalid(VdUniqueFloats{.ints = {std::int64_t{100000000000}, 1e11F}, .reals = {}}, floats("ints"), "/ints/1");
     expect_invalid(VdUniqueFloats{.ints = {}, .reals = {0.1F, 0.1}}, floats("reals"), "/reals/1");
 #endif
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     // under a flag of the format of the reals, only the doubles compare
-    const auto fixed = static_cast<yyjson::WriteFlag>(YYJSON_WRITE_FP_TO_FIXED(3));
+    const auto fixed = yyjson::write_fp_to_fixed(3);
     EXPECT_NO_THROW((void)yyjson::write(numbers, fixed, yyjson::with_validation));
 #endif
 }
@@ -813,7 +813,7 @@ TEST(Validate, UnnamedEnumerator)
         }
         catch (const yyjson::write_error& e)
         {
-            EXPECT_EQ(e.code(), YYJSON_WRITE_ERROR_INVALID_VALUE_TYPE);
+            EXPECT_EQ(e.code(), yyjson::WriteErrorCode::InvalidValueType);
             return std::string(e.what());
         }
         ADD_FAILURE() << "no yyjson::write_error";

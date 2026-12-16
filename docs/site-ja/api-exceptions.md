@@ -24,10 +24,10 @@ cpp-yyjson の 3 つの例外はすべて `std::runtime_error` から派生し�
 パーサが入力を拒否したか、メモリを割り当てられなかったことを示します。
 
 ```cpp
-yyjson_read_code code() const noexcept;
+std::uint32_t code() const noexcept;
 ```
 
-`what()` はエラーの原因と位置を示します。`code()` は失敗に対応する [`yyjson_read_code`](https://ibireme.github.io/yyjson/doc/doxygen/html/yyjson_8h.html) を返すので、呼び出し側はメッセージを解析せずに、メモリ割り当ての失敗（`YYJSON_READ_ERROR_MEMORY_ALLOCATION`）と入力の形式不正を区別できます。メッセージだけで構築した `read_error` は `YYJSON_READ_SUCCESS` を返します。
+`what()` はエラーの原因と位置を示します。`code()` はエラーコードを `std::uint32_t` で返します。`yyjson::ReadErrorCode::MemoryAllocation` かどうかを調べれば、メッセージを解析せずに、メモリ割り当ての失敗と入力の形式不正を区別できます。メッセージだけで構築した `read_error` は `yyjson::ReadErrorCode::Success` を返します。
 
 ```cpp
 try
@@ -49,14 +49,14 @@ catch (const yyjson::read_error& e)
 
 *   デフォルトの[書き出しフラグ](api-options.md#yyjsonwriteflag)で非有限数を書き出す場合です。
 *   [`as_array` を指定した構造体](api-annotations.md#yyjsonas_array-yyjsonextra_items)で、空の `std::optional` の後に別の要素がある場合です。
-*   [列挙型の形式](api-annotations.md#yyjsonenum_format-yyjsonenumerator)で名前が必須なのに、列挙子に名前がない場合です。`code()` は `YYJSON_WRITE_ERROR_INVALID_VALUE_TYPE` を返します。`validate`、`value(t)`、`object(t)` も同じエラーを報告することがあります。
+*   [列挙型の形式](api-annotations.md#yyjsonenum_format-yyjsonenumerator)で名前が必須なのに、列挙子に名前がない場合です。`code()` は `yyjson::WriteErrorCode::InvalidValueType` を返します。`validate`、`value(t)`、`object(t)` も同じエラーを報告することがあります。
 *   アロケータがメモリを使い切った場合や、[出力バッファ](api-dom.md#writing-into-a-buffer)が小さすぎる場合です。
 
 ```cpp
-yyjson_write_code code() const noexcept;
+std::uint32_t code() const noexcept;
 ```
 
-`code()` は失敗に対応する [`yyjson_write_code`](https://ibireme.github.io/yyjson/doc/doxygen/html/yyjson_8h.html) を返します。メッセージだけで構築した `write_error` は `YYJSON_WRITE_SUCCESS` を返します。
+`code()` はエラーコードを `std::uint32_t` で返します。メッセージだけで構築した `write_error` は `yyjson::WriteErrorCode::Success` を返します。
 
 ## `yyjson::bad_cast`
 

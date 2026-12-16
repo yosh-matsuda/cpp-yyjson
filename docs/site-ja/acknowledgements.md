@@ -4,7 +4,7 @@
 
 cpp-yyjson は、JSON のパース、データ表現、書き出しに [yyjson](https://github.com/ibireme/yyjson) を使用しています。
 
-デフォルトでは、同梱の [yyjson 0.13.0 のフォーク](https://github.com/yosh-matsuda/yyjson/tree/simd)を使用します。このフォークは上流の C API を維持し、SIMD による文字列処理などの最適化を加えています。[上流の yyjson を使う](installation.md#use-an-existing-yyjson)こともできます。
+デフォルトでは、同梱の [yyjson 0.13.0 のフォーク](https://github.com/yosh-matsuda/yyjson/tree/simd)を使用します。このフォークは SIMD で文字列処理を高速化しています。2.7 以降は、ほかのライブラリが上流の yyjson をリンクできるように、同梱の C API に別の名前を使います。[上流の yyjson を使う](installation.md#use-an-existing-yyjson)こともできます。
 
 ## xjb
 

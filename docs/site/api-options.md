@@ -2,28 +2,30 @@
 
 Flags control JSON syntax and formatting. Combine flags of the same enum with `|`. [Read policies](#read-policies) control conversion to C++ types, not parsing. Pass each policy as a separate argument after any flags.
 
+The declarations below show the bundled C constants. With external yyjson, the C constants use `YYJSON_` instead of `YYJSON_SIMD_`. Use the C++ flags with either backend.
+
 ## `yyjson::ReadFlag`
 
 [`read`](api-dom-functions.md#yyjsonread), [`read<T>`](api-functions.md#yyjsonreadt), [`read_into` and `merge_into`](api-functions.md#yyjsonread_into-yyjsonmerge_into) accept these flags. Only the DOM overloads support [in-place parsing](api-dom-functions.md#in-place-parsing).
 
 ```cpp
-enum class yyjson::ReadFlag : yyjson_read_flag
+enum class yyjson::ReadFlag : std::uint32_t
 {
-    NoFlag = YYJSON_READ_NOFLAG,
-    ReadInsitu = YYJSON_READ_INSITU,
-    AllowTrailingCommas = YYJSON_READ_ALLOW_TRAILING_COMMAS,
-    AllowComments = YYJSON_READ_ALLOW_COMMENTS,
-    AllowInfAndNan = YYJSON_READ_ALLOW_INF_AND_NAN,
-    NumberAsRaw = YYJSON_READ_NUMBER_AS_RAW,
-    AllowInvalidUnicode = YYJSON_READ_ALLOW_INVALID_UNICODE,
-    BignumAsRaw = YYJSON_READ_BIGNUM_AS_RAW,                         // for yyjson >= v0.7.0
-    AllowBom = YYJSON_READ_ALLOW_BOM,                                // for yyjson >= v0.11.0
-    AllowExtNumber = YYJSON_READ_ALLOW_EXT_NUMBER,                   // for yyjson >= v0.12.0
-    AllowExtEscape = YYJSON_READ_ALLOW_EXT_ESCAPE,                   // for yyjson >= v0.12.0
-    AllowExtWhitespace = YYJSON_READ_ALLOW_EXT_WHITESPACE,           // for yyjson >= v0.12.0
-    AllowSingleQuotedStr = YYJSON_READ_ALLOW_SINGLE_QUOTED_STR,      // for yyjson >= v0.12.0
-    AllowUnquotedKey = YYJSON_READ_ALLOW_UNQUOTED_KEY,               // for yyjson >= v0.12.0
-    Json5 = YYJSON_READ_JSON5                                        // for yyjson >= v0.12.0
+    NoFlag = YYJSON_SIMD_READ_NOFLAG,
+    ReadInsitu = YYJSON_SIMD_READ_INSITU,
+    AllowTrailingCommas = YYJSON_SIMD_READ_ALLOW_TRAILING_COMMAS,
+    AllowComments = YYJSON_SIMD_READ_ALLOW_COMMENTS,
+    AllowInfAndNan = YYJSON_SIMD_READ_ALLOW_INF_AND_NAN,
+    NumberAsRaw = YYJSON_SIMD_READ_NUMBER_AS_RAW,
+    AllowInvalidUnicode = YYJSON_SIMD_READ_ALLOW_INVALID_UNICODE,
+    BignumAsRaw = YYJSON_SIMD_READ_BIGNUM_AS_RAW,                         // for yyjson >= v0.7.0
+    AllowBom = YYJSON_SIMD_READ_ALLOW_BOM,                                // for yyjson >= v0.11.0
+    AllowExtNumber = YYJSON_SIMD_READ_ALLOW_EXT_NUMBER,                   // for yyjson >= v0.12.0
+    AllowExtEscape = YYJSON_SIMD_READ_ALLOW_EXT_ESCAPE,                   // for yyjson >= v0.12.0
+    AllowExtWhitespace = YYJSON_SIMD_READ_ALLOW_EXT_WHITESPACE,           // for yyjson >= v0.12.0
+    AllowSingleQuotedStr = YYJSON_SIMD_READ_ALLOW_SINGLE_QUOTED_STR,      // for yyjson >= v0.12.0
+    AllowUnquotedKey = YYJSON_SIMD_READ_ALLOW_UNQUOTED_KEY,               // for yyjson >= v0.12.0
+    Json5 = YYJSON_SIMD_READ_JSON5                                        // for yyjson >= v0.12.0
 };
 ```
 
@@ -65,22 +67,25 @@ std::cout << doc.write() << std::endl;
 Pass these flags to [`yyjson::write`](api-functions.md#yyjsonwrite) or a [DOM `write` member function](api-dom.md#writing-to-an-owning-string). `NoFlag` produces compact JSON.
 
 ```cpp
-enum class yyjson::WriteFlag : yyjson_write_flag
+enum class yyjson::WriteFlag : std::uint32_t
 {
-    NoFlag = YYJSON_WRITE_NOFLAG,
-    Pretty = YYJSON_WRITE_PRETTY,
-    EscapeUnicode = YYJSON_WRITE_ESCAPE_UNICODE,
-    EscapeSlashes = YYJSON_WRITE_ESCAPE_SLASHES,
-    AllowInfAndNan = YYJSON_WRITE_ALLOW_INF_AND_NAN,
-    InfAndNanAsNull = YYJSON_WRITE_INF_AND_NAN_AS_NULL,
-    AllowInvalidUnicode = YYJSON_WRITE_ALLOW_INVALID_UNICODE,
-    PrettyTwoSpaces = YYJSON_WRITE_PRETTY_TWO_SPACES,    // for yyjson >= v0.7.0
-    NewlineAtEnd = YYJSON_WRITE_NEWLINE_AT_END,          // for yyjson >= v0.9.0
-    LowercaseHex = YYJSON_WRITE_LOWERCASE_HEX            // for yyjson >= v0.13.0
+    NoFlag = YYJSON_SIMD_WRITE_NOFLAG,
+    Pretty = YYJSON_SIMD_WRITE_PRETTY,
+    EscapeUnicode = YYJSON_SIMD_WRITE_ESCAPE_UNICODE,
+    EscapeSlashes = YYJSON_SIMD_WRITE_ESCAPE_SLASHES,
+    AllowInfAndNan = YYJSON_SIMD_WRITE_ALLOW_INF_AND_NAN,
+    InfAndNanAsNull = YYJSON_SIMD_WRITE_INF_AND_NAN_AS_NULL,
+    AllowInvalidUnicode = YYJSON_SIMD_WRITE_ALLOW_INVALID_UNICODE,
+    PrettyTwoSpaces = YYJSON_SIMD_WRITE_PRETTY_TWO_SPACES,    // for yyjson >= v0.7.0
+    NewlineAtEnd = YYJSON_SIMD_WRITE_NEWLINE_AT_END,          // for yyjson >= v0.9.0
+    FpToFloat = YYJSON_SIMD_WRITE_FP_TO_FLOAT,         // for yyjson >= v0.11.0
+    LowercaseHex = YYJSON_SIMD_WRITE_LOWERCASE_HEX            // for yyjson >= v0.13.0
 };
 ```
 
 ### Choose the output format
+
+With yyjson 0.11.0 or later, `yyjson::write_fp_to_fixed(n)` returns a `WriteFlag` for up to `n` decimal places. It throws `std::invalid_argument` outside the range 1 through 15. `WriteFlag::FpToFloat` converts doubles to single precision before writing. Fixed precision takes precedence.
 
 | Goal | Flag | What changes |
 | --- | --- | --- |

@@ -1436,7 +1436,7 @@ namespace
             yyjson::merge_into(json, merged);
             EXPECT_EQ(merged, expected) << json;
         }
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         const auto direct = read_directly<T>(json, yyjson::ReadFlag::NoFlag);
         ASSERT_EQ(direct.has_value(), direct_read) << json;
         if (direct)
@@ -1472,7 +1472,7 @@ namespace
             }));
         check(bad_cast_of([&] { (void)yyjson::read(json).cast<T>(); }));
         check(bad_cast_of([&] { (void)yyjson::value(yyjson::read(json)).cast<T>(); }));
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         EXPECT_FALSE(read_directly<T>(json, yyjson::ReadFlag::NoFlag).has_value()) << json;
         auto merged_directly = false;
         if (merged)
@@ -1521,7 +1521,7 @@ namespace
                 EXPECT_EQ(e.path(), i == 3 ? "/0" + std::string(path) : std::string(path)) << json << " " << i;
             }
         }
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         // a type whose keywords compare JSON values reads through a document
         constexpr bool direct = !yyjson::detail::compares_json_values<T>;
         EXPECT_EQ(read_directly<T>(json, yyjson::ReadFlag::NoFlag).has_value(), direct && message.text.empty()) << json;

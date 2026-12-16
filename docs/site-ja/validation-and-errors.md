@@ -246,7 +246,7 @@ bad_cast: expected an integer, got a string
 
 最初の入力に不足している `}` を追加し、2 番目の入力から `443` を囲む引用符を取り除きます。これでどちらも 3 番目の入力 `{"port":443}` と同じになり、`443` が出力されます。
 
-`read_error` はメモリ割り当ての失敗を報告することもあります。入力に原因があると判断する前に、`e.code() == YYJSON_READ_ERROR_MEMORY_ALLOCATION` を確認してください。`bad_cast` の場合は、`e.kind() == yyjson::error_kind::type` なら型の不一致です。
+`read_error` はメモリ割り当ての失敗を報告することもあります。入力に原因があると判断する前に、`e.code() == yyjson::ReadErrorCode::MemoryAllocation` を確認してください。`bad_cast` の場合は、`e.kind() == yyjson::error_kind::type` なら型の不一致です。
 
 ## 問題のある値の位置を特定する { #locate-a-bad-value }
 

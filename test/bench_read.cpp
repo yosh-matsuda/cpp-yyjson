@@ -255,59 +255,59 @@ std::pair<json_count, json_stats> iterate_all_c_yyjson(auto* json)
     auto counter = json_count();
     auto stats = json_stats();
     const auto iterate_all_elements = [&counter, &stats](auto self, const auto& v0) -> void {
-        if (yyjson_is_arr(v0))
+        if (CPPYYJSON_C(is_arr)(v0))
         {
             ++counter.cnt_array;
-            stats.total_arr_elm_cnt += yyjson_arr_size(v0);
-            yyjson_arr_iter iter;
-            yyjson_arr_iter_init(v0, &iter);
+            stats.total_arr_elm_cnt += CPPYYJSON_C(arr_size)(v0);
+            CPPYYJSON_C(arr_iter) iter;
+            CPPYYJSON_C(arr_iter_init)(v0, &iter);
 
             while (true)
             {
-                auto v1 = yyjson_arr_iter_next(&iter);
+                auto v1 = CPPYYJSON_C(arr_iter_next)(&iter);
                 if (v1 == nullptr) break;
                 self(self, v1);
             }
         }
-        else if (yyjson_is_obj(v0))
+        else if (CPPYYJSON_C(is_obj)(v0))
         {
             ++counter.cnt_object;
-            stats.total_obj_elm_cnt += yyjson_obj_size(v0);
-            yyjson_obj_iter iter;
-            yyjson_obj_iter_init(v0, &iter);
+            stats.total_obj_elm_cnt += CPPYYJSON_C(obj_size)(v0);
+            CPPYYJSON_C(obj_iter) iter;
+            CPPYYJSON_C(obj_iter_init)(v0, &iter);
 
             while (true)
             {
-                auto k = yyjson_obj_iter_next(&iter);
+                auto k = CPPYYJSON_C(obj_iter_next)(&iter);
                 if (k == nullptr) break;
-                stats.total_str_len += yyjson_get_len(k);
-                auto v1 = yyjson_obj_iter_get_val(k);
+                stats.total_str_len += CPPYYJSON_C(get_len)(k);
+                auto v1 = CPPYYJSON_C(obj_iter_get_val)(k);
                 self(self, v1);
             }
         }
-        else if (yyjson_is_str(v0))
+        else if (CPPYYJSON_C(is_str)(v0))
         {
             ++counter.cnt_string;
-            stats.total_str_len += yyjson_get_len(v0);
+            stats.total_str_len += CPPYYJSON_C(get_len)(v0);
         }
-        else if (yyjson_is_int(v0))
+        else if (CPPYYJSON_C(is_int)(v0))
         {
             ++counter.cnt_int;
-            stats.total_int += yyjson_get_sint(v0);
+            stats.total_int += CPPYYJSON_C(get_sint)(v0);
         }
-        else if (yyjson_is_real(v0))
+        else if (CPPYYJSON_C(is_real)(v0))
         {
             ++counter.cnt_real;
-            stats.total_real += yyjson_get_real(v0);
+            stats.total_real += CPPYYJSON_C(get_real)(v0);
         }
-        else if (yyjson_is_null(v0))
+        else if (CPPYYJSON_C(is_null)(v0))
         {
             ++counter.cnt_null;
         }
-        else if (yyjson_is_bool(v0))
+        else if (CPPYYJSON_C(is_bool)(v0))
         {
             ++counter.cnt_bool;
-            if (yyjson_is_true(v0))
+            if (CPPYYJSON_C(is_true)(v0))
                 ++stats.total_true_cnt;
             else
                 ++stats.total_false_cnt;
@@ -615,7 +615,7 @@ void read_cpp_yyjson_insitu(benchmark::State& state)
     {
         auto counter = json_count();
         auto stats = json_stats();
-        auto json_insitu = json + std::string(YYJSON_PADDING_SIZE, '\0');
+        auto json_insitu = json + std::string(yyjson::padding_size, '\0');
         auto start = std::chrono::steady_clock::now();
         {
             auto v = read(json_insitu, json.size(), ReadFlag::ReadInsitu);
@@ -643,7 +643,7 @@ void read_cpp_yyjson_insitu_copy(benchmark::State& state)
         auto stats = json_stats();
         auto start = std::chrono::steady_clock::now();
         {
-            auto json_insitu = json + std::string(YYJSON_PADDING_SIZE, '\0');
+            auto json_insitu = json + std::string(yyjson::padding_size, '\0');
             auto v = read(json_insitu, json.size(), ReadFlag::ReadInsitu);
             std::tie(counter, stats) = iterate_all_cpp_yyjson(v);
         }
@@ -695,14 +695,14 @@ void read_cpp_yyjson_insitu_single(benchmark::State& state)
     auto alloc = reader::pool_allocator(json, ReadFlag::ReadInsitu);
     {
         // Fault the pool in outside the timed loop, as in read_cpp_yyjson_single.
-        auto json_insitu = json + std::string(YYJSON_PADDING_SIZE, '\0');
+        auto json_insitu = json + std::string(yyjson::padding_size, '\0');
         std::ignore = read(json_insitu, json.size(), alloc, ReadFlag::ReadInsitu);
     }
     for (auto _ : state)
     {
         auto counter = json_count();
         auto stats = json_stats();
-        auto json_insitu = json + std::string(YYJSON_PADDING_SIZE, '\0');
+        auto json_insitu = json + std::string(yyjson::padding_size, '\0');
         auto start = std::chrono::steady_clock::now();
         {
             auto v = read(json_insitu, json.size(), alloc, ReadFlag::ReadInsitu);
@@ -727,7 +727,7 @@ void read_cpp_yyjson_insitu_single_copy(benchmark::State& state)
     auto alloc = reader::pool_allocator(json, ReadFlag::ReadInsitu);
     // The padded copy is reused the same way the simdjson rows reuse theirs, so that
     // this section differs from the one above only in the reuse of parser memory.
-    auto json_insitu = json + std::string(YYJSON_PADDING_SIZE, '\0');
+    auto json_insitu = json + std::string(yyjson::padding_size, '\0');
     // Fault the pool in outside the timed loop, as in read_cpp_yyjson_single.
     std::ignore = read(json_insitu, json.size(), alloc, ReadFlag::ReadInsitu);
     for (auto _ : state)
@@ -736,7 +736,7 @@ void read_cpp_yyjson_insitu_single_copy(benchmark::State& state)
         auto stats = json_stats();
         auto start = std::chrono::steady_clock::now();
         {
-            json_insitu.assign(json).append(YYJSON_PADDING_SIZE, '\0');
+            json_insitu.assign(json).append(yyjson::padding_size, '\0');
             auto v = read(json_insitu, json.size(), alloc, ReadFlag::ReadInsitu);
             std::tie(counter, stats) = iterate_all_cpp_yyjson(v);
         }
@@ -760,10 +760,10 @@ void read_c_yyjson(benchmark::State& state)
         auto stats = json_stats();
         auto start = std::chrono::steady_clock::now();
         {
-            auto* doc = yyjson_read(json.c_str(), json.size(), YYJSON_READ_NOFLAG);
-            auto* v = yyjson_doc_get_root(doc);
+            auto* doc = CPPYYJSON_C(read)(json.c_str(), json.size(), CPPYYJSON_CONST(READ_NOFLAG));
+            auto* v = CPPYYJSON_C(doc_get_root)(doc);
             std::tie(counter, stats) = iterate_all_c_yyjson(v);
-            yyjson_doc_free(doc);
+            CPPYYJSON_C(doc_free)(doc);
         }
         state.SetIterationTime(
             std::chrono::duration_cast<std::chrono::duration<double>>(std::chrono::steady_clock::now() - start)
@@ -784,13 +784,14 @@ void read_c_yyjson_insitu(benchmark::State& state)
     {
         auto counter = json_count();
         auto stats = json_stats();
-        auto json_insitu = json + std::string(YYJSON_PADDING_SIZE, '\0');
+        auto json_insitu = json + std::string(yyjson::padding_size, '\0');
         auto start = std::chrono::steady_clock::now();
         {
-            auto* doc = yyjson_read_opts(json_insitu.data(), json.size(), YYJSON_READ_INSITU, nullptr, nullptr);
-            auto* v = yyjson_doc_get_root(doc);
+            auto* doc =
+                CPPYYJSON_C(read_opts)(json_insitu.data(), json.size(), CPPYYJSON_CONST(READ_INSITU), nullptr, nullptr);
+            auto* v = CPPYYJSON_C(doc_get_root)(doc);
             std::tie(counter, stats) = iterate_all_c_yyjson(v);
-            yyjson_doc_free(doc);
+            CPPYYJSON_C(doc_free)(doc);
         }
         state.SetIterationTime(
             std::chrono::duration_cast<std::chrono::duration<double>>(std::chrono::steady_clock::now() - start)
@@ -813,11 +814,12 @@ void read_c_yyjson_insitu_copy(benchmark::State& state)
         auto stats = json_stats();
         auto start = std::chrono::steady_clock::now();
         {
-            auto json_insitu = json + std::string(YYJSON_PADDING_SIZE, '\0');
-            auto* doc = yyjson_read_opts(json_insitu.data(), json.size(), YYJSON_READ_INSITU, nullptr, nullptr);
-            auto* v = yyjson_doc_get_root(doc);
+            auto json_insitu = json + std::string(yyjson::padding_size, '\0');
+            auto* doc =
+                CPPYYJSON_C(read_opts)(json_insitu.data(), json.size(), CPPYYJSON_CONST(READ_INSITU), nullptr, nullptr);
+            auto* v = CPPYYJSON_C(doc_get_root)(doc);
             std::tie(counter, stats) = iterate_all_c_yyjson(v);
-            yyjson_doc_free(doc);
+            CPPYYJSON_C(doc_free)(doc);
         }
         state.SetIterationTime(
             std::chrono::duration_cast<std::chrono::duration<double>>(std::chrono::steady_clock::now() - start)
@@ -834,20 +836,20 @@ void read_c_yyjson_insitu_copy(benchmark::State& state)
 void read_c_yyjson_single(benchmark::State& state)
 {
     const auto json = read_file(std::get<0>(json_files[state.range(0)]));
-    auto buffer = std::vector<char>(yyjson_read_max_memory_usage(json.size(), YYJSON_READ_NOFLAG));
-    yyjson_alc alc;
-    yyjson_alc_pool_init(&alc, buffer.data(), buffer.size());
+    auto buffer = std::vector<char>(CPPYYJSON_C(read_max_memory_usage)(json.size(), CPPYYJSON_CONST(READ_NOFLAG)));
+    yyjson::allocator alc;
+    CPPYYJSON_C(alc_pool_init)(&alc, buffer.data(), buffer.size());
     for (auto _ : state)
     {
         auto counter = json_count();
         auto stats = json_stats();
         auto start = std::chrono::steady_clock::now();
         {
-            auto* doc =
-                yyjson_read_opts(const_cast<char*>(json.c_str()), json.size(), YYJSON_READ_NOFLAG, &alc, nullptr);
-            auto* v = yyjson_doc_get_root(doc);
+            auto* doc = CPPYYJSON_C(read_opts)(const_cast<char*>(json.c_str()), json.size(),
+                                               CPPYYJSON_CONST(READ_NOFLAG), &alc, nullptr);
+            auto* v = CPPYYJSON_C(doc_get_root)(doc);
             std::tie(counter, stats) = iterate_all_c_yyjson(v);
-            yyjson_doc_free(doc);
+            CPPYYJSON_C(doc_free)(doc);
         }
         state.SetIterationTime(
             std::chrono::duration_cast<std::chrono::duration<double>>(std::chrono::steady_clock::now() - start)
@@ -864,20 +866,21 @@ void read_c_yyjson_single(benchmark::State& state)
 void read_c_yyjson_insitu_single(benchmark::State& state)
 {
     const auto json = read_file(std::get<0>(json_files[state.range(0)]));
-    auto buffer = std::vector<char>(yyjson_read_max_memory_usage(json.size(), YYJSON_READ_INSITU));
-    yyjson_alc alc;
-    yyjson_alc_pool_init(&alc, buffer.data(), buffer.size());
+    auto buffer = std::vector<char>(CPPYYJSON_C(read_max_memory_usage)(json.size(), CPPYYJSON_CONST(READ_INSITU)));
+    yyjson::allocator alc;
+    CPPYYJSON_C(alc_pool_init)(&alc, buffer.data(), buffer.size());
     for (auto _ : state)
     {
         auto counter = json_count();
         auto stats = json_stats();
-        auto json_insitu = json + std::string(YYJSON_PADDING_SIZE, '\0');
+        auto json_insitu = json + std::string(yyjson::padding_size, '\0');
         auto start = std::chrono::steady_clock::now();
         {
-            auto* doc = yyjson_read_opts(json_insitu.data(), json.size(), YYJSON_READ_INSITU, &alc, nullptr);
-            auto* v = yyjson_doc_get_root(doc);
+            auto* doc =
+                CPPYYJSON_C(read_opts)(json_insitu.data(), json.size(), CPPYYJSON_CONST(READ_INSITU), &alc, nullptr);
+            auto* v = CPPYYJSON_C(doc_get_root)(doc);
             std::tie(counter, stats) = iterate_all_c_yyjson(v);
-            yyjson_doc_free(doc);
+            CPPYYJSON_C(doc_free)(doc);
         }
         state.SetIterationTime(
             std::chrono::duration_cast<std::chrono::duration<double>>(std::chrono::steady_clock::now() - start)
@@ -894,22 +897,23 @@ void read_c_yyjson_insitu_single(benchmark::State& state)
 void read_c_yyjson_insitu_single_copy(benchmark::State& state)
 {
     const auto json = read_file(std::get<0>(json_files[state.range(0)]));
-    auto buffer = std::vector<char>(yyjson_read_max_memory_usage(json.size(), YYJSON_READ_INSITU));
-    yyjson_alc alc;
-    yyjson_alc_pool_init(&alc, buffer.data(), buffer.size());
+    auto buffer = std::vector<char>(CPPYYJSON_C(read_max_memory_usage)(json.size(), CPPYYJSON_CONST(READ_INSITU)));
+    yyjson::allocator alc;
+    CPPYYJSON_C(alc_pool_init)(&alc, buffer.data(), buffer.size());
     // Reused as in read_cpp_yyjson_insitu_single_copy.
-    auto json_insitu = json + std::string(YYJSON_PADDING_SIZE, '\0');
+    auto json_insitu = json + std::string(yyjson::padding_size, '\0');
     for (auto _ : state)
     {
         auto counter = json_count();
         auto stats = json_stats();
         auto start = std::chrono::steady_clock::now();
         {
-            json_insitu.assign(json).append(YYJSON_PADDING_SIZE, '\0');
-            auto* doc = yyjson_read_opts(json_insitu.data(), json.size(), YYJSON_READ_INSITU, &alc, nullptr);
-            auto* v = yyjson_doc_get_root(doc);
+            json_insitu.assign(json).append(yyjson::padding_size, '\0');
+            auto* doc =
+                CPPYYJSON_C(read_opts)(json_insitu.data(), json.size(), CPPYYJSON_CONST(READ_INSITU), &alc, nullptr);
+            auto* v = CPPYYJSON_C(doc_get_root)(doc);
             std::tie(counter, stats) = iterate_all_c_yyjson(v);
-            yyjson_doc_free(doc);
+            CPPYYJSON_C(doc_free)(doc);
         }
         state.SetIterationTime(
             std::chrono::duration_cast<std::chrono::duration<double>>(std::chrono::steady_clock::now() - start)
@@ -958,7 +962,7 @@ void read_rapidjson_insitu(benchmark::State& state)
     {
         auto counter = json_count();
         auto stats = json_stats();
-        auto json_insitu = json + std::string(YYJSON_PADDING_SIZE, '\0');
+        auto json_insitu = json + std::string(yyjson::padding_size, '\0');
         auto start = std::chrono::steady_clock::now();
         {
             Document d;
@@ -987,7 +991,7 @@ void read_rapidjson_insitu_copy(benchmark::State& state)
         auto stats = json_stats();
         auto start = std::chrono::steady_clock::now();
         {
-            auto json_insitu = json + std::string(YYJSON_PADDING_SIZE, '\0');
+            auto json_insitu = json + std::string(yyjson::padding_size, '\0');
             Document d;
             d.ParseInsitu(json_insitu.data());
             std::tie(counter, stats) = iterate_all_rapidjson(d);
@@ -1062,7 +1066,7 @@ void read_rapidjson_insitu_single(benchmark::State& state)
     {
         auto counter = json_count();
         auto stats = json_stats();
-        auto json_insitu = json + std::string(YYJSON_PADDING_SIZE, '\0');
+        auto json_insitu = json + std::string(yyjson::padding_size, '\0');
         auto start = std::chrono::steady_clock::now();
         {
             DocumentType d(&value_allocator, buffer_size, &parse_allocator);
@@ -1097,7 +1101,7 @@ void read_rapidjson_insitu_single_copy(benchmark::State& state)
     auto value_allocator = MemoryPoolAllocator<>(value_buffer.data(), value_buffer.size());
     auto parse_allocator = MemoryPoolAllocator<>(parse_buffer.data(), parse_buffer.size());
     // Reused as in read_cpp_yyjson_insitu_single_copy.
-    auto json_insitu = json + std::string(YYJSON_PADDING_SIZE, '\0');
+    auto json_insitu = json + std::string(yyjson::padding_size, '\0');
 
     for (auto _ : state)
     {
@@ -1105,7 +1109,7 @@ void read_rapidjson_insitu_single_copy(benchmark::State& state)
         auto stats = json_stats();
         auto start = std::chrono::steady_clock::now();
         {
-            json_insitu.assign(json).append(YYJSON_PADDING_SIZE, '\0');
+            json_insitu.assign(json).append(yyjson::padding_size, '\0');
             DocumentType d(&value_allocator, buffer_size, &parse_allocator);
             d.ParseInsitu(json_insitu.data());
             std::tie(counter, stats) = iterate_all_rapidjson(d);

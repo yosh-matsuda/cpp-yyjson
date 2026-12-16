@@ -739,7 +739,7 @@ TEST(Reflection, EnumKeys)
     const auto* first_node = &*t.m.find(Color::green);
     yyjson::read_into(R"({"m":{"green":5,"blue":6}})", t);
     EXPECT_EQ(t.m, (colors{{Color::green, 5}, {Color::blue, 6}}));
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     EXPECT_EQ(&*t.m.find(Color::green), first_node);
 #else
     static_cast<void>(first_node);
@@ -940,7 +940,7 @@ TEST(Reflection, EnumFormats)
         }
         catch (const yyjson::write_error& e)
         {
-            EXPECT_EQ(e.code(), YYJSON_WRITE_ERROR_INVALID_VALUE_TYPE);
+            EXPECT_EQ(e.code(), yyjson::WriteErrorCode::InvalidValueType);
             EXPECT_TRUE(std::string_view(e.what()).find("Color") != std::string_view::npos) << e.what();
             EXPECT_TRUE(std::string_view(e.what()).find("5") != std::string_view::npos) << e.what();
             EXPECT_TRUE(std::string_view(e.what()).find("enum_format") != std::string_view::npos) << e.what();

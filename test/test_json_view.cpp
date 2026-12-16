@@ -2,7 +2,7 @@
 
 // NOLINTBEGIN
 
-#if YYJSON_VERSION_HEX >= 0x000C00
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
 // What a caster that takes a `json_view` reads of a value through each part of its interface, which is the same
 // whether the view is of a document or of the text that `yyjson::read<T>` reads
 template <int Depth>
@@ -889,7 +889,7 @@ TEST(JsonView, CaughtSelectionFailure)
     compare(std::type_identity<yyjson::json_object_view>{}, R"({"item":[]})");
     compare(std::type_identity<yyjson::json_array_view>{}, R"({"item":1.5})");
     compare(std::type_identity<std::tuple<int>>{}, R"({"item":18446744073709551616})");
-#if !YYJSON_DISABLE_NON_STANDARD
+#if !CPPYYJSON_CONST(DISABLE_NON_STANDARD)
     compare(std::type_identity<std::tuple<int>>{}, R"({"item":/* comment */[1]})", yyjson::ReadFlag::AllowComments);
 #endif
     ViewedFailureReport<int>::catches = 0;

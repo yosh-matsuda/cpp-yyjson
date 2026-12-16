@@ -29,11 +29,8 @@ option(CPPYYJSON_ENABLE_AVX2
        "Compile the bundled yyjson backend with AVX2 (requires an AVX2 CPU)"
        ${CPPYYJSON_ENABLE_AVX2_DEFAULT})
 
-# Compile-time options of the bundled yyjson backend. They are defined below so
-# that the consumer sees the same configuration as `src/yyjson.c`.
-# `YYJSON_FREESTANDING` is left out on purpose: it replaces the default
-# allocator with one that always fails, and every cpp-yyjson function allocates
-# through it.
+# Consumers and the bundled backend need the same configuration.
+# Freestanding mode disables the default allocator that cpp-yyjson needs.
 set(CPPYYJSON_READER_DEPTH_LIMIT
     ""
     CACHE STRING
@@ -72,7 +69,7 @@ endif()
 # library
 include(GNUInstallDirs)
 if(CPPYYJSON_USE_BUNDLED_YYJSON)
-  add_library(${PROJECT_NAME} STATIC src/yyjson.c)
+  add_library(${PROJECT_NAME} STATIC src/yyjson_simd.c)
   target_include_directories(
     ${PROJECT_NAME}
     SYSTEM PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -80,6 +77,7 @@ if(CPPYYJSON_USE_BUNDLED_YYJSON)
 
 else()
   add_library(${PROJECT_NAME} INTERFACE)
+  target_compile_definitions(${PROJECT_NAME} INTERFACE CPPYYJSON_USE_BUNDLED_YYJSON=0)
   target_include_directories(
     ${PROJECT_NAME}
     SYSTEM INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -93,7 +91,7 @@ target_compile_options(
   ${PROJECT_NAME} INTERFACE $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:preprocessor>)
 
 # The AVX2 paths of the bundled backend are selected by `__AVX2__` at compile
-# time, so the flag must reach `src/yyjson.c` itself.
+# time, so the flag must reach `src/yyjson_simd.c` itself.
 if(CPPYYJSON_USE_BUNDLED_YYJSON AND CPPYYJSON_ENABLE_AVX2)
   if(MSVC)
     target_compile_options(${PROJECT_NAME} PRIVATE /arch:AVX2)
@@ -102,27 +100,26 @@ if(CPPYYJSON_USE_BUNDLED_YYJSON AND CPPYYJSON_ENABLE_AVX2)
   endif()
 endif()
 
-# `YYJSON_DISABLE_FILE` removes declarations from `include/yyjson.h`, and the
-# depth limits default to `0` there unless they are defined, so these
-# definitions must be visible to the consumer as well as to `src/yyjson.c`.
+# File support changes declarations in the header. The direct reader
+# also enforces the depth limit that the header sees.
 if(CPPYYJSON_USE_BUNDLED_YYJSON)
   if(CPPYYJSON_READER_DEPTH_LIMIT)
     target_compile_definitions(
       ${PROJECT_NAME}
-      PUBLIC YYJSON_READER_DEPTH_LIMIT=${CPPYYJSON_READER_DEPTH_LIMIT})
+      PUBLIC YYJSON_SIMD_READER_DEPTH_LIMIT=${CPPYYJSON_READER_DEPTH_LIMIT})
   endif()
   if(CPPYYJSON_WRITER_DEPTH_LIMIT)
     target_compile_definitions(
       ${PROJECT_NAME}
-      PUBLIC YYJSON_WRITER_DEPTH_LIMIT=${CPPYYJSON_WRITER_DEPTH_LIMIT})
+      PUBLIC YYJSON_SIMD_WRITER_DEPTH_LIMIT=${CPPYYJSON_WRITER_DEPTH_LIMIT})
   endif()
   if(CPPYYJSON_DISABLE_FILE)
-    target_compile_definitions(${PROJECT_NAME} PUBLIC YYJSON_DISABLE_FILE=1)
+    target_compile_definitions(${PROJECT_NAME} PUBLIC YYJSON_SIMD_DISABLE_FILE=1)
   endif()
-  # Only the default allocator in `src/yyjson.c` reads this one.
+  # Only the default allocator in `src/yyjson_simd.c` reads this one.
   if(CPPYYJSON_DISABLE_HUGE_PAGES)
     target_compile_definitions(${PROJECT_NAME}
-                               PRIVATE YYJSON_DISABLE_HUGE_PAGES=1)
+                               PRIVATE YYJSON_SIMD_DISABLE_HUGE_PAGES=1)
   endif()
 endif()
 # Every translation unit must see the same limit.
@@ -271,23 +268,12 @@ function(cpp_yyjson_enable_lto target)
 endfunction()
 
 if(NOT CPPYYJSON_USE_BUNDLED_YYJSON)
-  function(find_and_link package_name qualified_name)
-    cmake_parse_arguments(FIND_AND_LINK "" "VERSION" "" ${ARGN})
-    if(NOT TARGET ${package_name} OR CPPYYJSON_IS_TOPLEVEL_PROJECT)
-      find_package(${package_name} ${FIND_AND_LINK_VERSION} CONFIG REQUIRED)
-      set(linked ${qualified_name})
-    else()
-      set(linked ${package_name})
-    endif()
-    target_link_libraries(${PROJECT_NAME} INTERFACE ${linked})
-    set(FIND_AND_LINK_TARGET ${linked} PARENT_SCOPE)
-  endfunction()
-
-  find_and_link(yyjson yyjson::yyjson)
-  get_target_property(YYJSON_INCLUDE_DIRECTORIES ${FIND_AND_LINK_TARGET} INTERFACE_INCLUDE_DIRECTORIES)
-  target_include_directories(
-    ${PROJECT_NAME}
-    BEFORE INTERFACE "$<BUILD_INTERFACE:${YYJSON_INCLUDE_DIRECTORIES}>")
+  if(TARGET yyjson AND NOT CPPYYJSON_IS_TOPLEVEL_PROJECT)
+    target_link_libraries(${PROJECT_NAME} INTERFACE yyjson)
+  else()
+    find_package(yyjson CONFIG REQUIRED)
+    target_link_libraries(${PROJECT_NAME} INTERFACE yyjson::yyjson)
+  endif()
 endif()
 
 if(CPPYYJSON_CHECK_CONSUMER_WARNINGS)

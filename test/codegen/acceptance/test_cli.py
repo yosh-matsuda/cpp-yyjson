@@ -36,6 +36,13 @@ class GeneratorCLI(unittest.TestCase):
         return subprocess.run([self.exe, "-", *args], input=json.dumps(schema), capture_output=True,
                               text=True, timeout=30)
 
+    def test_prefixed_backend_names(self):
+        for name in ("yyjson_simd_doc", "YYJSON_SIMD_VERSION_HEX", "CPPYYJSON_BACKEND_VERSION_HEX"):
+            with self.subTest(name=name):
+                result = self.invoke(obj({"id": {"type": "integer"}}), "--root-name", name)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("invalid C++ root name", result.stderr)
+
     def test_promoted_warning_preserves_header(self):
         schema = obj({"limit": {"type": "integer", "minimum": 0, "default": -1}})
         with self.temporary_directory() as directory:

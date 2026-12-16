@@ -40,6 +40,7 @@
 | [`ReadFlag`](api-options.md#yyjsonreadflag) | `NoFlag`, `ReadInsitu`, `NumberAsRaw`, `BignumAsRaw`, `AllowInvalidUnicode`, `AllowInfAndNan`, `AllowBom` |
 | [入力の拡張構文](api-options.md#flags-of-yyjsonreadt) | `ReadFlag::Json5`, `AllowComments`, `AllowTrailingCommas`, `AllowExtNumber`, `AllowExtEscape`, `AllowExtWhitespace`, `AllowSingleQuotedStr`, `AllowUnquotedKey` |
 | [`WriteFlag`](api-options.md#yyjsonwriteflag) | `NoFlag`, `Pretty`, `PrettyTwoSpaces`, `NewlineAtEnd`, `EscapeUnicode`, `EscapeSlashes`, `LowercaseHex`, `AllowInvalidUnicode`, `AllowInfAndNan`, `InfAndNanAsNull` |
+| [浮動小数点数の書き出し](api-options.md#choose-the-output-format) | `write_fp_to_fixed(n)`, `WriteFlag::FpToFloat` |
 | [読み込みポリシー](api-options.md#read-policies) | `strict`, `reject_unknown_keys`, `reject_missing_keys`, `reject_null_as_missing`, `reject_duplicates` |
 | [書き出し時のタグ](api-functions.md#yyjsonvalidate-yyjsonwith_validation) | [`emit_defaults`](api-annotations.md#yyjsonemit_defaults), `with_validation` |
 | [スキーマの生成](api-schema.md#yyjsonjson_schema-yyjsonschema_options) | `write_direction`, `json_schema_2020_12`, `openapi_3_1`, `schema_options::id`, `schema_options::ref_prefix`, [`schema_collection::options::ref_prefix`](api-schema.md#yyjsonschema_collection) |
@@ -81,10 +82,12 @@
 
 ## 例外 { #exceptions }
 
-*   解析とシリアライズ：[`read_error`, `code()`](api-exceptions.md#yyjsonread_error)、[`write_error`, `code()`](api-exceptions.md#yyjsonwrite_error)
+*   解析とシリアライズ：[`read_error`, `code()`, `ReadErrorCode`](api-exceptions.md#yyjsonread_error)、[`write_error`, `code()`, `WriteErrorCode`](api-exceptions.md#yyjsonwrite_error)
 *   型変換と検証：[`bad_cast`, `error_kind`, `text_position`, `kind()`, `path()`, `position()`, `keyword()`, `message()`, `what()`](api-exceptions.md#yyjsonbad_cast)。[不正な値の位置を特定する方法](validation-and-errors.md#locate-a-bad-value)も参照してください。
 
 ## アロケータ { #allocators }
+
+[`allocator`](api-allocators.md#yyjsonallocator) はバックエンドのコールバックを保持します。インプレース解析に必要なパディングのバイト数は [`padding_size`](api-dom-functions.md#in-place-parsing) で確認できます。
 
 [`dynamic_allocator`](api-allocators.md#yyjsondynamic_allocator) は必要に応じて領域を拡張します。[`pool_allocator`](api-allocators.md#yyjsonpool_allocator) はヒープ上のバッファを使います。[`stack_pool_allocator<Byte>`](api-allocators.md#yyjsonstack_pool_allocatorstdsize_t-byte) はアロケータ自体にバッファを持ちます。[DOM のアロケータを再利用する方法](updates-and-memory-reuse.md#reuse-a-dom-allocator)も参照してください。
 
@@ -99,7 +102,7 @@
 
 ## ビルド設定 { #build-configuration }
 
-*   [対応コンパイラ](api-build.md#compiler-support)、[バックエンドのバージョン：`YYJSON_VERSION_HEX`, `yyjson_required_version`](api-build.md#backend-versions)、[外部の yyjson](api-build.md#options-with-an-external-yyjson)、[`cpp_yyjson_enable_lto`](api-build.md#link-time-optimization)
+*   [対応コンパイラ](api-build.md#compiler-support)、[バックエンドのバージョン：`CPPYYJSON_BACKEND_VERSION_HEX`, `yyjson_required_version`](api-build.md#backend-versions)、[外部の yyjson](api-build.md#options-with-an-external-yyjson)、[`cpp_yyjson_enable_lto`](api-build.md#link-time-optimization)
 *   [バックエンドの設定](api-build.md#cmake-options)：`CPPYYJSON_USE_BUNDLED_YYJSON`, `CPPYYJSON_ENABLE_AVX2`, `CPPYYJSON_READER_DEPTH_LIMIT`, `CPPYYJSON_WRITER_DEPTH_LIMIT`, `CPPYYJSON_RECURSION_DEPTH_LIMIT`, `CPPYYJSON_DISABLE_FILE`, `CPPYYJSON_DISABLE_HUGE_PAGES`
 *   [ビルドターゲット](api-build.md#cmake-options)：`CPPYYJSON_BUILD_TEST`, `CPPYYJSON_BUILD_BENCH`, `CPPYYJSON_CHECK_CONSUMER_WARNINGS`, `CPPYYJSON_BUILD_CODEGEN`。[このリポジトリのビルド手順](api-build.md#building-this-repository)も参照してください。
 *   コード生成：[CLI オプション](codegen-cli.md#options)、[入力の制限](codegen-cli.md#supported-input-and-limits)、[`cpp_yyjson_generate`](schema-cmake.md)
