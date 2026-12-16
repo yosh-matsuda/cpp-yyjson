@@ -25,7 +25,6 @@ jobs:
     env:
       TRIPLET: ${{ matrix.triplet }}
       RECIPE: packaging/recipes/cpp-yyjson/2.x
-      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
       VCPKG_DISABLE_METRICS: '1'
       CMAKE_BUILD_PARALLEL_LEVEL: '2'
     steps:
@@ -43,6 +42,8 @@ jobs:
           python-version: '3.13'
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
+      - name: Select the checkout after compiler setup
+        run: echo "VCPKG_ROOT=$GITHUB_WORKSPACE/vcpkg" >> "$GITHUB_ENV"
       - name: Bootstrap vcpkg on Windows
         if: runner.os == 'Windows'
         shell: pwsh
