@@ -33551,12 +33551,49 @@ namespace yyjson
                     {
                         return write_ascii_blocks(str, dst);
                     }
+                    else if (n > 32 && !esc_ && (*src & 0xF0) == 0xE0 && n % 3 == 0 && copy_triples(src, src + n, dst))
+                        return finish_string(dst + n);
 #endif
                 }
 #endif
                 write_string_rest(str, dst);
             }
 #if defined(__AVX2__)
+            // Each load checks ten triples. E0 and ED need the full UTF-8 check for the second byte.
+            CPPYYJSON_NOINLINE static bool copy_triples(const std::uint8_t* src, const std::uint8_t* end, char* dst)
+            {
+                using B = block32;
+                const auto valid = [](B::type v) {
+                    static constexpr auto bounds = [] {
+                        std::array<std::uint8_t, 64> bytes{};
+                        for (std::size_t i = 0; i < 30; ++i)
+                        {
+                            bytes[i] = i % 3 == 0 ? 0xE1 : 0x80;
+                            bytes[i + 32] = i % 3 == 0 ? 0xEF - 0xE1 : 0xBF - 0x80;
+                        }
+                        return bytes;
+                    }();
+                    const auto offset = _mm256_sub_epi8(v, B::load(bounds.data()));
+                    const auto bad = B::or_(B::subs_u(offset, B::load(bounds.data() + 32)),
+                                            B::eq(v, B::set1(static_cast<char>(0xED))));
+                    return (~B::movemask(B::eq(bad, B::zero())) & 0x3FFFFFFFu) == 0;
+                };
+                do
+                {
+                    const auto v = block32::load(src);
+                    if (!valid(v)) return false;
+                    block32::store(dst, v);
+                    src += 30;
+                    dst += 30;
+                } while (end - src >= 32);
+                const auto tail = block32::load(end - 32);
+                // Shift the last ten complete triples to the low 30 bytes, across the two 128-bit lanes.
+                const auto last = _mm256_alignr_epi8(_mm256_permute2x128_si256(tail, tail, 1), tail, 2);
+                if (!valid(last)) return false;
+                block32::store(dst + (end - src) - 32, tail);
+                return true;
+            }
+
             // Keep at least one full block for the last pair, which can overlap.
             CPPYYJSON_NOINLINE void write_ascii_blocks(std::string_view str, char* dst)
             {

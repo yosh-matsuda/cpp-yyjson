@@ -232,6 +232,27 @@ TEST(DirectWriter, CastersOnDocument)
     expect_direct_write(moved);
 }
 
+TEST(DirectWriter, ThreeByteSequences)
+{
+    auto text = std::string();
+    for (int i = 1; i <= 31; ++i)
+    {
+        text += i % 2 == 0 ? "\xe1\x80\x80" : "\xef\xbf\xbf";
+        if (i < 11) continue;
+        expect_direct_write(text);
+        for (const auto* replacement :
+             {"\xe0\xa0\x80", "\xed\x9f\xbf", "\xe0\x9f\xbf", "\xed\xa0\x80", "\xe1\x7f\x80", "\xe1\x80\xc0", "a\n/"})
+        {
+            for (const auto pos : {std::size_t{0}, std::size_t{30}, text.size() - 3})
+            {
+                auto mixed = text;
+                mixed.replace(pos, 3, replacement);
+                expect_direct_write(mixed);
+            }
+        }
+    }
+}
+
 TEST(DirectWriter, Strings)
 {
     using namespace yyjson;
