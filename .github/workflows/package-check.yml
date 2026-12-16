@@ -1,0 +1,88 @@
+name: Package checks
+
+on:
+  push:
+    branches: [wip/package-check]
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            triplet: x64-windows
+          - os: macos-15
+            triplet: arm64-osx
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      TRIPLET: ${{ matrix.triplet }}
+      RECIPE: packaging/recipes/cpp-yyjson/2.x
+      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+      VCPKG_DISABLE_METRICS: '1'
+      CMAKE_BUILD_PARALLEL_LEVEL: '2'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: microsoft/vcpkg
+          ref: 0e76439d21ed46792307e94b5b1b4c9890f5dae0
+          path: vcpkg
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - name: Bootstrap vcpkg on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./vcpkg/bootstrap-vcpkg.bat -disableMetrics
+      - name: Bootstrap vcpkg on macOS
+        if: runner.os == 'macOS'
+        run: ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
+      - name: Install the overlay and upstream yyjson together
+        run: |
+          ./vcpkg/vcpkg install --classic --triplet="$TRIPLET" --overlay-ports=packaging/ports \
+            --enforce-port-checks cpp-yyjson yyjson
+      - name: Build and run the vcpkg consumer and coexistence tests
+        run: |
+          opts=(-G "Ninja Multi-Config" -DVCPKG_MANIFEST_MODE=OFF -DVCPKG_TARGET_TRIPLET="$TRIPLET"
+                -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake")
+          cmake -S "$RECIPE/test_package" -B build/consumer "${opts[@]}"
+          cmake -S test/coexist -B build/vcpkg-coexist "${opts[@]}"
+          for config in Debug Release; do
+            cmake --build build/consumer --config "$config"
+            "build/consumer/$config/test_package"
+            cmake --build build/vcpkg-coexist --config "$config"
+            ctest --test-dir build/vcpkg-coexist -C "$config" --output-on-failure
+          done
+      - name: Build and run the Conan test package
+        if: ${{ !cancelled() }}
+        run: |
+          python -m pip install conan==2.35.0
+          conan profile detect
+          version=$(python -c 'import json; print(json.load(open("packaging/ports/cpp-yyjson/vcpkg.json"))["version-semver"])')
+          for config in Debug Release; do
+            conan create "$RECIPE" --version="$version" -nr -s compiler.cppstd=20 -s build_type="$config"
+          done
+          conan install --requires="cpp-yyjson/$version" -nr -s compiler.cppstd=20 -s build_type=Release \
+            -g CMakeDeps -g CMakeToolchain -of build/conan -c tools.cmake.cmaketoolchain:generator=Ninja
+      - name: Link the Conan package with upstream yyjson from vcpkg
+        run: |
+          upstream="$VCPKG_ROOT/installed/$TRIPLET"
+          cmake -S test/coexist -B build/conan-coexist -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/build/conan/conan_toolchain.cmake" \
+            -Dyyjson_DIR="$upstream/share/yyjson"
+          cmake --build build/conan-coexist
+          export PATH="$PWD/vcpkg/installed/$TRIPLET/bin:$PATH"
+          ctest --test-dir build/conan-coexist --output-on-failure
