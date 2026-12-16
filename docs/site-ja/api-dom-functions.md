@@ -20,7 +20,7 @@ yyjson::reader::value read(char* json_string, [std::size_t len,] [Allocator&& al
 
 `read` が `len` をチェックするのは `std::string` と `std::string_view` の場合だけです。`char*` または `const char*` の場合、文字列には少なくとも `len` バイトが必要です。
 
-ドキュメントがメモリを保持するため、`alc` には `dynamic_allocator` または `pool_allocator` の一時オブジェクトを渡せます。`stack_pool_allocator` または `yyjson_alc` には、ドキュメントよりも寿命の長い変数を使う必要があります。どちらも一時オブジェクトを渡すとコンパイルエラーになります。
+ドキュメントがメモリを保持するため、`alc` には `dynamic_allocator` または `pool_allocator` の一時オブジェクトを渡せます。`stack_pool_allocator` または `yyjson::allocator` には、ドキュメントよりも寿命の長い変数を使う必要があります。どちらも一時オブジェクトを渡すとコンパイルエラーになります。
 
 ### インプレース解析 { #in-place-parsing }
 

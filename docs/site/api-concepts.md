@@ -8,7 +8,7 @@ Use a concept to decide whether a function can accept a **C++ type**. To check a
 | Can I convert from a particular source type? | [`castable<Json, T>`](#yyjsoncastablejson-t) |
 | Is this a DOM type? | [`json_value`, `json_object`, `json_array`](#yyjsonjson_value-yyjsonjson_object-yyjsonjson_array) |
 | Why can't a read populate a reflected field? | [Field assignment checks](#yyjsonfield_assignable-yyjsonall_fields_castable) |
-| Can I pass my allocator to a DOM operation? | [`yyjson_allocator`](#yyjsonyyjson_allocator) |
+| Can I pass my allocator to a DOM operation? | [`allocator_like`](#yyjsonallocator_like) |
 
 ## `yyjson::readable<T>`, `yyjson::writable<T>`
 
@@ -120,10 +120,14 @@ static_assert(yyjson::all_fields_castable<yyjson::reader::const_object_ref, Serv
 
 `field_assignable<Json, T>` checks one destination field. It accounts for C arrays and for a caster that [fills the field in place](rules-casters.md#reading-into-an-existing-field). `all_fields_castable<Json, T>` applies the field checks to a reflected struct with a `json_object` source. These are lower-level checks: they do not establish that a complete text read is possible, especially for recursive types or borrowed strings. Constrain application code with `readable<T>` or `castable<Json, T>` when that is the operation you need.
 
-## `yyjson::yyjson_allocator`
+<a id="yyjsonyyjson_allocator"></a>
 
-The types that the `Allocator` parameters of the DOM API accept:
+## `yyjson::allocator_like`
+
+`yyjson::allocator_like<T>` checks whether the DOM API supports an allocator type. The previous name `yyjson::yyjson_allocator<T>` remains available. The following types satisfy the concept:
 
 *   one of the [allocator classes](api-allocators.md#allocators);
-*   a class whose `ptr()` returns a `std::shared_ptr<yyjson_alc>` or a `yyjson_alc*`;
-*   a `yyjson_alc` of yyjson itself.
+*   a class whose `ptr()` returns a `std::shared_ptr<yyjson::allocator>` or a `yyjson::allocator*`;
+*   `yyjson::allocator`, the C backend's table of allocation callbacks and their context.
+
+Pass a named `yyjson::allocator` that [outlives the result](api-lifetimes.md#written-strings-and-allocators). The concept alone does not check the lifetime.

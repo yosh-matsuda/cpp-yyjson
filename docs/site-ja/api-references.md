@@ -36,7 +36,7 @@ std::cout << point.write() << " " << doc.write() << std::endl;
 
 次の 2 つのクラスは `std::string_view` から派生しています。
 
-*   `yyjson::json_string` は `write` 関数が返す JSON テキストを保持します。バッファを所有し、コピー間で共有するので、コピーが 1 つでも残っている限りテキストは有効です。`std::string` に暗黙に変換できるため、結果を使って `std::string` を初期化したり、代入したり、`std::string` を受け取る関数に渡したりできますが、変換のたびにテキストがコピーされます。`dynamic_allocator` または `pool_allocator` を使って書き出した `json_string` はアロケータを保持しますが、`stack_pool_allocator` または `yyjson_alc` を使って書き出したものは保持しません（[寿命](api-lifetimes.md#lifetimes)）。
+*   `yyjson::json_string` は `write` 関数が返す JSON テキストを保持します。バッファを所有し、コピー間で共有するので、コピーが 1 つでも残っている限りテキストは有効です。`std::string` に暗黙に変換できるため、結果を使って `std::string` を初期化したり、代入したり、`std::string` を受け取る関数に渡したりできますが、変換のたびにテキストがコピーされます。`dynamic_allocator` または `pool_allocator` を使って書き出した `json_string` はアロケータを保持しますが、`stack_pool_allocator` または `yyjson::allocator` を使って書き出したものは保持しません（[寿命](api-lifetimes.md#lifetimes)）。
 *   `yyjson::key_string` は、オブジェクトを走査するときに得られる各ペアの第 1 要素です。キーを借用します。`explicit operator const char*() const` はキーの文字列を指すポインタを返します。キーは NUL で終端されますが、`yyjson::copy_string` を指定せずに渡した `std::string_view` に終端の NUL がない場合は例外です。[`std::format`](#stdformat-support) には `std::string_view` と同じオプションを指定できます。
 
 ```cpp

@@ -8,7 +8,7 @@
 | 特定の型から変換できるか | [`castable<Json, T>`](#yyjsoncastablejson-t) |
 | DOM の型か | [`json_value`, `json_object`, `json_array`](#yyjsonjson_value-yyjsonjson_object-yyjsonjson_array) |
 | 読み込み時にリフレクションの対象となるフィールドに値を設定できない理由 | [フィールドへの代入のチェック](#yyjsonfield_assignable-yyjsonall_fields_castable) |
-| 独自のアロケータを DOM 操作に渡せるか | [`yyjson_allocator`](#yyjsonyyjson_allocator) |
+| 独自のアロケータを DOM 操作に渡せるか | [`allocator_like`](#yyjsonallocator_like) |
 
 ## `yyjson::readable<T>`, `yyjson::writable<T>`
 
@@ -120,10 +120,14 @@ static_assert(yyjson::all_fields_castable<yyjson::reader::const_object_ref, Serv
 
 `field_assignable<Json, T>` は代入先のフィールドを 1 つチェックします。C 配列や、[既存のフィールドに直接値を設定する](rules-casters.md#reading-into-an-existing-field) caster も考慮します。`all_fields_castable<Json, T>` は `json_object` を変換元として、リフレクションの対象となる構造体の各フィールドにこのチェックを適用します。いずれも低レベルのチェックで、特に再帰型や借用した文字列がある場合、テキストからの読み込み処理を完了できることまでは保証しません。アプリケーションで必要な操作が読み込みやキャストの場合は、`readable<T>` または `castable<Json, T>` で制約を指定してください。
 
-## `yyjson::yyjson_allocator`
+<a id="yyjsonyyjson_allocator"></a>
 
-DOM API の `Allocator` パラメータに指定できる型は次のとおりです。
+## `yyjson::allocator_like`
+
+`yyjson::allocator_like<T>` は、DOM API で使えるアロケータの型かどうかを判定します。従来の名前 `yyjson::yyjson_allocator<T>` も引き続き使えます。次の型がこのコンセプトを満たします。
 
 *   [アロケータクラス](api-allocators.md#allocators)のいずれか
-*   `ptr()` が `std::shared_ptr<yyjson_alc>` または `yyjson_alc*` を返すクラス
-*   yyjson 自体の `yyjson_alc`
+*   `ptr()` が `std::shared_ptr<yyjson::allocator>` または `yyjson::allocator*` を返すクラス
+*   C バックエンドのメモリ管理用コールバックとそのコンテキストをまとめた `yyjson::allocator`
+
+`yyjson::allocator` は、[結果よりも寿命の長い変数](api-lifetimes.md#written-strings-and-allocators)として渡してください。コンセプトだけでは寿命を確認できません。

@@ -69,4 +69,4 @@ A [`yyjson::json_string`](api-references.md#yyjsonjson_string-yyjsonkey_string) 
 | Allocator | Kept alive by the documents and strings made with it |
 | --- | --- |
 | `dynamic_allocator`, `pool_allocator` | Yes |
-| `stack_pool_allocator`, a `yyjson_alc` | No: the program must keep the allocator alive and unchanged while they are in use |
+| `stack_pool_allocator`, an `yyjson::allocator` | No: the program must keep the allocator alive and unchanged while they are in use |

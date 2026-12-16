@@ -121,7 +121,7 @@ explicit operator T() const;
 
 // Output JSON string
 yyjson::json_string write(WriteFlag write_flag = WriteFlag::NoFlag) const;
-template <yyjson_allocator Allocator>
+template <allocator_like Allocator>
 yyjson::json_string write(Allocator&& alc, WriteFlag write_flag = WriteFlag::NoFlag) const;
 
 // Output JSON string into a caller-provided buffer (for yyjson >= v0.13.0)
@@ -255,7 +255,7 @@ explicit operator T() const;
 
 // Output JSON string
 yyjson::json_string write(WriteFlag write_flag = WriteFlag::NoFlag) const;
-template <yyjson_allocator Allocator>
+template <allocator_like Allocator>
 yyjson::json_string write(Allocator&& alc, WriteFlag write_flag = WriteFlag::NoFlag) const;
 
 // Output JSON string into a caller-provided buffer (for yyjson >= v0.13.0)
@@ -392,7 +392,7 @@ explicit operator T() const;
 
 // Output JSON string
 yyjson::json_string write(WriteFlag write_flag = WriteFlag::NoFlag) const;
-template <yyjson_allocator Allocator>
+template <allocator_like Allocator>
 yyjson::json_string write(Allocator&& alc, WriteFlag write_flag = WriteFlag::NoFlag) const;
 
 // Output JSON string into a caller-provided buffer (for yyjson >= v0.13.0)

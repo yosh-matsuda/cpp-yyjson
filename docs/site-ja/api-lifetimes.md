@@ -69,4 +69,4 @@ std::cout << copies.write() << std::endl;
 | アロケータ | 作成したドキュメントや文字列がアロケータを保持するか |
 | --- | --- |
 | `dynamic_allocator`, `pool_allocator` | はい |
-| `stack_pool_allocator`、`yyjson_alc` | いいえ。ドキュメントや文字列を使っている間、プログラム側でアロケータを変更せずに保持する必要があります。 |
+| `stack_pool_allocator`、`yyjson::allocator` | いいえ。ドキュメントや文字列を使っている間、プログラム側でアロケータを変更せずに保持する必要があります。 |

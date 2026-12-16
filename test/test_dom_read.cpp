@@ -56,7 +56,7 @@ TEST(Reader, Allocator)
     {
         // a `yyjson_alc` of the C API, which the caller keeps alive
         char buf[1024];
-        yyjson_alc alc;
+        yyjson::allocator alc;
         ASSERT_TRUE(yyjson_alc_pool_init(&alc, buf, sizeof(buf)));
         auto json = read(json_str, alc);
         EXPECT_EQ(json_str, json.write(alc));
@@ -74,8 +74,11 @@ TEST(Reader, Allocator)
     }
     static_assert(reads_with_allocator<reader::stack_pool_allocator<512>&>);
     static_assert(!reads_with_allocator<reader::stack_pool_allocator<512>>);
-    static_assert(reads_with_allocator<yyjson_alc&>);
-    static_assert(!reads_with_allocator<yyjson_alc>);
+    static_assert(yyjson::allocator_like<yyjson::allocator>);
+    static_assert(yyjson::yyjson_allocator<yyjson::pool_allocator>);
+    static_assert(!yyjson::allocator_like<std::allocator<char>>);
+    static_assert(reads_with_allocator<yyjson::allocator&>);
+    static_assert(!reads_with_allocator<yyjson::allocator>);
 
     {
         auto json = read(json_str, h_alloc);
@@ -139,12 +142,13 @@ TEST(Reader, Allocator)
     {
         struct failing_allocator
         {
-            yyjson_alc alc = {.malloc = [](void*, std::size_t) -> void* { return nullptr; },
-                              .realloc = [](void*, void*, auto...) -> void* { return nullptr; },
-                              .free = [](void*, void*) {},
-                              .ctx = nullptr};
-            yyjson_alc* ptr() { return &alc; }
+            yyjson::allocator alc = {.malloc = [](void*, std::size_t) -> void* { return nullptr; },
+                                     .realloc = [](void*, void*, auto...) -> void* { return nullptr; },
+                                     .free = [](void*, void*) {},
+                                     .ctx = nullptr};
+            yyjson::allocator* ptr() { return &alc; }
         };
+        static_assert(yyjson::allocator_like<failing_allocator>);
         auto f_alloc = failing_allocator();
         try
         {

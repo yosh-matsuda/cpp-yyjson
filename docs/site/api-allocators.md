@@ -2,7 +2,7 @@
 
 Pass an allocator to [DOM `read`](api-dom-functions.md#yyjsonread) or [a DOM `write` member](api-dom.md#writing-to-an-owning-string) to control memory use across documents. The typed `read<T>` and free `write` functions manage their own memory. See [Reuse a DOM allocator](updates-and-memory-reuse.md#reuse-a-dom-allocator) for a loop and [performance guidance](performance.md#reuse-an-allocator-with-the-dom-api) for trade-offs.
 
-`Allocator` accepts any type satisfying [`yyjson::yyjson_allocator`](api-concepts.md#yyjsonyyjson_allocator). For the built-in classes, [choose by buffer size](dom-memory.md#choose-a-dom-allocator) and [lifetime](api-lifetimes.md#written-strings-and-allocators).
+`Allocator` accepts any type satisfying [`yyjson::allocator_like`](api-concepts.md#yyjsonallocator_like). For the built-in classes, [choose by buffer size](dom-memory.md#choose-a-dom-allocator) and [lifetime](api-lifetimes.md#written-strings-and-allocators).
 
 ## `yyjson::dynamic_allocator`
 

@@ -36,7 +36,7 @@ std::cout << point.write() << " " << doc.write() << std::endl;
 
 Two classes derived from `std::string_view`:
 
-*   `yyjson::json_string` holds the JSON text that a `write` function returns. It owns the buffer, and its copies share it, so the text stays valid as long as one copy exists. It converts implicitly to `std::string`, so the result can initialize a `std::string`, be assigned to one, or be passed where a `std::string` is expected; each conversion copies the text. A `json_string` written with a `dynamic_allocator` or a `pool_allocator` keeps the allocator alive; one written with a `stack_pool_allocator` or a `yyjson_alc` does not ([Lifetimes](api-lifetimes.md#lifetimes)).
+*   `yyjson::json_string` holds the JSON text that a `write` function returns. It owns the buffer, and its copies share it, so the text stays valid as long as one copy exists. It converts implicitly to `std::string`, so the result can initialize a `std::string`, be assigned to one, or be passed where a `std::string` is expected; each conversion copies the text. A `json_string` written with a `dynamic_allocator` or a `pool_allocator` keeps the allocator alive; one written with a `stack_pool_allocator` or an `yyjson::allocator` does not ([Lifetimes](api-lifetimes.md#lifetimes)).
 *   `yyjson::key_string` is the first element of each pair you get when iterating over an object. It borrows the key. `explicit operator const char*() const` returns a pointer to its characters. Keys are NUL-terminated except when a `std::string_view` supplied without `yyjson::copy_string` has no terminating NUL. [`std::format`](#stdformat-support) accepts the same options as for `std::string_view`.
 
 ```cpp

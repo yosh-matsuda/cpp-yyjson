@@ -76,7 +76,7 @@
 ## コンセプト { #concepts }
 
 *   型変換：[`readable<T>`, `writable<T>`](api-concepts.md#yyjsonreadablet-yyjsonwritablet)、[`castable<Json, T>`](api-concepts.md#yyjsoncastablejson-t)、[所有権チェックの限界](api-concepts.md#limits-of-the-ownership-check)
-*   DOM のパラメータ：[`json_value`, `json_object`, `json_array`](api-concepts.md#yyjsonjson_value-yyjsonjson_object-yyjsonjson_array)、[`yyjson_allocator`](api-concepts.md#yyjsonyyjson_allocator)
+*   DOM のパラメータ：[`json_value`, `json_object`, `json_array`](api-concepts.md#yyjsonjson_value-yyjsonjson_object-yyjsonjson_array)、[`allocator_like`](api-concepts.md#yyjsonallocator_like)
 *   リフレクションで取得したメンバ：[`field_assignable`, `all_fields_castable`](api-concepts.md#yyjsonfield_assignable-yyjsonall_fields_castable)
 
 ## 例外 { #exceptions }

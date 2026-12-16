@@ -2,7 +2,7 @@
 
 複数のドキュメントにわたってメモリ使用量を管理するには、[DOM の `read`](api-dom-functions.md#yyjsonread) または [DOM の `write` メンバ関数](api-dom.md#writing-to-an-owning-string)にアロケータを渡してください。型を指定する `read<T>` と非メンバ関数 `write` は、それぞれ自分でメモリを管理します。ループの例は [DOM アロケータの再利用](updates-and-memory-reuse.md#reuse-a-dom-allocator)、トレードオフは[性能に関する指針](performance.md#reuse-an-allocator-with-the-dom-api)を参照してください。
 
-`Allocator` には [`yyjson::yyjson_allocator`](api-concepts.md#yyjsonyyjson_allocator) を満たす任意の型を指定できます。組み込みのクラスは[バッファサイズ](dom-memory.md#choose-a-dom-allocator)と[寿命](api-lifetimes.md#written-strings-and-allocators)に応じて選んでください。
+`Allocator` には [`yyjson::allocator_like`](api-concepts.md#yyjsonallocator_like) を満たす任意の型を指定できます。組み込みのクラスは[バッファサイズ](dom-memory.md#choose-a-dom-allocator)と[寿命](api-lifetimes.md#written-strings-and-allocators)に応じて選んでください。
 
 ## `yyjson::dynamic_allocator`
 

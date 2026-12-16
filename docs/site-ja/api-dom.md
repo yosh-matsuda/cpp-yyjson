@@ -67,7 +67,7 @@ explicit operator T() const;
 
 // Output JSON string
 yyjson::json_string write(WriteFlag write_flag = WriteFlag::NoFlag) const;
-template <yyjson_allocator Allocator>
+template <allocator_like Allocator>
 yyjson::json_string write(Allocator&& alc, WriteFlag write_flag = WriteFlag::NoFlag) const;
 
 // Output JSON string into a caller-provided buffer (for yyjson >= v0.13.0)
@@ -81,7 +81,7 @@ std::size_t write_max_memory_usage(WriteFlag write_flag = WriteFlag::NoFlag) con
 
 `write()` と `write(alc)` は [`yyjson::json_string`](api-references.md#yyjsonjson_string-yyjsonkey_string) を返します。書式を指定するには、最後の引数に [`WriteFlag`](api-options.md#yyjsonwriteflag) を渡してください。これらのオーバーロードは配列、オブジェクト、[編集可能な値](api-mutable.md)にも使えます。
 
-出力が記憶領域を保持するので、`dynamic_allocator` または `pool_allocator` の一時オブジェクトを使っても安全です。`stack_pool_allocator` と `yyjson_alc` は左辺値として渡し、[結果よりも長く保持してください](api-lifetimes.md#written-strings-and-allocators)。デフォルトのフラグで NaN を書き出す場合など、値をシリアライズできないときは [`yyjson::write_error`](api-exceptions.md#yyjsonwrite_error) が発生します。
+出力が記憶領域を保持するので、`dynamic_allocator` または `pool_allocator` の一時オブジェクトを使っても安全です。`stack_pool_allocator` と `yyjson::allocator` は左辺値として渡し、[結果よりも長く保持してください](api-lifetimes.md#written-strings-and-allocators)。デフォルトのフラグで NaN を書き出す場合など、値をシリアライズできないときは [`yyjson::write_error`](api-exceptions.md#yyjsonwrite_error) が発生します。
 
 ### バッファへの書き出し { #writing-into-a-buffer }
 
@@ -218,7 +218,7 @@ explicit operator T() const;
 
 // Output JSON string (inherited)
 yyjson::json_string write(WriteFlag write_flag = WriteFlag::NoFlag) const;
-template <yyjson_allocator Allocator>
+template <allocator_like Allocator>
 yyjson::json_string write(Allocator&& alc, WriteFlag write_flag = WriteFlag::NoFlag) const;
 
 // Output JSON string into a caller-provided buffer (inherited, for yyjson >= v0.13.0)
@@ -298,7 +298,7 @@ explicit operator T() const;
 
 // Output JSON string (inherited)
 yyjson::json_string write(WriteFlag write_flag = WriteFlag::NoFlag) const;
-template <yyjson_allocator Allocator>
+template <allocator_like Allocator>
 yyjson::json_string write(Allocator&& alc, WriteFlag write_flag = WriteFlag::NoFlag) const;
 
 // Output JSON string into a caller-provided buffer (inherited, for yyjson >= v0.13.0)

@@ -20,7 +20,7 @@ yyjson::reader::value read(char* json_string, [std::size_t len,] [Allocator&& al
 
 `read` checks `len` only for a `std::string` and a `std::string_view`. For a `char*` or a `const char*`, the string must hold at least `len` bytes.
 
-`alc` can be a temporary `dynamic_allocator` or `pool_allocator`, because the document keeps their memory alive. A `stack_pool_allocator` or a `yyjson_alc` must be a variable that outlives the document. A temporary of either is a compile error.
+`alc` can be a temporary `dynamic_allocator` or `pool_allocator`, because the document keeps their memory alive. A `stack_pool_allocator` or an `yyjson::allocator` must be a variable that outlives the document. A temporary of either is a compile error.
 
 ### In-place parsing
 

@@ -72,7 +72,7 @@ This page lists the functions, classes and other entities of cpp-yyjson, grouped
 *   [Concepts](#concepts)
     *   [`yyjson::readable<T>`, `yyjson::writable<T>`](#yyjsonreadablet-yyjsonwritablet)
     *   [`yyjson::castable<Json, T>`](#yyjsoncastablejson-t)
-    *   [`yyjson::yyjson_allocator`](#yyjsonyyjson_allocator)
+    *   [`yyjson::allocator_like`](#yyjsonallocator_like)
 *   [Exceptions](#exceptions)
     *   [`yyjson::read_error`](#yyjsonread_error)
     *   [`yyjson::write_error`](#yyjsonwrite_error)
@@ -429,7 +429,7 @@ yyjson::reader::value read(char* json_string, [std::size_t len,] [Allocator&& al
 
 `read` checks `len` only for a `std::string` and a `std::string_view`. For a `char*` or a `const char*`, the string must hold at least `len` bytes.
 
-`alc` can be a temporary `dynamic_allocator` or `pool_allocator`, because the document keeps their memory alive. A `stack_pool_allocator` or a `yyjson_alc` must be a variable that outlives the document. A temporary of either is a compile error.
+`alc` can be a temporary `dynamic_allocator` or `pool_allocator`, because the document keeps their memory alive. A `stack_pool_allocator` or an `yyjson::allocator` must be a variable that outlives the document. A temporary of either is a compile error.
 
 With [`ReadFlag::ReadInsitu`](https://ibireme.github.io/yyjson/doc/doxygen/html/api.html#yyjson_read_insitu), yyjson parses the string in place. Pass the string as writable (`std::string&` or `char*`) together with its length. The buffer must have at least [`YYJSON_PADDING_SIZE`](https://ibireme.github.io/yyjson/doc/doxygen/html/yyjson_8h.html#abbe8e69f634b1a5a78c1dae08b88e0ef) bytes of padding after the string, and `len` must not include the padding. `read` checks the padding only for a `std::string&`.
 
@@ -658,7 +658,7 @@ explicit operator T() const;
 
 // Output JSON string
 yyjson::json_string write(WriteFlag write_flag = WriteFlag::NoFlag) const;
-template <yyjson_allocator Allocator>
+template <allocator_like Allocator>
 yyjson::json_string write(Allocator&& alc, WriteFlag write_flag = WriteFlag::NoFlag) const;
 
 // Output JSON string into a caller-provided buffer (for yyjson >= v0.13.0)
@@ -670,7 +670,7 @@ The `as_*` functions return `std::nullopt` when the value has another type. `as_
 
 **Writing**
 
-`write` returns the JSON text as a [`yyjson::json_string`](#yyjsonjson_string-yyjsonkey_string), which owns its buffer. `Allocator` is one of the [allocator classes](#allocators) or a `yyjson_alc`; the [Lifetimes](#lifetimes) section tells how long the string keeps the allocator. `alc` can be a temporary `dynamic_allocator` or `pool_allocator`. Give a `stack_pool_allocator` or a `yyjson_alc` as a variable. `write` throws [`yyjson::write_error`](#exceptions) when the value cannot be written, such as NaN without `WriteFlag::AllowInfAndNan`.
+`write` returns the JSON text as a [`yyjson::json_string`](#yyjsonjson_string-yyjsonkey_string), which owns its buffer. `Allocator` is one of the [allocator classes](#allocators) or an `yyjson::allocator`; the [Lifetimes](#lifetimes) section tells how long the string keeps the allocator. `alc` can be a temporary `dynamic_allocator` or `pool_allocator`. Give a `stack_pool_allocator` or an `yyjson::allocator` as a variable. `write` throws [`yyjson::write_error`](#exceptions) when the value cannot be written, such as NaN without `WriteFlag::AllowInfAndNan`.
 
 **Writing into a buffer**
 
@@ -807,7 +807,7 @@ explicit operator T() const;
 
 // Output JSON string (inherited)
 yyjson::json_string write(WriteFlag write_flag = WriteFlag::NoFlag) const;
-template <yyjson_allocator Allocator>
+template <allocator_like Allocator>
 yyjson::json_string write(Allocator&& alc, WriteFlag write_flag = WriteFlag::NoFlag) const;
 
 // Output JSON string into a caller-provided buffer (inherited, for yyjson >= v0.13.0)
@@ -887,7 +887,7 @@ explicit operator T() const;
 
 // Output JSON string (inherited)
 yyjson::json_string write(WriteFlag write_flag = WriteFlag::NoFlag) const;
-template <yyjson_allocator Allocator>
+template <allocator_like Allocator>
 yyjson::json_string write(Allocator&& alc, WriteFlag write_flag = WriteFlag::NoFlag) const;
 
 // Output JSON string into a caller-provided buffer (inherited, for yyjson >= v0.13.0)
@@ -1033,7 +1033,7 @@ explicit operator T() const;
 
 // Output JSON string
 yyjson::json_string write(WriteFlag write_flag = WriteFlag::NoFlag) const;
-template <yyjson_allocator Allocator>
+template <allocator_like Allocator>
 yyjson::json_string write(Allocator&& alc, WriteFlag write_flag = WriteFlag::NoFlag) const;
 
 // Output JSON string into a caller-provided buffer (for yyjson >= v0.13.0)
@@ -1167,7 +1167,7 @@ explicit operator T() const;
 
 // Output JSON string
 yyjson::json_string write(WriteFlag write_flag = WriteFlag::NoFlag) const;
-template <yyjson_allocator Allocator>
+template <allocator_like Allocator>
 yyjson::json_string write(Allocator&& alc, WriteFlag write_flag = WriteFlag::NoFlag) const;
 
 // Output JSON string into a caller-provided buffer (for yyjson >= v0.13.0)
@@ -1304,7 +1304,7 @@ explicit operator T() const;
 
 // Output JSON string
 yyjson::json_string write(WriteFlag write_flag = WriteFlag::NoFlag) const;
-template <yyjson_allocator Allocator>
+template <allocator_like Allocator>
 yyjson::json_string write(Allocator&& alc, WriteFlag write_flag = WriteFlag::NoFlag) const;
 
 // Output JSON string into a caller-provided buffer (for yyjson >= v0.13.0)
@@ -1380,7 +1380,7 @@ std::cout << point.write() << " " << doc.write() << std::endl;
 
 Two classes derived from `std::string_view`:
 
-*   `yyjson::json_string` holds the JSON text that a `write` function returns. It owns the buffer, and its copies share it, so the text stays valid as long as one copy exists. It converts implicitly to `std::string`, so the result can initialize a `std::string`, be assigned to one, or be passed where a `std::string` is expected; each conversion copies the text. A `json_string` written with a `dynamic_allocator` or a `pool_allocator` keeps the allocator alive; one written with a `stack_pool_allocator` or a `yyjson_alc` does not ([Lifetimes](#lifetimes)).
+*   `yyjson::json_string` holds the JSON text that a `write` function returns. It owns the buffer, and its copies share it, so the text stays valid as long as one copy exists. It converts implicitly to `std::string`, so the result can initialize a `std::string`, be assigned to one, or be passed where a `std::string` is expected; each conversion copies the text. A `json_string` written with a `dynamic_allocator` or a `pool_allocator` keeps the allocator alive; one written with a `stack_pool_allocator` or an `yyjson::allocator` does not ([Lifetimes](#lifetimes)).
 *   `yyjson::key_string` is the key of an object member, the first element of the pairs that iterating an object gives. It does not own the string. `explicit operator const char*() const` returns a pointer to the key. The key ends with a NUL character, with one exception. A key from a `std::string_view` without `yyjson::copy_string` refers to the viewed characters. If they have no NUL character after them, the key has none. `std::format` formats it with the same options as `std::string_view` ([`std::format` support](#stdformat-support)).
 
 ```cpp
@@ -2548,13 +2548,15 @@ static_assert(yyjson::castable<yyjson::reader::value, std::string_view>);
 static_assert(yyjson::writable<std::map<std::string, int>>);
 ```
 
-### `yyjson::yyjson_allocator`
+<a id="yyjsonyyjson_allocator"></a>
 
-The types that the `Allocator` parameters of the DOM API accept:
+### `yyjson::allocator_like`
+
+`yyjson::allocator_like<T>` checks whether the DOM API supports an allocator type. The previous name `yyjson::yyjson_allocator<T>` remains available. The following types satisfy the concept:
 
 *   one of the [allocator classes](#allocators);
-*   a class whose `ptr()` returns a `std::shared_ptr<yyjson_alc>` or a `yyjson_alc*`;
-*   a `yyjson_alc` of yyjson itself.
+*   a class whose `ptr()` returns a `std::shared_ptr<yyjson::allocator>` or a `yyjson::allocator*`;
+*   `yyjson::allocator`, the C backend's table of allocation callbacks and their context.
 
 ## Exceptions
 
@@ -2686,7 +2688,7 @@ See [Conversion errors](validation.md#conversion-errors) for examples.
 
 The allocator classes supply the memory of the DOM API: `yyjson::read` and the `write` member functions take one as the `Allocator` argument. A program that reads or writes many documents can keep one allocator and reuse its memory, instead of allocating and freeing memory for each document; see [Reuse an allocator with the DOM API](performance.md#reuse-an-allocator-with-the-dom-api). The data binding API manages its memory itself and takes no allocator.
 
-An `Allocator` parameter accepts one of the classes below, or another type of the [`yyjson::yyjson_allocator`](#yyjsonyyjson_allocator) concept.
+An `Allocator` parameter accepts one of the classes below, or another type of the [`yyjson::allocator_like`](#yyjsonallocator_like) concept.
 
 ### `yyjson::dynamic_allocator`
 
@@ -2886,7 +2888,7 @@ A [`yyjson::json_string`](#yyjsonjson_string-yyjsonkey_string) owns its buffer a
 | Allocator | Kept alive by the documents and strings made with it |
 | --- | --- |
 | `dynamic_allocator`, `pool_allocator` | Yes |
-| `stack_pool_allocator`, a `yyjson_alc` | No: the program must keep the allocator alive and unchanged while they are in use |
+| `stack_pool_allocator`, an `yyjson::allocator` | No: the program must keep the allocator alive and unchanged while they are in use |
 
 ## Utilities
 

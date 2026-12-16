@@ -4614,6 +4614,8 @@ namespace yyjson
         return json.template cast<T>(policies...);
     }
 
+    using allocator = yyjson_alc;
+
     class json_string : public std::string_view
     {
         std::shared_ptr<char> str_ptr_;
@@ -4623,12 +4625,12 @@ namespace yyjson
             : std::string_view(ptr, len), str_ptr_(std::shared_ptr<char>(ptr, [](auto* p) { std::free(p); }))
         {
         }
-        json_string(char* ptr, std::size_t len, yyjson_alc* alc)
+        json_string(char* ptr, std::size_t len, allocator* alc)
             : std::string_view(ptr, len),
               str_ptr_(std::shared_ptr<char>(ptr, [alc = alc](auto* p) mutable { alc->free(alc->ctx, p); }))
         {
         }
-        json_string(char* ptr, std::size_t len, const std::shared_ptr<yyjson_alc>& alc)
+        json_string(char* ptr, std::size_t len, const std::shared_ptr<allocator>& alc)
             : std::string_view(ptr, len), str_ptr_(std::shared_ptr<char>(ptr, [alc = alc](auto* p) mutable {
                   alc->free(alc->ctx, p);
                   alc.reset();
@@ -4686,15 +4688,18 @@ namespace yyjson
     };
 
     template <typename T, typename U = std::remove_cv_t<T>>
-    concept yyjson_allocator =
-        (std::same_as<std::shared_ptr<yyjson_alc>, std::remove_cvref_t<decltype(std::declval<U>().ptr())>>) ||
-        (std::same_as<yyjson_alc*, std::remove_const_t<decltype(std::declval<U&>().ptr())>>) ||
-        std::same_as<yyjson_alc, U>;
+    concept allocator_like =
+        (std::same_as<std::shared_ptr<allocator>, std::remove_cvref_t<decltype(std::declval<U>().ptr())>>) ||
+        (std::same_as<allocator*, std::remove_const_t<decltype(std::declval<U&>().ptr())>>) ||
+        std::same_as<allocator, U>;
+
+    template <typename T, typename U = std::remove_cv_t<T>>
+    concept yyjson_allocator = allocator_like<T, U>;
 
 #if YYJSON_VERSION_HEX >= 0x000800
     class dynamic_allocator
     {
-        std::shared_ptr<yyjson_alc> alc_ = {yyjson_alc_dyn_new(), [](auto* ptr) { yyjson_alc_dyn_free(ptr); }};
+        std::shared_ptr<allocator> alc_ = {yyjson_alc_dyn_new(), [](auto* ptr) { yyjson_alc_dyn_free(ptr); }};
 
     public:
         auto& ptr() & { return alc_; }
@@ -4714,7 +4719,7 @@ namespace yyjson
         {
             buf_ = nullptr;
             size_ = 0;
-            return std::shared_ptr<yyjson_alc>();
+            return std::shared_ptr<allocator>();
         }
         auto init(std::size_t size)
         {
@@ -4724,16 +4729,16 @@ namespace yyjson
             size_ = size;
 
             // allocate memory pool
-            auto alc = new yyjson_alc;
+            auto alc = new allocator;
             yyjson_alc_pool_init(alc, buf_, size);
-            return std::shared_ptr<yyjson_alc>(alc, [b = buf_, s = size_](auto* a) {
+            return std::shared_ptr<allocator>(alc, [b = buf_, s = size_](auto* a) {
                 std::allocator<char_like>().deallocate(b, s);
                 delete a;
             });
         }
         char_like* buf_ = nullptr;
         std::size_t size_ = 0;
-        std::shared_ptr<yyjson_alc> alc_;
+        std::shared_ptr<allocator> alc_;
 
     public:
         pool_allocator() = default;
@@ -4775,10 +4780,10 @@ namespace yyjson
     {
         using char_like = char;
         std::array<char_like, Byte> buf_;
-        yyjson_alc alc_ = init();
-        yyjson_alc init()
+        allocator alc_ = init();
+        allocator init()
         {
-            yyjson_alc alc;
+            allocator alc;
             yyjson_alc_pool_init(&alc, buf_.data(), buf_.size());
             return alc;
         }
@@ -4928,19 +4933,19 @@ namespace yyjson
         // An allocator whose state the document keeps alive.
         template <typename Alloc>
         concept owning_allocator = requires(Alloc& alc) {
-            requires std::same_as<std::shared_ptr<yyjson_alc>, std::remove_cvref_t<decltype(alc.ptr())>>;
+            requires std::same_as<std::shared_ptr<allocator>, std::remove_cvref_t<decltype(alc.ptr())>>;
         };
 
         // A temporary allocator is accepted only when the document keeps its state alive.
         template <typename Alloc>
         concept allocator_argument =
-            yyjson_allocator<std::remove_cvref_t<Alloc>> &&
+            allocator_like<std::remove_cvref_t<Alloc>> &&
             (std::is_lvalue_reference_v<Alloc> || owning_allocator<std::remove_cvref_t<Alloc>>);
 
-        template <yyjson_allocator Alloc>
+        template <allocator_like Alloc>
         auto* get_allocator_pointer(Alloc& alc) noexcept
         {
-            if constexpr (std::same_as<yyjson_alc, Alloc>)
+            if constexpr (std::same_as<allocator, Alloc>)
             {
                 return &alc;
             }
@@ -8697,7 +8702,7 @@ namespace yyjson
                 *yyjson_write_number(&num, buf.data()) = '\0';
 #else
                 alignas(std::max_align_t) auto pool = std::array<char, 512>{};
-                auto alc = yyjson_alc{};
+                auto alc = allocator{};
                 auto len = std::size_t{0};
                 yyjson_alc_pool_init(&alc, pool.data(), pool.size());
                 const char* text = yyjson_val_write_opts(&num, 0, &alc, &len, nullptr);
@@ -20562,7 +20567,7 @@ namespace yyjson
                   doc_(std::shared_ptr<yyjson_doc>(doc, [](auto* ptr) { yyjson_doc_free(ptr); }))
             {
             }
-            value(yyjson_doc* doc, const std::shared_ptr<yyjson_alc>& alc)
+            value(yyjson_doc* doc, const std::shared_ptr<allocator>& alc)
                 : base(yyjson_doc_get_root(doc)), doc_(std::shared_ptr<yyjson_doc>(doc, [alc = alc](auto* ptr) mutable {
                       yyjson_doc_free(ptr);
                       alc.reset();
@@ -33644,7 +33649,7 @@ namespace yyjson
             template <typename Val, typename Write>
             void write_json_by_yyjson(const Val* val, Write write)
             {
-                const auto alc = yyjson_alc{yyjson_alc_malloc, yyjson_alc_realloc, yyjson_alc_free, this};
+                const auto alc = allocator{yyjson_alc_malloc, yyjson_alc_realloc, yyjson_alc_free, this};
                 auto len = std::size_t{0};
                 auto err = yyjson_write_err{};
 #if YYJSON_VERSION_HEX >= 0x000900
@@ -37024,7 +37029,7 @@ namespace yyjson
             const char* scalar_from_ = nullptr;  // where the text has the scalar root
             struct free_alc
             {
-                CPPYYJSON_COLD void operator()(yyjson_alc* alc) const noexcept { yyjson_alc_dyn_free(alc); }
+                CPPYYJSON_COLD void operator()(allocator* alc) const noexcept { yyjson_alc_dyn_free(alc); }
             };
             struct free_doc
             {
@@ -37034,8 +37039,8 @@ namespace yyjson
             // the values of a document to `hint` bytes at once when they reach 1 MiB.
             struct local_alc
             {
-                yyjson_alc self;
-                std::unique_ptr<yyjson_alc, free_alc> dyn;
+                allocator self;
+                std::unique_ptr<allocator, free_alc> dyn;
                 std::size_t hint = 0;
                 local_alc() : self{&malloc, &realloc, &free, this}, dyn(yyjson_alc_dyn_new())
                 {
@@ -37063,7 +37068,7 @@ namespace yyjson
                     dyn.free(dyn.ctx, ptr);
                 }
             };
-            std::unique_ptr<yyjson_alc, free_alc> alc_;
+            std::unique_ptr<allocator, free_alc> alc_;
             std::unique_ptr<local_alc> sized_alc_;
             // The copy of the text that `read_local_document` reads documents from in place: `local_[0]` is the
             // character at `local_from_` of the text, and the copy is the text from `local_used_` to `local_to_`.
@@ -39422,7 +39427,7 @@ namespace yyjson
                     chunk = len < (std::size_t{1} << 20) ? len * 4 : static_cast<std::size_t>(end - p);
                 }
             }
-            yyjson_alc* local_allocator()
+            allocator* local_allocator()
             {
                 if (alc_ == nullptr)
                 {

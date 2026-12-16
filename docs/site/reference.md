@@ -76,7 +76,7 @@ Worked examples: [accumulate a total](custom-conversions.md#total-an-array-witho
 ## Concepts
 
 *   Conversions: [`readable<T>`, `writable<T>`](api-concepts.md#yyjsonreadablet-yyjsonwritablet), [`castable<Json, T>`](api-concepts.md#yyjsoncastablejson-t) and the [limits of the ownership check](api-concepts.md#limits-of-the-ownership-check).
-*   DOM parameters: [`json_value`, `json_object`, `json_array`](api-concepts.md#yyjsonjson_value-yyjsonjson_object-yyjsonjson_array) and [`yyjson_allocator`](api-concepts.md#yyjsonyyjson_allocator).
+*   DOM parameters: [`json_value`, `json_object`, `json_array`](api-concepts.md#yyjsonjson_value-yyjsonjson_object-yyjsonjson_array) and [`allocator_like`](api-concepts.md#yyjsonallocator_like).
 *   Reflected members: [`field_assignable`, `all_fields_castable`](api-concepts.md#yyjsonfield_assignable-yyjsonall_fields_castable).
 
 ## Exceptions
