@@ -5,11 +5,11 @@
 <text x="16" y="26" class="title">object_append_string_copy</text>
 <text x="16" y="49" class="subtitle">Document construction and serialization</text>
 <text x="16" y="78" class="label">cpp-yyjson</text>
-<text x="404" y="78" text-anchor="end" class="value">32.4 ms</text>
+<text x="404" y="78" text-anchor="end" class="value">32.52 ms</text>
 <rect x="16" y="85" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="85" width="351.18" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="85" width="350.47" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="116" class="label">yyjson</text>
-<text x="404" y="116" text-anchor="end" class="value">35.79 ms</text>
+<text x="404" y="116" text-anchor="end" class="value">36.01 ms</text>
 <rect x="16" y="123" width="388" height="8" rx="2" fill="#edf1f6"/>
 <rect x="16" y="123" width="388.00" height="8" rx="2" fill="#16a34a"/>
 </svg>

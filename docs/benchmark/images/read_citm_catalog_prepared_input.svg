@@ -6,44 +6,44 @@
 <text x="16" y="49" class="subtitle">Caller-prepared writable/padded buffer</text>
 <text x="16" y="82" class="heading">New parser / allocator per parse</text>
 <text x="16" y="110" class="label">cpp-yyjson (in-situ)</text>
-<text x="404" y="110" text-anchor="end" class="value">0.5179 ms</text>
+<text x="404" y="110" text-anchor="end" class="value">0.5131 ms</text>
 <rect x="16" y="117" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="117" width="167.09" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="117" width="165.03" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="148" class="label">simdjson On Demand (pad)</text>
-<text x="404" y="148" text-anchor="end" class="value">0.5653 ms</text>
+<text x="404" y="148" text-anchor="end" class="value">0.5661 ms</text>
 <rect x="16" y="155" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="155" width="182.38" height="8" rx="2" fill="#9333ea"/>
+<rect x="16" y="155" width="182.09" height="8" rx="2" fill="#9333ea"/>
 <text x="16" y="186" class="label">simdjson DOM (pad)</text>
-<text x="404" y="186" text-anchor="end" class="value">0.6661 ms</text>
+<text x="404" y="186" text-anchor="end" class="value">0.6665 ms</text>
 <rect x="16" y="193" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="193" width="214.90" height="8" rx="2" fill="#9333ea"/>
+<rect x="16" y="193" width="214.39" height="8" rx="2" fill="#9333ea"/>
 <text x="16" y="224" class="label">yyjson (in-situ)</text>
-<text x="404" y="224" text-anchor="end" class="value">0.7395 ms</text>
+<text x="404" y="224" text-anchor="end" class="value">0.7341 ms</text>
 <rect x="16" y="231" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="231" width="238.56" height="8" rx="2" fill="#16a34a"/>
+<rect x="16" y="231" width="236.11" height="8" rx="2" fill="#16a34a"/>
 <text x="16" y="262" class="label">rapidjson (in-situ)</text>
-<text x="404" y="262" text-anchor="end" class="value">1.193 ms</text>
+<text x="404" y="262" text-anchor="end" class="value">1.194 ms</text>
 <rect x="16" y="269" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="269" width="384.75" height="8" rx="2" fill="#dc2626"/>
+<rect x="16" y="269" width="384.17" height="8" rx="2" fill="#dc2626"/>
 <text x="16" y="304" class="heading">Reused parser / allocator</text>
 <text x="16" y="332" class="label">cpp-yyjson (in-situ)</text>
-<text x="404" y="332" text-anchor="end" class="value">0.5138 ms</text>
+<text x="404" y="332" text-anchor="end" class="value">0.5121 ms</text>
 <rect x="16" y="339" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="339" width="165.74" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="339" width="164.73" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="370" class="label">simdjson On Demand (pad)</text>
-<text x="404" y="370" text-anchor="end" class="value">0.5633 ms</text>
+<text x="404" y="370" text-anchor="end" class="value">0.5627 ms</text>
 <rect x="16" y="377" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="377" width="181.71" height="8" rx="2" fill="#9333ea"/>
+<rect x="16" y="377" width="180.99" height="8" rx="2" fill="#9333ea"/>
 <text x="16" y="408" class="label">simdjson DOM (pad)</text>
-<text x="404" y="408" text-anchor="end" class="value">0.663 ms</text>
+<text x="404" y="408" text-anchor="end" class="value">0.6633 ms</text>
 <rect x="16" y="415" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="415" width="213.90" height="8" rx="2" fill="#9333ea"/>
+<rect x="16" y="415" width="213.34" height="8" rx="2" fill="#9333ea"/>
 <text x="16" y="446" class="label">yyjson (in-situ)</text>
-<text x="404" y="446" text-anchor="end" class="value">0.7317 ms</text>
+<text x="404" y="446" text-anchor="end" class="value">0.7394 ms</text>
 <rect x="16" y="453" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="453" width="236.06" height="8" rx="2" fill="#16a34a"/>
+<rect x="16" y="453" width="237.82" height="8" rx="2" fill="#16a34a"/>
 <text x="16" y="484" class="label">rapidjson (in-situ)</text>
-<text x="404" y="484" text-anchor="end" class="value">1.203 ms</text>
+<text x="404" y="484" text-anchor="end" class="value">1.206 ms</text>
 <rect x="16" y="491" width="388" height="8" rx="2" fill="#edf1f6"/>
 <rect x="16" y="491" width="388.00" height="8" rx="2" fill="#dc2626"/>
 </svg>

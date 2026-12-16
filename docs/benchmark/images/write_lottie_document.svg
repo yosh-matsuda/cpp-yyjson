@@ -6,36 +6,36 @@
 <text x="16" y="49" class="subtitle">Document serialization</text>
 <text x="16" y="82" class="heading">New output buffer per write</text>
 <text x="16" y="110" class="label">cpp-yyjson</text>
-<text x="404" y="110" text-anchor="end" class="value">0.2874 ms</text>
+<text x="404" y="110" text-anchor="end" class="value">0.2867 ms</text>
 <rect x="16" y="117" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="117" width="91.99" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="117" width="91.47" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="148" class="label">yyjson</text>
-<text x="404" y="148" text-anchor="end" class="value">0.3346 ms</text>
+<text x="404" y="148" text-anchor="end" class="value">0.3345 ms</text>
 <rect x="16" y="155" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="155" width="107.11" height="8" rx="2" fill="#16a34a"/>
+<rect x="16" y="155" width="106.72" height="8" rx="2" fill="#16a34a"/>
 <text x="16" y="186" class="label">simdjson</text>
-<text x="404" y="186" text-anchor="end" class="value">0.8163 ms</text>
+<text x="404" y="186" text-anchor="end" class="value">0.818 ms</text>
 <rect x="16" y="193" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="193" width="261.29" height="8" rx="2" fill="#9333ea"/>
+<rect x="16" y="193" width="261.00" height="8" rx="2" fill="#9333ea"/>
 <text x="16" y="224" class="label">rapidjson</text>
-<text x="404" y="224" text-anchor="end" class="value">0.9156 ms</text>
+<text x="404" y="224" text-anchor="end" class="value">0.9145 ms</text>
 <rect x="16" y="231" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="231" width="293.08" height="8" rx="2" fill="#dc2626"/>
+<rect x="16" y="231" width="291.80" height="8" rx="2" fill="#dc2626"/>
 <text x="16" y="262" class="label">nlohmann-json</text>
-<text x="404" y="262" text-anchor="end" class="value">1.212 ms</text>
+<text x="404" y="262" text-anchor="end" class="value">1.216 ms</text>
 <rect x="16" y="269" width="388" height="8" rx="2" fill="#edf1f6"/>
 <rect x="16" y="269" width="388.00" height="8" rx="2" fill="#f97316"/>
 <text x="16" y="304" class="heading">Reused output buffer</text>
 <text x="16" y="332" class="label">cpp-yyjson</text>
-<text x="404" y="332" text-anchor="end" class="value">0.287 ms</text>
+<text x="404" y="332" text-anchor="end" class="value">0.2867 ms</text>
 <rect x="16" y="339" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="339" width="91.85" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="339" width="91.48" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="370" class="label">yyjson</text>
-<text x="404" y="370" text-anchor="end" class="value">0.3343 ms</text>
+<text x="404" y="370" text-anchor="end" class="value">0.3346 ms</text>
 <rect x="16" y="377" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="377" width="107.00" height="8" rx="2" fill="#16a34a"/>
+<rect x="16" y="377" width="106.77" height="8" rx="2" fill="#16a34a"/>
 <text x="16" y="408" class="label">rapidjson</text>
-<text x="404" y="408" text-anchor="end" class="value">0.9015 ms</text>
+<text x="404" y="408" text-anchor="end" class="value">0.9059 ms</text>
 <rect x="16" y="415" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="415" width="288.55" height="8" rx="2" fill="#dc2626"/>
+<rect x="16" y="415" width="289.06" height="8" rx="2" fill="#dc2626"/>
 </svg>

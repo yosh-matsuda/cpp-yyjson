@@ -6,32 +6,32 @@
 <text x="16" y="49" class="subtitle">Write a C++ object</text>
 <text x="16" y="82" class="heading">New output buffer per write</text>
 <text x="16" y="110" class="label">cpp-yyjson write(t)</text>
-<text x="404" y="110" text-anchor="end" class="value">1750 µs</text>
+<text x="404" y="110" text-anchor="end" class="value">1756 µs</text>
 <rect x="16" y="117" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="117" width="180.40" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="117" width="180.83" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="148" class="label">cpp-yyjson DOM + write()</text>
-<text x="404" y="148" text-anchor="end" class="value">2060 µs</text>
+<text x="404" y="148" text-anchor="end" class="value">2070 µs</text>
 <rect x="16" y="155" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="155" width="212.41" height="8" rx="2" fill="#93c5fd"/>
+<rect x="16" y="155" width="213.18" height="8" rx="2" fill="#93c5fd"/>
 <text x="16" y="186" class="label">Glaze glz::write</text>
-<text x="404" y="186" text-anchor="end" class="value">2595 µs</text>
+<text x="404" y="186" text-anchor="end" class="value">2592 µs</text>
 <rect x="16" y="193" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="193" width="267.56" height="8" rx="2" fill="#ca8a04"/>
+<rect x="16" y="193" width="267.00" height="8" rx="2" fill="#ca8a04"/>
 <text x="16" y="224" class="label">reflect-cpp rfl::json::write</text>
-<text x="404" y="224" text-anchor="end" class="value">3763 µs</text>
+<text x="404" y="224" text-anchor="end" class="value">3767 µs</text>
 <rect x="16" y="231" width="388" height="8" rx="2" fill="#edf1f6"/>
 <rect x="16" y="231" width="388.00" height="8" rx="2" fill="#16a34a"/>
 <text x="16" y="266" class="heading">Reused output buffer</text>
 <text x="16" y="294" class="label">cpp-yyjson write(t, out)</text>
-<text x="404" y="294" text-anchor="end" class="value">1692 µs</text>
+<text x="404" y="294" text-anchor="end" class="value">1703 µs</text>
 <rect x="16" y="301" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="301" width="174.42" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="301" width="175.35" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="332" class="label">cpp-yyjson DOM + write(alc)</text>
-<text x="404" y="332" text-anchor="end" class="value">2063 µs</text>
+<text x="404" y="332" text-anchor="end" class="value">2064 µs</text>
 <rect x="16" y="339" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="339" width="212.71" height="8" rx="2" fill="#93c5fd"/>
+<rect x="16" y="339" width="212.61" height="8" rx="2" fill="#93c5fd"/>
 <text x="16" y="370" class="label">Glaze glz::write</text>
-<text x="404" y="370" text-anchor="end" class="value">2416 µs</text>
+<text x="404" y="370" text-anchor="end" class="value">2410 µs</text>
 <rect x="16" y="377" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="377" width="249.09" height="8" rx="2" fill="#ca8a04"/>
+<rect x="16" y="377" width="248.18" height="8" rx="2" fill="#ca8a04"/>
 </svg>

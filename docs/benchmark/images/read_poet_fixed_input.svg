@@ -6,80 +6,80 @@
 <text x="16" y="49" class="subtitle">Read-only fixed-length input</text>
 <text x="16" y="82" class="heading">New parser / allocator per parse</text>
 <text x="16" y="110" class="label">cpp-yyjson (copy + in-situ)</text>
-<text x="404" y="110" text-anchor="end" class="value">1.206 ms</text>
+<text x="404" y="110" text-anchor="end" class="value">1.199 ms</text>
 <rect x="16" y="117" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="117" width="29.61" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="117" width="29.40" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="148" class="label">cpp-yyjson</text>
-<text x="404" y="148" text-anchor="end" class="value">1.211 ms</text>
+<text x="404" y="148" text-anchor="end" class="value">1.199 ms</text>
 <rect x="16" y="155" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="155" width="29.73" height="8" rx="2" fill="#2563eb"/>
-<text x="16" y="186" class="label">yyjson</text>
-<text x="404" y="186" text-anchor="end" class="value">1.291 ms</text>
+<rect x="16" y="155" width="29.40" height="8" rx="2" fill="#2563eb"/>
+<text x="16" y="186" class="label">yyjson (copy + in-situ)</text>
+<text x="404" y="186" text-anchor="end" class="value">1.294 ms</text>
 <rect x="16" y="193" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="193" width="31.71" height="8" rx="2" fill="#16a34a"/>
-<text x="16" y="224" class="label">yyjson (copy + in-situ)</text>
-<text x="404" y="224" text-anchor="end" class="value">1.299 ms</text>
+<rect x="16" y="193" width="31.74" height="8" rx="2" fill="#16a34a"/>
+<text x="16" y="224" class="label">yyjson</text>
+<text x="404" y="224" text-anchor="end" class="value">1.295 ms</text>
 <rect x="16" y="231" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="231" width="31.90" height="8" rx="2" fill="#16a34a"/>
+<rect x="16" y="231" width="31.77" height="8" rx="2" fill="#16a34a"/>
 <text x="16" y="262" class="label">simdjson On Demand (copy + pad)</text>
-<text x="404" y="262" text-anchor="end" class="value">1.307 ms</text>
+<text x="404" y="262" text-anchor="end" class="value">1.306 ms</text>
 <rect x="16" y="269" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="269" width="32.09" height="8" rx="2" fill="#9333ea"/>
-<text x="16" y="300" class="label">simdjson DOM</text>
-<text x="404" y="300" text-anchor="end" class="value">1.374 ms</text>
+<rect x="16" y="269" width="32.04" height="8" rx="2" fill="#9333ea"/>
+<text x="16" y="300" class="label">simdjson DOM (copy + pad)</text>
+<text x="404" y="300" text-anchor="end" class="value">1.375 ms</text>
 <rect x="16" y="307" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="307" width="33.73" height="8" rx="2" fill="#9333ea"/>
-<text x="16" y="338" class="label">simdjson DOM (copy + pad)</text>
-<text x="404" y="338" text-anchor="end" class="value">1.374 ms</text>
+<rect x="16" y="307" width="33.72" height="8" rx="2" fill="#9333ea"/>
+<text x="16" y="338" class="label">simdjson DOM</text>
+<text x="404" y="338" text-anchor="end" class="value">1.375 ms</text>
 <rect x="16" y="345" width="388" height="8" rx="2" fill="#edf1f6"/>
 <rect x="16" y="345" width="33.73" height="8" rx="2" fill="#9333ea"/>
 <text x="16" y="376" class="label">rapidjson (copy + in-situ)</text>
-<text x="404" y="376" text-anchor="end" class="value">2.844 ms</text>
+<text x="404" y="376" text-anchor="end" class="value">2.841 ms</text>
 <rect x="16" y="383" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="383" width="69.84" height="8" rx="2" fill="#dc2626"/>
+<rect x="16" y="383" width="69.69" height="8" rx="2" fill="#dc2626"/>
 <text x="16" y="414" class="label">rapidjson</text>
-<text x="404" y="414" text-anchor="end" class="value">4.266 ms</text>
+<text x="404" y="414" text-anchor="end" class="value">4.251 ms</text>
 <rect x="16" y="421" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="421" width="104.76" height="8" rx="2" fill="#dc2626"/>
+<rect x="16" y="421" width="104.27" height="8" rx="2" fill="#dc2626"/>
 <text x="16" y="452" class="label">nlohmann-json</text>
-<text x="404" y="452" text-anchor="end" class="value">15.8 ms</text>
+<text x="404" y="452" text-anchor="end" class="value">15.82 ms</text>
 <rect x="16" y="459" width="388" height="8" rx="2" fill="#edf1f6"/>
 <rect x="16" y="459" width="388.00" height="8" rx="2" fill="#f97316"/>
 <text x="16" y="494" class="heading">Reused parser / allocator</text>
 <text x="16" y="522" class="label">cpp-yyjson</text>
 <text x="404" y="522" text-anchor="end" class="value">1.2 ms</text>
 <rect x="16" y="529" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="529" width="29.45" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="529" width="29.43" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="560" class="label">cpp-yyjson (copy + in-situ)</text>
-<text x="404" y="560" text-anchor="end" class="value">1.209 ms</text>
+<text x="404" y="560" text-anchor="end" class="value">1.207 ms</text>
 <rect x="16" y="567" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="567" width="29.69" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="567" width="29.60" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="598" class="label">yyjson (copy + in-situ)</text>
-<text x="404" y="598" text-anchor="end" class="value">1.284 ms</text>
+<text x="404" y="598" text-anchor="end" class="value">1.283 ms</text>
 <rect x="16" y="605" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="605" width="31.52" height="8" rx="2" fill="#16a34a"/>
+<rect x="16" y="605" width="31.46" height="8" rx="2" fill="#16a34a"/>
 <text x="16" y="636" class="label">yyjson</text>
-<text x="404" y="636" text-anchor="end" class="value">1.289 ms</text>
+<text x="404" y="636" text-anchor="end" class="value">1.294 ms</text>
 <rect x="16" y="643" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="643" width="31.65" height="8" rx="2" fill="#16a34a"/>
+<rect x="16" y="643" width="31.74" height="8" rx="2" fill="#16a34a"/>
 <text x="16" y="674" class="label">simdjson On Demand (copy + pad)</text>
-<text x="404" y="674" text-anchor="end" class="value">1.309 ms</text>
+<text x="404" y="674" text-anchor="end" class="value">1.311 ms</text>
 <rect x="16" y="681" width="388" height="8" rx="2" fill="#edf1f6"/>
 <rect x="16" y="681" width="32.15" height="8" rx="2" fill="#9333ea"/>
 <text x="16" y="712" class="label">simdjson DOM (copy + pad)</text>
-<text x="404" y="712" text-anchor="end" class="value">1.374 ms</text>
+<text x="404" y="712" text-anchor="end" class="value">1.377 ms</text>
 <rect x="16" y="719" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="719" width="33.73" height="8" rx="2" fill="#9333ea"/>
+<rect x="16" y="719" width="33.78" height="8" rx="2" fill="#9333ea"/>
 <text x="16" y="750" class="label">simdjson DOM</text>
-<text x="404" y="750" text-anchor="end" class="value">1.388 ms</text>
+<text x="404" y="750" text-anchor="end" class="value">1.383 ms</text>
 <rect x="16" y="757" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="757" width="34.07" height="8" rx="2" fill="#9333ea"/>
+<rect x="16" y="757" width="33.91" height="8" rx="2" fill="#9333ea"/>
 <text x="16" y="788" class="label">rapidjson (copy + in-situ)</text>
-<text x="404" y="788" text-anchor="end" class="value">2.817 ms</text>
+<text x="404" y="788" text-anchor="end" class="value">2.841 ms</text>
 <rect x="16" y="795" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="795" width="69.17" height="8" rx="2" fill="#dc2626"/>
+<rect x="16" y="795" width="69.68" height="8" rx="2" fill="#dc2626"/>
 <text x="16" y="826" class="label">rapidjson</text>
-<text x="404" y="826" text-anchor="end" class="value">3.896 ms</text>
+<text x="404" y="826" text-anchor="end" class="value">3.952 ms</text>
 <rect x="16" y="833" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="833" width="95.68" height="8" rx="2" fill="#dc2626"/>
+<rect x="16" y="833" width="96.92" height="8" rx="2" fill="#dc2626"/>
 </svg>

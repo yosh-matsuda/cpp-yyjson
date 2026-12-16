@@ -5,15 +5,15 @@
 <text x="16" y="26" class="title">array_string</text>
 <text x="16" y="49" class="subtitle">Document construction and serialization</text>
 <text x="16" y="78" class="label">cpp-yyjson</text>
-<text x="404" y="78" text-anchor="end" class="value">7.679 ms</text>
+<text x="404" y="78" text-anchor="end" class="value">7.639 ms</text>
 <rect x="16" y="85" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="85" width="332.64" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="85" width="330.53" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="116" class="label">cpp-yyjson (reused allocator)</text>
-<text x="404" y="116" text-anchor="end" class="value">7.697 ms</text>
+<text x="404" y="116" text-anchor="end" class="value">7.701 ms</text>
 <rect x="16" y="123" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="123" width="333.44" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="123" width="333.21" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="154" class="label">yyjson</text>
-<text x="404" y="154" text-anchor="end" class="value">8.957 ms</text>
+<text x="404" y="154" text-anchor="end" class="value">8.967 ms</text>
 <rect x="16" y="161" width="388" height="8" rx="2" fill="#edf1f6"/>
 <rect x="16" y="161" width="388.00" height="8" rx="2" fill="#16a34a"/>
 </svg>
