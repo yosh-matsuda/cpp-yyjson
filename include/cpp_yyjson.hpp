@@ -33501,7 +33501,7 @@ namespace yyjson
                 return {src + 1, dst};
             }
 
-            void write_long_string(std::string_view str)
+            CPPYYJSON_NOINLINE void write_long_string(std::string_view str)
             {
                 const auto* src = reinterpret_cast<const std::uint8_t*>(str.data());
                 const auto* const end = src + str.size();
@@ -33525,7 +33525,7 @@ namespace yyjson
 
             void write_string(std::string_view str)
             {
-                if (str.size() > (write_chunk_size - 18) / 6 && streaming_) [[unlikely]]
+                if (streaming_ && str.size() > (write_chunk_size - 18) / 6) [[unlikely]]
                     return write_long_string(str);
                 // 16 bytes more than the escapes need, for the words that are stored as a whole
                 ensure((str.size() * 6) + 18);
@@ -33549,9 +33549,9 @@ namespace yyjson
                         if (n >= 4) return write_short_string(str, dst);
                     }
 #if defined(__AVX2__)
-                    else if (n > 32 && n <= 64)
+                    else if (n > 32 && *src < 0x80)
                     {
-                        return write_medium_string(str, dst);
+                        return write_ascii_blocks(str, dst);
                     }
 #endif
                 }
@@ -33559,16 +33559,23 @@ namespace yyjson
                 write_string_rest(str, dst);
             }
 #if defined(__AVX2__)
-            // Writes a string of 33 to 64 bytes after the quote at `dst`.
-            CPPYYJSON_NOINLINE void write_medium_string(std::string_view str, char* dst)
+            // Keep at least one full block for the last pair, which can overlap.
+            CPPYYJSON_NOINLINE void write_ascii_blocks(std::string_view str, char* dst)
             {
-                const auto* const src = reinterpret_cast<const std::uint8_t*>(str.data());
-                const auto n = str.size();
-                if (copy_two_blocks<block32>(src, src + n, dst)) return finish_string(dst + n);
+                while (str.size() > 64)
+                {
+                    const auto* src = reinterpret_cast<const std::uint8_t*>(str.data());
+                    if (!copy_two_blocks<block32>(src, src + 64, dst)) return write_string_rest(str, dst);
+                    const auto step = std::min<std::size_t>(64, str.size() - 32);
+                    str.remove_prefix(step);
+                    dst += step;
+                }
+                const auto* src = reinterpret_cast<const std::uint8_t*>(str.data());
+                if (copy_two_blocks<block32>(src, src + str.size(), dst)) return finish_string(dst + str.size());
                 write_string_rest(str, dst);
             }
 #endif
-            // Writes the string after the quote at `dst`, which `buf_.cur` is still before.
+            // Writes the remaining string at `dst` and adds the closing quote.
             CPPYYJSON_NOINLINE void write_string_rest(std::string_view str, char* dst)
             {
                 const auto* const table = enc_table_;
@@ -33579,13 +33586,14 @@ namespace yyjson
                 // be valid UTF-8, in which case the code below writes it as yyjson does.
                 auto copy_utf8 = !esc_;
                 const auto* const begin = src;
+                auto* const output = dst;
 #if defined(__AVX2__)
                 if (copy_utf8 && !inv_ && end - src >= 35)
                 {
                     if (copy_valid_utf8(src, dst, end)) return finish_string(dst);
                     // write the string again, without copying the text that is not ASCII in blocks
                     src = begin;
-                    dst = buf_.cur + 1;
+                    dst = output;
                     copy_utf8 = false;
                 }
 #endif
@@ -33605,7 +33613,7 @@ namespace yyjson
                         {
                             // write the string again, without copying the text that is not ASCII in blocks
                             src = begin;
-                            dst = buf_.cur + 1;
+                            dst = output;
                             copy_utf8 = false;
                         }
                     }

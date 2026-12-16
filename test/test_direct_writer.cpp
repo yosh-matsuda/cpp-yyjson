@@ -295,6 +295,11 @@ TEST(DirectWriter, Strings)
     for (auto i = 0; i < 40; ++i) cjk_text += "\xe3\x81\x82";
     for (const auto& piece : pieces)
     {
+        for (const auto prefix : {64, 95, 96, 127, 128, 129})
+        {
+            const auto text = std::string(prefix, 'a') + piece;
+            expect_direct_write(std::vector<std::string>{"first", text, text + std::string(40, 'b'), "last"});
+        }
         for (auto pos = std::size_t{0}; pos <= 100; ++pos)
         {
             expect_direct_write(cjk_text.substr(0, pos) + piece + cjk_text.substr(pos));
@@ -381,6 +386,11 @@ TEST(DirectWriter, ChunkBytes)
     check(yyjson::read(yyjson::write(data)));
     check(yyjson::value(data));
     check(text + "\xff");
+    constexpr auto limit = (yyjson::writer::detail::write_chunk_size - 18) / 6;
+    const auto prefix = std::string(128, 'a');
+    check(std::vector<std::string>{std::string(limit, '\x01'), prefix + "/\n", prefix + "\xc3\xa9",
+                                   std::string(limit + 1, '\x01')});
+    check(prefix + "\xff");
     check(std::vector<std::array<int, 3>>(12000, {1, 2, 3}));
     check(std::vector<CasterSample>{{key, 1.5}, {text, 2.5}});
 }
