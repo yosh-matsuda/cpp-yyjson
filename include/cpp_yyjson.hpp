@@ -32029,6 +32029,29 @@ namespace yyjson
         }
     }  // namespace detail
 
+    namespace writer::detail
+    {
+        inline constexpr std::size_t write_chunk_size = 64 * 1024;
+
+        template <typename Sink>
+        concept chunk_sink = requires(Sink& sink) {
+            { sink(std::string_view{}) } -> std::same_as<void>;
+        };
+
+        template <chunk_sink Sink>
+        void send_chunks(Sink& sink, std::string_view text)
+        {
+            // A write that the sink starts is independent of the defaults of this write.
+            const yyjson::detail::emit_defaults_scope scope(false);
+            while (!text.empty())
+            {
+                const auto n = std::min(write_chunk_size, text.size());
+                sink(text.substr(0, n));
+                text.remove_prefix(n);
+            }
+        }
+    }  // namespace writer::detail
+
 #if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
     namespace reader::detail
     {
@@ -32189,12 +32212,13 @@ namespace yyjson
             bool cpy_;
             bool esc_;
             bool inv_;
+            bool streaming_;
             // The document that the casters which take a mutable value build their values in, kept from one value
             // to the next so that its memory is not allocated for each, until it holds a megabyte.
             std::optional<mutable_document> doc_;
 
         public:
-            direct_writer(direct_write_buffer& buf, std::uint32_t flg) noexcept
+            direct_writer(direct_write_buffer& buf, std::uint32_t flg, bool streaming = false) noexcept
                 : out_(buf),
                   buf_(buf),
                   enc_table_(enc_tables[((flg & CPPYYJSON_CONST(WRITE_ESCAPE_UNICODE)) ? 2 : 0) +
@@ -32215,7 +32239,8 @@ namespace yyjson
 #endif
                   cpy_((flg & (CPPYYJSON_CONST(WRITE_ESCAPE_UNICODE) | CPPYYJSON_CONST(WRITE_ESCAPE_SLASHES))) == 0),
                   esc_((flg & CPPYYJSON_CONST(WRITE_ESCAPE_UNICODE)) != 0),
-                  inv_((flg & CPPYYJSON_CONST(WRITE_ALLOW_INVALID_UNICODE)) != 0)
+                  inv_((flg & CPPYYJSON_CONST(WRITE_ALLOW_INVALID_UNICODE)) != 0),
+                  streaming_(streaming)
             {
             }
             direct_writer(const direct_writer&) = delete;
@@ -32243,6 +32268,18 @@ namespace yyjson
             }
             void write_raw(const char* data, std::size_t len)
             {
+                if (streaming_)
+                {
+                    while (len > static_cast<std::size_t>(buf_.end - buf_.cur))
+                    {
+                        const auto n = static_cast<std::size_t>(buf_.end - buf_.cur);
+                        std::memcpy(buf_.cur, data, n);
+                        buf_.cur += n;
+                        data += n;
+                        len -= n;
+                        buf_.grow(buf_, 1);
+                    }
+                }
                 ensure(len);
                 std::memcpy(buf_.cur, data, len);
                 buf_.cur += len;
@@ -32329,7 +32366,7 @@ namespace yyjson
             // `next_element` and a key known only at run time, written as `next_struct_key` writes a plain key.
             CPPYYJSON_ALWAYS_INLINE void next_key(bool& first, std::string_view key)
             {
-                if (!pretty_ && is_plain_key(key))
+                if (!pretty_ && (!streaming_ || key.size() <= write_chunk_size - 4) && is_plain_key(key))
                 {
                     ensure(key.size() + 4);
                     auto* p = buf_.cur;
@@ -33464,8 +33501,32 @@ namespace yyjson
                 return {src + 1, dst};
             }
 
+            void write_long_string(std::string_view str)
+            {
+                const auto* src = reinterpret_cast<const std::uint8_t*>(str.data());
+                const auto* const end = src + str.size();
+                ensure(1);
+                *buf_.cur++ = '"';
+                while (src != end)
+                {
+                    const auto* begin = src;
+                    const auto* limit = src + std::min(write_chunk_size, static_cast<std::size_t>(end - src));
+                    while (src != limit && enc_table_[*src] == enc_cpy_1) ++src;
+                    if (src != begin) write_raw(reinterpret_cast<const char*>(begin), src - begin);
+                    if (src == limit) continue;
+                    ensure(12);  // A surrogate pair needs two Unicode escapes.
+                    const auto pos = write_special(src, end, buf_.cur);
+                    src = pos.src;
+                    buf_.cur = pos.dst;
+                }
+                ensure(1);
+                *buf_.cur++ = '"';
+            }
+
             void write_string(std::string_view str)
             {
+                if (str.size() > (write_chunk_size - 18) / 6 && streaming_) [[unlikely]]
+                    return write_long_string(str);
                 // 16 bytes more than the escapes need, for the words that are stored as a whole
                 ensure((str.size() * 6) + 18);
                 auto* dst = buf_.cur;
@@ -33745,6 +33806,15 @@ namespace yyjson
                 if (cpy_ && CPPYYJSON_UNSAFE(get_subtype)(val) != 0)
                 {
                     const auto n = str.size();
+                    if (n > write_chunk_size - 2 && streaming_)
+                    {
+                        ensure(1);
+                        *buf_.cur++ = '"';
+                        write_raw(str.data(), n);
+                        ensure(1);
+                        *buf_.cur++ = '"';
+                        return;
+                    }
                     ensure(n + 2);
                     auto* dst = buf_.cur;
                     *dst++ = '"';
@@ -33766,7 +33836,11 @@ namespace yyjson
             // the free space of the buffer from an aligned address, because yyjson keeps its stack at the end of
             // the block; the text is then moved back to the end of the text before it.
             static constexpr auto yyjson_alc_align = alignof(std::max_align_t);
-            CPPYYJSON_ALWAYS_INLINE bool yyjson_writes_here() const noexcept { return !pretty_ || level_ == 0; }
+            CPPYYJSON_ALWAYS_INLINE bool yyjson_writes_here() const noexcept
+            {
+                // The C writer keeps its traversal stack in the output buffer. A sink can release that buffer.
+                return !streaming_ && (!pretty_ || level_ == 0);
+            }
             static char* yyjson_alc_align_up(char* p) noexcept
             {
                 return p + (-reinterpret_cast<std::uintptr_t>(p) & (yyjson_alc_align - 1));
@@ -33870,11 +33944,63 @@ namespace yyjson
                     }
                 });
             }
+            template <typename Val>
+            void write_json_chunks(Val* val)
+            {
+                using node = yyjson::detail::json_compare::node<Val>;
+                struct frame
+                {
+                    bool object;
+                    bool first = true;
+                    decltype(node::arr_iter(val)) arr{};
+                    decltype(node::obj_iter(val)) obj{};
+                };
+                std::vector<frame> stack;
+                for (;;)
+                {
+                    if (CPPYYJSON_UNSAFE(is_ctn)(val))
+                    {
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000D00 && CPPYYJSON_CONST(WRITER_DEPTH_LIMIT)
+                        if (stack.size() >= CPPYYJSON_CONST(WRITER_DEPTH_LIMIT))
+                            throw_write_error("depth limit exceeded", yyjson::WriteErrorCode::Depth);
+#endif
+                        const bool object = CPPYYJSON_UNSAFE(get_type)(val) == CPPYYJSON_CONST(TYPE_OBJ);
+                        auto& f = stack.emplace_back(frame{object});
+                        if (object)
+                            f.obj = node::obj_iter(val);
+                        else
+                            f.arr = node::arr_iter(val);
+                        open(object ? '{' : '[');
+                    }
+                    else
+                        write_json_scalar(val);
+                    for (;;)
+                    {
+                        if (stack.empty()) return;
+                        auto& f = stack.back();
+                        val = f.object ? node::obj_next(f.obj) : node::arr_next(f.arr);
+                        if (val)
+                        {
+                            next_element(f.first);
+                            if (f.object)
+                            {
+                                write_json_scalar(val);
+                                end_key();
+                                val = node::obj_value(val);
+                            }
+                            break;
+                        }
+                        close(f.object ? '}' : ']', f.first);
+                        stack.pop_back();
+                    }
+                }
+            }
             template <typename Val, typename ForEach>
             void write_json_value(const Val* cval, const ForEach& for_each)
             {
                 if (cval == nullptr) [[unlikely]]
                     throw_write_error("input JSON is NULL", yyjson::WriteErrorCode::InvalidParameter);
+                if (streaming_) return write_json_chunks(const_cast<Val*>(cval));
                 if (CPPYYJSON_UNSAFE(is_ctn)(const_cast<Val*>(cval)))
                     write_json_container(cval, for_each);
                 else
@@ -34745,6 +34871,24 @@ namespace yyjson
             buf.cur = buf.beg + used;
             buf.end = buf.beg + str.size();
         }
+
+        template <chunk_sink Sink>
+        struct chunk_output
+        {
+            Sink& sink;
+            std::string storage;
+
+            static void grow(direct_write_buffer& buf, std::size_t n)
+            {
+                auto& out = *static_cast<chunk_output*>(buf.ctx);
+                if (buf.cur != buf.beg) send_chunks(out.sink, {buf.beg, static_cast<std::size_t>(buf.cur - buf.beg)});
+                // A single reservation can exceed the chunk size, for example for deep indentation.
+                const auto size = std::max(write_chunk_size, n);
+                if (out.storage.size() != size) resize_for_overwrite(out.storage, size);
+                buf.beg = buf.cur = out.storage.data();
+                buf.end = buf.beg + size;
+            }
+        };
     }  // namespace writer::detail
 
     // Writes a C++ value as JSON text, without building a mutable document of it.  The text is the same as
@@ -34839,6 +34983,36 @@ namespace yyjson
     {
         const detail::emit_defaults_scope scope;
         write(t, out, write_flag);
+    }
+
+    template <writable T, writer::detail::chunk_sink Sink>
+    void write_to(const T& t, Sink&& sink, WriteFlag write_flag = WriteFlag::NoFlag)
+    {
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
+        writer::detail::chunk_output<Sink> out{sink, {}};
+        auto buf = writer::detail::direct_write_buffer{};
+        buf.ctx = &out;
+        buf.grow = out.grow;
+        buf.grow(buf, 0);
+        writer::detail::direct_writer(buf, detail::to_underlying(write_flag), true).write_root(t);
+        writer::detail::send_chunks(sink, {buf.beg, static_cast<std::size_t>(buf.cur - buf.beg)});
+#else
+        writer::detail::send_chunks(sink, yyjson::write(t, write_flag));
+#endif
+    }
+
+    template <writable T, writer::detail::chunk_sink Sink>
+    void write_to(const T& t, Sink&& sink, emit_defaults_t)
+    {
+        const detail::emit_defaults_scope scope;
+        yyjson::write_to(t, sink);
+    }
+
+    template <writable T, writer::detail::chunk_sink Sink>
+    void write_to(const T& t, Sink&& sink, WriteFlag write_flag, emit_defaults_t)
+    {
+        const detail::emit_defaults_scope scope;
+        yyjson::write_to(t, sink, write_flag);
     }
 
     // A type that cannot be written is rejected by name, along with the field or the element of it that cannot be

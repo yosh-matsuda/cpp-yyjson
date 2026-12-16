@@ -319,6 +319,100 @@ TEST(DirectWriter, Strings)
     expect_direct_write(std::map<std::string, std::string>{{"\xff", "key is not valid"}, {"\n", "escaped key"}});
 }
 
+struct ChunkDefaults
+{
+    int port = 80;
+};
+
+template <>
+inline constexpr auto yyjson::annotations<ChunkDefaults> = yyjson::annotate(yyjson::field("port", yyjson::default_));
+
+template <typename Sink, typename... Options>
+concept CanWriteChunks = requires(Sink sink, Options... options) { yyjson::write_to(1, sink, options...); };
+
+static_assert(!CanWriteChunks<bool (*)(std::string_view)>);
+static_assert(!CanWriteChunks<void (*)(std::string_view), yyjson::with_validation_t>);
+
+TEST(DirectWriter, ChunkOptions)
+{
+    using namespace yyjson;
+    const ChunkDefaults item{};
+    std::string out;
+    auto sink = [&](std::string_view bytes) {
+        EXPECT_EQ(yyjson::write(item), "{}");
+        out.append(bytes);
+    };
+    write_to(item, sink);
+    EXPECT_EQ(out, "{}");
+    out.clear();
+    write_to(item, sink, emit_defaults);
+    EXPECT_EQ(out, R"({"port":80})");
+    out.clear();
+    write_to(item, sink, WriteFlag::Pretty, emit_defaults);
+    EXPECT_EQ(out, yyjson::write(item, WriteFlag::Pretty, emit_defaults));
+    EXPECT_EQ(yyjson::write(item), "{}");
+}
+
+TEST(DirectWriter, ChunkBytes)
+{
+    using namespace yyjson;
+    const auto check = [](const auto& input) {
+        for (const auto flag : direct_write_flags)
+        {
+            const auto expected = written_or_error([&] { return std::string(yyjson::write(input, flag)); });
+            const auto actual = written_or_error([&] {
+                std::string out;
+                write_to(
+                    input,
+                    [&](std::string_view chunk) {
+                        EXPECT_FALSE(chunk.empty());
+                        out.append(chunk);
+                    },
+                    flag);
+                return out;
+            });
+            EXPECT_EQ(actual, expected) << "flag " << static_cast<int>(flag);
+        }
+    };
+    const auto key = std::string(70000, 'k');
+    const auto text = std::string(65534, 'a') + "\xf0\x9f\x8c\x8d/\n" + std::string(20000, '\0');
+    const std::map<std::string, std::vector<std::string>> data{{key, {text, key}}, {"empty", {}}};
+    check(data);
+    check(yyjson::read(yyjson::write(data)));
+    check(yyjson::value(data));
+    check(text + "\xff");
+    check(std::vector<std::array<int, 3>>(12000, {1, 2, 3}));
+    check(std::vector<CasterSample>{{key, 1.5}, {text, 2.5}});
+}
+
+TEST(DirectWriter, ChunkErrors)
+{
+    using namespace yyjson;
+    const auto doc = yyjson::read('"' + std::string(200000, 'a') + '"');
+    int calls = 0;
+    struct Stop
+    {
+    };
+    EXPECT_THROW(write_to(
+                     doc,
+                     [&](std::string_view) {
+                         if (++calls == 2) throw Stop{};
+                     },
+                     emit_defaults),
+                 Stop);
+    EXPECT_EQ(calls, 2);
+    EXPECT_EQ(yyjson::write(ChunkDefaults{}), "{}");
+
+    std::vector<double> numbers(30000, 1.0);
+    numbers.back() = std::numeric_limits<double>::quiet_NaN();
+    std::string prefix;
+    EXPECT_THROW(write_to(numbers, [&](std::string_view part) { prefix += part; }), write_error);
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
+    EXPECT_FALSE(prefix.empty());
+#endif
+    EXPECT_TRUE(yyjson::write(numbers, WriteFlag::InfAndNanAsNull).starts_with(prefix));
+}
+
 TEST(DirectWriter, Buffer)
 {
     using namespace yyjson;

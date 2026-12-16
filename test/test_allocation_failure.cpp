@@ -121,6 +121,19 @@ namespace
     }
 }  // namespace
 
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
+TEST(AllocationFailure, ChunkedString)
+{
+    const std::string text(1024 * 1024, '\n');
+    std::size_t bytes = 0;
+    fail_next_new([&] {
+        failing_min = text.size();
+        yyjson::write_to(text, [&](std::string_view chunk) { bytes += chunk.size(); });
+    });
+    EXPECT_EQ(bytes, 2 * text.size() + 2);
+}
+#endif
+
 TEST(AllocationFailure, ForeignWriterLinks)
 {
     check_foreign_link(yyjson::array{}, [](auto& dst, auto& v) { dst.emplace_back(v); });

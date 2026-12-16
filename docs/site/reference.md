@@ -13,6 +13,7 @@ Names below are relative to `yyjson::` unless otherwise noted. Include `cpp_yyjs
 | Parse into a new C++ value | [`read<T>`](api-functions.md#yyjsonreadt) | [Nested configuration](direct-read-write.md) |
 | Replace or patch an existing value | [`read_into`, `merge_into`](api-functions.md#yyjsonread_into-yyjsonmerge_into) | [Updates and reuse](updates-and-memory-reuse.md) |
 | Serialize a C++ value | [`write`](api-functions.md#yyjsonwrite) | [Reuse the output string](updates-and-memory-reuse.md#reuse-the-output-string) |
+| Send JSON to a callback in chunks | [`write_to`](api-functions.md#yyjsonwrite_to) | [Write to a file](api-functions.md#write-to-a-file) |
 | Check output constraints | [`validate`, `with_validation`](api-functions.md#yyjsonvalidate-yyjsonwith_validation) | [Validate before writing](validation-and-errors.md#validate-before-writing) |
 | Parse into an immutable document | [`read`](api-dom-functions.md#yyjsonread) | [Look up a key](explore-and-edit-json.md#look-up-a-key) |
 | Convert a JSON value | [`cast<T>`](api-dom-functions.md#yyjsoncast) | [Partial conversion](mixed.md) |

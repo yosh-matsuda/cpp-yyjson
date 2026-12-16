@@ -8,6 +8,7 @@ Use these functions when you know the C++ type. For a complete example, see [Dir
 | [`read_into(text, t)`](#yyjsonread_into-yyjsonmerge_into) | Replaces `t` and can reuse its storage. |
 | [`merge_into(patch, t)`](#yyjsonread_into-yyjsonmerge_into) | Updates `t` with a JSON Merge Patch. |
 | [`write(t)` or `write(t, out)`](#yyjsonwrite) | Returns an owning string or overwrites `out`. |
+| [`write_to(t, sink)`](#yyjsonwrite_to) | Sends JSON to a callback in chunks. |
 | [`validate(t)` or `write(t, with_validation)`](#yyjsonvalidate-yyjsonwith_validation) | Checks output constraints, optionally producing JSON. |
 
 Data binding and the DOM use the same [conversion rules](conversions.md). `write(t)` produces the same text as `value(t).write()`. `read<T>(json)` produces the same value as `read(json).cast<T>()` unless an object has [repeated keys](validation.md#repeated-keys). The test suite compares the two read paths on [JSONTestSuite](https://github.com/nst/JSONTestSuite), real documents and random inputs.
@@ -249,6 +250,48 @@ The writer serializes these types directly into the output buffer:
 *   the value that a user-defined `to_json` returns, and the output of a `to_json` that takes an [emitter](rules-casters.md#writing-members-with-an-emitter).
 
 A user-defined `to_json` that [fills](rules-casters.md#writing-into-a-json-value-in-a-caster) a `writer::value_ref`, `writer::array_ref` or `writer::object_ref` needs a document. The objects that such casters convert are built in one temporary document, and the objects around them are still written directly. The writer frees that document and starts a new one once it holds a megabyte, so the memory of a large write does not grow with the number of such objects. See [Write casters that convert C++ values](performance.md#write-casters-that-convert-c-values) for the cost.
+
+## `yyjson::write_to`
+
+Use `write_to` to send JSON to a file or compressor as the writer produces it. The input can be a [writable](api-concepts.md#yyjsonreadablet-yyjsonwritablet) C++ value or a DOM value.
+
+```cpp
+template <typename T, typename Sink>
+void write_to(const T& t, Sink&& sink, WriteFlag flag = WriteFlag::NoFlag);
+template <typename T, typename Sink>
+void write_to(const T& t, Sink&& sink, emit_defaults_t);
+template <typename T, typename Sink>
+void write_to(const T& t, Sink&& sink, WriteFlag flag, emit_defaults_t);
+```
+
+`write_to` calls `sink` synchronously with each nonempty chunk in order. The callback takes a `std::string_view` and returns `void`. The view is valid only until the callback returns. Do not modify the input from the callback.
+
+The chunks together contain the same bytes as [`write`](#yyjsonwrite) with the same options. Do not rely on the chunk size or boundaries. A boundary can fall inside a JSON token or a UTF-8 character.
+
+### Write to a file { #write-to-a-file }
+
+Enable stream exceptions so that a failed write stops serialization.
+
+```cpp
+#include <cpp_yyjson.hpp>
+#include <fstream>
+#include <vector>
+
+void save(const std::vector<int>& ids)
+{
+    std::ofstream file;
+    file.exceptions(std::ios::failbit | std::ios::badbit);
+    file.open("ids.json", std::ios::binary);
+    yyjson::write_to(ids, [&](std::string_view chunk) {
+        file.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+    });
+    file.close();
+}
+```
+
+If serialization or the callback throws, `write_to` propagates the exception. It cannot retract bytes that the callback already received. If you need [validation](#yyjsonvalidate-yyjsonwith_validation) before sending any bytes, use `write(t, with_validation)` instead. `write_to` does not accept `with_validation`.
+
+The direct writer reuses a buffer instead of storing the entire JSON text. [Some casters](#direct-output-and-temporary-documents) still need a temporary document. With an external yyjson older than 0.12.0, `write_to` builds the entire output before it calls `sink`.
 
 ## `yyjson::validate`, `yyjson::with_validation`
 

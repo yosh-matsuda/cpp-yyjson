@@ -8,6 +8,7 @@ C++ の型が分かっている場合は、これらの関数を使ってくだ�
 | [`read_into(text, t)`](#yyjsonread_into-yyjsonmerge_into) | `t` を置き換え、その記憶領域を再利用できます。 |
 | [`merge_into(patch, t)`](#yyjsonread_into-yyjsonmerge_into) | JSON Merge Patch で `t` を更新します。 |
 | [`write(t)` または `write(t, out)`](#yyjsonwrite) | データを所有する文字列を返すか、`out` を上書きします。 |
+| [`write_to(t, sink)`](#yyjsonwrite_to) | JSON を分割してコールバックに渡します。 |
 | [`validate(t)` または `write(t, with_validation)`](#yyjsonvalidate-yyjsonwith_validation) | 出力の制約を検査し、指定に応じて JSON を生成します。 |
 
 データバインディング API と DOM は同じ[変換規則](conversions.md)を使います。`write(t)` は `value(t).write()` と同じテキストを生成します。オブジェクトに[重複するキー](validation.md#repeated-keys)がない限り、`read<T>(json)` は `read(json).cast<T>()` と同じ値を返します。テストスイートでは、[JSONTestSuite](https://github.com/nst/JSONTestSuite)、実際のドキュメント、ランダムな入力を使って 2 つの読み込み経路を比較します。
@@ -249,6 +250,48 @@ for (const auto& points : batches)
 *   ユーザ定義の `to_json` が返す値、および[emitter](rules-casters.md#writing-members-with-an-emitter)を引数に取る `to_json` の出力
 
 `writer::value_ref`、`writer::array_ref`、`writer::object_ref` のいずれかに[値を書き込む](rules-casters.md#writing-into-a-json-value-in-a-caster)ユーザ定義の `to_json` には、ドキュメントが必要です。このような caster で変換するオブジェクトは 1 つの一時ドキュメント内に構築し、周囲のオブジェクトは引き続き直接書き出します。ドキュメントのサイズが 1 メガバイトに達すると、書き出し処理はそのドキュメントを解放して新しいものを使い始めるため、大量のデータを書き出しても、このようなオブジェクトの数に応じてメモリ使用量が増えることはありません。コストについては「[C++ の値を変換する caster の作成](performance.md#write-casters-that-convert-c-values)」を参照してください。
+
+## `yyjson::write_to`
+
+JSON を生成しながらファイルに書き出したり、圧縮器に渡したりするには、`write_to` を使ってください。入力には、[書き出し可能](api-concepts.md#yyjsonreadablet-yyjsonwritablet)な C++ の値または DOM の値を指定できます。
+
+```cpp
+template <typename T, typename Sink>
+void write_to(const T& t, Sink&& sink, WriteFlag flag = WriteFlag::NoFlag);
+template <typename T, typename Sink>
+void write_to(const T& t, Sink&& sink, emit_defaults_t);
+template <typename T, typename Sink>
+void write_to(const T& t, Sink&& sink, WriteFlag flag, emit_defaults_t);
+```
+
+`write_to` は `sink` を同期的に呼び出し、空でないチャンクを順番に渡します。コールバックは `std::string_view` を受け取り、戻り値の型は `void` です。ビューが有効なのは、コールバックから戻るまでです。コールバック内で入力を変更しないでください。
+
+チャンクを連結すると、同じオプションを指定した [`write`](#yyjsonwrite) の出力とバイト単位で一致します。チャンクのサイズや分割位置に依存しないでください。JSON のトークンや UTF-8 の 1 文字の途中で分割されることがあります。
+
+### ファイルに書き出す { #write-to-a-file }
+
+ファイルへの書き込みに失敗したときにシリアライズを中断するには、ストリームの例外を有効にしてください。
+
+```cpp
+#include <cpp_yyjson.hpp>
+#include <fstream>
+#include <vector>
+
+void save(const std::vector<int>& ids)
+{
+    std::ofstream file;
+    file.exceptions(std::ios::failbit | std::ios::badbit);
+    file.open("ids.json", std::ios::binary);
+    yyjson::write_to(ids, [&](std::string_view chunk) {
+        file.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+    });
+    file.close();
+}
+```
+
+シリアライズ中やコールバック内で例外が発生すると、`write_to` はその例外を呼び出し元に伝えます。コールバックに渡したデータは取り消せません。データを渡し始める前に[検証](#yyjsonvalidate-yyjsonwith_validation)が必要な場合は、代わりに `write(t, with_validation)` を使ってください。`write_to` には `with_validation` を指定できません。
+
+直接書き出しでは、JSON 全体をメモリに保持せずにバッファを再利用します。[一部の caster](#direct-output-and-temporary-documents) には引き続き一時ドキュメントが必要です。0.12.0 より前の外部 yyjson を使う場合、`write_to` は出力全体を生成してから `sink` を呼び出します。
 
 ## `yyjson::validate`, `yyjson::with_validation`
 
