@@ -6,32 +6,32 @@
 <text x="16" y="49" class="subtitle">Read into a C++ object</text>
 <text x="16" y="82" class="heading">New allocator / object per read</text>
 <text x="16" y="110" class="label">cpp-yyjson read&lt;T&gt;</text>
-<text x="404" y="110" text-anchor="end" class="value">1424 µs</text>
+<text x="404" y="110" text-anchor="end" class="value">1407 µs</text>
 <rect x="16" y="117" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="117" width="162.45" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="117" width="160.10" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="148" class="label">cpp-yyjson DOM: read + cast&lt;T&gt;</text>
-<text x="404" y="148" text-anchor="end" class="value">1748 µs</text>
+<text x="404" y="148" text-anchor="end" class="value">1757 µs</text>
 <rect x="16" y="155" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="155" width="199.42" height="8" rx="2" fill="#93c5fd"/>
+<rect x="16" y="155" width="199.94" height="8" rx="2" fill="#93c5fd"/>
 <text x="16" y="186" class="label">Glaze glz::read</text>
-<text x="404" y="186" text-anchor="end" class="value">2003 µs</text>
+<text x="404" y="186" text-anchor="end" class="value">2002 µs</text>
 <rect x="16" y="193" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="193" width="228.50" height="8" rx="2" fill="#ca8a04"/>
+<rect x="16" y="193" width="227.78" height="8" rx="2" fill="#ca8a04"/>
 <text x="16" y="224" class="label">reflect-cpp rfl::json::read</text>
-<text x="404" y="224" text-anchor="end" class="value">3401 µs</text>
+<text x="404" y="224" text-anchor="end" class="value">3410 µs</text>
 <rect x="16" y="231" width="388" height="8" rx="2" fill="#edf1f6"/>
 <rect x="16" y="231" width="388.00" height="8" rx="2" fill="#16a34a"/>
 <text x="16" y="266" class="heading">Reused result object</text>
 <text x="16" y="294" class="label">cpp-yyjson merge_into</text>
-<text x="404" y="294" text-anchor="end" class="value">793.8 µs</text>
+<text x="404" y="294" text-anchor="end" class="value">794.3 µs</text>
 <rect x="16" y="301" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="301" width="90.57" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="301" width="90.38" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="332" class="label">cpp-yyjson read_into</text>
-<text x="404" y="332" text-anchor="end" class="value">824.9 µs</text>
+<text x="404" y="332" text-anchor="end" class="value">820.6 µs</text>
 <rect x="16" y="339" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="339" width="94.11" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="339" width="93.37" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="370" class="label">Glaze glz::read</text>
-<text x="404" y="370" text-anchor="end" class="value">1368 µs</text>
+<text x="404" y="370" text-anchor="end" class="value">1306 µs</text>
 <rect x="16" y="377" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="377" width="156.10" height="8" rx="2" fill="#ca8a04"/>
+<rect x="16" y="377" width="148.64" height="8" rx="2" fill="#ca8a04"/>
 </svg>

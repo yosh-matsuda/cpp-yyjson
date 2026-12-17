@@ -6,20 +6,20 @@
 <text x="16" y="49" class="subtitle">cpp-yyjson read paths</text>
 <text x="16" y="82" class="heading">New C++ object</text>
 <text x="16" y="110" class="label">Direct read&lt;T&gt;</text>
-<text x="404" y="110" text-anchor="end" class="value">1424 µs</text>
+<text x="404" y="110" text-anchor="end" class="value">1407 µs</text>
 <rect x="16" y="117" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="117" width="316.07" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="117" width="310.69" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="148" class="label">Reused pool + cast&lt;T&gt;</text>
-<text x="404" y="148" text-anchor="end" class="value">1737 µs</text>
+<text x="404" y="148" text-anchor="end" class="value">1739 µs</text>
 <rect x="16" y="155" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="155" width="385.52" height="8" rx="2" fill="#0d9488"/>
+<rect x="16" y="155" width="383.88" height="8" rx="2" fill="#0d9488"/>
 <text x="16" y="186" class="label">Parse + cast&lt;T&gt;</text>
-<text x="404" y="186" text-anchor="end" class="value">1748 µs</text>
+<text x="404" y="186" text-anchor="end" class="value">1757 µs</text>
 <rect x="16" y="193" width="388" height="8" rx="2" fill="#edf1f6"/>
 <rect x="16" y="193" width="388.00" height="8" rx="2" fill="#93c5fd"/>
 <text x="16" y="228" class="heading">DOM only, no C++ conversion</text>
 <text x="16" y="256" class="label">Parse only</text>
-<text x="404" y="256" text-anchor="end" class="value">876.5 µs</text>
+<text x="404" y="256" text-anchor="end" class="value">874.6 µs</text>
 <rect x="16" y="263" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="263" width="194.57" height="8" rx="2" fill="#64748b"/>
+<rect x="16" y="263" width="193.12" height="8" rx="2" fill="#64748b"/>
 </svg>

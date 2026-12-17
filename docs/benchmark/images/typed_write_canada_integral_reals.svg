@@ -8,18 +8,18 @@
 <text x="16" y="110" class="label">cpp-yyjson write(t)</text>
 <text x="404" y="110" text-anchor="end" class="value">181.6 µs</text>
 <rect x="16" y="117" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="117" width="97.83" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="117" width="97.67" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="148" class="label">cpp-yyjson DOM + write()</text>
-<text x="404" y="148" text-anchor="end" class="value">720.1 µs</text>
+<text x="404" y="148" text-anchor="end" class="value">721.6 µs</text>
 <rect x="16" y="155" width="388" height="8" rx="2" fill="#edf1f6"/>
 <rect x="16" y="155" width="388.00" height="8" rx="2" fill="#93c5fd"/>
 <text x="16" y="190" class="heading">Reused output buffer</text>
 <text x="16" y="218" class="label">cpp-yyjson write(t, out)</text>
-<text x="404" y="218" text-anchor="end" class="value">174.9 µs</text>
+<text x="404" y="218" text-anchor="end" class="value">175.7 µs</text>
 <rect x="16" y="225" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="225" width="94.25" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="225" width="94.48" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="256" class="label">cpp-yyjson DOM + write(alc)</text>
-<text x="404" y="256" text-anchor="end" class="value">717.5 µs</text>
+<text x="404" y="256" text-anchor="end" class="value">718.1 µs</text>
 <rect x="16" y="263" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="263" width="386.61" height="8" rx="2" fill="#93c5fd"/>
+<rect x="16" y="263" width="386.11" height="8" rx="2" fill="#93c5fd"/>
 </svg>

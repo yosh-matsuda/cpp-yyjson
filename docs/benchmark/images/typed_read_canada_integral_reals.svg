@@ -6,20 +6,20 @@
 <text x="16" y="49" class="subtitle">Read into a C++ object</text>
 <text x="16" y="82" class="heading">New allocator / object per read</text>
 <text x="16" y="110" class="label">cpp-yyjson read&lt;T&gt;</text>
-<text x="404" y="110" text-anchor="end" class="value">968.7 µs</text>
+<text x="404" y="110" text-anchor="end" class="value">967.6 µs</text>
 <rect x="16" y="117" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="117" width="270.77" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="117" width="272.50" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="148" class="label">cpp-yyjson DOM: read + cast&lt;T&gt;</text>
-<text x="404" y="148" text-anchor="end" class="value">1388 µs</text>
+<text x="404" y="148" text-anchor="end" class="value">1378 µs</text>
 <rect x="16" y="155" width="388" height="8" rx="2" fill="#edf1f6"/>
 <rect x="16" y="155" width="388.00" height="8" rx="2" fill="#93c5fd"/>
 <text x="16" y="190" class="heading">Reused result object</text>
 <text x="16" y="218" class="label">cpp-yyjson read_into</text>
-<text x="404" y="218" text-anchor="end" class="value">880.8 µs</text>
+<text x="404" y="218" text-anchor="end" class="value">881.5 µs</text>
 <rect x="16" y="225" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="225" width="246.21" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="225" width="248.25" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="256" class="label">cpp-yyjson merge_into</text>
-<text x="404" y="256" text-anchor="end" class="value">880.9 µs</text>
+<text x="404" y="256" text-anchor="end" class="value">881.6 µs</text>
 <rect x="16" y="263" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="263" width="246.23" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="263" width="248.28" height="8" rx="2" fill="#2563eb"/>
 </svg>
