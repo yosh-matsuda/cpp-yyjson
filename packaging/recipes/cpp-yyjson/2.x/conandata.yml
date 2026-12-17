@@ -1,4 +1,4 @@
 sources:
-  "2.7.0-dev.e617abd16":
-    url: "https://github.com/yosh-matsuda/cpp-yyjson/archive/e617abd16d10ba58114e2e4c0474214d9e2fe64e.tar.gz"
-    sha256: "337374324e6605bf49a3157edd5286b1ebf0ad00c92056aa67e3e75a698b884c"
+  "2.7.0":
+    url: "https://github.com/yosh-matsuda/cpp-yyjson/archive/refs/tags/v2.7.0.tar.gz"
+    sha256: "6cbf33b8690db5f0ab3d36088efe6b7a6cb7c14534ad62f416c433cdd06c4050"

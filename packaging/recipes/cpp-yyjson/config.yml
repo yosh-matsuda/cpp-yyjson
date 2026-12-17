@@ -1,5 +1,5 @@
 versions:
-  "2.7.0-dev.e617abd16":
+  "2.7.0":
     folder: 2.x
   "0.6.0":
     folder: all

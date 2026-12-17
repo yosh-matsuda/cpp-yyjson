@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: microsoft/vcpkg
-          ref: 0e76439d21ed46792307e94b5b1b4c9890f5dae0
+          ref: 5cfbd2786baf4dd145095ca44458181cc8dfacfe
           path: vcpkg
           persist-credentials: false
       - uses: actions/setup-python@v6
