@@ -61,8 +61,8 @@ The [cpp-yyjson 2.7.0 benchmarks](benchmark-typed.md) include a 1.1 KB message c
 
 | Operation | Direct | Via DOM |
 | --- | ---: | ---: |
-| [Read into a C++ object](benchmark-typed.md#reading-into-c-types) | 0.7051 µs | 0.8965 µs |
-| [Write a JSON string](benchmark-typed.md#writing-from-c-types) | 0.1805 µs | 0.5228 µs |
+| [Read into a C++ object](benchmark-typed.md#reading-into-c-types) | 0.6894 µs | 0.8960 µs |
+| [Write a JSON string](benchmark-typed.md#writing-from-c-types) | 0.1833 µs | 0.5223 µs |
 
 The [quick start](quick-start.md) uses the same calls with a small server configuration. Its [message loop](quick-start.md#try-with-server) reuses the result object and output string. For larger records, `read_into` can [reuse vector storage](updates-and-memory-reuse.md#reuse-a-c-object) and `write(t, out)` can [reuse the output buffer](updates-and-memory-reuse.md#reuse-the-output-string).
 

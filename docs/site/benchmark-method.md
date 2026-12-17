@@ -65,9 +65,9 @@ The benchmark executables used `-O3`, `-march=x86-64-v3` and link-time optimizat
 
 Each case runs in its own process with [Google Benchmark](https://github.com/google/benchmark) 1.9.5. The runner starts at 11 repetitions and targets a relative standard error of 0.5% for the median. Three cases still exceeded that target at the limit of 101 repetitions:
 
-*   `write(t)` on `github_events`: 0.63%
-*   `write(t)` on `twitter_status`: 0.56%
-*   `glz::write` on `github_event`: 0.52%
+*   `write(t)` on `github_events`: 0.62%
+*   `write(t)` on `twitter_status`: 0.57%
+*   `glz::write` on `github_event`: 0.51%
 
 The target measures spread within a run. It does not account for changes between builds or machines.
 

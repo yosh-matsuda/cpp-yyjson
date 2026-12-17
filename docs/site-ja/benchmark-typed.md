@@ -35,18 +35,18 @@
 
     | 入力 | cpp-yyjson | DOM 経由 | Glaze | reflect-cpp |
     | --- | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/typed_read_canada.svg) | 1944 | 2352 | 2124 | 3310 |
-    | [citm_catalog](benchmark/images/typed_read_citm_catalog.svg) | 522.1 | 688.5 | 823.8 | 1667 |
-    | [twitter](benchmark/images/typed_read_twitter.svg) | 322.1 | 400.8 | 457.2 | 1574 |
-    | [twitterescaped](benchmark/images/typed_read_twitterescaped.svg) | 434.9 | 475.6 | 635.2 | 1595 |
-    | [poet](benchmark/images/typed_read_poet.svg) | 1314 | 1720 | 1966 | 2797 |
-    | [github_events](benchmark/images/typed_read_github_events.svg) | 37.28 | 45.74 | 60.13 | 127.1 |
-    | [gsoc-2018](benchmark/images/typed_read_gsoc-2018.svg) | 1424 | 1748 | 2003 | 3401 |
-    | [github_event](benchmark/images/typed_read_github_event.svg) | 0.7051 | 0.8965 | 0.9600 | 2.029 |
-    | [twitter_status](benchmark/images/typed_read_twitter_status.svg) | 1.255 | 1.842 | 1.830 | 7.746 |
-    | [canada（float）](benchmark/images/typed_read_canada_float.svg) | 1757 | 2372 | 2027 | 3281 |
-    | [canada（バリアント）](benchmark/images/typed_read_canada_variant.svg) | 2306 | 3101 | 2609 | 8280 |
-    | [canada（整数）](benchmark/images/typed_read_canada_integral_reals.svg) | 968.7 | 1388 | — | — |
+    | [canada](benchmark/images/typed_read_canada.svg) | 1874 | 2357 | 2130 | 3309 |
+    | [citm_catalog](benchmark/images/typed_read_citm_catalog.svg) | 520.4 | 691.4 | 827.2 | 1673 |
+    | [twitter](benchmark/images/typed_read_twitter.svg) | 321.4 | 404.2 | 457.7 | 1574 |
+    | [twitterescaped](benchmark/images/typed_read_twitterescaped.svg) | 430.4 | 476.1 | 635.8 | 1602 |
+    | [poet](benchmark/images/typed_read_poet.svg) | 1318 | 1729 | 1943 | 2821 |
+    | [github_events](benchmark/images/typed_read_github_events.svg) | 37.10 | 47.46 | 59.88 | 126.1 |
+    | [gsoc-2018](benchmark/images/typed_read_gsoc-2018.svg) | 1407 | 1757 | 2002 | 3410 |
+    | [github_event](benchmark/images/typed_read_github_event.svg) | 0.6894 | 0.8960 | 0.9669 | 2.044 |
+    | [twitter_status](benchmark/images/typed_read_twitter_status.svg) | 1.238 | 1.860 | 1.829 | 7.794 |
+    | [canada（float）](benchmark/images/typed_read_canada_float.svg) | 1692 | 2376 | 2032 | 3279 |
+    | [canada（バリアント）](benchmark/images/typed_read_canada_variant.svg) | 2295 | 3103 | 2606 | 8191 |
+    | [canada（整数）](benchmark/images/typed_read_canada_integral_reals.svg) | 967.6 | 1378 | — | — |
 
 === "オブジェクトの再利用"
 
@@ -54,18 +54,18 @@
 
     | 入力 | `read_into` | `merge_into` | Glaze |
     | --- | ---: | ---: | ---: |
-    | [canada](benchmark/images/typed_read_canada.svg) | 1860 | 1851 | 2004 |
-    | [citm_catalog](benchmark/images/typed_read_citm_catalog.svg) | 474.2 | 477.6 | 637.7 |
-    | [twitter](benchmark/images/typed_read_twitter.svg) | 221.6 | 221.8 | 311.4 |
-    | [twitterescaped](benchmark/images/typed_read_twitterescaped.svg) | 321.0 | 321.0 | 483.5 |
-    | [poet](benchmark/images/typed_read_poet.svg) | 1004 | 1007 | 1273 |
-    | [github_events](benchmark/images/typed_read_github_events.svg) | 25.51 | 25.43 | 32.92 |
-    | [gsoc-2018](benchmark/images/typed_read_gsoc-2018.svg) | 824.9 | 793.8 | 1368 |
-    | [github_event](benchmark/images/typed_read_github_event.svg) | 0.4992 | 0.4745 | 0.5619 |
-    | [twitter_status](benchmark/images/typed_read_twitter_status.svg) | 1.053 | 1.116 | 1.416 |
-    | [canada（float）](benchmark/images/typed_read_canada_float.svg) | 1708 | 1715 | 1906 |
-    | [canada（バリアント）](benchmark/images/typed_read_canada_variant.svg) | 2148 | 2151 | 2437 |
-    | [canada（整数）](benchmark/images/typed_read_canada_integral_reals.svg) | 880.8 | 880.9 | — |
+    | [canada](benchmark/images/typed_read_canada.svg) | 1786 | 1783 | 2008 |
+    | [citm_catalog](benchmark/images/typed_read_citm_catalog.svg) | 477.8 | 480.2 | 636.2 |
+    | [twitter](benchmark/images/typed_read_twitter.svg) | 227.1 | 227.5 | 310.6 |
+    | [twitterescaped](benchmark/images/typed_read_twitterescaped.svg) | 323.4 | 323.2 | 484.3 |
+    | [poet](benchmark/images/typed_read_poet.svg) | 1005 | 1004 | 1263 |
+    | [github_events](benchmark/images/typed_read_github_events.svg) | 26.04 | 26.11 | 33.08 |
+    | [gsoc-2018](benchmark/images/typed_read_gsoc-2018.svg) | 820.6 | 794.3 | 1306 |
+    | [github_event](benchmark/images/typed_read_github_event.svg) | 0.5302 | 0.4723 | 0.5669 |
+    | [twitter_status](benchmark/images/typed_read_twitter_status.svg) | 1.093 | 1.143 | 1.415 |
+    | [canada（float）](benchmark/images/typed_read_canada_float.svg) | 1635 | 1643 | 1912 |
+    | [canada（バリアント）](benchmark/images/typed_read_canada_variant.svg) | 2144 | 2145 | 2433 |
+    | [canada（整数）](benchmark/images/typed_read_canada_integral_reals.svg) | 881.5 | 881.6 | — |
 
 === "DOM の処理段階"
 
@@ -92,18 +92,18 @@
 
     | 入力 | パースのみ | パース＋キャスト | プール再利用＋キャスト |
     | --- | ---: | ---: | ---: |
-    | [canada](benchmark/images/typed_stages_canada.svg) | 2208 | 2352 | 2353 |
-    | [citm_catalog](benchmark/images/typed_stages_citm_catalog.svg) | 491.7 | 688.5 | 684.8 |
-    | [twitter](benchmark/images/typed_stages_twitter.svg) | 194.0 | 400.8 | 400.5 |
-    | [twitterescaped](benchmark/images/typed_stages_twitterescaped.svg) | 267.3 | 475.6 | 475.7 |
-    | [poet](benchmark/images/typed_stages_poet.svg) | 1108 | 1720 | 1719 |
-    | [github_events](benchmark/images/typed_stages_github_events.svg) | 14.81 | 45.74 | 47.44 |
-    | [gsoc-2018](benchmark/images/typed_stages_gsoc-2018.svg) | 876.5 | 1748 | 1737 |
-    | [github_event](benchmark/images/typed_stages_github_event.svg) | 0.3640 | 0.8965 | 0.8430 |
-    | [twitter_status](benchmark/images/typed_stages_twitter_status.svg) | 0.9034 | 1.842 | 1.784 |
-    | [canada（float）](benchmark/images/typed_stages_canada_float.svg) | 2207 | 2372 | 2373 |
-    | [canada（バリアント）](benchmark/images/typed_stages_canada_variant.svg) | 2208 | 3101 | 3109 |
-    | [canada（整数）](benchmark/images/typed_stages_canada_integral_reals.svg) | 1058 | 1388 | 1386 |
+    | [canada](benchmark/images/typed_stages_canada.svg) | 2210 | 2357 | 2357 |
+    | [citm_catalog](benchmark/images/typed_stages_citm_catalog.svg) | 489.8 | 691.4 | 685.0 |
+    | [twitter](benchmark/images/typed_stages_twitter.svg) | 194.3 | 404.2 | 402.3 |
+    | [twitterescaped](benchmark/images/typed_stages_twitterescaped.svg) | 265.1 | 476.1 | 472.9 |
+    | [poet](benchmark/images/typed_stages_poet.svg) | 1104 | 1729 | 1718 |
+    | [github_events](benchmark/images/typed_stages_github_events.svg) | 15.03 | 47.46 | 47.58 |
+    | [gsoc-2018](benchmark/images/typed_stages_gsoc-2018.svg) | 874.6 | 1757 | 1739 |
+    | [github_event](benchmark/images/typed_stages_github_event.svg) | 0.3627 | 0.8960 | 0.8721 |
+    | [twitter_status](benchmark/images/typed_stages_twitter_status.svg) | 0.8755 | 1.860 | 1.809 |
+    | [canada（float）](benchmark/images/typed_stages_canada_float.svg) | 2212 | 2376 | 2378 |
+    | [canada（バリアント）](benchmark/images/typed_stages_canada_variant.svg) | 2211 | 3103 | 3111 |
+    | [canada（整数）](benchmark/images/typed_stages_canada_integral_reals.svg) | 1046 | 1378 | 1378 |
 
 ### キーが欠落した場合の扱い { #what-the-reader-does-with-missing-fields }
 
@@ -140,18 +140,18 @@ Glaze は `error_on_unknown_keys = false` で読み込みます。GitHub イベ�
 
     | 入力 | cpp-yyjson | DOM 経由 | Glaze | reflect-cpp |
     | --- | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/typed_write_canada.svg) | 1982 | 2318 | 2295 | 3399 |
-    | [citm_catalog](benchmark/images/typed_write_citm_catalog.svg) | 122.5 | 339.2 | 174.5 | 620.9 |
-    | [twitter](benchmark/images/typed_write_twitter.svg) | 71.78 | 188.5 | 143.0 | 416.3 |
-    | [twitterescaped](benchmark/images/typed_write_twitterescaped.svg) | 86.92 | 189.3 | 143.3 | 416.9 |
-    | [poet](benchmark/images/typed_write_poet.svg) | 517.1 | 880.1 | 903.3 | 2227 |
-    | [github_events](benchmark/images/typed_write_github_events.svg) | 8.308 | 16.03 | 13.40 | 38.82 |
-    | [gsoc-2018](benchmark/images/typed_write_gsoc-2018.svg) | 352.5 | 665.6 | 910.7 | 1913 |
-    | [github_event](benchmark/images/typed_write_github_event.svg) | 0.1805 | 0.5228 | 0.3244 | 1.039 |
-    | [twitter_status](benchmark/images/typed_write_twitter_status.svg) | 0.5402 | 1.172 | 0.6736 | 2.338 |
-    | [canada（float）](benchmark/images/typed_write_canada_float.svg) | 1756 | 2070 | 2592 | 3767 |
-    | [canada（バリアント）](benchmark/images/typed_write_canada_variant.svg) | 2036 | 2584 | 2374 | 3432 |
-    | [canada（整数）](benchmark/images/typed_write_canada_integral_reals.svg) | 181.6 | 720.1 | — | — |
+    | [canada](benchmark/images/typed_write_canada.svg) | 1979 | 2320 | 2299 | 3394 |
+    | [citm_catalog](benchmark/images/typed_write_citm_catalog.svg) | 119.5 | 337.5 | 167.9 | 619.1 |
+    | [twitter](benchmark/images/typed_write_twitter.svg) | 73.47 | 189.6 | 143.2 | 416.9 |
+    | [twitterescaped](benchmark/images/typed_write_twitterescaped.svg) | 87.19 | 189.3 | 144.0 | 416.8 |
+    | [poet](benchmark/images/typed_write_poet.svg) | 356.2 | 875.4 | 898.0 | 2229 |
+    | [github_events](benchmark/images/typed_write_github_events.svg) | 8.481 | 15.94 | 13.43 | 38.63 |
+    | [gsoc-2018](benchmark/images/typed_write_gsoc-2018.svg) | 358.8 | 663.1 | 914.6 | 1918 |
+    | [github_event](benchmark/images/typed_write_github_event.svg) | 0.1833 | 0.5223 | 0.3300 | 1.045 |
+    | [twitter_status](benchmark/images/typed_write_twitter_status.svg) | 0.5329 | 1.168 | 0.6568 | 2.319 |
+    | [canada（float）](benchmark/images/typed_write_canada_float.svg) | 1746 | 2066 | 2598 | 3768 |
+    | [canada（バリアント）](benchmark/images/typed_write_canada_variant.svg) | 2030 | 2571 | 2375 | 3426 |
+    | [canada（整数）](benchmark/images/typed_write_canada_integral_reals.svg) | 181.6 | 721.6 | — | — |
 
 === "メモリの再利用"
 
@@ -159,18 +159,18 @@ Glaze は `error_on_unknown_keys = false` で読み込みます。GitHub イベ�
 
     | 入力 | `write(t, out)` | DOM 経由 | Glaze |
     | --- | ---: | ---: | ---: |
-    | [canada](benchmark/images/typed_write_canada.svg) | 1974 | 2320 | 2084 |
-    | [citm_catalog](benchmark/images/typed_write_citm_catalog.svg) | 119.7 | 339.5 | 134.6 |
-    | [twitter](benchmark/images/typed_write_twitter.svg) | 71.06 | 188.4 | 103.9 |
-    | [twitterescaped](benchmark/images/typed_write_twitterescaped.svg) | 71.07 | 188.5 | 103.4 |
-    | [poet](benchmark/images/typed_write_poet.svg) | 508.2 | 794.0 | 548.4 |
-    | [github_events](benchmark/images/typed_write_github_events.svg) | 6.879 | 15.99 | 10.66 |
-    | [gsoc-2018](benchmark/images/typed_write_gsoc-2018.svg) | 351.4 | 590.0 | 548.2 |
-    | [github_event](benchmark/images/typed_write_github_event.svg) | 0.1355 | 0.4658 | 0.1998 |
-    | [twitter_status](benchmark/images/typed_write_twitter_status.svg) | 0.3906 | 1.135 | 0.5248 |
-    | [canada（float）](benchmark/images/typed_write_canada_float.svg) | 1703 | 2064 | 2410 |
-    | [canada（バリアント）](benchmark/images/typed_write_canada_variant.svg) | 2018 | 2593 | 2171 |
-    | [canada（整数）](benchmark/images/typed_write_canada_integral_reals.svg) | 174.9 | 717.5 | — |
+    | [canada](benchmark/images/typed_write_canada.svg) | 1978 | 2324 | 2092 |
+    | [citm_catalog](benchmark/images/typed_write_citm_catalog.svg) | 117.3 | 338.7 | 134.2 |
+    | [twitter](benchmark/images/typed_write_twitter.svg) | 72.76 | 191.6 | 102.8 |
+    | [twitterescaped](benchmark/images/typed_write_twitterescaped.svg) | 72.50 | 191.4 | 103.5 |
+    | [poet](benchmark/images/typed_write_poet.svg) | 346.1 | 789.8 | 546.0 |
+    | [github_events](benchmark/images/typed_write_github_events.svg) | 7.099 | 15.94 | 10.58 |
+    | [gsoc-2018](benchmark/images/typed_write_gsoc-2018.svg) | 359.0 | 589.9 | 550.1 |
+    | [github_event](benchmark/images/typed_write_github_event.svg) | 0.1275 | 0.4589 | 0.1999 |
+    | [twitter_status](benchmark/images/typed_write_twitter_status.svg) | 0.3838 | 1.144 | 0.5161 |
+    | [canada（float）](benchmark/images/typed_write_canada_float.svg) | 1694 | 2066 | 2407 |
+    | [canada（バリアント）](benchmark/images/typed_write_canada_variant.svg) | 2010 | 2591 | 2174 |
+    | [canada（整数）](benchmark/images/typed_write_canada_integral_reals.svg) | 175.7 | 718.1 | — |
 
 Glaze は、制御文字を含む場合にも正しい JSON を生成するため、`escape_control_characters` を有効にしています。ベンチマークでは、書き出し処理ごとに出力を読み戻し、基準のオブジェクトと一致することを確認します。値が等しくても、JSON テキストが同一とは限りません。
 
@@ -184,8 +184,9 @@ Glaze は、制御文字を含む場合にも正しい JSON を生成するた�
 
 ## 入力別の比較結果 { #data-binding-findings }
 
-*   **短いメッセージ：** `github_event` は 1.1 KB のイベント、`twitter_status` は 2.5 KB のステータスです。どちらもトークン間の空白を取り除いています。読み込みでは 100 回の呼び出しをまとめて測定し、1 回あたりの時間を示します。`github_event` では、文字列を再利用すると書き出し時間が 0.181 µs から 0.135 µs に短縮されました。新しい文字列に書き出した場合の [2.5.0 の結果](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.5.0/test/cpp_yyjson_bench_typed.log)は 0.215 µs でした。
-*   **文字列の多い入力：** 出力文字列の再利用により、書き出し時間は `github_events` で約 17%、`twitterescaped` で 18% 短縮されましたが、他の 5 つのドキュメントではいずれも短縮率が 3% 未満でした。入力サイズだけでは、再利用の効果を判断しにくいことが分かります。
-*   **座標：** `canada` の直接読み込みには 1,944 µs、DOM の読み込みとキャストには 2,352 µs かかりました。座標を整数に丸めた入力では、`write(t)` の所要時間が 2.5.0 の 376 µs から 182 µs に短縮されました。
+*   **短いメッセージ：** `github_event` は 1.1 KB のイベント、`twitter_status` は 2.5 KB のステータスです。どちらもトークン間の空白を取り除いています。読み込みでは 100 回の呼び出しをまとめて測定し、1 回あたりの時間を示します。[2.6.0](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/cpp_yyjson_bench_typed.log) と比べて、`github_event` を新しい文字列に書き出す時間は 1.4% 増えました（0.1808 µs から 0.1833 µs）。文字列を再利用した場合は 7.5% 短縮されました（0.1379 µs から 0.1275 µs）。
+*   **文字列の多い入力：** 2.7.0 で出力文字列を再利用すると、書き出し時間が `github_events` で 16%、`twitterescaped` で 17% 短縮されました。ほかの 5 つのドキュメントでは、いずれも差は 3% 未満でした。
+*   **UTF-8 の 3 バイト文字：** AVX2 を使うと、書き出し時に 3 バイト文字を 10 文字ずつ検証してコピーできます。`poet` を新しい文字列に直接書き出す時間は、2.6.0 の 499.4 µs から 356.2 µs に短縮されました。
+*   **座標：** `canada` の直接読み込みには 1,874 µs、DOM の読み込みとキャストには 2,357 µs かかりました。座標を整数に丸めた入力では、`write(t)` の所要時間が 2.5.0 の 376 µs から 182 µs に短縮されました。
 
 小さな差の解釈には注意してください。別のビルドでは、ライブラリを変更せずに `twitter_status` のケースを追加しただけで、`twitter` と `twitterescaped` の DOM 読み込み時間が 3.5% 変化しました。ビルド、測定精度、検証の詳細は、[測定方法と元データ](benchmark-method.md)を参照してください。

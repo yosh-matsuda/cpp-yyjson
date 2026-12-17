@@ -65,9 +65,9 @@ C++ の型とドキュメントのテストスイートでは、入力に割り�
 
 [Google Benchmark](https://github.com/google/benchmark) 1.9.5 を使い、ケースごとに独立したプロセスで測定します。最初に 11 回測定し、中央値の相対標準誤差の目標を 0.5% とします。次の 3 ケースでは、上限の 101 回まで繰り返しても相対標準誤差が目標値を上回りました。
 
-*   `github_events` に対する `write(t)`：0.63%
-*   `twitter_status` に対する `write(t)`：0.56%
-*   `github_event` に対する `glz::write`：0.52%
+*   `github_events` に対する `write(t)`：0.62%
+*   `twitter_status` に対する `write(t)`：0.57%
+*   `github_event` に対する `glz::write`：0.51%
 
 この目標値で評価するのは、同じ実行内でのばらつきです。ビルドやマシンの違いによる変動は考慮していません。
 

@@ -18,15 +18,15 @@
 
     | 入力 | cpp-yyjson | DOM 経由 | Glaze | reflect-cpp |
     | --- | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/typed_read_canada.svg) | 1944 | 2352 | 2124 | 3310 |
-    | [citm_catalog](benchmark/images/typed_read_citm_catalog.svg) | 522.1 | 688.5 | 823.8 | 1667 |
-    | [twitter](benchmark/images/typed_read_twitter.svg) | 322.1 | 400.8 | 457.2 | 1574 |
-    | [twitterescaped](benchmark/images/typed_read_twitterescaped.svg) | 434.9 | 475.6 | 635.2 | 1595 |
-    | [poet](benchmark/images/typed_read_poet.svg) | 1314 | 1720 | 1966 | 2797 |
-    | [github_events](benchmark/images/typed_read_github_events.svg) | 37.28 | 45.74 | 60.13 | 127.1 |
-    | [gsoc-2018](benchmark/images/typed_read_gsoc-2018.svg) | 1424 | 1748 | 2003 | 3401 |
-    | [github_event](benchmark/images/typed_read_github_event.svg) | 0.7051 | 0.8965 | 0.9600 | 2.029 |
-    | [twitter_status](benchmark/images/typed_read_twitter_status.svg) | 1.255 | 1.842 | 1.830 | 7.746 |
+    | [canada](benchmark/images/typed_read_canada.svg) | 1874 | 2357 | 2130 | 3309 |
+    | [citm_catalog](benchmark/images/typed_read_citm_catalog.svg) | 520.4 | 691.4 | 827.2 | 1673 |
+    | [twitter](benchmark/images/typed_read_twitter.svg) | 321.4 | 404.2 | 457.7 | 1574 |
+    | [twitterescaped](benchmark/images/typed_read_twitterescaped.svg) | 430.4 | 476.1 | 635.8 | 1602 |
+    | [poet](benchmark/images/typed_read_poet.svg) | 1318 | 1729 | 1943 | 2821 |
+    | [github_events](benchmark/images/typed_read_github_events.svg) | 37.10 | 47.46 | 59.88 | 126.1 |
+    | [gsoc-2018](benchmark/images/typed_read_gsoc-2018.svg) | 1407 | 1757 | 2002 | 3410 |
+    | [github_event](benchmark/images/typed_read_github_event.svg) | 0.6894 | 0.8960 | 0.9669 | 2.044 |
+    | [twitter_status](benchmark/images/typed_read_twitter_status.svg) | 1.238 | 1.860 | 1.829 | 7.794 |
 
 === "書き出し"
 
@@ -36,19 +36,19 @@
 
     | 入力 | cpp-yyjson | DOM 経由 | Glaze | reflect-cpp |
     | --- | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/typed_write_canada.svg) | 1982 | 2318 | 2295 | 3399 |
-    | [citm_catalog](benchmark/images/typed_write_citm_catalog.svg) | 122.5 | 339.2 | 174.5 | 620.9 |
-    | [twitter](benchmark/images/typed_write_twitter.svg) | 71.78 | 188.5 | 143.0 | 416.3 |
-    | [twitterescaped](benchmark/images/typed_write_twitterescaped.svg) | 86.92 | 189.3 | 143.3 | 416.9 |
-    | [poet](benchmark/images/typed_write_poet.svg) | 517.1 | 880.1 | 903.3 | 2227 |
-    | [github_events](benchmark/images/typed_write_github_events.svg) | 8.308 | 16.03 | 13.40 | 38.82 |
-    | [gsoc-2018](benchmark/images/typed_write_gsoc-2018.svg) | 352.5 | 665.6 | 910.7 | 1913 |
-    | [github_event](benchmark/images/typed_write_github_event.svg) | 0.1805 | 0.5228 | 0.3244 | 1.039 |
-    | [twitter_status](benchmark/images/typed_write_twitter_status.svg) | 0.5402 | 1.172 | 0.6736 | 2.338 |
+    | [canada](benchmark/images/typed_write_canada.svg) | 1979 | 2320 | 2299 | 3394 |
+    | [citm_catalog](benchmark/images/typed_write_citm_catalog.svg) | 119.5 | 337.5 | 167.9 | 619.1 |
+    | [twitter](benchmark/images/typed_write_twitter.svg) | 73.47 | 189.6 | 143.2 | 416.9 |
+    | [twitterescaped](benchmark/images/typed_write_twitterescaped.svg) | 87.19 | 189.3 | 144.0 | 416.8 |
+    | [poet](benchmark/images/typed_write_poet.svg) | 356.2 | 875.4 | 898.0 | 2229 |
+    | [github_events](benchmark/images/typed_write_github_events.svg) | 8.481 | 15.94 | 13.43 | 38.63 |
+    | [gsoc-2018](benchmark/images/typed_write_gsoc-2018.svg) | 358.8 | 663.1 | 914.6 | 1918 |
+    | [github_event](benchmark/images/typed_write_github_event.svg) | 0.1833 | 0.5223 | 0.3300 | 1.045 |
+    | [twitter_status](benchmark/images/typed_write_twitter_status.svg) | 0.5329 | 1.168 | 0.6568 | 2.319 |
 
-`github_event` と `twitter_status` は、`github_events` と `twitter` からそれぞれ 1 件ずつ取り出したメッセージです。cpp-yyjson 2.7.0 で 1.1 KB の `github_event` を C++ の構造体に直接読み込むと、**0.705 µs** かかりました。DOM を構築してから同じ構造体に変換すると **0.896 µs** でした。パースだけなら **0.364 µs** ですが、この時点ではまだ DOM から構造体に変換していません。
+`github_event` と `twitter_status` は、`github_events` と `twitter` からそれぞれ 1 件ずつ取り出したメッセージです。cpp-yyjson 2.7.0 で 1.1 KB の `github_event` を C++ の構造体に直接読み込むと、**0.689 µs** かかりました。DOM を構築してから同じ構造体に変換すると **0.896 µs** でした。パースだけなら **0.363 µs** ですが、この時点ではまだ DOM から構造体に変換していません。
 
-各入力名から開けるグラフには、読み込み先のオブジェクトや出力バッファを再利用した場合の結果も示しています。`gsoc-2018` では、`read_into` で読み込み先を再利用すると、読み込み時間の中央値が 1,424 µs から 825 µs に短縮されました。`canada` では、同じ変更で短縮できた時間は約 4% にとどまりました。[オブジェクトの再利用と DOM の処理段階](benchmark-typed.md#reading-into-c-types)、[出力文字列の再利用](benchmark-typed.md#writing-from-c-types)、[座標の型を変えた場合](benchmark-typed.md#other-number-types)を参照してください。
+各入力名から開けるグラフには、読み込み先のオブジェクトや出力バッファを再利用した場合の結果も示しています。`gsoc-2018` では、`read_into` で読み込み先を再利用すると、読み込み時間の中央値が 1,407 µs から 821 µs に短縮されました。`canada` では、同じ変更で短縮できた時間は約 5% にとどまりました。[オブジェクトの再利用と DOM の処理段階](benchmark-typed.md#reading-into-c-types)、[出力文字列の再利用](benchmark-typed.md#writing-from-c-types)、[座標の型を変えた場合](benchmark-typed.md#other-number-types)を参照してください。
 
 ### Direct Read/Write を試す { #try-direct-read-write }
 

@@ -61,8 +61,8 @@ int main()
 
 | 操作 | 直接 | DOM 経由 |
 | --- | ---: | ---: |
-| [C++ オブジェクトへの読み込み](benchmark-typed.md#reading-into-c-types) | 0.7051 µs | 0.8965 µs |
-| [JSON 文字列への書き出し](benchmark-typed.md#writing-from-c-types) | 0.1805 µs | 0.5228 µs |
+| [C++ オブジェクトへの読み込み](benchmark-typed.md#reading-into-c-types) | 0.6894 µs | 0.8960 µs |
+| [JSON 文字列への書き出し](benchmark-typed.md#writing-from-c-types) | 0.1833 µs | 0.5223 µs |
 
 [クイックスタート](quick-start.md)では、同じ関数で小さなサーバ設定を読み書きします。[連続して処理する例](quick-start.md#try-with-server)では、読み込み先のオブジェクトと出力文字列を再利用します。より大きなレコードを扱う場合も、`read_into` で[ベクタの確保済み領域](updates-and-memory-reuse.md#reuse-a-c-object)を、`write(t, out)` で[出力バッファ](updates-and-memory-reuse.md#reuse-the-output-string)を再利用できます。
 

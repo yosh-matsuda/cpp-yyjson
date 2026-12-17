@@ -4,7 +4,7 @@ JSON のパース時間には、C++ の構造体に変換する時間が含ま�
 
 ## データバインディング API で C++ の型を読み書きする { #read-and-write-c-types-with-the-data-binding-api }
 
-データの構造が分かっているときは、`yyjson::read<T>(json)` と `yyjson::write(t)` を使ってください。どちらも中間ドキュメントの構築を省けます。ベンチマークに使った [7 つのドキュメントと 2 つのメッセージ](benchmark-typed.md#data-binding-benchmarks)では、`read<T>` の所要時間は `read(json).cast<T>()` の 68–91% でした。`write(t)` の所要時間は `value(t).write()` の 35–85% でした。
+データの構造が分かっているときは、`yyjson::read<T>(json)` と `yyjson::write(t)` を使ってください。どちらも中間ドキュメントの構築を省けます。ベンチマークに使った [7 つのドキュメントと 2 つのメッセージ](benchmark-typed.md#data-binding-benchmarks)では、`read<T>` の所要時間は `read(json).cast<T>()` の 67–90% でした。`write(t)` の所要時間は、ルートの型に応じて `object(t).write()` または `array(t).write()` で書き出す場合の 35–85% でした。
 
 コメントを許可していても、実際にコメントを含む入力が少ない場合は、`read<T>` に `yyjson::ReadFlag::AllowComments` を渡してください。直接読み込みに対応する型なら、厳密な JSON は引き続き直接読み込みます。大半の入力にコメントがある場合は、最初のコメントで読み込みをやり直さずに済むように、`yyjson::read(json, flag).cast<T>()` を試してください。[読み込みにドキュメントが必要な条件](read-paths.md)を参照してください。
 
@@ -29,7 +29,7 @@ for (const auto input : {R"({"host":"localhost","port":8080})",
 }
 ```
 
-出力の 2 行目は `{"host":"edge","port":80}` です。`read_into` は省略されたフィールドをリセットしますが、文字列やベクタの確保済み領域と、[対応するマップ](api-functions.md#yyjsonread_into-yyjsonmerge_into)のノードを再利用できます。ポート番号 `8080` を維持する[部分更新](direct-read-write.md#replace-or-patch)には `merge_into` を使ってください。文字列を含む 6 つのドキュメントを使ったベンチマークでは、毎回新しいオブジェクトに読み込む場合と比べて、読み込み時間が `read_into` で 9–42%、`merge_into` で 9–44% 短縮されました。
+出力の 2 行目は `{"host":"edge","port":80}` です。`read_into` は省略されたフィールドをリセットしますが、文字列やベクタの確保済み領域と、[対応するマップ](api-functions.md#yyjsonread_into-yyjsonmerge_into)のノードを再利用できます。ポート番号 `8080` を維持する[部分更新](direct-read-write.md#replace-or-patch)には `merge_into` を使ってください。文字列を含む 6 つのドキュメントを使ったベンチマークでは、毎回新しいオブジェクトに読み込む場合と比べて、読み込み時間が `read_into` で 8–42%、`merge_into` で 8–44% 短縮されました。
 
 `write(t, out)` は `out` を上書きします。出力先には `t` 内のデータとは別の領域を使ってください。出力サイズが分かっていれば、先に `out.reserve(size)` を呼び出してください。直接書き出しでは、文字列の容量が足りなくなるたびに、書き出し済みのバイト列をコピーする必要があります。大きなデータを 1 回だけ出力する場合は、代わりに `write(t)` を試してください。最初の拡張後は `realloc` を使うため、バッファを移動せずに拡張できる場合があります。
 
