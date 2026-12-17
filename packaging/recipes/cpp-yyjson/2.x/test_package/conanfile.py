@@ -1,7 +1,7 @@
 import os
 
 from conan import ConanFile
-from conan.tools.build import can_run
+from conan.tools.build import can_run, cross_building
 from conan.tools.cmake import CMake, cmake_layout
 
 
@@ -17,7 +17,8 @@ class TestPackageConan(ConanFile):
 
     def build(self):
         cmake = CMake(self)
-        cmake.configure()
+        codegen = self.dependencies["cpp-yyjson"].options.with_codegen
+        cmake.configure(variables={"TEST_CODEGEN": bool(codegen) and not cross_building(self)})
         cmake.build()
 
     def test(self):

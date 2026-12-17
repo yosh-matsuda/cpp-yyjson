@@ -1,0 +1,8 @@
+{
+  "type": "object",
+  "properties": {
+    "id": { "type": "integer", "minimum": 1, "maximum": 100 }
+  },
+  "required": ["id"],
+  "additionalProperties": false
+}

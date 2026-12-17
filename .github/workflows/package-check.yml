@@ -67,14 +67,40 @@ jobs:
             cmake --build build/vcpkg-coexist --config "$config"
             ctest --test-dir build/vcpkg-coexist -C "$config" --output-on-failure
           done
+      - name: Generate and use a C++ model with vcpkg
+        run: |
+          ./vcpkg/vcpkg install --classic --triplet="$TRIPLET" --overlay-ports=packaging/ports \
+            --enforce-port-checks --recurse 'cpp-yyjson[codegen]'
+          cmake -S "$RECIPE/test_package" -B build/vcpkg-codegen -G "Ninja Multi-Config" \
+            -DVCPKG_MANIFEST_MODE=OFF -DVCPKG_TARGET_TRIPLET="$TRIPLET" -DTEST_CODEGEN=ON \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+          for config in Debug Release; do
+            cmake --build build/vcpkg-codegen --config "$config"
+            "build/vcpkg-codegen/$config/test_package"
+          done
+      - name: Generate with the arm64 host CLI for an x64 vcpkg consumer
+        if: runner.os == 'macOS'
+        run: |
+          ./vcpkg/vcpkg install --classic --triplet=x64-osx --host-triplet="$TRIPLET" \
+            --overlay-ports=packaging/ports --enforce-port-checks 'cpp-yyjson[codegen]'
+          cmake -S "$RECIPE/test_package" -B build/vcpkg-cross -G Ninja \
+            -DVCPKG_MANIFEST_MODE=OFF -DVCPKG_TARGET_TRIPLET=x64-osx -DTEST_CODEGEN=ON \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=x86_64
+          cmake --build build/vcpkg-cross --verbose
+          lipo "$VCPKG_ROOT/installed/$TRIPLET/tools/cpp-yyjson/cpp-yyjson-codegen" -verify_arch arm64
+          lipo build/vcpkg-cross/test_package -verify_arch x86_64
       - name: Build and run the Conan test package
         if: ${{ !cancelled() }}
         run: |
           python -m pip install conan==2.35.0
           conan profile detect
           version=$(python -c 'import json; print(json.load(open("packaging/ports/cpp-yyjson/vcpkg.json"))["version-semver"])')
+          echo "PACKAGE_VERSION=$version" >> "$GITHUB_ENV"
           for config in Debug Release; do
             conan create "$RECIPE" --version="$version" -nr -s compiler.cppstd=20 -s build_type="$config"
+            conan create "$RECIPE" --version="$version" -nr -s compiler.cppstd=20 -s build_type="$config" \
+              -o 'cpp-yyjson/*:with_codegen=True'
           done
           conan install --requires="cpp-yyjson/$version" -nr -s compiler.cppstd=20 -s build_type=Release \
             -g CMakeDeps -g CMakeToolchain -of build/conan -c tools.cmake.cmaketoolchain:generator=Ninja
@@ -87,3 +113,18 @@ jobs:
           cmake --build build/conan-coexist
           export PATH="$PWD/vcpkg/installed/$TRIPLET/bin:$PATH"
           ctest --test-dir build/conan-coexist --output-on-failure
+      - name: Generate with the arm64 build profile for an x64 Conan consumer
+        if: runner.os == 'macOS'
+        run: |
+          conan install --requires="cpp-yyjson/$PACKAGE_VERSION" --tool-requires="cpp-yyjson/$PACKAGE_VERSION" \
+            -nr --build=missing -s:h arch=x86_64 -s:h compiler.cppstd=20 -s:b compiler.cppstd=20 \
+            -o:b 'cpp-yyjson/*:with_codegen=True' -g CMakeDeps -g CMakeToolchain \
+            -of build/conan-dual -c tools.cmake.cmaketoolchain:generator=Ninja
+          source build/conan-dual/conanbuild.sh
+          tool=$(command -v cpp-yyjson-codegen)
+          lipo "$tool" -verify_arch arm64
+          cmake -S "$RECIPE/test_package" -B build/conan-cross -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/build/conan-dual/conan_toolchain.cmake" \
+            -DTEST_CODEGEN=ON -DCPPYYJSON_CODEGEN_EXECUTABLE="$tool" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/conan-cross --verbose
+          lipo build/conan-cross/test_package -verify_arch x86_64

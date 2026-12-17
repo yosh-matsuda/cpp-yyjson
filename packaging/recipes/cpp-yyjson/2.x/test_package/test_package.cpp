@@ -2,10 +2,14 @@
 #include <string>
 #include <string_view>
 
+#ifdef TEST_CODEGEN
+#include "item.hpp"
+#else
 struct Item
 {
     int id;
 };
+#endif
 
 int main()
 {

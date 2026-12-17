@@ -13,5 +13,20 @@
       "name": "vcpkg-cmake-config",
       "host": true
     }
-  ]
+  ],
+  "features": {
+    "codegen": {
+      "description": "Generate C++ headers from JSON Schema or OpenAPI with the host CLI",
+      "dependencies": [
+        {
+          "name": "cpp-yyjson",
+          "host": true,
+          "default-features": false,
+          "features": [
+            "codegen"
+          ]
+        }
+      ]
+    }
+  }
 }
