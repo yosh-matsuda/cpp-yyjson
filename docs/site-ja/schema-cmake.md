@@ -1,6 +1,8 @@
 # CMake によるヘッダの生成 { #generating-a-header-with-cmake }
 
-`cpp_yyjson_generate()` は、ライブラリを使うプロジェクトのビルド中に CLI を実行し、スキーマの依存関係を追跡します。デフォルトでインストールされるのはライブラリだけです。CLI もインストールするには、インストール先のプレフィックスを決め、cpp-yyjson のソースツリーのルートで次のコマンドを実行します。プロジェクト全体の例は、「[CMake でヘッダを生成する](schema-codegen.md#generate-the-header-with-cmake)」を参照してください。
+`cpp_yyjson_generate()` は、ライブラリを使うプロジェクトのビルド中に CLI を実行し、スキーマの依存関係を追跡します。デフォルトでインストールされるのはライブラリだけです。[vcpkg](installation.md#vcpkg) を使う場合は、`codegen` 機能を選び、次のソースからのビルド手順を省略します。
+
+ソースから CLI をインストールするには、cpp-yyjson のソースツリーのルートで、インストール先のプレフィックスを指定して次のコマンドを実行します。
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCPPYYJSON_BUILD_CODEGEN=ON -DCPPYYJSON_BUILD_TEST=OFF
@@ -8,7 +10,7 @@ cmake --build build --config Release
 cmake --install build --config Release --prefix /path/to/prefix
 ```
 
-ライブラリを使うプロジェクトでは、`CMAKE_PREFIX_PATH` にインストールプレフィックスを設定します。ターゲットを定義するディレクトリで `cpp_yyjson_generate()` を呼び出します。
+vcpkg のツールチェーンを使ってプロジェクトを構成するか、`CMAKE_PREFIX_PATH` にインストール先のプレフィックスを設定します。ライブラリを使うプロジェクト全体の例は、「[CMake でヘッダを生成する](schema-codegen.md#generate-the-header-with-cmake)」を参照してください。ターゲットを定義するディレクトリで `cpp_yyjson_generate()` を呼び出します。
 
 ```cmake
 cmake_minimum_required(VERSION 3.21)
@@ -42,7 +44,9 @@ cpp_yyjson_generate(example schema.json OUTPUT generated/model.hpp
 
 空白を含むリソースファイルのパスは、それぞれ引用符で囲んでください。`RESOURCES` に指定する URI やファイルパスには、セミコロンやジェネレータ式は使えません。
 
-この関数は CLI と同じ実行ファイルを呼び出します。CMake 3.21 以降と、Ninja、Makefiles、Visual Studio、Xcode のいずれかが必要です。ライブラリだけを使う場合、CMake の要件は従来どおりです。クロスコンパイルする場合は、対応するバージョンの CLI をホスト用にビルドし、`CPPYYJSON_CODEGEN_EXECUTABLE` に指定してください。
+この関数は CLI と同じ実行ファイルを呼び出します。CMake 3.21 以降と、Ninja、Makefiles、Visual Studio、Xcode のいずれかが必要です。ライブラリだけを使う場合、CMake の要件は従来どおりです。
+
+クロスコンパイル時に vcpkg の `codegen` 機能を使うと、ホスト用の CLI がインストールされ、`CPPYYJSON_CODEGEN_EXECUTABLE` を明示的に指定しない限り、その値も自動で設定されます。ほかの方法でクロスコンパイルする場合は、`CPPYYJSON_CODEGEN_EXECUTABLE` に、対応するバージョンのホスト用 CLI を指定してください。
 
 ## 他のファイルへの参照 { #references-to-other-files }
 

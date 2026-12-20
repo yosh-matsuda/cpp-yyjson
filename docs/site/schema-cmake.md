@@ -1,6 +1,8 @@
 # Generate a header with CMake { #generating-a-header-with-cmake }
 
-`cpp_yyjson_generate()` runs the CLI during a consumer build and tracks schema dependencies. The default installation contains only the library. To install the CLI too, run these commands from the cpp-yyjson source root with your chosen installation prefix. For a complete consumer project, see [Generate the header with CMake](schema-codegen.md#generate-the-header-with-cmake).
+`cpp_yyjson_generate()` runs the CLI during a consumer build and tracks schema dependencies. The default installation contains only the library. With [vcpkg](installation.md#vcpkg), select the `codegen` feature and skip the source build below.
+
+To install the CLI from source, run these commands from the cpp-yyjson source root with your chosen installation prefix:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCPPYYJSON_BUILD_CODEGEN=ON -DCPPYYJSON_BUILD_TEST=OFF
@@ -8,7 +10,7 @@ cmake --build build --config Release
 cmake --install build --config Release --prefix /path/to/prefix
 ```
 
-In the consumer, set `CMAKE_PREFIX_PATH` to the installation prefix. Call `cpp_yyjson_generate()` in the directory that defines the target:
+Configure your project with the vcpkg toolchain or set `CMAKE_PREFIX_PATH` to your installation prefix. For a complete consumer project, see [Generate the header with CMake](schema-codegen.md#generate-the-header-with-cmake). Call `cpp_yyjson_generate()` in the directory that defines the target:
 
 ```cmake
 cmake_minimum_required(VERSION 3.21)
@@ -42,7 +44,9 @@ Warning promotion applies only to generation. A promoted warning stops the build
 
 Quote each resource file path that contains spaces. `RESOURCES` does not accept semicolons or generator expressions in a URI or file path.
 
-The function invokes the same executable as the CLI. It needs CMake 3.21 or later with Ninja, Makefiles, Visual Studio or Xcode. The library alone keeps its existing CMake requirements. When cross-compiling, set `CPPYYJSON_CODEGEN_EXECUTABLE` to a matching CLI built for the host.
+The function invokes the same executable as the CLI. It needs CMake 3.21 or later with Ninja, Makefiles, Visual Studio or Xcode. The library alone keeps its existing CMake requirements.
+
+When cross-compiling, the vcpkg `codegen` feature supplies the host CLI and sets `CPPYYJSON_CODEGEN_EXECUTABLE` unless you override it. For other cross-compilation setups, set `CPPYYJSON_CODEGEN_EXECUTABLE` to a matching CLI built for the host.
 
 ## References to other files
 

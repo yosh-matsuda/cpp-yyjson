@@ -176,6 +176,10 @@ auto table = rates.cast<std::map<std::string, double>>();  // the whole object a
 
 ## Installation
 
+**[Install with vcpkg](https://yosh-matsuda.github.io/cpp-yyjson/installation/#vcpkg):** In a manifest project, run `vcpkg add port cpp-yyjson`. For the optional code generator, use `vcpkg add port "cpp-yyjson[codegen]"` instead. Configure CMake with the vcpkg toolchain, call `find_package(cpp_yyjson CONFIG REQUIRED)` and link `cpp_yyjson::cpp_yyjson`.
+
+### Build from source
+
 Add the following to your CMake project after defining `my_app`. By default, CMake builds the [bundled backend](#bundled-backend) as a static library. The `cpp_yyjson::cpp_yyjson` target supplies the headers and links the backend:
 
 ```cmake

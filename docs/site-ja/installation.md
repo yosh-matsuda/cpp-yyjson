@@ -1,12 +1,36 @@
 # インストール { #installation }
 
-新しいプロジェクトを始める場合は、[クイックスタート](quick-start.md)にプログラムと CMake のビルド設定が一式そろっています。既存のプロジェクトでは、次の 3 通りの方法から **1 つ**を選んで `cpp_yyjson::cpp_yyjson` ターゲットを用意してください。
+新しいプロジェクトを始める場合は、[クイックスタート](quick-start.md)にプログラムと CMake のビルド設定が一式そろっています。既存のプロジェクトでは、[vcpkg](#vcpkg) を使うか、[CMake プロジェクトへの追加](#add-the-library-to-cmake)でほかの方法を選んでください。
 
 ## ビルド要件 { #requirements }
 
 CMake 3.16 以降と、Ranges に対応した C++20 コンパイラを使ってください。デフォルトのビルドでは、[yyjson](acknowledgements.md#yyjson) 用に C コンパイラも必要です。ヘッダだけでは利用できません。
 
 [動作確認済みのツールチェーン](api-build.md#compiler-support)には、GCC 13～16、Clang 17～22、AppleClang、MSVC があります。掲載例は C++20 で動作し、C++26 のリフレクションは不要です。
+
+## vcpkg でインストールする { #vcpkg }
+
+[cpp-yyjson 2.7.0 のポート](https://github.com/microsoft/vcpkg/tree/master/ports/cpp-yyjson)は、同梱の SIMD バックエンドを静的ライブラリとしてビルドします。vcpkg は依存ライブラリとして `field-reflection` をインストールします。
+
+マニフェストを新しく作る場合は、プロジェクトのディレクトリで `vcpkg new --application` を実行します。すでに `vcpkg.json` がある場合は、そのまま使います。次の表からコマンドを 1 つ選びます。
+
+| インストールするもの | マニフェストモード | クラシックモード |
+| --- | --- | --- |
+| ライブラリ | `vcpkg add port cpp-yyjson` | `vcpkg install cpp-yyjson` |
+| ライブラリとホスト用 CLI | `vcpkg add port "cpp-yyjson[codegen]"` | `vcpkg install "cpp-yyjson[codegen]"` |
+
+マニフェストで使うレジストリのベースラインがポートの登録よりも古い場合は、`vcpkg x-update-baseline` を実行します。更新をコミットする前に、ほかの依存関係の変更も確認してください。
+
+次の「[CMake プロジェクトへの追加](#add-the-library-to-cmake)」では、**「インストール済みのパッケージを使用」**を選びます。vcpkg のポート名は `cpp-yyjson` です。CMake のパッケージ名は `cpp_yyjson` です。
+
+`VCPKG_ROOT` に vcpkg のディレクトリを設定します。POSIX シェルで、vcpkg のツールチェーンを使ってプロジェクトを構成します。
+
+```sh
+cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+cmake --build build
+```
+
+マニフェストモードでは、CMake の構成時にツールチェーンが依存パッケージをインストールします。
 
 ## CMake プロジェクトへの追加 { #add-the-library-to-cmake }
 
@@ -36,13 +60,13 @@ CMake 3.16 以降と、Ranges に対応した C++20 コンパイラを使って�
 
 === "インストール済みのパッケージを使用"
 
-    CMake で cpp-yyjson をインストール済みの場合は、パッケージがエクスポートしたターゲットを読み込みます。
+    vcpkg または CMake で cpp-yyjson をインストール済みの場合は、パッケージがエクスポートしたターゲットを読み込みます。
 
     ```cmake
     find_package(cpp_yyjson CONFIG REQUIRED)
     ```
 
-    CMake がパッケージを見つけられない場合は、プロジェクトの構成時に `-DCMAKE_PREFIX_PATH=/path/to/prefix` を渡してください。指定するのはインクルードディレクトリではなく、インストール先のプレフィックスです。
+    vcpkg を使う場合は、[ツールチェーンファイル](#vcpkg)を指定します。インストール先を独自に指定した場合は、プロジェクトの構成時に `-DCMAKE_PREFIX_PATH=/path/to/prefix` を渡します。指定するのはインクルードディレクトリではなく、インストール先のプレフィックスです。
 
 `add_executable` または `add_library` の呼び出しの後でターゲットをリンクします。`my_app` はプロジェクトのターゲット名に置き換えます。
 
@@ -62,4 +86,4 @@ cpp-yyjson をインクルードするすべての翻訳単位で、同じバッ
 
 ## スキーマからの C++ コード生成 { #generate-c-from-a-schema }
 
-オプションの CLI `cpp-yyjson-codegen` を使うには、ソースからビルドする際に `-DCPPYYJSON_BUILD_CODEGEN=ON` を指定してください。この CLI は [JSON Schema](schema-codegen.md#json-schema-input) または [OpenAPI](schema-codegen.md#openapi-component-schemas) から型を生成します。C++ の型からスキーマを出力する場合は CLI は不要です。
+オプションの CLI `cpp-yyjson-codegen` は、[JSON Schema](schema-codegen.md#json-schema-input) または [OpenAPI](schema-codegen.md#openapi-component-schemas) から型を生成します。[vcpkg の `codegen` 機能](#vcpkg)を選ぶか、ソースからビルドする際に `-DCPPYYJSON_BUILD_CODEGEN=ON` を指定してください。C++ の型からスキーマを出力する場合は CLI は不要です。

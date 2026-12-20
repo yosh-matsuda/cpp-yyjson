@@ -17,7 +17,7 @@
 
 | 症状 | 確認事項 |
 | --- | --- |
-| CMake が `cpp_yyjson` を見つけられない | インストール済みのパッケージを使う場合は、`-DCMAKE_PREFIX_PATH=/path/to/prefix` にインクルードディレクトリではなくインストール先のプレフィックスを指定してください。チェックアウトしたソースを使う場合は、[プロジェクトをビルドに追加してください](installation.md#add-the-library-to-cmake)。 |
+| CMake が `cpp_yyjson` を見つけられない | [vcpkg](installation.md#vcpkg) を使う場合は、vcpkg のツールチェーンを指定して CMake を構成してください。インストール先を独自に指定した場合は、`-DCMAKE_PREFIX_PATH=/path/to/prefix` にインクルードディレクトリではなくインストール先のプレフィックスを指定してください。チェックアウトしたソースを使う場合は、[プロジェクトをビルドに追加してください](installation.md#add-the-library-to-cmake)。 |
 | CMake が C コンパイラを見つけられない | デフォルトのビルドでは、同梱の yyjson バックエンドをコンパイルします。[C++20 ツールチェーン](installation.md#requirements)に加えて、C コンパイラもインストールしてください。 |
 | `cpp_yyjson.hpp` が見つからない、またはリンカが `yyjson_…` シンボルの未定義を報告する | ターゲットを定義した後に、`my_app` をそのターゲット名に置き換えて `target_link_libraries(my_app PRIVATE cpp_yyjson::cpp_yyjson)` を追加してください。インクルードパスだけではバックエンドがリンクされません。[クイックスタートのビルド手順](quick-start.md#2-build-and-run)と比較してください。 |
 | CMake が外部の yyjson を見つけられない | `CPPYYJSON_USE_BUNDLED_YYJSON=OFF` の場合は、cpp-yyjson を追加する前に[バックエンドを用意する](installation.md#use-an-existing-yyjson)か、CMake に yyjson パッケージのプレフィックスを指定するか、オプションを `ON` に戻してください。 |
@@ -93,7 +93,9 @@
 
 ### `cpp-yyjson-codegen` が見つからない { #cpp-yyjson-codegen-is-missing }
 
-CLI はオプションです。ソースからビルドする際に [`CPPYYJSON_BUILD_CODEGEN=ON` を指定](installation.md#generate-c-from-a-schema)してから、CLI をビルドしてインストールしてください。実行ファイルが対応するオプションを確認するには、`cpp-yyjson-codegen --help` を実行してください。クロスコンパイルする場合は、対応するバージョンのホスト用実行ファイルを [`CPPYYJSON_CODEGEN_EXECUTABLE` に指定してください](schema-cmake.md#generating-a-header-with-cmake)。
+CLI はオプションです。[vcpkg](installation.md#vcpkg) を使う場合は、`codegen` 機能を選んでください。ホストトリプレットのディレクトリの下にある `tools/cpp-yyjson` に実行ファイルがあるか確認してください。ソースからビルドする場合は、[`CPPYYJSON_BUILD_CODEGEN=ON` を指定](installation.md#generate-c-from-a-schema)してから、CLI をビルドしてインストールしてください。
+
+CLI に `PATH` が通っている場合は、`cpp-yyjson-codegen --help` を実行して、実行ファイルが対応するオプションを確認してください。クロスコンパイルする場合は、[CMake がホスト用 CLI を見つける方法](schema-cmake.md#generating-a-header-with-cmake)を確認してください。
 
 ### CLI がヘッダを生成せずに終了する { #the-cli-exits-without-generating-a-header }
 

@@ -1,6 +1,6 @@
 # ビルド設定 { #build-configuration }
 
-cpp-yyjson を使うプロジェクトの最小構成は「[インストール](installation.md)」を参照してください。スキーマから C++ コードを生成するには、`CPPYYJSON_BUILD_CODEGEN` を有効にし、[CLI](codegen-cli.md) または [CMake](schema-cmake.md) の手順に従ってください。
+cpp-yyjson を使うプロジェクトの最小構成は「[インストール](installation.md)」を参照してください。スキーマから C++ コードを生成するには、[CLI をインストールします](installation.md#generate-c-from-a-schema)。[CLI](codegen-cli.md) または [CMake](schema-cmake.md) の手順に従ってください。
 
 ## 対応コンパイラ { #compiler-support }
 
@@ -87,6 +87,8 @@ auto doc = yyjson::read(input, callbacks);
 CMake を使わずに同梱版をビルドするには、`src/yyjson_simd.c` を C としてコンパイルし、C++ ヘッダと一緒に `yyjson_simd.h` を配置します。外部版を使う場合は、cpp-yyjson をインクルードする前に `CPPYYJSON_USE_BUNDLED_YYJSON=0` を定義し、上流の yyjson をリンクしてください。
 
 ## このリポジトリのビルド { #building-this-repository }
+
+以下の機能はソースツリーからビルドする場合にのみ使えます（[vcpkg のポート](installation.md#vcpkg)では利用できません）。
 
 このリポジトリのマニフェスト `vcpkg.json` は、デフォルトでは GoogleTest だけをインストールします。vcpkg のツールチェーンを使ってほかの依存ライブラリも含めてビルドするには、次のいずれかのオプションを追加してください。
 

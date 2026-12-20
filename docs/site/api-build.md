@@ -1,6 +1,6 @@
 # Build configuration
 
-See [Installation](installation.md) for a minimal consumer project. To generate C++ from a schema, enable `CPPYYJSON_BUILD_CODEGEN` and follow the [CLI](codegen-cli.md) or [CMake](schema-cmake.md) instructions.
+See [Installation](installation.md) for a minimal consumer project. To generate C++ from a schema, [install the CLI](installation.md#generate-c-from-a-schema). Follow the [CLI](codegen-cli.md) or [CMake](schema-cmake.md) instructions.
 
 ## Compiler support
 
@@ -87,6 +87,8 @@ The copy does not own the pool. Keep `callbacks` and the pool's storage [alive u
 Without CMake, compile `src/yyjson_simd.c` as C and include `yyjson_simd.h` with the C++ headers. For external yyjson, define `CPPYYJSON_USE_BUNDLED_YYJSON=0` before including cpp-yyjson and link upstream yyjson instead.
 
 ## Build this repository { #building-this-repository }
+
+These features apply to the source tree, not the [vcpkg port](installation.md#vcpkg).
 
 The `vcpkg.json` manifest of this repository installs only GoogleTest by default. To build the repository with the vcpkg toolchain and other dependencies, add one of these options:
 

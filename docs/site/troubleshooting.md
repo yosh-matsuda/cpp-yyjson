@@ -17,7 +17,7 @@ For other exceptions, [look up the throwing function](rules-errors.md#error-repo
 
 | Symptom | What to check |
 | --- | --- |
-| CMake cannot find `cpp_yyjson` | For an installed package, set `-DCMAKE_PREFIX_PATH=/path/to/prefix` to the installation prefix, not its include directory. For a source checkout, [add the project to your build](installation.md#add-the-library-to-cmake). |
+| CMake cannot find `cpp_yyjson` | For [vcpkg](installation.md#vcpkg), configure CMake with the vcpkg toolchain. For a custom installation prefix, set `-DCMAKE_PREFIX_PATH=/path/to/prefix` to the prefix, not its include directory. For a source checkout, [add the project to your build](installation.md#add-the-library-to-cmake). |
 | CMake cannot find a C compiler | The default build compiles the bundled yyjson backend. Install a C compiler as well as a [C++20 toolchain](installation.md#requirements). |
 | `cpp_yyjson.hpp` is missing or the linker reports undefined `yyjson_…` symbols | Add `target_link_libraries(my_app PRIVATE cpp_yyjson::cpp_yyjson)` after defining your target, replacing `my_app` with its name. An include path alone leaves out the backend. Compare the [Quick start build](quick-start.md#2-build-and-run). |
 | CMake cannot find external yyjson | With `CPPYYJSON_USE_BUNDLED_YYJSON=OFF`, [provide the backend](installation.md#use-an-existing-yyjson) before adding cpp-yyjson, point CMake at the yyjson package prefix or switch the option back to `ON`. |
@@ -93,7 +93,9 @@ For a mutable document, [copy borrowed keys and strings](faq.md#why-did-a-string
 
 ### `cpp-yyjson-codegen` is missing
 
-The CLI is optional. [Enable `CPPYYJSON_BUILD_CODEGEN=ON`](installation.md#generate-c-from-a-schema) in the source build, then build and install it. Run `cpp-yyjson-codegen --help` to check which options the executable supports. When cross-compiling, [set `CPPYYJSON_CODEGEN_EXECUTABLE`](schema-cmake.md#generating-a-header-with-cmake) to a matching executable built for the host.
+The CLI is optional. With [vcpkg](installation.md#vcpkg), select the `codegen` feature. Look for the executable in `tools/cpp-yyjson` under the host triplet directory. For a source build, [enable `CPPYYJSON_BUILD_CODEGEN=ON`](installation.md#generate-c-from-a-schema), then build and install the CLI.
+
+If the CLI is on `PATH`, run `cpp-yyjson-codegen --help` to check which options the executable supports. When cross-compiling, check [how CMake locates the host CLI](schema-cmake.md#generating-a-header-with-cmake).
 
 ### The CLI exits without generating a header
 
