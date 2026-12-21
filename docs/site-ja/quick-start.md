@@ -2,7 +2,7 @@
 
 サーバの設定を C++ の構造体に読み込み、ポートを `8080` から `443` に変更して JSON に書き戻します。この例では [Direct Read/Write](direct-read-write.md) を使います。専用のモードを有効にする必要はありません。
 
-新しいプロジェクトには、Git、CMake 3.16 以降、C コンパイラ、[C++20 コンパイラ](installation.md#requirements)が必要です。空のディレクトリを作成し、次の 2 つのファイルを置きます。既存のプロジェクトで試す場合は、[CMake のターゲットに cpp-yyjson を追加します](installation.md#add-the-library-to-cmake)。
+Git、CMake 3.16 以降、C コンパイラ、[C++20 コンパイラ](installation.md#requirements)を用意し、空のディレクトリで始めます。すでに vcpkg を使っている場合は、[手順 2](#2-build-and-run) で **vcpkg** を選びます。使っていない場合は、**FetchContent** が cpp-yyjson をダウンロードします。既存のプロジェクトでは、以下の手順の代わりに [CMake のターゲットに cpp-yyjson を追加します](installation.md#add-the-library-to-cmake)。
 
 ## 1. 構造体を読み書きする { #1-read-and-write-a-struct }
 
@@ -39,43 +39,88 @@ int main()
 
 ## 2. ビルドして実行する { #2-build-and-run }
 
-`main.cpp` と同じディレクトリに、次の内容を `CMakeLists.txt` として保存します。CMake は cpp-yyjson 2.7.0 を取得し、同梱の C 製バックエンドをビルドします。ターゲットをリンクすると、C++20 も有効になります。
+どちらかの方法を選びます。どちらも同梱の SIMD バックエンドを使い、`cpp_yyjson::cpp_yyjson` をリンクすると C++20 が有効になります。
 
-```cmake
-cmake_minimum_required(VERSION 3.16)
-project(server_config LANGUAGES C CXX)
+=== "vcpkg"
 
-include(FetchContent)
-FetchContent_Declare(cpp_yyjson
-    GIT_REPOSITORY
-        https://github.com/yosh-matsuda/cpp-yyjson.git
-    GIT_TAG v2.7.0
-    GIT_SHALLOW TRUE
-    GIT_SUBMODULES "")
-FetchContent_MakeAvailable(cpp_yyjson)
-
-add_executable(server_config main.cpp)
-target_link_libraries(server_config
-    PRIVATE cpp_yyjson::cpp_yyjson)
-```
-
-同じディレクトリで次のコマンドを実行します。
-
-=== "Linux / macOS"
+    `VCPKG_ROOT` に vcpkg のディレクトリを設定し、同じディレクトリを `PATH` に追加します。`main.cpp` と同じディレクトリで、初回だけマニフェストを作成してポートを追加します。
 
     ```sh
-    cmake -S . -B build
-    cmake --build build
-    ./build/server_config
+    vcpkg new --application
+    vcpkg add port cpp-yyjson
     ```
 
-=== "Windows (Visual Studio)"
+    vcpkg がポートを見つけられない場合は、[レジストリのベースラインを確認してください](installation.md#vcpkg)。
 
-    ```powershell
-    cmake -S . -B build
-    cmake --build build --config Release
-    .\build\Release\server_config.exe
+    `main.cpp` と同じディレクトリに、次の内容を `CMakeLists.txt` として保存します。
+
+    ```cmake
+    cmake_minimum_required(VERSION 3.16)
+    project(server_config LANGUAGES CXX)
+
+    find_package(cpp_yyjson CONFIG REQUIRED)
+    add_executable(server_config main.cpp)
+    target_link_libraries(server_config
+        PRIVATE cpp_yyjson::cpp_yyjson)
     ```
+
+    vcpkg のツールチェーンを指定して CMake を構成します。ツールチェーンがマニフェストに従って依存パッケージをインストールします。
+
+    === "Linux / macOS"
+
+        ```sh
+        cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+        cmake --build build
+        ./build/server_config
+        ```
+
+    === "Windows (Visual Studio)"
+
+        ```powershell
+        cmake -S . -B build "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+        cmake --build build --config Release
+        .\build\Release\server_config.exe
+        ```
+
+=== "FetchContent"
+
+    `main.cpp` と同じディレクトリに、次の内容を `CMakeLists.txt` として保存します。CMake が GitHub から cpp-yyjson 2.7.0 を取得し、プロジェクトの一部としてビルドします。
+
+    ```cmake
+    cmake_minimum_required(VERSION 3.16)
+    project(server_config LANGUAGES C CXX)
+
+    include(FetchContent)
+    FetchContent_Declare(cpp_yyjson
+        GIT_REPOSITORY
+            https://github.com/yosh-matsuda/cpp-yyjson.git
+        GIT_TAG v2.7.0
+        GIT_SHALLOW TRUE
+        GIT_SUBMODULES "")
+    FetchContent_MakeAvailable(cpp_yyjson)
+
+    add_executable(server_config main.cpp)
+    target_link_libraries(server_config
+        PRIVATE cpp_yyjson::cpp_yyjson)
+    ```
+
+    同じディレクトリで次のコマンドを実行します。
+
+    === "Linux / macOS"
+
+        ```sh
+        cmake -S . -B build
+        cmake --build build
+        ./build/server_config
+        ```
+
+    === "Windows (Visual Studio)"
+
+        ```powershell
+        cmake -S . -B build
+        cmake --build build --config Release
+        .\build\Release\server_config.exe
+        ```
 
 ホストはそのままで、ポートが `8080` から `443` に変わります。
 

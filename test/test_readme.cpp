@@ -62,6 +62,19 @@ inline constexpr auto yyjson::annotations<readme::Signup> =
     yyjson::annotate(yyjson::additional_properties(false), yyjson::field("email", yyjson::min_length(3)),
                      yyjson::field("age", yyjson::minimum(13), yyjson::maximum(150)));
 
+TEST(Readme, ServerConfig)
+{
+    struct Server
+    {
+        std::string host;
+        int port = 80;
+    };
+
+    auto server = yyjson::read<Server>(R"({"host":"localhost","port":8080})");
+    server.port = 443;
+    EXPECT_EQ(yyjson::write(server), R"({"host":"localhost","port":443})");
+}
+
 TEST(Readme, QuickLook)
 {
     using namespace readme;

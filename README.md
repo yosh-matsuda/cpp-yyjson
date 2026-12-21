@@ -1,12 +1,21 @@
 # cpp-yyjson
 
 [![CI](https://github.com/yosh-matsuda/cpp-yyjson/actions/workflows/tests.yml/badge.svg)](https://github.com/yosh-matsuda/cpp-yyjson/actions/workflows/tests.yml)
+[![vcpkg](https://img.shields.io/vcpkg/v/cpp-yyjson)](https://yosh-matsuda.github.io/cpp-yyjson/installation/#vcpkg)
 
 **[Documentation](https://yosh-matsuda.github.io/cpp-yyjson/) · [日本語ドキュメント](https://yosh-matsuda.github.io/cpp-yyjson/ja/)**
 
 cpp-yyjson reads and writes JSON with ordinary C++20 types. A [plain aggregate](https://yosh-matsuda.github.io/cpp-yyjson/rules-structs/#reflection) needs no macros or registration, even when it contains vectors, maps or other structs.
 
-[Run the server configuration example](https://yosh-matsuda.github.io/cpp-yyjson/quick-start/) · [Add to a CMake project](https://yosh-matsuda.github.io/cpp-yyjson/installation/#add-the-library-to-cmake) · [Compare performance](#performance)
+**Get started with vcpkg.** In a project with `vcpkg.json`, run:
+
+```sh
+vcpkg add port cpp-yyjson
+```
+
+[Run your first example](https://yosh-matsuda.github.io/cpp-yyjson/quick-start/) with vcpkg or CMake FetchContent. Read a server configuration, change the port and write `{"host":"localhost","port":443}`.
+
+[Add to a CMake project](https://yosh-matsuda.github.io/cpp-yyjson/installation/#add-the-library-to-cmake) · [Compare performance](#performance)
 
 *   **Direct Read/Write:** `yyjson::read<T>(json)` can fill a struct as it parses the input. `yyjson::write(t)` can write straight to the output buffer. For [supported types and inputs](https://yosh-matsuda.github.io/cpp-yyjson/direct-read-write/#direct-reads-and-writes-or-a-dom), neither operation needs an intermediate JSON tree.
 *   **Partially known JSON:** Keep the fields you know in C++ types and [store a variable payload as JSON](https://yosh-matsuda.github.io/cpp-yyjson/mixed/). For a fully dynamic document, `yyjson::read(json)` gives you a DOM with C++20 ranges.

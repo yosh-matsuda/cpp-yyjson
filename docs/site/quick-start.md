@@ -2,7 +2,7 @@
 
 Read a server configuration into a plain C++ struct, change the port from `8080` to `443` and write the updated JSON. The example uses [Direct Read/Write](direct-read-write.md). There is no separate mode to enable.
 
-For a new project, you need Git, CMake 3.16 or later, a C compiler and a [C++20 compiler](installation.md#requirements). Create an empty directory for the two files below. For an existing project, [add cpp-yyjson to your CMake target](installation.md#add-the-library-to-cmake) instead.
+Start in an empty directory with Git, CMake 3.16 or later, a C compiler and a [C++20 compiler](installation.md#requirements). If you already use vcpkg, choose **vcpkg** in [step 2](#2-build-and-run). Otherwise, **FetchContent** downloads cpp-yyjson for you. For an existing project, [add cpp-yyjson to your CMake target](installation.md#add-the-library-to-cmake) instead.
 
 ## 1. Read and write a struct
 
@@ -39,43 +39,88 @@ int main()
 
 ## 2. Build and run
 
-Save this as `CMakeLists.txt` next to `main.cpp`. CMake fetches cpp-yyjson 2.7.0 and builds its bundled C backend. Linking the target also enables C++20.
+Choose one method. Both use the bundled SIMD backend and enable C++20 through `cpp_yyjson::cpp_yyjson`.
 
-```cmake
-cmake_minimum_required(VERSION 3.16)
-project(server_config LANGUAGES C CXX)
+=== "vcpkg"
 
-include(FetchContent)
-FetchContent_Declare(cpp_yyjson
-    GIT_REPOSITORY
-        https://github.com/yosh-matsuda/cpp-yyjson.git
-    GIT_TAG v2.7.0
-    GIT_SHALLOW TRUE
-    GIT_SUBMODULES "")
-FetchContent_MakeAvailable(cpp_yyjson)
-
-add_executable(server_config main.cpp)
-target_link_libraries(server_config
-    PRIVATE cpp_yyjson::cpp_yyjson)
-```
-
-Run these commands in the same directory:
-
-=== "Linux / macOS"
+    Set `VCPKG_ROOT` to your vcpkg directory and add that directory to `PATH`. Next to `main.cpp`, create the manifest and add the port once:
 
     ```sh
-    cmake -S . -B build
-    cmake --build build
-    ./build/server_config
+    vcpkg new --application
+    vcpkg add port cpp-yyjson
     ```
 
-=== "Windows (Visual Studio)"
+    If vcpkg cannot find the port, [check your registry baseline](installation.md#vcpkg).
 
-    ```powershell
-    cmake -S . -B build
-    cmake --build build --config Release
-    .\build\Release\server_config.exe
+    Save this as `CMakeLists.txt` next to `main.cpp`:
+
+    ```cmake
+    cmake_minimum_required(VERSION 3.16)
+    project(server_config LANGUAGES CXX)
+
+    find_package(cpp_yyjson CONFIG REQUIRED)
+    add_executable(server_config main.cpp)
+    target_link_libraries(server_config
+        PRIVATE cpp_yyjson::cpp_yyjson)
     ```
+
+    Configure CMake with the vcpkg toolchain. It installs the dependencies from the manifest.
+
+    === "Linux / macOS"
+
+        ```sh
+        cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+        cmake --build build
+        ./build/server_config
+        ```
+
+    === "Windows (Visual Studio)"
+
+        ```powershell
+        cmake -S . -B build "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+        cmake --build build --config Release
+        .\build\Release\server_config.exe
+        ```
+
+=== "FetchContent"
+
+    Save this as `CMakeLists.txt` next to `main.cpp`. CMake fetches cpp-yyjson 2.7.0 from GitHub and builds it as part of your project.
+
+    ```cmake
+    cmake_minimum_required(VERSION 3.16)
+    project(server_config LANGUAGES C CXX)
+
+    include(FetchContent)
+    FetchContent_Declare(cpp_yyjson
+        GIT_REPOSITORY
+            https://github.com/yosh-matsuda/cpp-yyjson.git
+        GIT_TAG v2.7.0
+        GIT_SHALLOW TRUE
+        GIT_SUBMODULES "")
+    FetchContent_MakeAvailable(cpp_yyjson)
+
+    add_executable(server_config main.cpp)
+    target_link_libraries(server_config
+        PRIVATE cpp_yyjson::cpp_yyjson)
+    ```
+
+    Run these commands in the same directory:
+
+    === "Linux / macOS"
+
+        ```sh
+        cmake -S . -B build
+        cmake --build build
+        ./build/server_config
+        ```
+
+    === "Windows (Visual Studio)"
+
+        ```powershell
+        cmake -S . -B build
+        cmake --build build --config Release
+        .\build\Release\server_config.exe
+        ```
 
 The host stays the same and the port changes from `8080` to `443`:
 
