@@ -102,7 +102,7 @@ No. Enable exceptions and remove `-fno-exceptions`. `yyjson::read_error`, `yyjso
 
 ### Is cpp-yyjson header-only?
 
-No. The C++ interface consists of `cpp_yyjson.hpp` and `field_reflection.hpp`, plus `cpp_yyjson_schema.hpp` for JSON Schema output. By default, CMake compiles `src/yyjson_simd.c` into a static library. [Link `cpp_yyjson::cpp_yyjson`](installation.md#add-the-library-to-cmake) for both the headers and the backend.
+No. The C++ interface consists of `cpp_yyjson.hpp` and the bundled `cpp_yyjson/field_reflection.hpp`, plus `cpp_yyjson_schema.hpp` for JSON Schema output. By default, CMake compiles `src/yyjson_simd.c` into a static library. [Link `cpp_yyjson::cpp_yyjson`](installation.md#add-the-library-to-cmake) for both the headers and the backend.
 
 ### Can I use my project's yyjson?
 

@@ -106,6 +106,6 @@ Check what keeps a [node](api-lifetimes.md#owning-and-reference-classes), [strin
 ## Build configuration
 
 *   [Compiler support](api-build.md#compiler-support), [backend versions: `CPPYYJSON_BACKEND_VERSION_HEX`, `yyjson_required_version`](api-build.md#backend-versions), [external yyjson](api-build.md#options-with-an-external-yyjson), [`cpp_yyjson_enable_lto`](api-build.md#link-time-optimization).
-*   [Backend settings](api-build.md#cmake-options): `CPPYYJSON_USE_BUNDLED_YYJSON`, `CPPYYJSON_ENABLE_AVX2`, `CPPYYJSON_READER_DEPTH_LIMIT`, `CPPYYJSON_WRITER_DEPTH_LIMIT`, `CPPYYJSON_RECURSION_DEPTH_LIMIT`, `CPPYYJSON_DISABLE_FILE`, `CPPYYJSON_DISABLE_HUGE_PAGES`.
+*   [Backend settings](api-build.md#cmake-options): `CPPYYJSON_USE_BUNDLED_YYJSON`, `CPPYYJSON_USE_BUNDLED_FIELD_REFLECTION`, `CPPYYJSON_ENABLE_AVX2`, `CPPYYJSON_READER_DEPTH_LIMIT`, `CPPYYJSON_WRITER_DEPTH_LIMIT`, `CPPYYJSON_RECURSION_DEPTH_LIMIT`, `CPPYYJSON_DISABLE_FILE`, `CPPYYJSON_DISABLE_HUGE_PAGES`.
 *   [Build targets](api-build.md#cmake-options): `CPPYYJSON_BUILD_TEST`, `CPPYYJSON_BUILD_BENCH`, `CPPYYJSON_CHECK_CONSUMER_WARNINGS`, `CPPYYJSON_BUILD_CODEGEN`. See [repository build instructions](api-build.md#building-this-repository).
 *   Code generation: [CLI options](codegen-cli.md#options), [input limits](codegen-cli.md#supported-input-and-limits), [`cpp_yyjson_generate`](schema-cmake.md).

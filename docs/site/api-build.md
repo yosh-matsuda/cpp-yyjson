@@ -18,6 +18,7 @@ GCC 16 also supports [C++26 reflection](rules-structs.md#reflection) with `-std=
 | --- | --- | --- |
 | `CPPYYJSON_ENABLE_AVX2` | `OFF`, but `ON` when `CPPYYJSON_BUILD_BENCH=ON` on x86-64 | `ON` compiles the backend with AVX2 in addition to SSE2; the binary then requires an AVX2-capable CPU. |
 | `CPPYYJSON_USE_BUNDLED_YYJSON` | `ON` | `OFF` uses an external yyjson package instead of the bundled backend. |
+| `CPPYYJSON_USE_BUNDLED_FIELD_REFLECTION` | `ON` | `OFF` uses an [external field-reflection package](#external-field-reflection) instead of the bundled header. |
 | `CPPYYJSON_BUILD_CODEGEN` | `OFF` | Build the optional [`cpp-yyjson-codegen` CLI](codegen-cli.md) for JSON Schema and OpenAPI input. |
 | `CPPYYJSON_READER_DEPTH_LIMIT`, `CPPYYJSON_WRITER_DEPTH_LIMIT` | Empty (no limit) | Set `YYJSON_SIMD_READER_DEPTH_LIMIT` and `YYJSON_SIMD_WRITER_DEPTH_LIMIT` on the bundled backend. |
 | `CPPYYJSON_DISABLE_FILE` | `OFF` | Define `YYJSON_SIMD_DISABLE_FILE` on the bundled backend. |
@@ -63,6 +64,20 @@ The data binding API reads and writes directly only with the bundled backend or 
 
 The additional document can increase runtime and memory use. A caster that takes [`json_view`](api-casters.md#yyjsonjson_view) requires 0.12.0 or later even when casting from a DOM. For older backends, use a [DOM parameter](rules-casters.md#reading-a-json-value-in-a-caster).
 
+## External field-reflection { #external-field-reflection }
+
+cpp-yyjson uses [field-reflection](https://github.com/yosh-matsuda/field-reflection) to find the names of fields and enumerators. From 2.8, the bundled copy is `cpp_yyjson/field_reflection.hpp`. An installation therefore does not replace the `field_reflection.hpp` of a separate field-reflection package. The bundled path is an implementation detail. Do not include it directly.
+
+If your program also includes `<field_reflection.hpp>`, configure cpp-yyjson with `-DCPPYYJSON_USE_BUNDLED_FIELD_REFLECTION=OFF`. The two copies cannot be used in one translation unit. This option is independent of `CPPYYJSON_USE_BUNDLED_YYJSON`.
+
+With `OFF`, cpp-yyjson requires field-reflection 1.2.0 or later:
+
+*   As a subproject, cpp-yyjson uses an existing `field_reflection::field_reflection` target. Otherwise, it looks for the CMake package.
+*   An installed cpp-yyjson package looks for field-reflection when you call `find_package(cpp_yyjson)`. Link only `cpp_yyjson::cpp_yyjson`.
+*   Without CMake, define `CPPYYJSON_USE_BUNDLED_FIELD_REFLECTION=0` in every translation unit that includes cpp-yyjson. Add the directory of the external header to the include path.
+
+Versions before 2.8 installed `field_reflection.hpp` next to `cpp_yyjson.hpp`. If you upgrade in the same prefix, remove that file before you install field-reflection. If you copy the headers by hand, copy the `cpp_yyjson` directory too.
+
 ## Backend migration from 2.6 { #backend-migration }
 
 In 2.7, the bundled C API uses `yyjson_simd.h` and `yyjson_simd_` names. Upstream `yyjson.h` can now appear in the same translation unit. Its `YYJSON_VERSION_HEX` describes upstream yyjson only. Rebuild all consumers together.
@@ -84,7 +99,7 @@ auto doc = yyjson::read(input, callbacks);
 
 The copy does not own the pool. Keep `callbacks` and the pool's storage [alive until you release the result](api-lifetimes.md#written-strings-and-allocators).
 
-Without CMake, compile `src/yyjson_simd.c` as C and include `yyjson_simd.h` with the C++ headers. For external yyjson, define `CPPYYJSON_USE_BUNDLED_YYJSON=0` before including cpp-yyjson and link upstream yyjson instead.
+Without CMake, compile `src/yyjson_simd.c` as C and include `yyjson_simd.h` with the C++ headers. Keep the `cpp_yyjson` directory next to `cpp_yyjson.hpp`. For external yyjson, define `CPPYYJSON_USE_BUNDLED_YYJSON=0` before including cpp-yyjson and link upstream yyjson instead.
 
 ## Build this repository { #building-this-repository }
 

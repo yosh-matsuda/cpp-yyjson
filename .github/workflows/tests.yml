@@ -403,6 +403,58 @@ jobs:
         cmake --build ${{ github.workspace }}/build --config Release
         ctest --test-dir ${{ github.workspace }}/build -C Release --output-on-failure --timeout 900
 
+  dependencies:
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler:
+        - { name: "GCC 15", c: "gcc-15", cxx: "g++-15", flags: "" }
+        - { name: "GCC 16 C++26", c: "gcc-16", cxx: "g++-16", flags: "-std=c++26 -freflection -DREQUIRE_ANNOTATIONS" }
+    name: Bundled and external dependencies - ${{ matrix.compiler.name }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    env:
+      CC: ${{ matrix.compiler.c }}
+      CXX: ${{ matrix.compiler.cxx }}
+
+    steps:
+    - uses: actions/checkout@v5
+
+    - name: Install the compiler and the dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y ninja-build "$CC" "$CXX"
+        for version in 1.1.1 1.2.0; do
+          source="$RUNNER_TEMP/field-reflection-$version"
+          git clone --depth 1 --branch "v$version" https://github.com/yosh-matsuda/field-reflection.git "$source"
+          cmake -S "$source" -B "$source/build" -G Ninja -DFIELD_RFL_BUILD_TEST=OFF
+          cmake --install "$source/build" --prefix "$RUNNER_TEMP/reflection-$version"
+        done
+        git clone --depth 1 --branch 0.12.0 https://github.com/ibireme/yyjson.git "$RUNNER_TEMP/yyjson"
+        cmake -S "$RUNNER_TEMP/yyjson" -B "$RUNNER_TEMP/yyjson/build" -G Ninja -DCMAKE_BUILD_TYPE=Release
+        cmake --build "$RUNNER_TEMP/yyjson/build"
+        cmake --install "$RUNNER_TEMP/yyjson/build" --prefix "$RUNNER_TEMP/yyjson-install"
+
+    - name: Check every combination
+      env:
+        CXXFLAGS: ${{ matrix.compiler.flags }}
+      run: |
+        python3 test/dependencies/run.py --field-reflection "$RUNNER_TEMP/reflection-1.2.0" \
+          --old-field-reflection "$RUNNER_TEMP/reflection-1.1.1" --yyjson "$RUNNER_TEMP/yyjson-install"
+
+    - name: Check the oldest supported CMake and the installed generator
+      if: matrix.compiler.flags == ''
+      run: |
+        python3 -m venv "$RUNNER_TEMP/venv"
+        "$RUNNER_TEMP/venv/bin/pip" install cmake==3.16.8
+        python3 test/dependencies/run.py --field-reflection "$RUNNER_TEMP/reflection-1.2.0" \
+          --yyjson "$RUNNER_TEMP/yyjson-install" --cmake "$RUNNER_TEMP/venv/bin/cmake"
+        export CMAKE_PREFIX_PATH="$RUNNER_TEMP/reflection-1.2.0"
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCPPYYJSON_BUILD_TEST=OFF \
+          -DCPPYYJSON_BUILD_CODEGEN=ON -DCPPYYJSON_USE_BUNDLED_FIELD_REFLECTION=OFF
+        cmake --build build
+        python3 test/codegen/installed/run.py build --config Debug
+
   macos-build:
     needs: select-tier
     strategy:

@@ -1,5 +1,5 @@
 /*===================================================*
-|  field-reflection version v1.1.1                   |
+|  field-reflection version v1.2.0                   |
 |  https://github.com/yosh-matsuda/field-reflection  |
 |                                                    |
 |  Copyright (c) 2026 Yoshiki Matsuda @yosh-matsuda  |
@@ -1123,11 +1123,20 @@ namespace field_reflection
                        static_cast<unsigned char>(c) >= 0x80;
             }
 
-            // Returns the enumerator name of the value V of E, or an empty string if it has no name.
-            // The value is made by std::bit_cast instead of static_cast and passed to get_enum_function_name
-            // directly. Clang rejects a value out of the range of an enumeration without a fixed underlying
-            // type, e.g., 16 for `enum E { a, b = 10 };`: as a hard error if it is made by static_cast, and as
-            // an invalid template argument if it is passed through another template parameter.
+            template <typename E>
+            constexpr E enum_candidate(long long value)
+            {
+                using U = std::underlying_type_t<E>;
+#if defined(_MSC_VER) && !defined(__clang__)
+                // MSVC prints negative enumerators made by bit_cast as numbers, e.g., (enum E)0xffffffff.
+                return static_cast<E>(static_cast<U>(value));
+#else
+                // Clang rejects static_cast for out-of-range values of enums without a fixed underlying type.
+                return std::bit_cast<E>(static_cast<U>(value));
+#endif
+            }
+
+            // Pass the candidate directly: Clang rejects out-of-range values through another template parameter.
             template <typename E, long long V>
             consteval std::string_view get_enum_name()
             {
@@ -1135,8 +1144,7 @@ namespace field_reflection
                 constexpr auto dummy = std::string_view("detector_value");
                 constexpr auto suffix = detector_name.substr(detector_name.rfind(dummy) + dummy.size());
 
-                const auto name_raw =
-                    get_enum_function_name<std::bit_cast<E>(static_cast<std::underlying_type_t<E>>(V))>();
+                const auto name_raw = get_enum_function_name<enum_candidate<E>(V)>();
                 const auto last = name_raw.rfind(suffix);
                 auto first = last;
                 while (first > 0 && is_identifier_char(name_raw[first - 1])) --first;
@@ -1390,14 +1398,13 @@ namespace field_reflection
             // again whenever the enclosing function is evaluated (Clang).
             template <typename E, long long First, long long... Is>
             inline constexpr auto enum_chunk_by_values = []() {
-                using U = std::underlying_type_t<E>;
                 constexpr auto d = enum_name_detector::detector_value;
                 // A pack of values gives a shorter function name, but its separator ", " may appear in the name of the
                 // enumeration, e.g., a member of a class template S<int, long>.
                 if constexpr (enum_has_fixed_underlying_type<E>)
                 {
                     return parse_enum_values_function_name<sizeof...(Is)>(
-                        get_enum_values_function_name<d, d, std::bit_cast<E>(static_cast<U>(First + Is))..., d>());
+                        get_enum_values_function_name<d, d, enum_candidate<E>(First + Is)..., d>());
                 }
                 else
                 {
@@ -1407,12 +1414,10 @@ namespace field_reflection
 
             template <typename E, long long First, long long... Is>
             inline constexpr auto enum_chunk_by_tags = []() {
-                using U = std::underlying_type_t<E>;
                 constexpr auto d = enum_name_detector::detector_value;
                 return parse_enum_values_function_name<sizeof...(Is)>(
                     get_enum_tags_function_name<enum_value_tag<d>, enum_value_tag<d>,
-                                                enum_value_tag<std::bit_cast<E>(static_cast<U>(First + Is))>...,
-                                                enum_value_tag<d>>());
+                                                enum_value_tag<enum_candidate<E>(First + Is)>..., enum_value_tag<d>>());
             }();
 
             template <typename E, long long First, long long... Is>
@@ -1963,6 +1968,14 @@ namespace field_reflection
             inline constexpr auto enum_data_v = get_enum_data<E>();
 
 #if FIELD_RFL_ANNOTATIONS
+            template <meta::info R>
+            consteval auto get_annotation_infos()
+            {
+                std::array<meta::info, meta::annotations_of(R).size()> result{};
+                std::ranges::copy(meta::annotations_of(R), result.begin());
+                return result;
+            }
+
             template <meta::info R, typename A>
             consteval std::size_t annotation_count()
             {
@@ -2106,6 +2119,11 @@ namespace field_reflection
         }
 
 #if FIELD_RFL_ANNOTATIONS
+        // Reflections of all annotations (P3394) attached to the N-th field, in declaration order
+        template <typename T, std::size_t N, reflect_options Opts = reflect_options{}>
+        requires field_countable<T, Opts> && (N < field_count<T, Opts>)
+        inline constexpr auto field_annotation_infos = detail::get_annotation_infos<detail::member_at<T, N>>();
+
         // Annotations (P3394) of type A attached to the N-th field
         template <typename T, std::size_t N, typename A, reflect_options Opts = reflect_options{}>
         requires field_countable<T, Opts> && (N < field_count<T, Opts>)

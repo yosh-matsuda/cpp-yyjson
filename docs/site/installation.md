@@ -84,6 +84,8 @@ Use the same backend in all translation units that include cpp-yyjson. If you us
 
 External yyjson 0.6.0 or later is supported. Use 0.12.0 or later for direct reads and writes. With older versions, the library builds an intermediate document. See [backend versions](api-build.md#backend-versions).
 
+If your program also uses field-reflection, [select the external package](api-build.md#external-field-reflection).
+
 ## Generate C++ from a schema
 
 The optional `cpp-yyjson-codegen` CLI generates types from [JSON Schema](schema-codegen.md#json-schema-input) or [OpenAPI](schema-codegen.md#openapi-component-schemas). Select the [`codegen` feature in vcpkg](#vcpkg) or enable `-DCPPYYJSON_BUILD_CODEGEN=ON` in a source build. You do not need the CLI to export a schema from a C++ type.

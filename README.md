@@ -220,10 +220,12 @@ Keep `target_link_libraries` in both cases. Only `FetchContent` and `add_subdire
 
 From 2.7, the bundled SIMD backend can coexist with upstream yyjson. Keep the default if another library uses yyjson. To use upstream yyjson for cpp-yyjson too, install it and configure cpp-yyjson with `-DCPPYYJSON_USE_BUNDLED_YYJSON=OFF`.
 
-Without CMake, copy `cpp_yyjson.hpp` and `field_reflection.hpp` from `include`. For [JSON Schema](https://yosh-matsuda.github.io/cpp-yyjson/schema-overview/) output, also copy `cpp_yyjson_schema.hpp`. With MSVC, enable `/Zc:preprocessor`. Choose one backend:
+Without CMake, copy `cpp_yyjson.hpp` and the `cpp_yyjson` directory from `include`. For [JSON Schema](https://yosh-matsuda.github.io/cpp-yyjson/schema-overview/) output, also copy `cpp_yyjson_schema.hpp`. With MSVC, enable `/Zc:preprocessor`. Choose one backend:
 
 *   **Bundled:** Copy `include/yyjson_simd.h`, compile `src/yyjson_simd.c` as C and link the resulting object file into your program.
 *   **External:** Define `CPPYYJSON_USE_BUNDLED_YYJSON=0` for every translation unit that uses cpp-yyjson. Use the installed yyjson headers and link your program against that library.
+
+If your program also includes `<field_reflection.hpp>`, configure with `-DCPPYYJSON_USE_BUNDLED_FIELD_REFLECTION=OFF`. cpp-yyjson then uses that [external package](https://yosh-matsuda.github.io/cpp-yyjson/api-build/#external-field-reflection), version 1.2.0 or later.
 
 When upgrading from 2.6, remove only the old bundled copy of `yyjson.h` from your include path. Rebuild all consumers with the same backend. Use `yyjson::allocator` for its allocator type and `CPPYYJSON_BACKEND_VERSION_HEX` for its version.
 
@@ -245,6 +247,7 @@ On `windows-2022`, MSVC 19.44 (STL 14.44.35207) reported C2131 during constant e
 | --- | --- | --- |
 | `CPPYYJSON_ENABLE_AVX2` | `OFF`, but `ON` when `CPPYYJSON_BUILD_BENCH=ON` on x86-64 | `ON` compiles the backend with AVX2 in addition to SSE2; the binary then requires an AVX2-capable CPU. |
 | `CPPYYJSON_USE_BUNDLED_YYJSON` | `ON` | `OFF` uses an external yyjson package instead of the bundled backend. |
+| `CPPYYJSON_USE_BUNDLED_FIELD_REFLECTION` | `ON` | `OFF` uses an external field-reflection package instead of the bundled header. |
 | `CPPYYJSON_BUILD_CODEGEN` | `OFF` | `ON` builds the optional [`cpp-yyjson-codegen` CLI](https://yosh-matsuda.github.io/cpp-yyjson/schema-codegen/#build-the-cli) for JSON Schema and OpenAPI input. |
 | `CPPYYJSON_READER_DEPTH_LIMIT`, `CPPYYJSON_WRITER_DEPTH_LIMIT` | Empty (no limit) | Set the yyjson [compile-time options](https://ibireme.github.io/yyjson/doc/doxygen/html/building-and-testing.html#compile-time-options) `YYJSON_SIMD_READER_DEPTH_LIMIT` and `YYJSON_SIMD_WRITER_DEPTH_LIMIT` of the bundled backend. With `CPPYYJSON_USE_BUNDLED_YYJSON=OFF`, these options stop the configuration with an error. |
 | `CPPYYJSON_DISABLE_FILE` | `OFF` | `ON` sets the yyjson compile-time option `YYJSON_SIMD_DISABLE_FILE` of the bundled backend. With `CPPYYJSON_USE_BUNDLED_YYJSON=OFF`, this option stops the configuration with an error. |

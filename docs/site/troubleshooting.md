@@ -21,6 +21,7 @@ For other exceptions, [look up the throwing function](rules-errors.md#error-repo
 | CMake cannot find a C compiler | The default build compiles the bundled yyjson backend. Install a C compiler as well as a [C++20 toolchain](installation.md#requirements). |
 | `cpp_yyjson.hpp` is missing or the linker reports undefined `yyjson_…` symbols | Add `target_link_libraries(my_app PRIVATE cpp_yyjson::cpp_yyjson)` after defining your target, replacing `my_app` with its name. An include path alone leaves out the backend. Compare the [Quick start build](quick-start.md#2-build-and-run). |
 | CMake cannot find external yyjson | With `CPPYYJSON_USE_BUNDLED_YYJSON=OFF`, [provide the backend](installation.md#use-an-existing-yyjson) before adding cpp-yyjson, point CMake at the yyjson package prefix or switch the option back to `ON`. |
+| `FIELD_RFL_STD_REFLECTION is defined by field_reflection.hpp` or `field_reflection.hpp is already included` | One translation unit includes both the bundled and an external field-reflection. [Use the external package](api-build.md#external-field-reflection) for cpp-yyjson too. |
 | `file format not recognized` after enabling LTO | With Clang 17 or earlier or MSVC, [enable LTO](api-build.md#link-time-optimization) on every target that links cpp-yyjson. |
 
 ## Compiler messages

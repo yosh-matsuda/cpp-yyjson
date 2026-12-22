@@ -260,6 +260,11 @@ if(CPPYYJSON_USE_BUNDLED_YYJSON)
     PRIVATE $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:preprocessor>)
   target_link_libraries("${PROJECT_NAME}_test_depth_limit"
                         PRIVATE GTest::gtest GTest::gtest_main)
+  if(NOT CPPYYJSON_USE_BUNDLED_FIELD_REFLECTION)
+    target_compile_definitions("${PROJECT_NAME}_test_depth_limit"
+                               PRIVATE CPPYYJSON_USE_BUNDLED_FIELD_REFLECTION=0)
+    target_link_libraries("${PROJECT_NAME}_test_depth_limit" PRIVATE field_reflection::field_reflection)
+  endif()
 endif()
 
 # add google test
@@ -345,6 +350,10 @@ if(CPPYYJSON_BUILD_BENCH)
   foreach(target yyjson_bench_read yyjson_bench_write reflectcpp_bench_typed)
     target_compile_definitions(${target} PRIVATE CPPYYJSON_USE_BUNDLED_YYJSON=0)
     target_include_directories(${target} SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    if(NOT CPPYYJSON_USE_BUNDLED_FIELD_REFLECTION)
+      target_compile_definitions(${target} PRIVATE CPPYYJSON_USE_BUNDLED_FIELD_REFLECTION=0)
+      target_link_libraries(${target} PRIVATE field_reflection::field_reflection)
+    endif()
   endforeach()
 
   # The benchmark sources are shared between the cpp-yyjson and the upstream

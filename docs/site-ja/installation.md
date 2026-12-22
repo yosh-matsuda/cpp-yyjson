@@ -84,6 +84,8 @@ cpp-yyjson をインクルードするすべての翻訳単位で、同じバッ
 
 外部の yyjson は 0.6.0 以降に対応しています。直接読み書きするには 0.12.0 以降を使ってください。それより古いバージョンでは、変換の途中でライブラリがドキュメントを作成します。詳しくは[バックエンドのバージョン](api-build.md#backend-versions)を参照してください。
 
+プログラムで field-reflection も使う場合は、[外部のパッケージを選択](api-build.md#external-field-reflection)してください。
+
 ## スキーマからの C++ コード生成 { #generate-c-from-a-schema }
 
 オプションの CLI `cpp-yyjson-codegen` は、[JSON Schema](schema-codegen.md#json-schema-input) または [OpenAPI](schema-codegen.md#openapi-component-schemas) から型を生成します。[vcpkg の `codegen` 機能](#vcpkg)を選ぶか、ソースからビルドする際に `-DCPPYYJSON_BUILD_CODEGEN=ON` を指定してください。C++ の型からスキーマを出力する場合は CLI は不要です。

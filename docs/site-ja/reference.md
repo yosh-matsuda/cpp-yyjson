@@ -106,6 +106,6 @@
 ## ビルド設定 { #build-configuration }
 
 *   [対応コンパイラ](api-build.md#compiler-support)、[バックエンドのバージョン：`CPPYYJSON_BACKEND_VERSION_HEX`, `yyjson_required_version`](api-build.md#backend-versions)、[外部の yyjson](api-build.md#options-with-an-external-yyjson)、[`cpp_yyjson_enable_lto`](api-build.md#link-time-optimization)
-*   [バックエンドの設定](api-build.md#cmake-options)：`CPPYYJSON_USE_BUNDLED_YYJSON`, `CPPYYJSON_ENABLE_AVX2`, `CPPYYJSON_READER_DEPTH_LIMIT`, `CPPYYJSON_WRITER_DEPTH_LIMIT`, `CPPYYJSON_RECURSION_DEPTH_LIMIT`, `CPPYYJSON_DISABLE_FILE`, `CPPYYJSON_DISABLE_HUGE_PAGES`
+*   [バックエンドの設定](api-build.md#cmake-options)：`CPPYYJSON_USE_BUNDLED_YYJSON`, `CPPYYJSON_USE_BUNDLED_FIELD_REFLECTION`, `CPPYYJSON_ENABLE_AVX2`, `CPPYYJSON_READER_DEPTH_LIMIT`, `CPPYYJSON_WRITER_DEPTH_LIMIT`, `CPPYYJSON_RECURSION_DEPTH_LIMIT`, `CPPYYJSON_DISABLE_FILE`, `CPPYYJSON_DISABLE_HUGE_PAGES`
 *   [ビルドターゲット](api-build.md#cmake-options)：`CPPYYJSON_BUILD_TEST`, `CPPYYJSON_BUILD_BENCH`, `CPPYYJSON_CHECK_CONSUMER_WARNINGS`, `CPPYYJSON_BUILD_CODEGEN`。[このリポジトリのビルド手順](api-build.md#building-this-repository)も参照してください。
 *   コード生成：[CLI オプション](codegen-cli.md#options)、[入力の制限](codegen-cli.md#supported-input-and-limits)、[`cpp_yyjson_generate`](schema-cmake.md)

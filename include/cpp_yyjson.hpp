@@ -42,6 +42,9 @@
 #ifndef CPPYYJSON_USE_BUNDLED_YYJSON
 #define CPPYYJSON_USE_BUNDLED_YYJSON 1
 #endif
+#ifndef CPPYYJSON_USE_BUNDLED_FIELD_REFLECTION
+#define CPPYYJSON_USE_BUNDLED_FIELD_REFLECTION 1
+#endif
 
 // Select the backend independently of any yyjson.h included by another library.
 #if CPPYYJSON_USE_BUNDLED_YYJSON
@@ -67,7 +70,15 @@
 #ifdef __cpp_lib_flat_set
 #include <flat_set>
 #endif
-#include "field_reflection.hpp"
+#if CPPYYJSON_USE_BUNDLED_FIELD_REFLECTION
+#ifdef FIELD_RFL_STD_REFLECTION
+#error "field_reflection.hpp is already included; set CPPYYJSON_USE_BUNDLED_FIELD_REFLECTION to 0 (OFF in CMake)"
+#else
+#include "cpp_yyjson/field_reflection.hpp"
+#endif
+#else
+#include <field_reflection.hpp>
+#endif
 #if defined(__cpp_lib_define_static)
 #include <meta>
 #endif
@@ -5840,17 +5851,10 @@ namespace yyjson
         using adjacent_tag_annotation_type = variant_tag_spec<variant_tagging::adjacent>;
 
         template <typename T, std::size_t I>
-        consteval auto field_annotation_infos()
-        {
-            return std::meta::annotations_of(field_reflection::detail::member_at<T, I>);
-        }
-
-        template <typename T, std::size_t I>
         consteval std::meta::info member_key_caster()
         {
             auto result = ^^void;
-            const auto infos = field_annotation_infos<T, I>();
-            for (auto a : infos)
+            for (const auto a : field_reflection::field_annotation_infos<T, I>)
             {
                 const auto type = std::meta::remove_cvref(std::meta::type_of(a));
                 if (std::meta::has_template_arguments(type) && std::meta::template_of(type) == ^^key_caster_t)
@@ -5868,7 +5872,7 @@ namespace yyjson
         consteval std::vector<std::meta::info> template_annotations_of()
         {
             auto result = std::vector<std::meta::info>{};
-            for (const auto a : field_annotation_infos<T, I>())
+            for (const auto a : field_reflection::field_annotation_infos<T, I>)
             {
                 const auto type = std::meta::remove_cvref(std::meta::type_of(a));
                 if (!std::meta::has_template_arguments(type) || type == ^^yyjson::items<bool>) continue;
@@ -5961,7 +5965,7 @@ namespace yyjson
         consteval std::vector<std::meta::info> member_metadata_of()
         {
             auto result = std::vector<std::meta::info>{};
-            for (const auto a : field_annotation_infos<T, I>())
+            for (const auto a : field_reflection::field_annotation_infos<T, I>)
                 if (metadata_kind(std::meta::remove_cvref(std::meta::type_of(a))) != 8) result.push_back(a);
             return result;
         }
@@ -6026,7 +6030,7 @@ namespace yyjson
         template <typename T, std::size_t I>
         consteval std::string_view member_type_setting_of()
         {
-            for (const auto a : field_annotation_infos<T, I>())
+            for (const auto a : field_reflection::field_annotation_infos<T, I>)
             {
                 const auto type = std::meta::remove_cvref(std::meta::type_of(a));
                 if (type == ^^transparent_t) return "yyjson::transparent";

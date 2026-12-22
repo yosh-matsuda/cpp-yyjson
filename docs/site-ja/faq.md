@@ -102,7 +102,7 @@
 
 ### cpp-yyjson はヘッダだけで使える？ { #is-cpp-yyjson-header-only }
 
-いいえ。C++ インターフェースは、`cpp_yyjson.hpp` と `field_reflection.hpp` に加え、JSON Schema 出力用の `cpp_yyjson_schema.hpp` で構成されます。デフォルトでは、CMake が `src/yyjson_simd.c` をコンパイルして静的ライブラリを作成します。ヘッダとバックエンドの両方を使うには、[`cpp_yyjson::cpp_yyjson` をリンク](installation.md#add-the-library-to-cmake)してください。
+いいえ。C++ インターフェースは、`cpp_yyjson.hpp` と同梱の `cpp_yyjson/field_reflection.hpp` に加え、JSON Schema 出力用の `cpp_yyjson_schema.hpp` で構成されます。デフォルトでは、CMake が `src/yyjson_simd.c` をコンパイルして静的ライブラリを作成します。ヘッダとバックエンドの両方を使うには、[`cpp_yyjson::cpp_yyjson` をリンク](installation.md#add-the-library-to-cmake)してください。
 
 ### プロジェクトで使用中の yyjson をそのまま使える？ { #can-i-use-my-projects-yyjson }
 

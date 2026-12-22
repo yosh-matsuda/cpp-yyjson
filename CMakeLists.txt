@@ -18,6 +18,7 @@ option(CPPYYJSON_BUILD_BENCH "Build ${PROJECT_NAME} tests and benchmarks" OFF)
 option(CPPYYJSON_CHECK_CONSUMER_WARNINGS "Check warnings for a direct-include consumer of the bundled headers" OFF)
 option(CPPYYJSON_BUILD_CODEGEN "Build the JSON Schema to C++ generator" OFF)
 option(CPPYYJSON_USE_BUNDLED_YYJSON "Build with the bundled SIMD yyjson" ON)
+option(CPPYYJSON_USE_BUNDLED_FIELD_REFLECTION "Use the bundled field-reflection header" ON)
 
 # Benchmarks are meant to measure the fastest available backend.
 if(CPPYYJSON_BUILD_BENCH AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
@@ -85,7 +86,10 @@ else()
 endif()
 add_library(${PROJECT_NAME}::${PROJECT_NAME} ALIAS ${PROJECT_NAME})
 target_compile_features(${PROJECT_NAME} INTERFACE cxx_std_20)
-set_target_properties(${PROJECT_NAME} PROPERTIES VERSION ${PROJECT_VERSION})
+# CMake before 3.19 rejects this property on an interface library.
+if(CPPYYJSON_USE_BUNDLED_YYJSON)
+  set_target_properties(${PROJECT_NAME} PROPERTIES VERSION ${PROJECT_VERSION})
+endif()
 
 target_compile_options(
   ${PROJECT_NAME} INTERFACE $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:preprocessor>)
@@ -276,6 +280,22 @@ if(NOT CPPYYJSON_USE_BUNDLED_YYJSON)
   endif()
 endif()
 
+set(CPPYYJSON_FIELD_REFLECTION_MIN_VERSION 1.2.0)
+if(NOT CPPYYJSON_USE_BUNDLED_FIELD_REFLECTION)
+  if(TARGET field_reflection::field_reflection AND NOT CPPYYJSON_IS_TOPLEVEL_PROJECT)
+    include(cmake/cpp_yyjson_field_reflection.cmake)
+    cpp_yyjson_old_field_reflection(${CPPYYJSON_FIELD_REFLECTION_MIN_VERSION} cppyyjson_old_version)
+    if(cppyyjson_old_version)
+      message(FATAL_ERROR "cpp-yyjson requires field-reflection ${CPPYYJSON_FIELD_REFLECTION_MIN_VERSION} or later, "
+                          "but the existing target is ${cppyyjson_old_version}.")
+    endif()
+  else()
+    find_package(field_reflection ${CPPYYJSON_FIELD_REFLECTION_MIN_VERSION} CONFIG REQUIRED)
+  endif()
+  target_compile_definitions(${PROJECT_NAME} INTERFACE CPPYYJSON_USE_BUNDLED_FIELD_REFLECTION=0)
+  target_link_libraries(${PROJECT_NAME} INTERFACE field_reflection::field_reflection)
+endif()
+
 if(CPPYYJSON_CHECK_CONSUMER_WARNINGS)
   if(MSVC OR NOT CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$" OR NOT CPPYYJSON_USE_BUNDLED_YYJSON)
     message(FATAL_ERROR "CPPYYJSON_CHECK_CONSUMER_WARNINGS requires GCC or Clang with the bundled yyjson")
@@ -283,6 +303,9 @@ if(CPPYYJSON_CHECK_CONSUMER_WARNINGS)
   add_library(consumer_warnings OBJECT test/consumer_warnings.cpp)
   target_include_directories(consumer_warnings PRIVATE include)
   target_compile_definitions(consumer_warnings PRIVATE $<TARGET_PROPERTY:${PROJECT_NAME},INTERFACE_COMPILE_DEFINITIONS>)
+  if(NOT CPPYYJSON_USE_BUNDLED_FIELD_REFLECTION)
+    target_link_libraries(consumer_warnings PRIVATE field_reflection::field_reflection)
+  endif()
   target_compile_features(consumer_warnings PRIVATE cxx_std_20)
   set_target_properties(consumer_warnings PROPERTIES CXX_EXTENSIONS OFF CXX_STANDARD_REQUIRED ON)
   target_compile_options(consumer_warnings PRIVATE -Wall -Wextra -Wpedantic -Werror)
@@ -315,17 +338,20 @@ if(CPPYYJSON_IS_TOPLEVEL_PROJECT)
   install(FILES "${PROJECT_BINARY_DIR}/${PROJECT_NAME}Config.cmake"
                 "${PROJECT_BINARY_DIR}/${PROJECT_NAME}ConfigVersion.cmake"
                 "${PROJECT_SOURCE_DIR}/cmake/cpp_yyjson_codegen.cmake"
+                "${PROJECT_SOURCE_DIR}/cmake/cpp_yyjson_field_reflection.cmake"
           DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME})
 
   # install header files
+  install(FILES ${PROJECT_SOURCE_DIR}/include/cpp_yyjson.hpp
+                ${PROJECT_SOURCE_DIR}/include/cpp_yyjson_schema.hpp
+          DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
   if(CPPYYJSON_USE_BUNDLED_YYJSON)
-    install(DIRECTORY ${PROJECT_SOURCE_DIR}/include/
+    install(FILES ${PROJECT_SOURCE_DIR}/include/yyjson_simd.h
             DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-  else()
-    install(FILES ${PROJECT_SOURCE_DIR}/include/cpp_yyjson.hpp
-                  ${PROJECT_SOURCE_DIR}/include/cpp_yyjson_schema.hpp
-                  ${PROJECT_SOURCE_DIR}/include/field_reflection.hpp
-            DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+  endif()
+  if(CPPYYJSON_USE_BUNDLED_FIELD_REFLECTION)
+    install(FILES ${PROJECT_SOURCE_DIR}/include/cpp_yyjson/field_reflection.hpp
+            DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/cpp_yyjson)
   endif()
 endif()
 

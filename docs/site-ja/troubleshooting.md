@@ -21,6 +21,7 @@
 | CMake が C コンパイラを見つけられない | デフォルトのビルドでは、同梱の yyjson バックエンドをコンパイルします。[C++20 ツールチェーン](installation.md#requirements)に加えて、C コンパイラもインストールしてください。 |
 | `cpp_yyjson.hpp` が見つからない、またはリンカが `yyjson_…` シンボルの未定義を報告する | ターゲットを定義した後に、`my_app` をそのターゲット名に置き換えて `target_link_libraries(my_app PRIVATE cpp_yyjson::cpp_yyjson)` を追加してください。インクルードパスだけではバックエンドがリンクされません。[クイックスタートのビルド手順](quick-start.md#2-build-and-run)と比較してください。 |
 | CMake が外部の yyjson を見つけられない | `CPPYYJSON_USE_BUNDLED_YYJSON=OFF` の場合は、cpp-yyjson を追加する前に[バックエンドを用意する](installation.md#use-an-existing-yyjson)か、CMake に yyjson パッケージのプレフィックスを指定するか、オプションを `ON` に戻してください。 |
+| `FIELD_RFL_STD_REFLECTION is defined by field_reflection.hpp` または `field_reflection.hpp is already included` と表示される | 1 つの翻訳単位が、同梱版と外部版の両方の field-reflection をインクルードしています。cpp-yyjson でも[外部のパッケージを使って](api-build.md#external-field-reflection)ください。 |
 | LTO を有効にすると `file format not recognized` と表示される | Clang 17 以前または MSVC では、cpp-yyjson をリンクするすべてのターゲットで [LTO を有効にしてください](api-build.md#link-time-optimization)。 |
 
 ## コンパイラのメッセージ { #compiler-messages }
