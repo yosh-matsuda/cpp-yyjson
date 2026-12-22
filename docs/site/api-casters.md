@@ -69,11 +69,12 @@ public:
 };
 ```
 
-The library constructs the emitter and passes it to `to_json`.
+The library constructs the emitter and passes it to `to_json` or to the callback of [`emit_object` or `emit_array`](api-functions.md#emit).
 
 *   `emplace` and `emplace_back` write one member or element, converted by its own caster. `Key` is a type that converts to `const char*`, `std::string` or `std::string_view`.
 *   `emplace_object`, `emplace_array`, `emplace_back_object` and `emplace_back_array` write a nested object or array, which `func` fills through the emitter that it is given.
-*   While `func` runs, use only its nested emitter. Using the outer emitter makes the [direct writer](api-build.md#backend-versions) throw `std::logic_error`. During DOM construction, the same mistake can put members in the wrong container without throwing.
+*   While a nested value is in progress, use only its emitter. Appending to the outer emitter throws `std::logic_error` in both direct writes and DOM construction.
+*   Let exceptions from an append operation propagate. If your callback catches one and leaves a value unfinished, the writer throws `std::logic_error` instead of returning incomplete JSON.
 *   `emplace_members` writes the members of the JSON object that `t` is written as, not nested in a member of its own. `T` is a struct that the default caster writes, a type whose caster writes through `object_emitter`, or a range of key-value pairs; any other type does not compile. It does not check for a key that the object already has.
 *   The emitter copies every key and string that it is given, so a caster may emplace a local string. `ts` accepts [`yyjson::copy_string`](api-references.md#yyjsoncopy_string-yyjsonempty_array-yyjsonempty_object), which changes nothing.
 

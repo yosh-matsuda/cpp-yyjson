@@ -295,10 +295,20 @@ merge_into(R"({"status":"archived"})", project);  // a JSON Merge Patch: changes
 
 The reader throws `yyjson::read_error` for invalid JSON. For valid JSON that does not fit the type, it throws `yyjson::bad_cast`. The [conversion error](https://yosh-matsuda.github.io/cpp-yyjson/rules-errors/#conversion-errors) distinguishes type mismatches from constraint violations.
 
-To send JSON to a stream or compressor in chunks, use [`write_to`](https://yosh-matsuda.github.io/cpp-yyjson/api-functions/#yyjsonwrite_to):
+To build a response from local variables, use [`emit_object` or `emit_array`](https://yosh-matsuda.github.io/cpp-yyjson/api-functions/#emit). You do not need a response struct or a custom caster.
 
 ```cpp
-yyjson::write_to(project, [](std::string_view chunk) { std::cout << chunk; });
+auto response = yyjson::emit_object([&](auto& out) {
+    out.emplace("name", project.name);
+    if (!project.downloads.empty()) out.emplace("downloads", project.downloads);
+});
+auto body = yyjson::write(response);
+```
+
+To send JSON to a stream or compressor in chunks, use [`write_to`](https://yosh-matsuda.github.io/cpp-yyjson/api-functions/#yyjsonwrite_to) instead of `write`:
+
+```cpp
+yyjson::write_to(response, [](std::string_view chunk) { std::cout << chunk; });
 ```
 
 The view is valid only during the callback. A later error cannot retract bytes that the callback already received. With external yyjson before 0.12.0, `write_to` builds the full output before the first callback.

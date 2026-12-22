@@ -8,6 +8,7 @@ C++ の型が分かっている場合は、これらの関数を使ってくだ�
 | [`read_into(text, t)`](#yyjsonread_into-yyjsonmerge_into) | `t` を置き換え、その記憶領域を再利用できます。 |
 | [`merge_into(patch, t)`](#yyjsonread_into-yyjsonmerge_into) | JSON Merge Patch で `t` を更新します。 |
 | [`write(t)` または `write(t, out)`](#yyjsonwrite) | データを所有する文字列を返すか、`out` を上書きします。 |
+| [`emit_object(fn)` または `emit_array(fn)`](#emit) | 書き出し時に `fn` を呼び出す、書き出し可能な値を返します。 |
 | [`write_to(t, sink)`](#yyjsonwrite_to) | JSON を分割してコールバックに渡します。 |
 | [`validate(t)` または `write(t, with_validation)`](#yyjsonvalidate-yyjsonwith_validation) | 出力の制約を検査し、指定に応じて JSON を生成します。 |
 
@@ -250,6 +251,39 @@ for (const auto& points : batches)
 *   ユーザ定義の `to_json` が返す値、および[emitter](rules-casters.md#writing-members-with-an-emitter)を引数に取る `to_json` の出力
 
 `writer::value_ref`、`writer::array_ref`、`writer::object_ref` のいずれかに[値を書き込む](rules-casters.md#writing-into-a-json-value-in-a-caster)ユーザ定義の `to_json` には、ドキュメントが必要です。このような caster で変換するオブジェクトは 1 つの一時ドキュメント内に構築し、周囲のオブジェクトは引き続き直接書き出します。ドキュメントのサイズが 1 メガバイトに達すると、書き出し処理はそのドキュメントを解放して新しいものを使い始めるため、大量のデータを書き出しても、このようなオブジェクトの数に応じてメモリ使用量が増えることはありません。コストについては「[C++ の値を変換する caster の作成](performance.md#write-casters-that-convert-c-values)」を参照してください。
+
+## `yyjson::emit_object`, `yyjson::emit_array` { #emit }
+
+専用の構造体や caster を定義せずにローカル変数からオブジェクトや配列を組み立てるには、コールバックを使います。**何を書き出すか**はコールバックで決めます。**バイト列の出力先**は [`write`](#yyjsonwrite) または [`write_to`](#yyjsonwrite_to) で指定します。
+
+```cpp
+const std::vector<int> scores{7, -1, 9};
+auto accepted = yyjson::emit_array([&](yyjson::array_emitter& out) {
+    for (int score : scores)
+        if (score >= 0) out.emplace_back(score);
+});
+auto report = yyjson::emit_object([&](yyjson::object_emitter& out) {
+    out.emplace("count", scores.size());
+    out.emplace("accepted", accepted);
+});
+
+auto array = yyjson::write(accepted);
+auto object = yyjson::write(report);
+```
+
+```json
+[7,9]
+```
+
+```json
+{"count":3,"accepted":[7,9]}
+```
+
+どちらの関数も、コールバックを呼び出さずに値として保持します。左辺値はコピーし、右辺値はムーブできます。書き出し時には、保持したコールバックを `const` 参照経由で呼び出し、対応する [emitter](api-casters.md#yyjsonobject_emitter-yyjsonarray_emitter) を参照で渡します。参照でキャプチャしたものは最後の書き出しが終わるまで有効にしてください。emitter はコールバックの実行中だけ使ってください。
+
+ルートを書き出すたびに、コールバックが同期的に呼び出されます。戻り値は `write(report, out)` で再利用したり、`write_to(report, sink)` に渡したりできます。コールバックが送出した例外は呼び出し元に伝わります。コールバックが終了する前に、出力先がバイト列を受け取ることがあります。`yyjson::value(report)` で DOM を構築することもできます。
+
+戻り値は[書き出し専用で、読み込みには使えません](api-concepts.md#yyjsonreadablet-yyjsonwritablet)。[書き出し用スキーマ](api-schema.md#yyjsonjson_schema-yyjsonschema_options)が示すのは、オブジェクトか配列かだけです。caster で emitter を使う場合と同様に、`with_validation` は `emplace` や `emplace_back` に渡した C++ の値を検査しません。これらの値に制約がある場合は、書き出す前に[検証してください](#yyjsonvalidate-yyjsonwith_validation)。
 
 ## `yyjson::write_to`
 

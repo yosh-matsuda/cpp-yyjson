@@ -149,6 +149,6 @@ int main()
 {"ok":true}
 ```
 
-`"failed"` キーを出力するかどうかは、`emplace_array` を呼び出す **前に** 決めてください。いったん呼び出すと、コールバック内で要素を追加しなくても `"failed":[]` が出力されます。emitter では、書き出したメンバを削除したり、同じキーをもう一度書いて値を置き換えたりできません。コールバック内では `failed` だけを使ってください。[外側の `out` を使う](rules-casters.md#writing-members-with-an-emitter)と、直接書き出す場合は `std::logic_error` が発生します。0.12.0 より前の外部の yyjson では、`write` は DOM を構築するため、この誤りを検出しません。
+`"failed"` キーを出力するかどうかは、`emplace_array` を呼び出す **前に** 決めてください。いったん呼び出すと、コールバック内で要素を追加しなくても `"failed":[]` が出力されます。emitter では、書き出したメンバを削除したり、同じキーをもう一度書いて値を置き換えたりできません。コールバック内では `failed` だけを使ってください。[外側の emitter `out` を使う](rules-casters.md#writing-members-with-an-emitter)と、直接書き出しでも DOM の構築でも `std::logic_error` が発生します。
 
 一覧がすでにフィールドになっていて、値がないときにそのフィールドを省略するだけでよければ、単純な構造体で `std::optional` を使ってください。値がない状態を独自に定めている型の場合は、フィールドの caster に [`should_omit` を定義してください](rules-casters.md#omitting-a-field-with-no-value)。

@@ -184,9 +184,17 @@ TEST(Readme, DataBinding)
     merge_into(R"({"status":"archived"})", project);
     EXPECT_EQ(project, (Project{"y", Status::archived, {}, {{"linux", 1}}}));
 
+    auto response = yyjson::emit_object([&](auto& out) {
+        out.emplace("name", project.name);
+        if (!project.downloads.empty()) out.emplace("downloads", project.downloads);
+    });
+    auto body = yyjson::write(response);
+    EXPECT_EQ(body, R"({"name":"y","downloads":{"linux":1}})");
     std::string output;
-    yyjson::write_to(project, [&](std::string_view chunk) { output.append(chunk); });
-    EXPECT_EQ(output, R"({"name":"y","status":"archived","releases":[],"downloads":{"linux":1}})");
+    yyjson::write_to(response, [&](std::string_view chunk) { output.append(chunk); });
+    EXPECT_EQ(output, body);
+    project.downloads.clear();
+    EXPECT_EQ(yyjson::write(response), R"({"name":"y"})");
 }
 
 TEST(Readme, DomApi)

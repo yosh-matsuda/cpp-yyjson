@@ -8,6 +8,7 @@ Use these functions when you know the C++ type. For a complete example, see [Dir
 | [`read_into(text, t)`](#yyjsonread_into-yyjsonmerge_into) | Replaces `t` and can reuse its storage. |
 | [`merge_into(patch, t)`](#yyjsonread_into-yyjsonmerge_into) | Updates `t` with a JSON Merge Patch. |
 | [`write(t)` or `write(t, out)`](#yyjsonwrite) | Returns an owning string or overwrites `out`. |
+| [`emit_object(fn)` or `emit_array(fn)`](#emit) | Returns a writable value that calls `fn` during serialization. |
 | [`write_to(t, sink)`](#yyjsonwrite_to) | Sends JSON to a callback in chunks. |
 | [`validate(t)` or `write(t, with_validation)`](#yyjsonvalidate-yyjsonwith_validation) | Checks output constraints, optionally producing JSON. |
 
@@ -250,6 +251,39 @@ The writer serializes these types directly into the output buffer:
 *   the value that a user-defined `to_json` returns, and the output of a `to_json` that takes an [emitter](rules-casters.md#writing-members-with-an-emitter).
 
 A user-defined `to_json` that [fills](rules-casters.md#writing-into-a-json-value-in-a-caster) a `writer::value_ref`, `writer::array_ref` or `writer::object_ref` needs a document. The objects that such casters convert are built in one temporary document, and the objects around them are still written directly. The writer frees that document and starts a new one once it holds a megabyte, so the memory of a large write does not grow with the number of such objects. See [Write casters that convert C++ values](performance.md#write-casters-that-convert-c-values) for the cost.
+
+## `yyjson::emit_object`, `yyjson::emit_array` { #emit }
+
+Use a callback to build an object or array from local variables without a dedicated struct or caster. The callback decides **what to write**. Choose **where to send the bytes** with [`write`](#yyjsonwrite) or [`write_to`](#yyjsonwrite_to).
+
+```cpp
+const std::vector<int> scores{7, -1, 9};
+auto accepted = yyjson::emit_array([&](yyjson::array_emitter& out) {
+    for (int score : scores)
+        if (score >= 0) out.emplace_back(score);
+});
+auto report = yyjson::emit_object([&](yyjson::object_emitter& out) {
+    out.emplace("count", scores.size());
+    out.emplace("accepted", accepted);
+});
+
+auto array = yyjson::write(accepted);
+auto object = yyjson::write(report);
+```
+
+```json
+[7,9]
+```
+
+```json
+{"count":3,"accepted":[7,9]}
+```
+
+Both functions store the callback by value without calling it. They copy an lvalue and can move an rvalue. The writer calls the stored callback through a `const` reference and passes the corresponding [emitter](api-casters.md#yyjsonobject_emitter-yyjsonarray_emitter) by reference. Keep anything captured by reference alive until the last write. Use the emitter only during the call.
+
+Each write of the root calls its callback synchronously. You can reuse the result with `write(report, out)` or pass it to `write_to(report, sink)`. The writer propagates callback exceptions. A sink can receive bytes before the callback finishes. You can also construct a DOM with `yyjson::value(report)`.
+
+The result is [writable but not readable](api-concepts.md#yyjsonreadablet-yyjsonwritablet). The [write schema](api-schema.md#yyjsonjson_schema-yyjsonschema_options) describes only the object or array kind. As with an emitter in a caster, `with_validation` does not inspect the C++ values passed to `emplace` or `emplace_back`. If those values have constraints, [validate them](#yyjsonvalidate-yyjsonwith_validation) before writing.
 
 ## `yyjson::write_to`
 

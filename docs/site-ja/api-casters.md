@@ -69,11 +69,12 @@ public:
 };
 ```
 
-ライブラリが emitter を構築し、`to_json` に渡します。
+ライブラリが emitter を構築し、`to_json` または [`emit_object` や `emit_array`](api-functions.md#emit) のコールバックに渡します。
 
 *   `emplace` と `emplace_back` は、メンバまたは要素をその型の caster で変換し、1 つ書き出します。`Key` は `const char*`、`std::string`、`std::string_view` のいずれかに変換できる型です。
 *   `emplace_object`、`emplace_array`、`emplace_back_object`、`emplace_back_array` は入れ子のオブジェクトまたは配列を書き出します。`func` は引数で受け取った emitter を使って、その中に値を追加します。
-*   `func` の実行中は、渡された内側の emitter だけを使ってください。外側の emitter を使うと、[直接書き出し](api-build.md#backend-versions)では `std::logic_error` が発生します。DOM の構築中に同じ誤りがあると、例外が発生せずに別のコンテナにメンバが追加されることがあります。
+*   入れ子の値を書き出している間は、その値の emitter だけを使ってください。外側の emitter に追加すると、直接書き出しでも DOM の構築でも `std::logic_error` が発生します。
+*   追加操作で発生した例外は呼び出し元に伝播させてください。コールバックが例外を捕捉し、値を書きかけのままにすると、書き出し処理は不完全な JSON を返さずに `std::logic_error` を送出します。
 *   `emplace_members` は、`t` を JSON オブジェクトに変換したときの各メンバを、入れ子にせずに書き出し先のオブジェクトに直接追加します。`T` にはデフォルトの caster で書き出せる構造体、caster が `object_emitter` を使って書き出す型、またはキーと値のペアからなる範囲を指定できます。それ以外の型ではコンパイルエラーになります。オブジェクトに同じキーがすでにあるかどうかはチェックしません。
 *   emitter は渡されたキーと文字列をすべてコピーするので、caster からローカル変数の文字列を挿入できます。`ts` に [`yyjson::copy_string`](api-references.md#yyjsoncopy_string-yyjsonempty_array-yyjsonempty_object) を渡しても動作は変わりません。
 

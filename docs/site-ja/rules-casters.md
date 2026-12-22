@@ -223,7 +223,9 @@ auto json = yyjson::write(Request{{.timeout = 500}, {{1.5, 0, 1}, {2.0, 1}}});
 メンバは追加した時点で書き出されます。
 
 *   emitter は書き出した内容を削除したり、置き換えたり、読み込んだりできません。`emplace_members` で追加したメンバとほかのメンバの間も含め、キーの重複は検査しません。書き出す内容は追加する前に決めます。
-*   `emplace_object` や `emplace_array` に渡す関数の中では、外側の emitter（`out`）を使わず、その関数のパラメータ（例では `tags`）だけを使って追加してください。関数から戻る前に外側の emitter を使うと、[直接書き出し](api-build.md#backend-versions)では `std::logic_error` が送出されます。古いバックエンドで `write` が DOM を使う場合も含め、DOM 構築時にはこの誤用を検出しません。
+*   入れ子のコールバック内では、引数で受け取った emitter（例では `tags`）だけを使って追加してください。外側の emitter（`out`）に追加すると、直接書き出しでも DOM の構築でも `std::logic_error` が発生します。
+
+単一のオブジェクトや配列を書き出す場合は、[`emit_object` と `emit_array`](api-functions.md#emit) を使うと、caster を定義せずに同じ emitter を利用できます。どちらの方法でも、書き出し時に追加した値を変換しますが、その値に対する C++ の制約は検査しません。
 
 emitter が書き出すのは JSON オブジェクトまたは JSON 配列です。値に応じて文字列やオブジェクトなど JSON の種類が変わる場合は、代わりに `std::variant` を返す translator を使ってください。
 

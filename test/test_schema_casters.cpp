@@ -157,6 +157,16 @@ TEST(Schema, FinalCasters)
     EXPECT_EQ(schema<Words<true>>(yyjson::write_direction), schema<Words<false>>(yyjson::write_direction));
 }
 
+TEST(Schema, RootEmitters)
+{
+    using Object = decltype(yyjson::emit_object([](auto& out) { out.emplace("x", 1); }));
+    using Array = decltype(yyjson::emit_array([](auto& out) { out.emplace_back(1); }));
+    EXPECT_EQ(schema<Object>(yyjson::write_direction),
+              R"({"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"})");
+    EXPECT_EQ(schema<Array>(yyjson::write_direction),
+              R"({"$schema":"https://json-schema.org/draft/2020-12/schema","type":"array"})");
+}
+
 TEST(Schema, Unconverted)
 {
     namespace casters = schema_test::casters;

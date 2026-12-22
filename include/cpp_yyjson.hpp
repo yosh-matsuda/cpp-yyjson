@@ -16642,6 +16642,11 @@ namespace yyjson
                 {
                     return E(target);
                 }
+                template <typename E>
+                static void check(const E& emitter)
+                {
+                    emitter.state_.check();
+                }
             };
             // A caster taking an emitter is given one that writes into the reference.
             template <typename V, typename T, typename... Ts>
@@ -16650,6 +16655,7 @@ namespace yyjson
             {
                 auto emitter = emitter_access::make<to_json_emitter<V, T>>(v);
                 to_json_wrapper(emitter, std::forward<T>(t), ts...);
+                emitter_access::check(emitter);
             }
             template <to_json_defined T, typename... Ts>
             requires copy_string_args<Ts...>
@@ -32183,13 +32189,6 @@ namespace yyjson
             throw write_error(std::format("write JSON error: {}", msg), code);
         }
 
-        // An emitter cannot append while a function that it was given writes a nested object or array, whose text
-        // the members would be written into.
-        [[noreturn]] CPPYYJSON_NOINLINE inline void throw_emitter_misuse()
-        {
-            throw std::logic_error("an emitter was used while a nested object or array that it emplaced was written");
-        }
-
         // Writes C++ values as JSON text, with the same output as building a mutable document of them and
         // writing it with yyjson.
         class direct_writer
@@ -34850,6 +34849,7 @@ namespace yyjson
                     open(is_object ? '{' : '[');
                     auto emitter = emitter_access::make<E>(*this);
                     to_json_wrapper(emitter, std::forward<T>(t));
+                    emitter_access::check(emitter);
                     close(is_object ? '}' : ']', emitter.first_);
                 }
                 else
@@ -50617,6 +50617,65 @@ namespace yyjson
     {
         template <typename T>
         concept emplaceable = create_value_callable<T> || base_of_value<T> || reader::detail::base_of_value_ref<T>;
+
+        class emitter_state
+        {
+            bool busy_ = false;
+
+        public:
+            void check() const
+            {
+                if (busy_) [[unlikely]]
+                    throw std::logic_error("an emitter has an unfinished member or element");
+            }
+
+            template <typename F>
+            void append(F&& write)
+            {
+                check();
+                busy_ = true;
+                std::forward<F>(write)();
+                // A callback can catch an exception after the writer has emitted part of a value.
+                busy_ = false;
+            }
+        };
+    }  // namespace writer::detail
+
+    namespace detail
+    {
+        template <typename Func, typename Emitter>
+        concept emission_callback = std::constructible_from<std::decay_t<Func>, Func> &&
+                                    requires(const std::decay_t<Func>& f, Emitter& out) { f(out); };
+
+        template <typename Emitter, typename Func>
+        struct emission
+        {
+            Func callback;
+
+            template <typename F>
+            requires std::same_as<std::decay_t<F>, Func>
+            explicit emission(F&& f) : callback(std::forward<F>(f))
+            {
+            }
+        };
+    }  // namespace detail
+
+    template <typename Emitter, typename Func>
+    struct caster<detail::emission<Emitter, Func>>
+    {
+        static void to_json(Emitter& out, const detail::emission<Emitter, Func>& value) { value.callback(out); }
+    };
+
+    template <detail::emission_callback<object_emitter> Func>
+    [[nodiscard]] auto emit_object(Func&& func)
+    {
+        return detail::emission<object_emitter, std::decay_t<Func>>(std::forward<Func>(func));
+    }
+
+    template <detail::emission_callback<array_emitter> Func>
+    [[nodiscard]] auto emit_array(Func&& func)
+    {
+        return detail::emission<array_emitter, std::decay_t<Func>>(std::forward<Func>(func));
     }
 
     // Appends the members of a JSON object for `caster<T>::to_json(yyjson::object_emitter&, const T&, ...)`.
@@ -50626,7 +50685,6 @@ namespace yyjson
     class object_emitter
     {
         friend struct writer::detail::emitter_access;
-        friend class array_emitter;
 #if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         friend class writer::detail::direct_writer;
 
@@ -50647,30 +50705,22 @@ namespace yyjson
             }
         }
 #endif
+        writer::detail::emitter_state state_;
         writer::object_ref* object_ = nullptr;
         explicit object_emitter(writer::object_ref& obj) noexcept : object_(&obj) {}
-        writer::object_ref& document_object() const
-        {
-#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
-            // `direct_` is null as well while a function given to this emitter writes
-            if (object_ == nullptr) [[unlikely]]
-                writer::detail::throw_emitter_misuse();
-#endif
-            return *object_;
-        }
         // The document copies every string and key that an emitter is given: a caster that emits a member of a
         // local string would otherwise leave the document referring to it once the caster returns.
         template <typename Key, typename T>
         void emplace_in_document(Key&& key, T&& t)
         {
-            document_object().emplace_no_iter(std::forward<Key>(key), std::forward<T>(t), copy_string);
+            object_->emplace_no_iter(std::forward<Key>(key), std::forward<T>(t), copy_string);
         }
         // Builds T in the document, as `emplace` does, and moves its members to the end of the object.
         template <typename T>
         void emplace_members_in_document(T&& t)
         {
             using access = writer::detail::json_value_access;
-            auto& obj = document_object();
+            auto& obj = *object_;
             auto* const dst = const_cast<CPPYYJSON_C(mut_val)*>(access::get(obj));
             auto* const src = access::builder(obj).create_value(std::forward<T>(t), copy_string);
             if (src == nullptr) [[unlikely]]
@@ -50702,15 +50752,17 @@ namespace yyjson
         requires detail::copy_string_args<Ts...> && detail::key_type<std::remove_cvref_t<Key>>
         void emplace(Key&& key, T&& t, Ts...)
         {
+            state_.append([&] {
 #if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
-            if (direct_ != nullptr)
-            {
-                write_key(std::forward<Key>(key));
-                direct_->write_value(std::forward<T>(t));
-                return;
-            }
+                if (direct_ != nullptr)
+                {
+                    write_key(std::forward<Key>(key));
+                    direct_->write_value(std::forward<T>(t));
+                    return;
+                }
 #endif
-            emplace_in_document(std::forward<Key>(key), std::forward<T>(t));
+                emplace_in_document(std::forward<Key>(key), std::forward<T>(t));
+            });
         }
         // Appends the members of the JSON object that `t` is written as, `yyjson::object(t)`, instead of
         // one member whose value it is: the fields of a struct, omitted and renamed as in any other object, the
@@ -50719,26 +50771,23 @@ namespace yyjson
         requires writer::detail::members_emplaceable<T>
         void emplace_members(T&& t, Ts... ts)
         {
+            // A caster that takes this emitter appends at the same level.
             if constexpr (writer::detail::to_json_obj_emit<T>)
             {
-#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
-                if (direct_ == nullptr)
-#endif
-                    // rejects the use of this emitter while a function given to it writes
-                    static_cast<void>(document_object());
+                state_.check();
                 writer::detail::to_json_wrapper(*this, std::forward<T>(t), ts...);
             }
             else
-            {
+                state_.append([&] {
 #if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
-                if (direct_ != nullptr)
-                {
-                    direct_->write_members(first_, std::forward<T>(t));
-                    return;
-                }
+                    if (direct_ != nullptr)
+                    {
+                        direct_->write_members(first_, std::forward<T>(t));
+                        return;
+                    }
 #endif
-                emplace_members_in_document(std::forward<T>(t));
-            }
+                    emplace_members_in_document(std::forward<T>(t));
+                });
         }
         // Appends the member of `key` and an object, whose members `func(object_emitter&)` appends.
         template <typename Key, std::invocable<object_emitter&> Func, typename... Ts>
@@ -50755,7 +50804,6 @@ namespace yyjson
     class array_emitter
     {
         friend struct writer::detail::emitter_access;
-        friend class object_emitter;
 #if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
         friend class writer::detail::direct_writer;
 
@@ -50763,16 +50811,9 @@ namespace yyjson
         bool first_ = true;
         explicit array_emitter(writer::detail::direct_writer& writer) noexcept : direct_(&writer) {}
 #endif
+        writer::detail::emitter_state state_;
         writer::array_ref* array_ = nullptr;
         explicit array_emitter(writer::array_ref& arr) noexcept : array_(&arr) {}
-        writer::array_ref& document_array() const
-        {
-#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
-            if (array_ == nullptr) [[unlikely]]
-                writer::detail::throw_emitter_misuse();
-#endif
-            return *array_;
-        }
 
     public:
         array_emitter(const array_emitter&) = delete;
@@ -50784,59 +50825,29 @@ namespace yyjson
         requires detail::copy_string_args<Ts...>
         void emplace_back(T&& t, Ts...)
         {
+            state_.append([&] {
 #if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
-            if (direct_ != nullptr)
-            {
-                direct_->next_element(first_);
-                direct_->write_value(std::forward<T>(t));
-                return;
-            }
+                if (direct_ != nullptr)
+                {
+                    direct_->next_element(first_);
+                    direct_->write_value(std::forward<T>(t));
+                    return;
+                }
 #endif
-            document_array().emplace_back_no_iter(std::forward<T>(t), copy_string);
+                array_->emplace_back_no_iter(std::forward<T>(t), copy_string);
+            });
         }
         // Appends an object, whose members `func(object_emitter&)` appends.
         template <std::invocable<object_emitter&> Func>
         void emplace_back_object(Func&& func)
         {
-#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
-            if (direct_ != nullptr)
-            {
-                direct_->next_element(first_);
-                // the members or elements that this emitter would append while `func` writes are rejected
-                auto* const direct = std::exchange(direct_, nullptr);
-                direct->open('{');
-                auto child = object_emitter(*direct);
-                std::forward<Func>(func)(child);
-                direct->close('}', child.first_);
-                direct_ = direct;
-                return;
-            }
-#endif
-            auto obj = document_array().emplace_back(empty_object);
-            auto child = object_emitter(obj);
-            std::forward<Func>(func)(child);
+            emplace_back(emit_object([&](object_emitter& out) { std::forward<Func>(func)(out); }));
         }
         // Appends an array, whose elements `func(array_emitter&)` appends.
         template <std::invocable<array_emitter&> Func>
         void emplace_back_array(Func&& func)
         {
-#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
-            if (direct_ != nullptr)
-            {
-                direct_->next_element(first_);
-                // the members or elements that this emitter would append while `func` writes are rejected
-                auto* const direct = std::exchange(direct_, nullptr);
-                direct->open('[');
-                auto child = array_emitter(*direct);
-                std::forward<Func>(func)(child);
-                direct->close(']', child.first_);
-                direct_ = direct;
-                return;
-            }
-#endif
-            auto arr = document_array().emplace_back(empty_array);
-            auto child = array_emitter(arr);
-            std::forward<Func>(func)(child);
+            emplace_back(emit_array([&](array_emitter& out) { std::forward<Func>(func)(out); }));
         }
     };
 
@@ -50844,45 +50855,13 @@ namespace yyjson
     requires detail::copy_string_args<Ts...> && detail::key_type<std::remove_cvref_t<Key>>
     void object_emitter::emplace_object(Key&& key, Func&& func, Ts...)
     {
-#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
-        if (direct_ != nullptr)
-        {
-            write_key(std::forward<Key>(key));
-            // the members or elements that this emitter would append while `func` writes are rejected
-            auto* const direct = std::exchange(direct_, nullptr);
-            direct->open('{');
-            auto child = object_emitter(*direct);
-            std::forward<Func>(func)(child);
-            direct->close('}', child.first_);
-            direct_ = direct;
-            return;
-        }
-#endif
-        auto obj = document_object().emplace(std::forward<Key>(key), empty_object, copy_string);
-        auto child = object_emitter(obj);
-        std::forward<Func>(func)(child);
+        emplace(std::forward<Key>(key), emit_object([&](object_emitter& out) { std::forward<Func>(func)(out); }));
     }
     template <typename Key, std::invocable<array_emitter&> Func, typename... Ts>
     requires detail::copy_string_args<Ts...> && detail::key_type<std::remove_cvref_t<Key>>
     void object_emitter::emplace_array(Key&& key, Func&& func, Ts...)
     {
-#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
-        if (direct_ != nullptr)
-        {
-            write_key(std::forward<Key>(key));
-            // the members or elements that this emitter would append while `func` writes are rejected
-            auto* const direct = std::exchange(direct_, nullptr);
-            direct->open('[');
-            auto child = array_emitter(*direct);
-            std::forward<Func>(func)(child);
-            direct->close(']', child.first_);
-            direct_ = direct;
-            return;
-        }
-#endif
-        auto arr = document_object().emplace(std::forward<Key>(key), empty_array, copy_string);
-        auto child = array_emitter(arr);
-        std::forward<Func>(func)(child);
+        emplace(std::forward<Key>(key), emit_array([&](array_emitter& out) { std::forward<Func>(func)(out); }));
     }
 }  // namespace yyjson
 

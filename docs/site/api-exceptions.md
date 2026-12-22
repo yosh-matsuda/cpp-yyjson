@@ -12,7 +12,7 @@ The following `std::logic_error` exceptions indicate invalid arguments or operat
 
 *   `std::invalid_argument`: `yyjson::read` gets a `len` or a `ReadInsitu` flag that the string does not agree with ([`yyjson::read`](api-dom-functions.md#yyjsonread)). `read<T>`, `read_into` and `merge_into` get `ReadInsitu`. A write or `yyjson::validate` finds a [tag or key conflict](api-functions.md#yyjsonvalidate-yyjsonwith_validation). A `yyjson::indirect` that holds no value after a move is written or checked with `yyjson::validate`.
 *   `std::out_of_range`: on a read-only object, `operator[]` throws for a missing key. In contrast, `find` returns `end()`. On a [caster view](api-casters.md#yyjsonjson_view), subscripting also throws for a missing key or an out-of-range index. On a [non-const mutable object](api-mutable.md#object-operations), `operator[]` inserts a missing key. DOM arrays do not check indices.
-*   `std::logic_error`: `to_json` misuses a [nested emitter](api-casters.md#yyjsonobject_emitter-yyjsonarray_emitter) during a direct write, or a [schema collection](api-schema.md#yyjsonschema_collection) lookup requests a type not registered in that direction.
+*   `std::logic_error`: a callback appends to an outer [emitter](api-casters.md#yyjsonobject_emitter-yyjsonarray_emitter) while writing a nested value, or a [schema collection](api-schema.md#yyjsonschema_collection) lookup requests a type not registered in that direction.
 
 The library also throws these standard exceptions:
 

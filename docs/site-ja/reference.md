@@ -13,6 +13,7 @@
 | 新しい C++ の値に読み込む | [`read<T>`](api-functions.md#yyjsonreadt) | [ネストした設定](direct-read-write.md) |
 | 既存の値を置き換える、または部分更新する | [`read_into`, `merge_into`](api-functions.md#yyjsonread_into-yyjsonmerge_into) | [更新とメモリの再利用](updates-and-memory-reuse.md) |
 | C++ の値を書き出す | [`write`](api-functions.md#yyjsonwrite) | [出力用の文字列の再利用](updates-and-memory-reuse.md#reuse-the-output-string) |
+| コールバックでオブジェクトや配列を組み立てる | [`emit_object`, `emit_array`](api-functions.md#emit) | [スコアの絞り込み](api-functions.md#emit) |
 | JSON を分割してコールバックに渡す | [`write_to`](api-functions.md#yyjsonwrite_to) | [ファイルに書き出す](api-functions.md#write-to-a-file) |
 | 出力の制約を確認する | [`validate`, `with_validation`](api-functions.md#yyjsonvalidate-yyjsonwith_validation) | [書き出す前の検証](validation-and-errors.md#validate-before-writing) |
 | 読み取り専用のドキュメントに読み込む | [`read`](api-dom-functions.md#yyjsonread) | [キーの検索](explore-and-edit-json.md#look-up-a-key) |

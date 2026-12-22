@@ -223,7 +223,9 @@ auto json = yyjson::write(Request{{.timeout = 500}, {{1.5, 0, 1}, {2.0, 1}}});
 A member is written when it is emplaced:
 
 *   An emitter cannot remove, replace or read what it wrote, and it does not check for a duplicate key, also between the members that `emplace_members` appends and the others. Decide what to write before emplacing it.
-*   Inside the function passed to `emplace_object` or `emplace_array`, append only through that function's parameter (`tags` in the example), not through the outer emitter (`out`). The [direct writer](api-build.md#backend-versions) throws `std::logic_error` if the outer emitter is used before the function returns. DOM construction does not detect this misuse, including when `write` uses a DOM with an older backend.
+*   Inside a nested callback, append only through its parameter (`tags` in the example). Appending to the outer emitter (`out`) throws `std::logic_error` in both direct writes and DOM construction.
+
+For a single object or array, [`emit_object` and `emit_array`](api-functions.md#emit) let you use the same emitters without a caster. In both forms, the writer converts the values you append but does not validate their C++ constraints.
 
 An emitter writes a JSON object or a JSON array. To write a value whose JSON kind depends on the value, such as a string or an object, use a translator that returns a `std::variant` instead.
 

@@ -359,6 +359,106 @@ concept CanWriteChunks = requires(Sink sink, Options... options) { yyjson::write
 static_assert(!CanWriteChunks<bool (*)(std::string_view)>);
 static_assert(!CanWriteChunks<void (*)(std::string_view), yyjson::with_validation_t>);
 
+TEST(DirectWriter, RootEmitters)
+{
+    auto empty = [](auto&) {};
+    EXPECT_EQ(yyjson::write(yyjson::emit_object(empty)), "{}");
+    EXPECT_EQ(yyjson::write(yyjson::emit_array(empty)), "[]");
+
+    int calls = 0;
+    const auto items = yyjson::emit_array([p = std::make_unique<int>(3), &calls](auto& out) {
+        ++calls;
+        out.emplace_back(*p);
+        out.emplace_back_object([](auto& obj) { obj.emplace("value", "a/b"); });
+    });
+    static_assert(yyjson::writable<decltype(items)> && !yyjson::readable<decltype(items)>);
+    EXPECT_EQ(calls, 0);
+    EXPECT_EQ(yyjson::write(items), R"([3,{"value":"a/b"}])");
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(yyjson::array(items).write(), R"([3,{"value":"a/b"}])");
+    EXPECT_EQ(calls, 2);
+
+    const auto record = yyjson::emit_object([&](yyjson::object_emitter& out) {
+        out.emplace_members(yyjson::emit_object([](auto& o) { o.emplace("name", std::string("demo")); }));
+        out.emplace("items", items);
+        out.emplace("config", ChunkDefaults{});
+    });
+    static_assert(yyjson::writable<decltype(record)> && !yyjson::readable<decltype(record)>);
+    const auto expected = R"({"name":"demo","items":[3,{"value":"a/b"}],"config":{}})";
+    EXPECT_EQ(yyjson::object(record).write(), expected);
+    std::string result = "old";
+    yyjson::write(record, result);
+    EXPECT_EQ(result, expected);
+    EXPECT_EQ(calls, 4);
+    result.clear();
+    yyjson::write_to(record, [&](std::string_view s) { result += s; }, yyjson::emit_defaults);
+    EXPECT_EQ(result, R"({"name":"demo","items":[3,{"value":"a/b"}],"config":{"port":80}})");
+    EXPECT_EQ(calls, 5);
+    expect_direct_write(record);
+}
+
+TEST(DirectWriter, RootEmitterErrors)
+{
+    const auto object = yyjson::emit_object([](auto& parent) {
+        auto child = yyjson::emit_array([&](auto&) { parent.emplace("late", 3); });
+        parent.emplace("array", std::optional{child});
+    });
+    const auto array = yyjson::emit_array(
+        [](auto& parent) { parent.emplace_back(yyjson::emit_object([&](auto&) { parent.emplace_back(3); })); });
+    EXPECT_THROW((void)yyjson::write(object), std::logic_error);
+    EXPECT_THROW((void)yyjson::value(object), std::logic_error);
+    EXPECT_THROW((void)yyjson::write(array), std::logic_error);
+    EXPECT_THROW((void)yyjson::value(array), std::logic_error);
+    EXPECT_THROW(yyjson::write_to(object, [](std::string_view) {}), std::logic_error);
+
+    struct Stop
+    {
+    };
+    const auto failing = yyjson::emit_array([](auto& out) {
+        out.emplace_back(1);
+        throw Stop{};
+    });
+    std::string text = "old";
+    EXPECT_THROW(yyjson::write(failing, text), Stop);
+    EXPECT_TRUE(text.empty());
+    EXPECT_THROW(yyjson::write_to(failing, [](std::string_view) {}), Stop);
+
+    const auto caught = yyjson::emit_object([](auto& out) {
+        try
+        {
+            out.emplace_array("partial", [](auto&) { throw Stop{}; });
+        }
+        catch (const Stop&)
+        {
+            return;
+        }
+    });
+    EXPECT_THROW((void)yyjson::write(caught), std::logic_error);
+    EXPECT_THROW((void)yyjson::value(caught), std::logic_error);
+    EXPECT_THROW(yyjson::write_to(caught, [](std::string_view) {}), std::logic_error);
+}
+
+TEST(DirectWriter, RootEmitterStreaming)
+{
+    const std::string data(200000, 'x');
+    int calls = 0;
+    bool finished = false;
+    const auto payload = yyjson::emit_array([&](yyjson::array_emitter& out) {
+        ++calls;
+        out.emplace_back(data);
+        finished = true;
+    });
+    std::string text;
+    bool streamed = false;
+    yyjson::write_to(payload, [&](std::string_view part) {
+        if (!finished) streamed = true;
+        text.append(part);
+    });
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(streamed, CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00);
+    EXPECT_EQ(text, "[\"" + data + "\"]");
+}
+
 TEST(DirectWriter, ChunkOptions)
 {
     using namespace yyjson;

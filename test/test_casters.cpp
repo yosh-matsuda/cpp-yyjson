@@ -1018,13 +1018,10 @@ TEST(Writer, Emitter)
     EXPECT_EQ(std::string(yyjson::write(EmittedPair{1, 2.5})), "[1,2.5]");
     expect_direct_write(std::vector<EmittedPair>{{1, 2.5}, {3, 4}});
     EXPECT_EQ(std::string(yyjson::write(EmittedName{"n"})), R"({"name":"n"})");
-    // a document appends to the outer value later, while the text would be written into the inner one
-    EXPECT_EQ(std::string(yyjson::value(MisusedObjectEmitter{0}).write()), R"({"o":{},"a":1})");
-    EXPECT_EQ(std::string(yyjson::value(MisusedObjectEmitter{1}).write()), R"({"a":[{},1]})");
-#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
+    EXPECT_THROW((void)yyjson::value(MisusedObjectEmitter{0}), std::logic_error);
+    EXPECT_THROW((void)yyjson::value(MisusedObjectEmitter{1}), std::logic_error);
     EXPECT_THROW((void)yyjson::write(MisusedObjectEmitter{0}), std::logic_error);
     EXPECT_THROW((void)yyjson::write(std::vector{MisusedObjectEmitter{1}}), std::logic_error);
-#endif
     EXPECT_EQ(std::string(yyjson::write(AnyRefCaster{1})), R"({"v":1})");
     EXPECT_TRUE(yyjson::caster<AnyRefCaster>::given_object_ref);
     yyjson::caster<AnyRefCaster>::given_object_ref = false;
@@ -1236,10 +1233,8 @@ TEST(Writer, EmitterMembers)
     expect_direct_write(keys);
 
     // a nested object open while the outer emitter writes
-    EXPECT_EQ(std::string(yyjson::value(MisusedMembers{}).write()), R"({"o":{},"timeout":1000,"name":""})");
-#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
+    EXPECT_THROW((void)yyjson::value(MisusedMembers{}), std::logic_error);
     EXPECT_THROW((void)yyjson::write(MisusedMembers{}), std::logic_error);
-#endif
 }
 
 // The fields of a struct with a translator `to_json` are not checked as the default caster would write them.  The

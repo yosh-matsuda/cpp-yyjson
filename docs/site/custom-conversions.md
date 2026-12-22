@@ -149,6 +149,6 @@ int main()
 {"ok":true}
 ```
 
-Decide whether to include `"failed"` **before** calling `emplace_array`. Once you call it, the writer emits `"failed":[]` even if the callback adds no elements. An emitter cannot remove a member or replace it by writing the same key again. Inside the callback, use only `failed`. If you [use the outer emitter `out`](rules-casters.md#writing-members-with-an-emitter), the direct writer throws `std::logic_error`. With external yyjson before 0.12.0, `write` builds a DOM and does not detect that mistake.
+Decide whether to include `"failed"` **before** calling `emplace_array`. Once you call it, the writer emits `"failed":[]` even if the callback adds no elements. An emitter cannot remove a member or replace it by writing the same key again. Inside the callback, use only `failed`. If you [use the outer emitter `out`](rules-casters.md#writing-members-with-an-emitter), both direct writes and DOM construction throw `std::logic_error`.
 
 If the list is already a field and you only need to omit it when absent, use `std::optional` on a plain struct. For a type with its own notion of absence, [define `should_omit`](rules-casters.md#omitting-a-field-with-no-value) on the field's caster.

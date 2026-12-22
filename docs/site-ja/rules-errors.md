@@ -11,7 +11,7 @@
 | `std::invalid_argument` | `yyjson::read` | const の文字列に `ReadFlag::ReadInsitu` を指定した場合です。`std::string` では、長さを指定しなかった場合や、指定した長さの後に `yyjson::padding_size` バイト分の領域がない場合です。`char*` のパディングはライブラリでは検査できません。 |
 | `std::invalid_argument` | `read<T>`、`read_into`、`merge_into` | `ReadFlag::ReadInsitu` を指定した場合です。これらの関数は const の文字列を読み込みます。 |
 | `std::invalid_argument` | `write`、変更可能な値のコンストラクタ、`yyjson::validate` | [タグ付きバリアント](rules-tags.md#tagged-variants)をタグと一緒に書き出せない場合です。内部タグの選択肢が JSON オブジェクトでない場合や、[タグを保持するフィールド](rules-tags.md#a-field-that-holds-the-tag)が別の選択肢を指す場合が該当します。名前のない `std::monostate` に隣接タグのフィールドを付けることはできません。追加のキーやパターンに一致するキーのマップには、フィールドやタグのキーを含められません。ムーブ後の [`yyjson::indirect`](rules-recursive.md#recursive-types) に値がない場合も該当します。 |
-| `std::logic_error` | [直接書き出しの `write`](api-build.md#backend-versions) | `emplace_object` または `emplace_array` に渡した関数の実行中に、caster が外側の[emitter](rules-casters.md#writing-members-with-an-emitter)に追記した場合です。 |
+| `std::logic_error` | `write`、`write_to`、DOM の構築 | コールバックが入れ子の値を書き出している間に、外側の [emitter](rules-casters.md#writing-members-with-an-emitter) に追加した場合です。 |
 | `std::out_of_range` | オブジェクトの `operator[]`（DOM API の変更可能かつ非 const のオブジェクトを除く）、`json_object_view` または `json_array_view` の `operator[]` | 指定したキーやインデックスが存在しない場合です。caster 内で発生した場合、この例外は `std::out_of_range` のまま `read<T>` または `cast<T>` の呼び出し元に伝播します。 |
 | `std::format_error` | JSON 値または `yyjson::json_string` に対する `std::vformat` | `{:q}` など、書式指定が空でない場合です。`std::format` では、このような書式指定はコンパイルエラーになります。 |
 | `std::bad_alloc` | メモリを割り当てる関数 | メモリを割り当てられない場合です。読み込みでは `read_error`、書き出しでは `write_error` として報告されることもあります。 |

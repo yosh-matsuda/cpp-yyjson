@@ -12,7 +12,7 @@ cpp-yyjson の 3 つの例外はすべて `std::runtime_error` から派生し�
 
 *   `std::invalid_argument`：`yyjson::read` に文字列と整合しない `len` または `ReadInsitu` フラグを渡した場合です（[`yyjson::read`](api-dom-functions.md#yyjsonread)）。`read<T>`、`read_into`、`merge_into` に `ReadInsitu` を渡した場合も該当します。書き出し時または `yyjson::validate` で[タグやキーの競合](api-functions.md#yyjsonvalidate-yyjsonwith_validation)を検出した場合にも送出します。ムーブ後に値を持たない `yyjson::indirect` を書き出した場合や、`yyjson::validate` で検査した場合にも送出します。
 *   `std::out_of_range`：読み取り専用オブジェクトの `operator[]` に存在しないキーを渡すと発生します。一方、`find` は `end()` を返します。[caster のビュー](api-casters.md#yyjsonjson_view)で存在しないキーや範囲外のインデックスを添字に指定した場合も例外が発生します。[編集可能な非 const オブジェクト](api-mutable.md#object-operations)では、`operator[]` は存在しないキーを挿入します。DOM の配列ではインデックスの範囲を検査しません。
-*   `std::logic_error`：直接書き出し中に `to_json` が[ネストした emitter](api-casters.md#yyjsonobject_emitter-yyjsonarray_emitter)を誤って使った場合や、[スキーマコレクション](api-schema.md#yyjsonschema_collection)で指定の変換方向に登録されていない型を検索した場合です。
+*   `std::logic_error`：コールバックが入れ子の値を書き出している間に外側の [emitter](api-casters.md#yyjsonobject_emitter-yyjsonarray_emitter) に追加した場合や、[スキーマコレクション](api-schema.md#yyjsonschema_collection)で指定の変換方向に登録されていない型を検索した場合です。
 
 ライブラリは次の標準例外も送出します。
 
