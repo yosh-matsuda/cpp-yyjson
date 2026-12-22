@@ -337,9 +337,15 @@ namespace yyjson
             {
                 namespace yd = yyjson::detail;
                 using F = std::remove_cv_t<yd::struct_field_type<S, K>>;
-                constexpr auto i = yd::reflected_field_index<S, K>;
+                constexpr auto i = yd::struct_declared_index<S, K>;
                 if constexpr (yd::adjacent_field<S, K>)
                     throw std::invalid_argument("a field with yyjson::adjacent_tag reads its tag beside the value");
+                else if constexpr (!yd::declared_conversion<S, i>::reads_keys)
+                    throw std::invalid_argument("a key caster without from_key cannot read an example");
+                else if constexpr (yd::keyed_field<S, i> &&
+                                   !yd::read_castable<
+                                       std::remove_cvref_t<typename yd::declared_conversion<S, i>::child>>)
+                    throw std::invalid_argument("the read does not take " + std::string(yd::type_name<F>()));
                 else if constexpr (!std::is_default_constructible_v<F>)
                     return value_example<F, no_check>::read(text, policies);
                 else
@@ -353,14 +359,27 @@ namespace yyjson
                             f = yd::default_field_value<S, i>();
                             return written(f, text);
                         }
-                    yd::assign_reflected_field_impl(f, json, false);
+                    if constexpr (yd::keyed_field<S, i>)
+                        yd::assign_declared_field<S, K>(f, json, false);
+                    else
+                        yd::assign_reflected_field_impl(f, json, false);
                     if constexpr (yd::constrained_field<S, K>) yd::check_field_constraints<S, K>(f, json);
                     return written(f, text);
                 }
             }
             static std::string written(const auto& f, std::string_view text)
             {
-                if constexpr (writable<std::remove_cvref_t<decltype(f)>>)
+                namespace yd = yyjson::detail;
+                constexpr auto r = yd::struct_declared_index<S, K>;
+                if constexpr (yd::keyed_field<S, r>)
+                {
+                    using F = std::remove_cvref_t<decltype(f)>;
+                    if constexpr (yd::declared_conversion<S, r>::writes_keys && writable<typename F::mapped_type>)
+                        return std::string(yyjson::write(yd::keyed_output<yd::field_key_converter<S, r>, F>(f)));
+                    else
+                        return std::string(text);
+                }
+                else if constexpr (writable<std::remove_cvref_t<decltype(f)>>)
                     return std::string(yyjson::write(f));
                 else
                     return std::string(text);
@@ -1461,6 +1480,24 @@ namespace yyjson
             return out;
         }
 
+        template <typename U>
+        void emit_decimal_names(object_ref out)
+        {
+            if constexpr (std::same_as<U, bool>)
+                out.emplace("pattern", "^[01]$");
+            else
+            {
+                auto pattern = "^(0|" + positive_range_pattern(std::numeric_limits<U>::max());
+                if constexpr (std::is_signed_v<U>)
+                {
+                    const auto magnitude = static_cast<std::uint64_t>(-(std::numeric_limits<U>::min() + 1)) + 1;
+                    pattern += "|-(" + positive_range_pattern(magnitude) + ")";
+                }
+                pattern += ")$";
+                out.emplace("pattern", pattern, copy_string);
+            }
+        }
+
         // The keys of a map of the enumeration K: the names, or the integers of the underlying type in decimal without
         // a leading zero, which the read takes and the write gives.
         template <typename K>
@@ -1472,31 +1509,16 @@ namespace yyjson
                 auto values = o.emplace("enum", empty_array);
                 for (const auto name : conv::names) values.emplace_back(name);
             };
-            const auto integer = [](object_ref o) {
-                if constexpr (std::same_as<U, bool>)
-                    o.emplace("pattern", "^[01]$");
-                else
-                {
-                    auto pattern = "^(0|" + positive_range_pattern(std::numeric_limits<U>::max());
-                    if constexpr (std::is_signed_v<U>)
-                    {
-                        const auto magnitude = static_cast<std::uint64_t>(-(std::numeric_limits<U>::min() + 1)) + 1;
-                        pattern += "|-(" + positive_range_pattern(magnitude) + ")";
-                    }
-                    pattern += ")$";
-                    o.emplace("pattern", pattern, copy_string);
-                }
-            };
             auto keys = out;
             if constexpr (conv::format == enum_format::name)
                 names(keys);
             else if constexpr (conv::format == enum_format::integer)
-                integer(keys);
+                emit_decimal_names<U>(keys);
             else
             {
                 auto any = keys.emplace("anyOf", empty_array);
                 names(any.emplace_back(empty_object));
-                integer(any.emplace_back(empty_object));
+                emit_decimal_names<U>(any.emplace_back(empty_object));
             }
         }
 
@@ -2021,7 +2043,18 @@ namespace yyjson
                     decltype(auto) field = yd::writable_field(yd::struct_field<Ks>(s));
                     if constexpr (yd::omittable<decltype(field)>)
                         if (yd::should_omit_field(field)) return true;
-                    return check(fields[Ks], yd::struct_field<Ks>(s));
+                    if constexpr (yd::converted_map_field<S, Ks>)
+                    {
+                        constexpr auto r = yd::struct_declared_index<S, Ks>;
+                        using F = std::remove_cvref_t<yd::struct_field_type<S, Ks>>;
+                        if constexpr (yd::declared_conversion<S, r>::writes_keys)
+                            return check(fields[Ks],
+                                         yd::keyed_output<yd::field_key_converter<S, r>, F>(yd::struct_field<Ks>(s)));
+                        else
+                            return fields[Ks] == 0;
+                    }
+                    else
+                        return check(fields[Ks], yd::struct_field<Ks>(s));
                 }() && ...);
             }(std::make_index_sequence<yd::struct_field_count<S>>{});
             return fields_taken && [&]<std::size_t... Ps>(std::index_sequence<Ps...>) {
@@ -2254,7 +2287,20 @@ namespace yyjson
         {
             namespace yd = yyjson::detail;
             using F = yd::struct_field_type<S, K>;
-            if constexpr (yd::adjacent_field<S, K> && internal_tagged_variant<F>)
+            constexpr auto r = yd::struct_declared_index<S, K>;
+            if constexpr (yd::keyed_field<S, r>)
+            {
+                using V = typename F::mapped_type;
+                if constexpr (!readable<V> || !writable<V>)
+                    return std::nullopt;
+                else
+                {
+                    for (const auto& kv : d)
+                        if (!read_schema_takes(kv.second)) return std::nullopt;
+                    return yd::round_trip_text<F, decltype(yd::field_key_setting<S, r>())>(d);
+                }
+            }
+            else if constexpr (yd::adjacent_field<S, K> && internal_tagged_variant<F>)
                 return std::visit(
                     [](const auto& a) { return default_text<std::remove_cvref_t<decltype(a)>, false>(a); },
                     static_cast<const yd::variant_base_t<F>&>(d));
@@ -2284,7 +2330,8 @@ namespace yyjson
             constexpr auto r = yd::struct_declared_index<S, K>;
             const auto [it, added] = names.defaults.try_emplace(&field_tag<S, K>);
             if (!added) return it->second;
-            if constexpr (yd::presence_of<S, r>.required)
+            if constexpr (yd::presence_of<S, r>.required || !yd::declared_conversion<S, r>::reads_keys ||
+                          !yd::writable_default<S, r>)
                 return it->second;
             else if constexpr (yd::field_has_default<S, r>)
             {
@@ -2343,7 +2390,15 @@ namespace yyjson
             if (!declared)
             {
                 // an adjacent tag names the alternative, which then reads and writes without the tag of its variant
-                if constexpr (yd::adjacent_field<S, K> && internal_tagged_variant<F>)
+                constexpr auto r = yd::struct_declared_index<S, K>;
+                if constexpr (yd::keyed_field<S, r>)
+                {
+                    out.emplace("type", "object");
+                    emit<typename F::mapped_type>(out.emplace("additionalProperties", empty_object));
+                    if constexpr (std::is_void_v<yd::field_key_converter<S, r>>)
+                        emit_decimal_names<typename F::key_type>(out.emplace("propertyNames", empty_object));
+                }
+                else if constexpr (yd::adjacent_field<S, K> && internal_tagged_variant<F>)
                     emit_untagged<F>(out);
                 else
                     emit_member<F>(out);

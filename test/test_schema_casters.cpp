@@ -1,5 +1,144 @@
 #include "test_schema_common.hpp"
 
+struct ReadKeys
+{
+    static int from_key(std::string_view key)
+    {
+        if (key != "one") throw std::invalid_argument("expected one");
+        return 1;
+    }
+};
+struct WriteKeys
+{
+    static std::string_view to_key(int) { return "one"; }
+};
+template <typename C>
+struct KeyedMessage
+{
+    std::map<int, int> data{{1, 2}};
+};
+
+template <>
+inline constexpr auto yyjson::annotations<KeyedMessage<ReadKeys>> = yyjson::annotate(
+    yyjson::field("data", yyjson::key_caster<ReadKeys>, yyjson::default_, yyjson::examples(R"({"one":3})")));
+template <>
+inline constexpr auto yyjson::annotations<KeyedMessage<WriteKeys>> =
+    yyjson::annotate(yyjson::field("data", yyjson::key_caster<WriteKeys>, yyjson::default_));
+
+struct NestedReadKeys
+{
+    KeyedMessage<ReadKeys> message;
+    std::map<int, KeyedMessage<ReadKeys>> messages;
+};
+
+template <>
+inline constexpr auto yyjson::annotations<NestedReadKeys> = yyjson::annotate(
+    yyjson::field("message", yyjson::default_), yyjson::field("messages", yyjson::decimal_keys, yyjson::default_));
+
+TEST(Schema, NestedReadKeys)
+{
+    static_assert(yyjson::readable<NestedReadKeys> && !yyjson::writable<NestedReadKeys>);
+    const auto s = definition_with<NestedReadKeys>();
+    EXPECT_FALSE(s["properties"]["message"].contains("default"));
+    EXPECT_FALSE(s["properties"]["messages"].contains("default"));
+    EXPECT_TRUE(s["properties"]["messages"].contains("additionalProperties"));
+}
+
+TEST(Schema, OneWayMapKeys)
+{
+    using In = KeyedMessage<ReadKeys>;
+    using Out = KeyedMessage<WriteKeys>;
+    static_assert(yyjson::readable<In> && !yyjson::writable<In>);
+    static_assert(yyjson::writable<Out> && !yyjson::readable<Out>);
+    const json input = definition_with<In>()["properties"]["data"];
+    const json output = definition_with<Out>(yyjson::write_direction)["properties"]["data"];
+    EXPECT_EQ(input["examples"], json::parse(R"([{"one":3}])"));
+    for (const auto& field : {input, output})
+    {
+        EXPECT_EQ(field["type"], "object");
+        EXPECT_EQ(field["additionalProperties"]["type"], "integer");
+        EXPECT_FALSE(field.contains("default"));
+    }
+}
+
+struct DecimalFields
+{
+    std::map<std::int8_t, int> keyed{{1, 2}};
+    std::map<std::int8_t, int> pairs;
+};
+
+struct KeyedDefaults
+{
+    std::map<int, double> invalid{{1, std::numeric_limits<double>::infinity()}};
+    std::map<int, schema_test::casters::ReadOnly> incoming;
+};
+
+template <>
+inline constexpr auto yyjson::annotations<KeyedDefaults> =
+    yyjson::annotate(yyjson::field("invalid", yyjson::decimal_keys), yyjson::field("incoming", yyjson::decimal_keys));
+
+TEST(Schema, KeyedDefaults)
+{
+    const auto s = definition_with<KeyedDefaults>();
+    EXPECT_FALSE(s["properties"]["invalid"].contains("default"));
+    EXPECT_EQ(s["properties"]["incoming"]["type"], "object");
+}
+
+template <>
+inline constexpr auto yyjson::annotations<DecimalFields> =
+    yyjson::annotate(yyjson::field("keyed", yyjson::decimal_keys));
+
+TEST(Schema, DecimalKeys)
+{
+    check<DecimalFields>({R"({"keyed":{"-128":1,"127":2},"pairs":[[1,2]]})", R"({"keyed":{"128":2}})",
+                          R"({"keyed":{"01":2}})", R"({"keyed":{"-0":2}})", R"({"keyed":{"1":"x"}})",
+                          R"({"keyed":[[1,2]]})", R"({"keyed":{}})"});
+    for (bool writing : {false, true})
+    {
+        const auto s = definition<DecimalFields>(writing);
+        EXPECT_EQ(s["properties"]["keyed"]["default"], json::parse(R"({"1":2})"));
+        EXPECT_EQ(s["properties"]["pairs"]["type"], "array");
+    }
+}
+
+struct KeyedPattern
+{
+    std::map<int, int> m_nums{{1, 10}};
+    std::map<std::string, std::map<std::string, int>> rest;
+};
+struct KeyedPatternOwner
+{
+    KeyedPattern inner{{{1, 10}, {2, 20}}, {}};
+};
+struct EmittedExample
+{
+    std::map<int, decltype(yyjson::emit_object(std::declval<void (*)(yyjson::object_emitter&)>()))> data;
+};
+
+template <>
+inline constexpr auto yyjson::annotations<KeyedPattern> = yyjson::annotate(
+    yyjson::field("m_nums", yyjson::decimal_keys),
+    yyjson::field("rest", yyjson::pattern_properties("^m_"), yyjson::additional_properties(yyjson::min_properties(2))));
+template <>
+inline constexpr auto yyjson::annotations<EmittedExample> =
+    yyjson::annotate(yyjson::field("data", yyjson::decimal_keys, yyjson::examples(R"({"1":{}})")));
+
+TEST(Schema, KeyedPatterns)
+{
+    KeyedPattern value;
+    EXPECT_THROW(yyjson::merge_into(R"({"m_nums":{"1":5}})", value), yyjson::bad_cast);
+    value.m_nums = {{1, 10}};
+    yyjson::merge_into(R"({"m_nums":{"2":20}})", value);
+    EXPECT_EQ(yyjson::write(value), R"({"m_nums":{"1":10,"2":20}})");
+    const auto s = definition_with<KeyedPatternOwner>();
+    EXPECT_EQ(s["properties"]["inner"]["default"], json::parse(R"({"m_nums":{"1":10,"2":20}})"));
+}
+
+TEST(Schema, KeyedEmitterExample)
+{
+    EXPECT_THROW((void)yyjson::json_schema<EmittedExample>(yyjson::write_direction), std::invalid_argument);
+}
+
 // NOLINTBEGIN
 
 TEST(Schema, Casters)

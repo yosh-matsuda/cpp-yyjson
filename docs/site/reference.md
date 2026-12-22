@@ -51,6 +51,7 @@ Names below are relative to `yyjson::` unless otherwise noted. Include `cpp_yyjs
 
 *   Registration: [`annotations<T>`, `annotate`](api-annotations.md#yyjsonannotationst-yyjsonannotate), [`VISITABLE_STRUCT`](api-constraints.md#visitable_struct).
 *   Members and keys: [`field`](api-annotations.md#yyjsonfield), [`property`](api-annotations.md#yyjsonproperty), [`rename`](api-annotations.md#yyjsonrename), [`skip`](api-annotations.md#yyjsonskip), [`extra_keys`](api-annotations.md#yyjsonextra_keys), [`pattern_properties`](api-annotations.md#yyjsonpattern_properties).
+*   Map keys: [`decimal_keys`, `key_caster<C>`, `from_key`, `to_key`](api-annotations.md#map-keys).
 *   Representation: [`transparent`](api-annotations.md#yyjsontransparent), [`as_array`, `extra_items`, `items(false)`](api-annotations.md#yyjsonas_array-yyjsonextra_items).
 *   Presence and defaults: [`required`](api-annotations.md#yyjsonrequired), [`default_`, `default_from`](api-annotations.md#yyjsondefault_-yyjsondefault_from), [`emit_defaults`](api-annotations.md#yyjsonemit_defaults).
 *   Variants and enums: [`internal_tag`, `adjacent_tag`](api-annotations.md#yyjsoninternal_tag-yyjsonadjacent_tag), [`enumerator`, `enum_format::name`, `integer`, `name_or_integer`](api-annotations.md#yyjsonenum_format-yyjsonenumerator).

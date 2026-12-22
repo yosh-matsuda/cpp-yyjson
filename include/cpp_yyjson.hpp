@@ -2306,6 +2306,15 @@ namespace yyjson
     };
     inline constexpr extra_keys_t extra_keys{};
 
+    template <typename C>
+    struct key_caster_t
+    {
+        using converter = C;
+    };
+    template <typename C>
+    inline constexpr key_caster_t<C> key_caster{};
+    inline constexpr auto decimal_keys = key_caster<void>;
+
     // A map field that takes each member whose key matches the regular expression `re` and names no field and no
     // tag, as JSON Schema's `patternProperties`.  `additional_properties` and `property_names` on the same field
     // check its values and keys, and a specialization of `yyjson::pattern_matcher<>` matches the patterns.
@@ -4321,14 +4330,19 @@ namespace yyjson
         template <typename A>
         concept adjacent_tag_annotation = is_variant_tag_spec<A>::value && A::tagging == variant_tagging::adjacent;
 
+        template <typename A>
+        inline constexpr bool key_caster_setting = false;
+        template <typename C>
+        inline constexpr bool key_caster_setting<key_caster_t<C>> = true;
+
         // The settings that `yyjson::field` takes for a field.
         template <typename A>
         concept field_setting =
             std::same_as<A, rename> || std::same_as<A, skip_t> || adjacent_tag_annotation<A> ||
             std::same_as<A, required_t> || std::same_as<A, default_t> || std::same_as<A, emit_defaults_t> ||
             std::same_as<A, default_from_t> || std::same_as<A, extra_items_t> || std::same_as<A, extra_keys_t> ||
-            std::same_as<A, pattern_properties> || constraint_setting<A> || object_subschema_setting<A> ||
-            member_annotation<A> || metadata_setting<A>;
+            std::same_as<A, pattern_properties> || key_caster_setting<A> || constraint_setting<A> ||
+            object_subschema_setting<A> || member_annotation<A> || metadata_setting<A>;
 
         template <std::size_t I, typename A>
         struct annotation_leaf
@@ -4375,7 +4389,8 @@ namespace yyjson
                 ((field_setting<As> || is_field_annotation<As>::value || std::same_as<As, schema_name>) && ...),
                 "yyjson::field takes yyjson::rename, yyjson::skip, yyjson::adjacent_tag, yyjson::required, "
                 "yyjson::default_, yyjson::default_from, yyjson::emit_defaults, yyjson::extra_items, "
-                "yyjson::extra_keys, yyjson::pattern_properties, the keywords of the value, such as "
+                "yyjson::extra_keys, yyjson::pattern_properties, yyjson::key_caster, yyjson::decimal_keys, "
+                "the keywords of the value, such as "
                 "yyjson::minimum, yyjson::pattern and, for a struct, yyjson::property(\"key\", ...), and "
                 "the metadata yyjson::title, description, deprecated, read_only, write_only, examples, "
                 "schema and schema_extend");
@@ -5264,6 +5279,8 @@ namespace yyjson
             renamed_twice,
             skip_twice,
             adjacent_tag_twice,
+            key_caster_twice,
+            key_caster_conflict,
             required_twice,
             required_key_twice,
             emit_defaults_twice,
@@ -5365,6 +5382,7 @@ namespace yyjson
             bool closed = false;                          // `yyjson::additional_properties(false)` on the struct
             std::size_t extra_keys = N;                   // the field of `yyjson::extra_keys`, or N
             std::array<bool, N> pattern = {};             // `yyjson::pattern_properties`
+            std::array<bool, N> keyed = {};
             std::array<std::string_view, N> patterns = {};  // its regular expression, which may be empty
             std::uint32_t keyword_bits = 0;  // the keywords on the struct and in the subschemas of its conditions
             bool type_keywords = false;      // whether the struct has a keyword on its own JSON value
@@ -5579,6 +5597,11 @@ namespace yyjson
                     set_extra_keys(i);
                 else if constexpr (std::same_as<A, pattern_properties>)
                     set_pattern(i, a.regex());
+                else if constexpr (key_caster_setting<A>)
+                {
+                    if (table.keyed[i]) return fail(field_key_error::key_caster_twice);
+                    table.keyed[i] = true;
+                }
                 else if constexpr (constraint_setting<A> || object_subschema_setting<A> || member_annotation<A>)
                     constrain_field(i, std::same_as<setting_type_t<A>, items<>>,
                                     setting_of<A, additional_properties<>> || setting_of<A, property_names<>>);
@@ -5744,7 +5767,10 @@ namespace yyjson
                 for (std::size_t i = 0; i < N && result.error == field_key_error::none; ++i)
                 {
                     const bool own_default = result.defaulted[i] || result.defaults[i].has_value();
-                    if (result.required[i] && own_default)
+                    if (result.keyed[i] && (result.skipped[i] || result.keyless(i) || tagged[i] || constrained[i] ||
+                                            result.as_array || result.transparent || result.extra_items == i))
+                        result.error = field_key_error::key_caster_conflict;
+                    else if (result.required[i] && own_default)
                         result.error = field_key_error::required_with_default;
                     else if (result.emit_defaults[i] && !own_default && !(result.struct_default && !result.required[i]))
                         result.error = field_key_error::emit_defaults_without_default;
@@ -5813,13 +5839,36 @@ namespace yyjson
 #if FIELD_RFL_ANNOTATIONS
         using adjacent_tag_annotation_type = variant_tag_spec<variant_tagging::adjacent>;
 
+        template <typename T, std::size_t I>
+        consteval auto field_annotation_infos()
+        {
+            return std::meta::annotations_of(field_reflection::detail::member_at<T, I>);
+        }
+
+        template <typename T, std::size_t I>
+        consteval std::meta::info member_key_caster()
+        {
+            auto result = ^^void;
+            const auto infos = field_annotation_infos<T, I>();
+            for (auto a : infos)
+            {
+                const auto type = std::meta::remove_cvref(std::meta::type_of(a));
+                if (std::meta::has_template_arguments(type) && std::meta::template_of(type) == ^^key_caster_t)
+                {
+                    if (result != ^^void) throw "a field is given yyjson::key_caster twice";
+                    result = type;
+                }
+            }
+            return result;
+        }
+
         // The annotations of the field I of T of the keywords that are templates, such as `yyjson::enum_` and
         // `yyjson::items`, whose types differ by what they hold.
         template <typename T, std::size_t I>
         consteval std::vector<std::meta::info> template_annotations_of()
         {
             auto result = std::vector<std::meta::info>{};
-            for (const auto a : std::meta::annotations_of(field_reflection::detail::member_at<T, I>))
+            for (const auto a : field_annotation_infos<T, I>())
             {
                 const auto type = std::meta::remove_cvref(std::meta::type_of(a));
                 if (!std::meta::has_template_arguments(type) || type == ^^yyjson::items<bool>) continue;
@@ -5912,7 +5961,7 @@ namespace yyjson
         consteval std::vector<std::meta::info> member_metadata_of()
         {
             auto result = std::vector<std::meta::info>{};
-            for (const auto a : std::meta::annotations_of(field_reflection::detail::member_at<T, I>))
+            for (const auto a : field_annotation_infos<T, I>())
                 if (metadata_kind(std::meta::remove_cvref(std::meta::type_of(a))) != 8) result.push_back(a);
             return result;
         }
@@ -5977,7 +6026,7 @@ namespace yyjson
         template <typename T, std::size_t I>
         consteval std::string_view member_type_setting_of()
         {
-            for (const auto a : std::meta::annotations_of(field_reflection::detail::member_at<T, I>))
+            for (const auto a : field_annotation_infos<T, I>())
             {
                 const auto type = std::meta::remove_cvref(std::meta::type_of(a));
                 if (type == ^^transparent_t) return "yyjson::transparent";
@@ -6097,7 +6146,8 @@ namespace yyjson
                              !field_reflection::field_annotations<T, Is, extra_items_t>.empty() ||
                              !field_reflection::field_annotations<T, Is, extra_keys_t>.empty() ||
                              !field_reflection::field_annotations<T, Is, pattern_properties>.empty() ||
-                             constraint_annotated<T, Is> || member_settings_annotated<T, Is>) ||
+                             member_key_caster<T, Is>() != ^^void || constraint_annotated<T, Is> ||
+                             member_settings_annotated<T, Is>) ||
                             ...);
                 }(std::make_index_sequence<field_reflection::field_count<T>>{});
             else
@@ -6135,6 +6185,8 @@ namespace yyjson
             [&]<std::size_t... Is>(std::index_sequence<Is...>) {
                 (
                     [&] {
+                        if constexpr (member_key_caster<T, Is>() != ^^void)
+                            builder.apply_setting(Is, typename[:member_key_caster<T, Is>():]{});
                         for (const rename& r : field_reflection::field_annotations<T, Is, rename>)
                             builder.rename_field(Is, r.key());
                         for (std::size_t k = 0; k < field_reflection::field_annotations<T, Is, skip_t>.size(); ++k)
@@ -6575,6 +6627,10 @@ namespace yyjson
             static_assert(table.error != field_key_error::skip_twice, "a field is given yyjson::skip twice");
             static_assert(table.error != field_key_error::adjacent_tag_twice,
                           "a field is given yyjson::adjacent_tag twice");
+            static_assert(table.error != field_key_error::key_caster_twice,
+                          "a field takes only one of yyjson::key_caster and yyjson::decimal_keys");
+            static_assert(table.error != field_key_error::key_caster_conflict,
+                          "yyjson::key_caster needs a named object field without a tag or value constraints");
             static_assert(table.error != field_key_error::required_twice,
                           "a field is given the tag yyjson::required twice, in yyjson::field or on the member");
             static_assert(table.error != field_key_error::required_key_twice,
@@ -8610,6 +8666,119 @@ namespace yyjson
             using type = field_keys<S, reflected_field_names<S>>;
         };
 
+        template <typename S, std::size_t R>
+        inline constexpr bool keyed_field = [] {
+            using keys = typename presence_keys<S>::type;
+            if constexpr (std::is_void_v<keys>)
+                return false;
+            else
+                return keys::table.keyed[R];
+        }();
+
+        template <typename S, std::size_t R, std::size_t I = 0>
+        consteval auto field_key_setting()
+        {
+            if constexpr (I == std::tuple_size_v<annotation_values_of<S>>)
+            {
+#if FIELD_RFL_ANNOTATIONS
+                return typename[:member_key_caster<S, R>():]{};
+#endif
+            }
+            else
+            {
+                constexpr auto& entry = annotation_at<I>(annotations<S>.values);
+                using E = std::remove_cvref_t<decltype(entry)>;
+                if constexpr (is_field_annotation<E>::value)
+                {
+                    constexpr auto index = []<typename... As>(std::type_identity<std::tuple<As...>>) {
+                        constexpr std::array<bool, sizeof...(As)> found{key_caster_setting<As>...};
+                        for (std::size_t i = 0; i < found.size(); ++i)
+                            if (found[i]) return i;
+                        return std::variant_npos;
+                    }(std::type_identity<typename E::value_types>{});
+                    if constexpr (index != std::variant_npos && entry.member() == declared_member_name<S, R>)
+                        return annotation_at<index>(entry.values);
+                    else
+                        return field_key_setting<S, R, I + 1>();
+                }
+                else
+                    return field_key_setting<S, R, I + 1>();
+            }
+        }
+
+        template <typename S, std::size_t R>
+        using field_key_converter = typename decltype(field_key_setting<S, R>())::converter;
+
+        template <typename S, std::size_t K>
+        inline constexpr bool converted_map_field = keyed_field<S, struct_declared_index<S, K>>;
+
+        template <typename F>
+        concept unique_key_map = std::ranges::input_range<const F> &&
+                                 requires(F& m, typename F::key_type key, typename F::mapped_type value) {
+                                     {
+                                         m.try_emplace(std::move(key), std::move(value)).second
+                                     } -> std::convertible_to<bool>;
+                                 };
+
+        template <typename C, typename K>
+        concept reads_map_key = std::is_void_v<C> || requires(std::string_view text) {
+            { C::from_key(text) } -> std::same_as<K>;
+        };
+        template <typename C, typename K>
+        concept writes_map_key = std::is_void_v<C> || requires(const K& k) {
+            { C::to_key(k) } -> std::convertible_to<std::string_view>;
+        };
+
+        template <typename S, std::size_t R, typename F>
+        struct field_conversion
+        {
+            static constexpr bool reads_keys = true;
+            static constexpr bool writes_keys = true;
+            using type = F;
+            using child = F;
+        };
+        template <typename S, std::size_t R, typename F>
+        requires keyed_field<S, R>
+        struct field_conversion<S, R, F>
+        {
+            using M = std::remove_cvref_t<F>;
+            static_assert(unique_key_map<M>, "yyjson::key_caster needs a map with unique keys");
+            using K = typename M::key_type;
+            using C = field_key_converter<S, R>;
+            static_assert(!std::is_void_v<C> ||
+                              (std::integral<K> && !std::same_as<K, bool> && sizeof(K) <= sizeof(std::uint64_t)),
+                          "yyjson::decimal_keys needs an integer key other than bool, up to 64 bits");
+            static constexpr bool reads_keys = reads_map_key<C, K>;
+            static constexpr bool writes_keys = writes_map_key<C, K>;
+            static_assert(reads_keys || writes_keys, "yyjson::key_caster needs from_key(string_view) or to_key(key)");
+            using child = typename M::mapped_type;
+            using object = std::map<std::string, child>;
+            using type = std::conditional_t<std::is_const_v<F> || std::is_reference_v<F>, const object, object>;
+        };
+        template <typename S, std::size_t R, typename F>
+        using field_conversion_t = typename field_conversion<S, R, F>::type;
+
+        template <typename S, std::size_t R>
+        using declared_conversion = field_conversion<S, R, declared_field_type<S, R>>;
+
+        template <typename S, bool Writing>
+        inline constexpr bool converts_map_keys = [] {
+            using keys = typename presence_keys<S>::type;
+            if constexpr (std::is_void_v<keys>)
+                return true;
+            else if constexpr (std::ranges::find(keys::table.keyed, true) == keys::table.keyed.end())
+                return true;
+            else
+                return all_indices<keys::table.keyed.size()>([](auto r) {
+                    if constexpr (!keyed_field<S, r()>)
+                        return true;
+                    else if constexpr (Writing)
+                        return declared_conversion<S, r()>::writes_keys;
+                    else
+                        return declared_conversion<S, r()>::reads_keys;
+                });
+        }();
+
         // The settings of a struct annotated with `yyjson::as_array` that are told by its `field_keys`.
         template <typename S>
         inline constexpr auto array_struct_table = [] {
@@ -10530,8 +10699,26 @@ namespace yyjson
         {
             none,
             unknown_key,
+            keyed_member,
             closed_required,
         };
+
+        // Whether a member from `first` constrains a field of S whose map keys are converted.
+        template <typename S, typename Tree>
+        constexpr bool constrains_keyed_member(const Tree& tree, std::size_t first)
+        {
+            for (auto m = first; m != 0; m = tree.nodes[m].next)
+            {
+                auto node = tree.nodes[m];
+                node.named = false;
+                const auto k = struct_field_of_key<S>(node.key.view());
+                if (!empty_node(node) && !all_indices<struct_field_count<S>>([&](auto i) {
+                        return i() != k || !converted_map_field<S, i()>;
+                    }))
+                    return true;
+            }
+            return false;
+        }
 
         // The keywords of the root node of `tree` and of the subschemas of its combinators, at any depth, which all
         // constrain the value of the root.
@@ -10615,6 +10802,7 @@ namespace yyjson
                 for (auto m = n.members; m != 0; m = tree.nodes[m].next)
                     if (!writes_member_of_key<S, true>(tree.nodes[m].key.view()))
                         return struct_condition_error::unknown_key;
+                if (constrains_keyed_member<S>(tree, n.members)) return struct_condition_error::keyed_member;
                 for (auto r = n.combinators; r != 0; r = tree.nodes[r].next)
                     for (std::size_t j = 0; j < tree.nodes[r].operands_count; ++j)
                         pending.push_back(tree.nodes[r].operands_first + j);
@@ -10679,6 +10867,8 @@ namespace yyjson
                 "any_of and one_of of a struct, and yyjson::dependent_required, name a key that the struct "
                 "writes: the key of a field or of yyjson::adjacent_tag, or any key with yyjson::extra_keys or "
                 "yyjson::pattern_properties");
+            static_assert(error != struct_condition_error::keyed_member,
+                          "yyjson::property cannot constrain a field with yyjson::key_caster or yyjson::decimal_keys");
             static_assert(error != struct_condition_error::closed_required,
                           "yyjson::additional_properties(false) in a subschema of yyjson::all_of of a struct allows "
                           "only the keys of yyjson::property there, and the struct requires another key, by "
@@ -12273,6 +12463,8 @@ namespace yyjson
         consteval bool object_struct_value();
         template <typename V>
         consteval bool holds_object_struct();
+        template <typename V, typename Tree>
+        consteval bool holds_constrained_keyed_member(const Tree& tree, std::size_t first);
 
         // Whether the subschema `Schema` checks the keys of an object read into a struct.
         template <typename Schema>
@@ -12463,6 +12655,9 @@ namespace yyjson
                                   dom_kind_of<V> == dom_kind::object || holds_object_struct<V>(),
                               "yyjson::property, required(\"key\", ...) and dependent_required name a key of a "
                               "struct, or of a yyjson::value or yyjson::object, not of the value of another type");
+                static_assert(caster_json || !holds_constrained_keyed_member<V>(Schema::tree, Schema::node.members),
+                              "yyjson::property cannot constrain a field with yyjson::key_caster or "
+                              "yyjson::decimal_keys");
                 static_assert(!Schema::node.closed || caster_json || holds_object_struct<V>(),
                               "yyjson::additional_properties(false) in a subschema closes a struct; a map takes "
                               "yyjson::additional_properties with the keywords of its values");
@@ -14629,10 +14824,117 @@ namespace yyjson
                 assign_reflected_field_impl(field, value, replaceable);
         }
 
+        template <typename K>
+        std::optional<K> decimal_key(std::string_view key) noexcept
+        {
+            const auto digits = key.substr(!key.empty() && key.front() == '-');
+            if (digits.empty() || (digits.front() == '0' && key.size() != 1)) return std::nullopt;
+            using I = std::conditional_t<std::is_signed_v<K>, std::int64_t, std::uint64_t>;
+            I value{};
+            const auto [end, ec] = std::from_chars(key.data(), key.data() + key.size(), value);
+            if (ec != std::errc{} || end != key.data() + key.size() ||
+                value < static_cast<I>(std::numeric_limits<K>::min()) ||
+                value > static_cast<I>(std::numeric_limits<K>::max()))
+                return std::nullopt;
+            return static_cast<K>(value);
+        }
+
+        template <typename C, typename K>
+        struct map_key_codec
+        {
+            static K read(std::string_view key, cast_target at)
+            {
+                try
+                {
+                    return C::from_key(key);
+                }
+                catch (const std::invalid_argument& e)
+                {
+                    throw_cast_failure(failure_facts<error_kind::unknown_key>(), at, key, "reading a key as {}: {}",
+                                       type_name<K>(), e.what());
+                }
+            }
+            static std::string write(const K& key)
+            {
+                decltype(auto) text = C::to_key(key);
+                if constexpr (std::is_pointer_v<std::remove_cvref_t<decltype(text)>>)
+                    if (text == nullptr) throw std::invalid_argument("yyjson::key_caster returned a null pointer");
+                return std::string(std::string_view(text));
+            }
+        };
+
+        template <typename K>
+        struct map_key_codec<void, K>
+        {
+            static K read(std::string_view key, cast_target at)
+            {
+                if (auto value = decimal_key<K>(key)) return *value;
+                throw_cast_failure(failure_facts<error_kind::unknown_key>(), at, key, "reading a decimal key as {}",
+                                   type_name<K>());
+            }
+            static std::string write(K key)
+            {
+                using I = std::conditional_t<std::is_signed_v<K>, std::int64_t, std::uint64_t>;
+                return std::to_string(static_cast<I>(key));
+            }
+        };
+
+        template <typename C, typename M>
+        struct keyed_output
+        {
+            const M& map;
+            explicit keyed_output(const M& m) : map(m) {}
+        };
+
+        template <typename C, typename M, typename Fn>
+        void for_each_keyed_member(const M& map, Fn&& fn)
+        {
+            std::unordered_set<std::string> seen;
+            for (const auto& [key, value] : map)
+            {
+                auto text = map_key_codec<C, typename M::key_type>::write(key);
+                if constexpr (std::is_void_v<C>)
+                    fn(std::string_view(text), value);
+                else
+                {
+                    const auto [it, added] = seen.insert(std::move(text));
+                    if (!added) throw std::invalid_argument("yyjson::key_caster produced a duplicate key: " + *it);
+                    fn(std::string_view(*it), value);
+                }
+            }
+        }
+
+        [[noreturn]] CPPYYJSON_COLD inline void throw_repeated_key(cast_target at, std::string_view key,
+                                                                   std::string_view type)
+        {
+            auto facts = failure_facts<error_kind::duplicate>();
+            facts.owner = type;
+            throw_cast_failure(facts, at, key, "");
+        }
+
+        template <typename C, typename M, typename Json>
+        M read_keyed_map(const Json& value)
+        {
+            const auto obj = value.as_object();
+            if (!obj) throw_kind_mismatch<json_kind_object, M>(target_of(value), "");
+            M result;
+            for (auto&& [key, child] : *obj)
+            {
+                auto k = map_key_codec<C, typename M::key_type>::read(key, target_of(child));
+                if (!result.try_emplace(std::move(k), cast_nested<typename M::mapped_type>(child)).second)
+                    throw_repeated_key(target_of(child), key, type_name<M>());
+            }
+            return result;
+        }
+
         template <typename S, std::size_t K, typename Field, typename Json>
         void assign_declared_field(Field& field, const Json& value, bool replaceable)
         {
-            with_dom_field_bounds<S, K>(value, [&] { assign_reflected_field(field, value, replaceable); });
+            constexpr auto r = struct_declared_index<S, K>;
+            if constexpr (keyed_field<S, r>)
+                field = read_keyed_map<field_key_converter<S, r>, Field>(value);
+            else
+                with_dom_field_bounds<S, K>(value, [&] { assign_reflected_field(field, value, replaceable); });
         }
 
         // Whether read assigns a field of F in place, over the value that its struct gives it without its key.
@@ -14656,7 +14958,9 @@ namespace yyjson
         decltype(auto) with_patched_field(const Json& json, Fn&& fn)
         {
             using F = struct_field_type<S, K>;
-            if constexpr (reads_field_in_place<F, Json>() && std::default_initializable<S>)
+            if constexpr (converted_map_field<S, K>)
+                return fn(read_keyed_map<field_key_converter<S, struct_declared_index<S, K>>, F>(json));
+            else if constexpr (reads_field_in_place<F, Json>() && std::default_initializable<S>)
             {
                 auto s = S();
                 auto& field = struct_field<K>(s);
@@ -15129,13 +15433,6 @@ namespace yyjson
             facts.keyword = static_cast<std::uint8_t>(constraint_kind::closed_key);
             facts.owner = type;
             throw_cast_failure(facts, at, key, "reading {}, which yyjson::additional_properties(false) closes", type);
-        }
-        [[noreturn]] CPPYYJSON_COLD inline void throw_repeated_key(cast_target at, std::string_view key,
-                                                                   std::string_view type)
-        {
-            auto facts = failure_facts<error_kind::duplicate>();
-            facts.owner = type;
-            throw_cast_failure(facts, at, key, "");
         }
         [[noreturn]] CPPYYJSON_COLD inline void throw_missing_key(cast_target at, std::string_view key,
                                                                   std::string_view type)
@@ -16052,17 +16349,8 @@ namespace yyjson
                 return std::nullopt;
             else
             {
-                const auto digits = key.substr(!key.empty() && key.front() == '-');
-                if (digits.empty() || (digits.front() == '0' && key.size() != 1)) return std::nullopt;
-                using U = std::underlying_type_t<E>;
-                using I = decltype(enum_integer(E{}));
-                auto value = I{};
-                const auto [end, ec] = std::from_chars(key.data(), key.data() + key.size(), value);
-                if (ec != std::errc{} || end != key.data() + key.size() ||
-                    value < static_cast<I>(std::numeric_limits<U>::min()) ||
-                    value > static_cast<I>(std::numeric_limits<U>::max()))
-                    return std::nullopt;
-                return static_cast<E>(static_cast<U>(value));
+                if (auto value = decimal_key<std::underlying_type_t<E>>(key)) return static_cast<E>(*value);
+                return std::nullopt;
             }
         }
         template <typename E>
@@ -16311,7 +16599,11 @@ namespace yyjson
                 {
                     if (omitted_default<S, R>(field)) return;
                 }
-                emitter.template emplace<Plain>(key, std::forward<Field>(field), ts...);
+                if constexpr (keyed_field<S, R>)
+                    emitter.template emplace<Plain>(
+                        key, keyed_output<field_key_converter<S, R>, std::remove_cvref_t<Field>>(field), ts...);
+                else
+                    emitter.template emplace<Plain>(key, std::forward<Field>(field), ts...);
             }
         }
     }  // namespace detail
@@ -16719,10 +17011,14 @@ namespace yyjson
             template <typename T, std::size_t... Is>
             consteval bool directly_create_reflected_object_impl(std::index_sequence<Is...>)
             {
-                if constexpr (yyjson::detail::recursive_by_fields<T>)
+                if constexpr (!yyjson::detail::converts_map_keys<T, true>)
+                    return false;
+                else if constexpr (yyjson::detail::recursive_by_fields<T>)
                     return true;
                 else
-                    return (create_field_callable<field_reflection::field_type<T, Is>> && ...);
+                    return (create_field_callable<
+                                yyjson::detail::field_conversion_t<T, Is, field_reflection::field_type<T, Is>>> &&
+                            ...);
             }
 
             // The structs written field by field without their casters: those that have no `to_json` of
@@ -16746,11 +17042,14 @@ namespace yyjson
             template <typename T>
             consteval bool visitable_fields_creatable()
             {
-                if constexpr (yyjson::detail::recursive_by_fields<T>)
+                if constexpr (!yyjson::detail::converts_map_keys<T, true>)
+                    return false;
+                else if constexpr (yyjson::detail::recursive_by_fields<T>)
                     return true;
                 else
                     return []<std::size_t... Is>(std::index_sequence<Is...>) {
-                        return yyjson::detail::all_true({create_field_callable<visitable_member_t<T, Is>>...});
+                        return yyjson::detail::all_true({create_field_callable<
+                            yyjson::detail::field_conversion_t<T, Is, visitable_member_t<T, Is>>>...});
                     }(std::make_index_sequence<visitable_member_count<T>>{});
             }
             template <typename T>
@@ -20014,7 +20313,8 @@ namespace yyjson
             template <typename T, std::size_t I>
             using emplaced_field_t =
                 std::conditional_t<yyjson::detail::recursive_child<field_reflection::field_type<T, I>>, std::nullptr_t,
-                                   decltype(field_reflection::get_field<I>(std::declval<const T&>()))>;
+                                   yyjson::detail::field_conversion_t<
+                                       T, I, decltype(field_reflection::get_field<I>(std::declval<const T&>()))>>;
             // Whether the fields at the positions [First, First + Count) of the reflected fields of T can be put in
             // an object.  The check stops at the first field that cannot, as a requires-expression does, so that a
             // later field whose check depends on T is not checked.  The halves keep the depth logarithmic.
@@ -20039,7 +20339,9 @@ namespace yyjson
             template <typename T, std::size_t... Is>
             consteval bool to_json_with_reflection_impl(std::index_sequence<Is...>)
             {
-                if constexpr (yyjson::detail::recursive_by_fields<T>)
+                if constexpr (!yyjson::detail::converts_map_keys<T, true>)
+                    return false;
+                else if constexpr (yyjson::detail::recursive_by_fields<T>)
                     return yyjson::detail::reflectable<T>;
                 else
                     return yyjson::detail::reflectable<T> && fields_emplaceable<T, 0, sizeof...(Is)>();
@@ -20063,10 +20365,13 @@ namespace yyjson
             template <typename T, std::size_t... Is>
             consteval bool visitable_fields_emplaceable(std::index_sequence<Is...>)
             {
-                if constexpr (yyjson::detail::recursive_by_fields<T>)
+                if constexpr (!yyjson::detail::converts_map_keys<T, true>)
+                    return false;
+                else if constexpr (yyjson::detail::recursive_by_fields<T>)
                     return true;
                 else
-                    return yyjson::detail::count_true<emplaceable_member<visitable_member_t<T, Is>>...> ==
+                    return yyjson::detail::count_true<emplaceable_member<
+                               yyjson::detail::field_conversion_t<T, Is, visitable_member_t<T, Is>>>...> ==
                            sizeof...(Is);
             }
             template <typename T>
@@ -21341,7 +21646,9 @@ namespace yyjson
         // A node of the graph of `read_type_node` that is marked when a caster names a `from_json` that cannot be
         // called.
         template <typename T>
-        struct usable_read_type_node : read_part_edges<usable_read_type_node, T, read_parts::mapped>
+        struct usable_read_edges;
+        template <typename T>
+        struct usable_read_type_node : usable_read_edges<T>
         {
             static constexpr bool marked = from_json_unusable<T>;
         };
@@ -21609,11 +21916,12 @@ namespace yyjson
                     return true;
                 else if constexpr (visitable<T>)
                     return []<std::size_t... Is>(std::index_sequence<Is...>) {
-                        return yyjson::detail::all_true({writes_value<writer::detail::visitable_member_t<T, Is>>...});
+                        return yyjson::detail::all_true(
+                            {writes_value<field_conversion_t<T, Is, writer::detail::visitable_member_t<T, Is>>>...});
                     }(std::make_index_sequence<writer::detail::visitable_member_count<T>>());
                 else if constexpr (!std_array<T> && reflectable<T>)
                     return []<std::size_t... Is>(std::index_sequence<Is...>) {
-                        return (writes_value<field_reflection::field_type<T, Is>> && ...);
+                        return (writes_value<field_conversion_t<T, Is, field_reflection::field_type<T, Is>>> && ...);
                     }(reflected_fields<T>{});
                 else
                     return true;
@@ -21789,10 +22097,13 @@ namespace yyjson
                 return type_list<cause_child<element_label<T>, typename T::value_type>>{};
             else if constexpr (visitable<T>)
                 return []<std::size_t... Is>(std::index_sequence<Is...>) {
-                    return type_list<cause_child<
-                        visitable_field_label<T, Is>,
-                        std::remove_reference_t<decltype(std::declval<T&>().*yyjson::detail::member_pointer<Is>(
-                                                                                 visit_struct<T>::members))>>...>{};
+                    return type_list<
+                        cause_child<visitable_field_label<T, Is>,
+                                    typename field_conversion<
+                                        T, Is,
+                                        std::remove_reference_t<decltype(std::declval<T&>().*
+                                                                         yyjson::detail::member_pointer<Is>(
+                                                                             visit_struct<T>::members))>>::child>...>{};
                 }(std::make_index_sequence<std::tuple_size_v<std::remove_cv_t<decltype(visit_struct<T>::members)>>>{});
             else if constexpr (is_std_optional<T>::value || nullable_value<T>)
                 return type_list<cause_child<element_label<T>, typename T::value_type>>{};
@@ -21810,7 +22121,8 @@ namespace yyjson
                                (!std::ranges::range<T> && !tuple_like<T> && reflectable<T>))
                 return []<std::size_t... Is>(std::index_sequence<Is...>) {
                     return type_list<
-                        cause_child<reflected_field_label<T, Is>, field_reflection::field_type<T, Is>>...>{};
+                        cause_child<reflected_field_label<T, Is>,
+                                    typename field_conversion<T, Is, field_reflection::field_type<T, Is>>::child>...>{};
                 }(reflected_fields<T>{});
             // A range of output iterators has no elements to look into.
             else if constexpr (std::ranges::range<T> && !std::ranges::input_range<T>)
@@ -22092,12 +22404,14 @@ namespace yyjson
     template <json_object Json, yyjson::detail::reflectable T, bool CheckRecursive = false>
     constexpr bool all_fields_castable_impl()
     {
-        if constexpr (!CheckRecursive && detail::recursive_type<T>)
+        if constexpr (!detail::converts_map_keys<T, false>)
+            return false;
+        else if constexpr (!CheckRecursive && detail::recursive_type<T>)
             return true;
         else
             return []<std::size_t... I>(std::index_sequence<I...>) {
                 return (field_assignable<typename std::ranges::range_value_t<Json>::second_type,
-                                         field_reflection::field_type<T, I>> &&
+                                         detail::field_conversion_t<T, I, field_reflection::field_type<T, I>>> &&
                         ...);
             }(detail::reflected_fields<T>{});
     }
@@ -22702,6 +23016,19 @@ namespace yyjson
                 }(std::type_identity<variant_base_t<V>>{});
             else
                 return object_struct_value<V>();
+        }
+        template <typename V, typename Tree>
+        consteval bool holds_constrained_keyed_member(const Tree& tree, std::size_t first)
+        {
+            if (first == 0) return false;
+            if constexpr (variant_value<V>)
+                return [&]<typename... As>(std::type_identity<std::variant<As...>>) {
+                    return (holds_constrained_keyed_member<constrained_value_t<As>>(tree, first) || ...);
+                }(std::type_identity<variant_base_t<V>>{});
+            else if constexpr (object_struct_value<V>())
+                return constrains_keyed_member<V>(tree, first);
+            else
+                return false;
         }
 
         template <typename V>
@@ -24983,13 +25310,16 @@ namespace yyjson
         {
             using members = std::remove_cv_t<decltype(visit_struct<T>::members)>;
             return []<std::size_t... Is>(std::index_sequence<Is...>) {
-                if constexpr (!CheckRecursive && recursive_type<T>)
+                if constexpr (!converts_map_keys<T, false>)
+                    return false;
+                else if constexpr (!CheckRecursive && recursive_type<T>)
                     return count_true<!std::is_const_v<std::remove_all_extents_t<
                                typename member_pointee<std::tuple_element_t<Is, members>>::type>>...> == sizeof...(Is);
                 else
-                    return count_true<
-                               field_assignable<typename std::ranges::range_value_t<Json>::second_type,
-                                                typename member_pointee<std::tuple_element_t<Is, members>>::type>...> ==
+                    return count_true<field_assignable<
+                               typename std::ranges::range_value_t<Json>::second_type,
+                               field_conversion_t<
+                                   T, Is, typename member_pointee<std::tuple_element_t<Is, members>>::type>>...> ==
                            sizeof...(Is);
             }(std::make_index_sequence<std::tuple_size_v<members>>{});
         }
@@ -25207,6 +25537,33 @@ namespace yyjson
             static auto nodes(type_list<read_type_node<Us>...>, type_list<Vs...>)
                 -> type_list<Node<Us>..., Node<Vs>...>;
             using edges = decltype(nodes(typename read_type_node<T>::edges{}, hidden_read_parts<T, Parts>()));
+        };
+
+        // The edges of `usable_read_type_node`.  A key that `from_key` of a `yyjson::key_caster` makes is not read
+        // through its caster.
+        template <typename T>
+        struct usable_read_edges
+        {
+            using parts = typename read_part_edges<usable_read_type_node, T, read_parts::mapped>::edges;
+            template <typename... Us>
+            static auto nodes(type_list<Us...>) -> type_list<usable_read_type_node<std::remove_cvref_t<Us>>...>;
+            static consteval auto edges_of()
+            {
+                if constexpr (std::same_as<typename read_type_node<T>::edges, type_list<>>)
+                    return parts{};
+                else if constexpr (!visitable<T> && !reflectable<T>)
+                    return parts{};
+                else if constexpr (all_indices<struct_field_count<T>>(
+                                       [](auto k) { return !converted_map_field<T, k()>; }))
+                    return parts{};
+                else
+                    return []<std::size_t... Ks>(std::index_sequence<Ks...>) {
+                        using fields = type_list<typename field_conversion<T, struct_declared_index<T, Ks>,
+                                                                           struct_field_type<T, Ks>>::child...>;
+                        return decltype(nodes(concat_types(fields{}, hidden_read_parts<T, read_parts::mapped>()))){};
+                    }(std::make_index_sequence<struct_field_count<T>>{});
+            }
+            using edges = decltype(edges_of());
         };
 
         template <typename T>
@@ -28036,8 +28393,10 @@ namespace yyjson
         template <typename T, std::size_t I>
         consteval std::uint16_t refused_kinds()
         {
-            if constexpr (adjacent_field<T, I> || holds_adjacent_tag<T, I> || recorded_field<T, I> ||
-                          constrained_field<T, I>)
+            if constexpr (converted_map_field<T, I>)
+                return json_kind_all & ~(json_kind_object | json_kind_null);
+            else if constexpr (adjacent_field<T, I> || holds_adjacent_tag<T, I> || recorded_field<T, I> ||
+                               constrained_field<T, I>)
                 return 0;
             else
             {
@@ -29676,7 +30035,9 @@ namespace yyjson
         {
             using F = struct_field_type<S, K>;
             using U = typename present_field_value<F, !null_takes_default<S, struct_declared_index<S, K>>>::type;
-            if constexpr (adjacent_field<S, K> || !field_reads_as_cast<F>())
+            if constexpr (converted_map_field<S, K>)
+                return kinds_bound(json_kind_object);
+            else if constexpr (adjacent_field<S, K> || !field_reads_as_cast<F>())
                 return kinds_bound(json_kind_all);
             else if constexpr (Node != 0)
                 return bound_of<U, schema_at<union_alternative_schema<V, I>, Node>>();
@@ -30902,7 +31263,8 @@ namespace yyjson
                 return false;
             else
             {
-                bool calls = has_default_from_fields<T> || has_pattern_fields<T>;
+                bool calls = has_default_from_fields<T> || has_pattern_fields<T> ||
+                             !all_indices<struct_field_count<T>>([](auto k) { return !converted_map_field<T, k()>; });
                 if constexpr (has_constraints<T>)
                     calls = calls || !all_indices<struct_field_count<T>>([](auto k) {
                                 return !tree_calls_program(field_tree<T, struct_declared_index<T, k()>>::tree);
@@ -34428,7 +34790,13 @@ namespace yyjson
                 {
                     if (should_omit_field(field)) return;
                 }
-                if constexpr (Key::plain && bounded_size<Field>() != 0)
+                if constexpr (yyjson::detail::keyed_field<S, R>)
+                {
+                    next_struct_key<Key>(first);
+                    write_value(yyjson::detail::keyed_output<yyjson::detail::field_key_converter<S, R>,
+                                                             std::remove_cvref_t<Field>>(field));
+                }
+                else if constexpr (Key::plain && bounded_size<Field>() != 0)
                     write_bounded_field<Key>(first, field);
                 else
                 {
@@ -35530,8 +35898,10 @@ namespace yyjson
                 if (const auto mask = d::key_patterns_of<T>().fields[i]; mask != 0 && !value.is_null()) [[unlikely]]
                     d::call_at_index<d::struct_field_count<T>>(
                         i, [&]<std::size_t K>(std::integral_constant<std::size_t, K>) {
-                            if (!mergeable<d::struct_field_type<T, K>> || !value.is_object())
-                                check_merged_patterns<T>(mask, struct_field<K>(t), key, value, false);
+                            // a map with converted keys takes only an object, which merges in place
+                            if constexpr (!d::converted_map_field<T, K>)
+                                if (!mergeable<d::struct_field_type<T, K>> || !value.is_object())
+                                    check_merged_patterns<T>(mask, struct_field<K>(t), key, value, false);
                         });
                 return true;
             }
@@ -35585,6 +35955,35 @@ namespace yyjson
             }
         }
 
+        template <typename C, typename M>
+        void merge_keyed_map(M& map, const const_value_ref& value)
+        {
+            namespace d = yyjson::detail;
+            const auto obj = value.as_object();
+            if (!obj) d::throw_kind_mismatch<d::json_kind_object, M>(d::target_of(value), "");
+            using K = typename M::key_type;
+            auto changes = [&] {
+                if constexpr (requires { map.key_comp(); })
+                    return std::set<K, typename M::key_compare>(map.key_comp());
+                else
+                    return std::unordered_set<K, typename M::hasher, typename M::key_equal>(0, map.hash_function(),
+                                                                                            map.key_eq());
+            }();
+            for (auto&& [key, child] : *obj)
+            {
+                auto k = d::map_key_codec<C, typename M::key_type>::read(key, d::target_of(child));
+                if (!changes.insert(k).second) d::throw_repeated_key(d::target_of(child), key, d::type_name<M>());
+                if (child.is_null())
+                    map.erase(k);
+                else if (auto it = map.find(k); it != map.end() && !was_absent(it->second))
+                    merge_from(it->second, child);
+                else
+                    read_absent(child, [&](const const_value_ref& json) {
+                        map.insert_or_assign(std::move(k), d::cast_nested<typename M::mapped_type>(json));
+                    });
+            }
+        }
+
         // Merges a JSON object into the fields of `t` that its keys name, as `merge_from` does.
         template <typename T>
         void merge_struct_from(T& t, const const_object_ref& obj)
@@ -35605,11 +36004,19 @@ namespace yyjson
                         defaults.template reset<I>(t);
                         return;
                     }
+                    constexpr auto r = yyjson::detail::struct_declared_index<T, I>;
                     if constexpr (yyjson::detail::adjacent_field<T, I>)
                     {
                         using tags = yyjson::detail::struct_field_tags<T, I>;
                         merge_tagged<tags>(field, yyjson::detail::tagged_alternative<field_type, tags>(object...),
                                            value);
+                        return;
+                    }
+                    else if constexpr (yyjson::detail::keyed_field<T, r>)
+                    {
+                        if constexpr (yyjson::detail::omits_held_field<T, I>)
+                            if (!was_written(field) && !yyjson::detail::written_field<T, I>(t)) field.clear();
+                        merge_keyed_map<yyjson::detail::field_key_converter<T, r>>(field, value);
                         return;
                     }
                     else if constexpr (reads_over_old_value<field_type>)
@@ -35748,14 +36155,15 @@ namespace yyjson
                     return false;
                 else
                     return []<std::size_t... Ks>(std::index_sequence<Ks...>) {
+                        constexpr auto in_place = std::array<bool, sizeof...(Ks) + 1>{
+                            (reader::detail::mergeable<struct_field_type<T, Ks>> || converted_map_field<T, Ks>)...};
                         if constexpr (constant_pattern_matcher<pattern_matcher_of<T, 0>>)
                         {
                             constexpr auto patterns = make_key_patterns<T, true>();
-                            return ((reader::detail::mergeable<struct_field_type<T, Ks>> && patterns.fields[Ks] != 0) ||
-                                    ...);
+                            return ((in_place[Ks] && patterns.fields[Ks] != 0) || ...);
                         }
                         else
-                            return (reader::detail::mergeable<struct_field_type<T, Ks>> || ...);
+                            return (in_place[Ks] || ...);
                     }(std::make_index_sequence<struct_field_count<T>>{});
             }
         }
@@ -35897,7 +36305,8 @@ namespace yyjson
         template <typename T>
         inline constexpr auto merged_object_fields = []<std::size_t... K>(std::index_sequence<K...>) {
             return std::array<bool, struct_field_count<T> + 1>{
-                (reader::detail::mergeable<std::remove_cvref_t<struct_field_type<T, K>>> || adjacent_field<T, K>)...,
+                (reader::detail::mergeable<std::remove_cvref_t<struct_field_type<T, K>>> || adjacent_field<T, K> ||
+                 converted_map_field<T, K>)...,
                 false};
         }(std::make_index_sequence<struct_field_count<T>>{});
 
@@ -36379,6 +36788,10 @@ namespace yyjson
             return writer::detail::json_value_access::get(json);
         }
 
+        template <typename G, typename Name>
+        void append_merged_object(const reader::const_value_ref& before, const reader::const_value_ref& patch,
+                                  std::string& out, merged_origin& origin, const Name& name_of);
+
         // Appends the merged JSON of the member `key` of an object of G, `before` or null if absent before the
         // merge, into which the merge takes the value `patch` of that member of the patch object `patched`.  The
         // object before the merge is `held`.
@@ -36433,6 +36846,28 @@ namespace yyjson
                                  ...);
                             }(std::make_index_sequence<std::variant_size_v<V>>{});
                     }
+                    else if constexpr (converted_map_field<G, K>)
+                    {
+                        constexpr auto r = struct_declared_index<G, K>;
+                        using C = field_key_converter<G, r>;
+                        using O = std::remove_cvref_t<field_conversion_t<G, r, V>>;
+                        if constexpr (!std::is_void_v<C>)
+                            if (before != nullptr && before->is_object() && patch.is_object())
+                            {
+                                append_merged_object<O>(*before, patch, out, origin, [](std::string_view name) {
+                                    try
+                                    {
+                                        return map_key_codec<C, typename V::key_type>::write(C::from_key(name));
+                                    }
+                                    catch (const std::invalid_argument&)
+                                    {
+                                        return std::string(name);  // the merge reports a name that it rejects
+                                    }
+                                });
+                                return;
+                            }
+                        append_merged<O>(before, patch, out, origin);
+                    }
                     else if (merged_object_fields<G>[index])
                         append_merged<V>(before, patch, out, origin);
                     else
@@ -36445,12 +36880,22 @@ namespace yyjson
 
         // Appends the merged JSON of the object `before` of G and the patch object `patch`: the members of `before`
         // in their order, then the new members of the patch.  The members of a repeated key merge in order.
-        template <typename G>
+        // `name_of` gives the name that `before` has for a key of the patch.
+        template <typename G, typename Name>
         void append_merged_object(const reader::const_value_ref& before, const reader::const_value_ref& patch,
-                                  std::string& out, merged_origin& origin)
+                                  std::string& out, merged_origin& origin, const Name& name_of)
         {
             const auto b_obj = before.as_object();
             const auto p_obj = patch.as_object();
+            auto names = std::vector<std::string>();
+            if constexpr (!std::same_as<Name, std::identity>)
+                for (auto&& [k, v] : *p_obj) names.push_back(name_of(std::string_view(k)));
+            const auto name = [&]([[maybe_unused]] std::size_t i, std::string_view k) {
+                if constexpr (std::same_as<Name, std::identity>)
+                    return k;
+                else
+                    return std::string_view(names[i]);
+            };
             origin.from = merged_origin::source::both;
             origin.patch.object.emplace(*p_obj);
             auto first = true;
@@ -36465,9 +36910,12 @@ namespace yyjson
                     .members = {},
                     .patch = {}};
                 text.clear();
+                auto shown = key;
+                std::size_t i = 0;
                 for (auto&& [k, v] : *p_obj)
                 {
-                    if (std::string_view(k) != key) continue;
+                    if (name(i++, k) != key) continue;
+                    shown = k;  // errors locate the member in the patch
                     // a repeated key merges into the value that the member before it gave
                     const bool again = patched && value.has_value();
                     if (again)
@@ -36495,13 +36943,13 @@ namespace yyjson
                 if (!value.has_value()) return;
                 out += first ? "{" : ",";
                 first = false;
-                append_json_string(key, out);
+                append_json_string(shown, out);
                 out += ':';
                 if (patched)
                 {
                     out += text;
                     if (from.from != merged_origin::source::kept)
-                        origin.members.push_back(merged_member{std::string(key), std::move(from)});
+                        origin.members.push_back(merged_member{std::string(shown), std::move(from)});
                 }
                 else
                     append_json_text(*old, out);
@@ -36511,16 +36959,18 @@ namespace yyjson
                 const auto old = reader::const_value_ref(v);
                 member(std::string_view(k), &old);
             }
+            std::size_t i = 0;
             for (auto&& [k, v] : *p_obj)
             {
-                const auto key = std::string_view(k);
+                const auto key = name(i++, k);
                 auto seen = false;
                 for (auto&& [b, w] : *b_obj) seen = seen || std::string_view(b) == key;
                 // the first member of a repeated key gives it its place
+                std::size_t j = 0;
                 for (auto&& [q, w] : *p_obj)
                 {
                     if (seen || access::get(w) == access::get(v)) break;
-                    seen = std::string_view(q) == key;
+                    seen = name(j++, q) == key;
                 }
                 if (!seen) member(key, nullptr);
             }
@@ -36581,7 +37031,7 @@ namespace yyjson
                         }(std::make_index_sequence<std::variant_size_v<G>>{});
                 }
                 else
-                    append_merged_object<G>(*before, patch, out, origin);
+                    append_merged_object<G>(*before, patch, out, origin, std::identity{});
             }
             else
                 replaced();
@@ -38015,7 +38465,9 @@ namespace yyjson
             template <typename T, std::size_t R, typename F, bool Loop>
             static consteval auto declared_field_part()
             {
-                if constexpr (Loop && checked_field_document<T, R, F>())
+                if constexpr (yyjson::detail::keyed_field<T, R>)
+                    return node<false, yyjson::detail::type_list<value_node<typename F::mapped_type, true>>>{};
+                else if constexpr (Loop && checked_field_document<T, R, F>())
                     return node<true>{};
                 else
                     return field_part<F, Loop>();
@@ -41602,7 +42054,14 @@ namespace yyjson
                             return;
                         }
                     }
-                    if constexpr (!Merge && yyjson::detail::recorded_field<T, I>)
+                    if constexpr (yyjson::detail::keyed_field<T, r>)
+                    {
+                        if constexpr (Merge)
+                            unsupported();
+                        else
+                            read_keyed_field<yyjson::detail::field_key_converter<T, r>>(struct_field<I>(t));
+                    }
+                    else if constexpr (!Merge && yyjson::detail::recorded_field<T, I>)
                     {
                         // the conditions of T read the record in `keys`; the keywords alone need a local one
                         auto local = std::conditional_t<yyjson::detail::struct_conditions_count_input<T>,
@@ -43638,6 +44097,24 @@ namespace yyjson
                     return std::ranges::size(range);
                 else
                     return std::size_t{0};
+            }
+
+            template <typename C, typename M>
+            void read_keyed_field(M& field)
+            {
+                namespace d = yyjson::detail;
+                if (*cur_ != '{') fail();
+                auto buf = std::string();
+                M result;
+                read_members([&] {
+                    const auto key = read_string(buf);
+                    read_colon();
+                    const auto* at = cur_;
+                    auto k = d::map_key_codec<C, typename M::key_type>::read(key, {});
+                    if (!result.try_emplace(std::move(k), read_value<typename M::mapped_type>()).second)
+                        throw_at(at, [&] { d::throw_repeated_key({}, key, d::type_name<M>()); });
+                });
+                field = std::move(result);
             }
 
             template <typename T>
@@ -47317,7 +47794,8 @@ namespace yyjson
                 return true;
             else
                 return []<std::size_t... Ks>(std::index_sequence<Ks...>) {
-                    return count_true<(constrained_field<T, Ks> || (Guarded && may_read_back_value<T, Ks>))...> != 0;
+                    return count_true<(constrained_field<T, Ks> || converted_map_field<T, Ks> ||
+                                       (Guarded && may_read_back_value<T, Ks>))...> != 0;
                 }(std::make_index_sequence<struct_field_count<T>>{}) ||
                        checks_written_object<T> || checks_missing_keys<T> || checks_written_array<T>() ||
                        has_key_maps<T> || checks_adjacent_tag_fields<T>();
@@ -48599,14 +49077,28 @@ namespace yyjson
         template <bool AsNull, typename S, std::size_t K, typename F, typename... Written>
         void validate_written_field(const F& field, WriteFlag flag, const Written&... written)
         {
-            if constexpr (adjacent_declared_field<S, struct_declared_index<S, K>>)
+            if constexpr (converted_map_field<S, K>)
+            {
+                using C = field_key_converter<S, struct_declared_index<S, K>>;
+                auto members = written_members(json_of(written...));
+                for_each_keyed_member<C>(field, [&](std::string_view key, const auto& v) {
+                    validate_at([&] { return key; },
+                                [&] {
+                                    validate_nested<AsNull>(v, flag, nullptr, members.find(key));
+                                    if constexpr (AsNull && writes_floating_point<typename F::mapped_type>)
+                                        if (holds_non_finite(v, flag)) read_back_positions(v, flag);
+                                });
+                });
+                return;
+            }
+            else if constexpr (adjacent_declared_field<S, struct_declared_index<S, K>>)
             {
                 if constexpr (validation_walks<F, AsNull>)
                     visit_alternative(field, [&](const auto& a) { validate_nested<AsNull>(a, flag, written...); });
             }
             else
                 validate_nested<AsNull>(field, flag, written...);
-            if constexpr (AsNull && writes_floating_point<F>)
+            if constexpr (!converted_map_field<S, K> && AsNull && writes_floating_point<F>)
             {
                 if (holds_non_finite(field, flag)) [[unlikely]]
                 {
@@ -48656,7 +49148,8 @@ namespace yyjson
         CPPYYJSON_ALWAYS_INLINE inline void validate_object_field(const S& s, WriteFlag flag, Members... members)
         {
             using F = struct_field_type<S, K>;
-            if constexpr (validation_walks<F, AsNull> || constrained_field<S, K> || may_read_back_value<S, K>)
+            constexpr auto keyed = converted_map_field<S, K>;
+            if constexpr (keyed || validation_walks<F, AsNull> || constrained_field<S, K> || may_read_back_value<S, K>)
             {
                 const auto& field = struct_field<K>(s);
                 if (!validated_field_written<S, K>(field))
@@ -48666,7 +49159,7 @@ namespace yyjson
                             throw_read_back_default<S, K>();
                     return;
                 }
-                if constexpr (validation_walks<F, AsNull> || constrained_field<S, K>)
+                if constexpr (keyed || validation_walks<F, AsNull> || constrained_field<S, K>)
                 {
                     if constexpr (field_uses_json<S, K, AsNull> && sizeof...(Members) != 0)
                     {
@@ -49842,7 +50335,8 @@ namespace yyjson
                 const auto f = cast_alternative<F>(adjacent_alternative<F, tags>(json, obj), json);
                 if constexpr (constrained_field<S, K>) check_field_constraints<S, K>(f, json);
             }
-            else if constexpr (readable<F> && (checks_merged_json<F> || constrained_field<S, K>))
+            else if constexpr (converted_map_field<S, K> ||
+                               (readable<F> && (checks_merged_json<F> || constrained_field<S, K>)))
                 with_patched_field<S, K>(json, [&](const F& f) {
                     if constexpr (constrained_field<S, K>) check_field_constraints<S, K>(f, json);
                 });
@@ -49854,6 +50348,10 @@ namespace yyjson
             return std::ranges::any_of(
                 origin.members, [](const merged_member& m) { return m.origin.from == merged_origin::source::both; });
         }
+
+        template <typename Setting = void, typename M>
+        void check_merged_map(const M& m, const reader::const_value_ref& json, const merged_origin& origin,
+                              std::uint8_t policies);
 
         // Checks the field K of `s` in the merged object `obj`, whose member of the field is `json`.
         template <typename S, std::size_t K>
@@ -49904,6 +50402,9 @@ namespace yyjson
                                         visit_alternative(field, [&](const auto& a) {
                                             check_merged_value(a, member, *sub, nullptr, policies);
                                         });
+                                    else if constexpr (converted_map_field<S, K>)
+                                        check_merged_map<decltype(field_key_setting<S, struct_declared_index<S, K>>())>(
+                                            field, member, *sub, policies);
                                     else
                                         check_merged_value(field, member, *sub, nullptr, policies);
                                     check_merged_field_json<S, K>(field, member, *sub);
@@ -50050,7 +50551,7 @@ namespace yyjson
         }
 
         // Checks the map `m`, whose merged object is `json`.
-        template <typename M>
+        template <typename Setting, typename M>
         void check_merged_map(const M& m, const reader::const_value_ref& json, const merged_origin& origin,
                               std::uint8_t policies)
         {
@@ -50059,7 +50560,12 @@ namespace yyjson
             if (validation_walks<E, false> || merges_any_member(origin))
                 for (const auto& kv : m)
                 {
-                    const auto key = written_key_text(std::get<0>(kv));
+                    const auto key = [&] {
+                        if constexpr (std::is_void_v<Setting>)
+                            return written_key_text(std::get<0>(kv));
+                        else
+                            return map_key_codec<typename Setting::converter, typename M::key_type>::write(kv.first);
+                    }();
                     const auto* sub = origin.find(key);
                     if (sub != nullptr ? sub->from == merged_origin::source::patch : !validation_walks<E, false>)
                         continue;
@@ -50215,6 +50721,21 @@ namespace yyjson
                                                     visit_alternative(field, [&](const auto& a) {
                                                         check_deferred_value(a, member, m.origin, nullptr);
                                                     });
+                                                else if constexpr (converted_map_field<S, K>)
+                                                {
+                                                    using C = field_key_converter<S, struct_declared_index<S, K>>;
+                                                    auto members = written_members(&member);
+                                                    for_each_keyed_member<C>(field, [&](auto key, const auto& v) {
+                                                        const auto* sub = m.origin.find(key);
+                                                        if (!sub || sub->from != merged_origin::source::both) return;
+                                                        if (const auto* value = members.find(key))
+                                                            validate_at([&] { return key; },
+                                                                        [&] {
+                                                                            check_deferred_value(v, *value, *sub,
+                                                                                                 nullptr);
+                                                                        });
+                                                    });
+                                                }
                                                 else
                                                     check_deferred_value(field, member, m.origin, nullptr);
                                                 check_deferred_field<S, K, deferred_check::field>(field, member);
@@ -50339,6 +50860,13 @@ namespace yyjson
                                 {
                                     u.values.emplace_back(std::addressof(field), type_name<struct_field_type<G, K>>());
                                     visit_alternative(field, [&](const auto& a) { note_unknowns(u, a, m.origin); });
+                                }
+                                else if constexpr (converted_map_field<G, K>)
+                                {
+                                    using C = field_key_converter<G, struct_declared_index<G, K>>;
+                                    for_each_keyed_member<C>(field, [&](auto key, const auto& e) {
+                                        if (const auto* sub = m.origin.find(key)) note_unknowns(u, e, *sub);
+                                    });
                                 }
                                 else
                                     note_unknowns(u, field, m.origin);
@@ -50474,14 +51002,31 @@ namespace yyjson
         // The JSON text that `write` with `yyjson::emit_defaults` gives for the value `d` of a field of F, if the
         // strict read of F takes it back.  A type that cannot be read is only written.  A type that borrows from
         // the JSON, such as a `std::string_view`, is read from a document that lives during the read.
-        template <typename F, typename D>
+        template <typename F, typename Setting = void, typename D>
         std::optional<std::string> round_trip_text(const D& d)
         {
             using R = typename read_back<std::remove_cv_t<F>>::type;
             try
             {
-                auto text = std::string(yyjson::write(writable_field(d), yyjson::emit_defaults));
-                if constexpr (readable<R>)
+                const auto output = [&]() -> decltype(auto) {
+                    if constexpr (std::is_void_v<Setting>)
+                        return writable_field(d);
+                    else
+                        return keyed_output<typename Setting::converter, D>(d);
+                };
+                auto text = std::string(yyjson::write(output(), yyjson::emit_defaults));
+                if constexpr (!std::is_void_v<Setting>)
+                {
+                    if constexpr (reads_map_key<typename Setting::converter, typename R::key_type> &&
+                                  read_back_castable<typename R::mapped_type>)
+                    {
+                        const independent_checks_for<R> independent;
+                        const auto scope = read_policy_scope(policies_of<strict_t, reject_unknown_keys_t>);
+                        const auto doc = reader::read(text);
+                        (void)read_keyed_map<typename Setting::converter, R>(reader::const_value_ref(doc));
+                    }
+                }
+                else if constexpr (readable<R>)
                     (void)yyjson::read<R>(text, yyjson::strict, yyjson::reject_unknown_keys);
                 else if constexpr (read_back_castable<R>)
                 {
@@ -50550,6 +51095,15 @@ namespace yyjson
             return k;
         }();
 
+        template <typename S, std::size_t R>
+        inline constexpr bool writable_default = [] {
+            using F = declared_field_type<S, R>;
+            if constexpr (keyed_field<S, R>)
+                return declared_conversion<S, R>::writes_keys && writable<typename F::mapped_type>;
+            else
+                return writable<decltype(writable_field(std::declval<const F&>()))>;
+        }();
+
         // An empty `std::optional` is the absence of a default, and no sentinel.
         template <typename S, std::size_t R>
         bool test_sentinel_default()
@@ -50580,7 +51134,10 @@ namespace yyjson
             {
                 return true;
             }
-            return !round_trip_text<declared_field_type<S, R>>(d).has_value();
+            if constexpr (keyed_field<S, R>)
+                return !round_trip_text<declared_field_type<S, R>, decltype(field_key_setting<S, R>())>(d).has_value();
+            else
+                return !round_trip_text<declared_field_type<S, R>>(d).has_value();
         }
 
         // The test runs once, and threads that race to it get the same answer, with no lock that a default holding
@@ -50598,7 +51155,12 @@ namespace yyjson
             {
                 ~end_test() { testing = false; }
             } end;
-            const bool sentinel = test_sentinel_default<S, R>();
+            const bool sentinel = [] {
+                if constexpr (writable_default<S, R>)
+                    return test_sentinel_default<S, R>();
+                else
+                    return false;
+            }();
             state.store(sentinel ? 2 : 1, std::memory_order_release);
             return sentinel;
         }
@@ -50848,6 +51410,16 @@ namespace yyjson
         void emplace_back_array(Func&& func)
         {
             emplace_back(emit_array([&](array_emitter& out) { std::forward<Func>(func)(out); }));
+        }
+    };
+
+    template <typename C, typename M>
+    struct caster<detail::keyed_output<C, M>>
+    {
+        static void to_json(object_emitter& out, const detail::keyed_output<C, M>& value)
+        {
+            detail::for_each_keyed_member<C>(value.map,
+                                             [&](std::string_view key, const auto& v) { out.emplace(key, v); });
         }
     };
 

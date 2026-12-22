@@ -152,6 +152,8 @@ The reader distinguishes a direct numeric conversion from a constructor call. It
 
 `std::map<int, int>` writes `[[1,2]]`, not `{"1":2}`. Object keys normally require strings or [enumerations](rules-enums.md#enumerations). A key converted by a user-defined caster, `VISITABLE_STRUCT` or reflection also selects the array representation, even if the key class converts to a string. This includes a `final` caster, which produced an object for such a class in version 2.2. `std::string` and `std::string_view` remain object keys even with a custom caster for `std::string`.
 
+To read and write one map field as an object, use [`decimal_keys` or `key_caster<C>`](api-annotations.md#map-keys). The setting converts only the keys of that field.
+
 For a map represented as an array:
 
 *   It is written as an array of `[key, value]` pairs, such as `[[1,2]]`, and read back from the same form.

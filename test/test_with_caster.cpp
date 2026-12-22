@@ -1,5 +1,370 @@
 #include "test_common.hpp"
 
+namespace key_test
+{
+    struct Request
+    {
+        std::map<int, int> state;
+        std::map<int, int> pairs;
+        std::unordered_map<std::uint64_t, std::string> ids;
+        bool operator==(const Request&) const = default;
+    };
+
+    class Id
+    {
+        int value_;
+
+    public:
+        explicit Id(int value) : value_(value) {}
+        int value() const { return value_; }
+        auto operator<=>(const Id&) const = default;
+    };
+
+    struct IdKeys
+    {
+        static Id from_key(std::string_view key)
+        {
+            if (key == "a/b~" || key == "alias") return Id(1);
+            throw std::invalid_argument("unknown ID");
+        }
+        static std::string to_key(const Id&) { return "a/b~"; }
+    };
+
+    struct User
+    {
+        int age;
+    };
+    struct Directory
+    {
+        std::map<Id, User> users;
+    };
+
+    struct Defaults
+    {
+        std::map<int, User> users{{1, {25}}};
+        std::map<Id, double> weights;
+    };
+
+    struct Node
+    {
+        std::map<Id, Node> children;
+    };
+
+    struct InputKeys
+    {
+        static Id from_key(std::string_view key) { return IdKeys::from_key(key); }
+    };
+    struct OutputKeys
+    {
+        static std::string to_key(const Id& id) { return std::to_string(id.value()); }
+    };
+    template <typename C>
+    struct Message
+    {
+        std::map<Id, int> data;
+    };
+
+    using Emitted = decltype(yyjson::emit_object(std::declval<void (*)(yyjson::object_emitter&)>()));
+    struct Emitters
+    {
+        std::map<int, Emitted> items;
+    };
+
+    struct Role
+    {
+        int age = 0;
+        std::string role;
+    };
+    struct Roles
+    {
+        std::map<Id, Role> users;
+    };
+
+    // The caster of the key cannot be called, and only the key caster reads it.
+    struct Key
+    {
+        int n = 0;
+        auto operator<=>(const Key&) const = default;
+    };
+    struct CodedKeys
+    {
+        static Key from_key(std::string_view key) { return {static_cast<int>(key.size())}; }
+        static std::string to_key(const Key& key) { return std::string(static_cast<std::size_t>(key.n), 'x'); }
+    };
+    struct Coded
+    {
+        std::map<Key, int> data;
+    };
+
+    struct Registered
+    {
+        std::map<int, int> data;
+    };
+    struct IntegerKeys
+    {
+        static std::string to_key(int n) { return std::to_string(n); }
+    };
+
+#if FIELD_RFL_ANNOTATIONS
+    struct Annotated
+    {
+        [[= yyjson::decimal_keys]] std::map<unsigned, int> state;
+        [[= yyjson::key_caster<IdKeys>]] std::map<Id, User> users;
+    };
+    struct Input
+    {
+        [[= yyjson::key_caster<InputKeys>]] std::map<Id, int> data;
+    };
+#endif
+}  // namespace key_test
+
+template <>
+inline constexpr auto yyjson::annotations<key_test::Request> =
+    yyjson::annotate(yyjson::field("state", yyjson::rename("initial_state"), yyjson::decimal_keys),
+                     yyjson::field("ids", yyjson::decimal_keys));
+template <>
+inline constexpr auto yyjson::annotations<key_test::User> = yyjson::annotate(yyjson::field("age", yyjson::minimum(0)));
+template <>
+inline constexpr auto yyjson::annotations<key_test::Directory> =
+    yyjson::annotate(yyjson::field("users", yyjson::key_caster<key_test::IdKeys>, yyjson::required));
+template <>
+inline constexpr auto yyjson::annotations<key_test::Defaults> =
+    yyjson::annotate(yyjson::field("users", yyjson::decimal_keys, yyjson::default_),
+                     yyjson::field("weights", yyjson::key_caster<key_test::IdKeys>, yyjson::default_));
+template <>
+inline constexpr auto yyjson::annotations<key_test::Node> =
+    yyjson::annotate(yyjson::field("children", yyjson::key_caster<key_test::IdKeys>));
+
+template <typename C>
+inline constexpr auto yyjson::annotations<key_test::Message<C>> =
+    yyjson::annotate(yyjson::field("data", yyjson::key_caster<C>, yyjson::default_));
+template <>
+inline constexpr auto yyjson::annotations<key_test::Registered> =
+    yyjson::annotate(yyjson::field("data", yyjson::key_caster<key_test::IntegerKeys>));
+VISITABLE_STRUCT(key_test::Registered, data);
+template <>
+inline constexpr auto yyjson::annotations<key_test::Emitters> =
+    yyjson::annotate(yyjson::field("items", yyjson::decimal_keys));
+
+template <>
+inline constexpr auto yyjson::annotations<key_test::Role> =
+    yyjson::annotate(yyjson::field("age", yyjson::minimum(0)), yyjson::field("role", yyjson::required));
+template <>
+inline constexpr auto yyjson::annotations<key_test::Roles> =
+    yyjson::annotate(yyjson::field("users", yyjson::key_caster<key_test::IdKeys>));
+template <>
+struct yyjson::caster<key_test::Key>
+{
+    static key_test::Key from_json(int n) { return {n}; }
+    static key_test::Key from_json(const std::string& s) { return {static_cast<int>(s.size())}; }
+};
+template <>
+inline constexpr auto yyjson::annotations<key_test::Coded> =
+    yyjson::annotate(yyjson::field("data", yyjson::key_caster<key_test::CodedKeys>));
+
+TEST(KeyCaster, KeyTypeCaster)
+{
+    static_assert(yyjson::readable<key_test::Coded> && yyjson::writable<key_test::Coded>);
+    const auto text = R"({"data":{"xx":7}})";
+    EXPECT_EQ(yyjson::write(yyjson::read<key_test::Coded>(text)), text);
+}
+
+TEST(KeyCaster, MergeAlias)
+{
+    using namespace key_test;
+    Roles r{{{Id(1), {25, "admin"}}}};
+    yyjson::merge_into(R"({"users":{"alias":{"age":30}}})", r);
+    EXPECT_EQ(yyjson::write(r), R"({"users":{"a/b~":{"age":30,"role":"admin"}}})");
+    try
+    {
+        yyjson::merge_into(R"({"users":{"alias":{"age":-1}}})", r);
+        FAIL();
+    }
+    catch (const yyjson::bad_cast& e)
+    {
+        EXPECT_EQ(e.path(), "/users/alias/age");
+        EXPECT_TRUE(e.position().has_value());
+    }
+    EXPECT_THROW(yyjson::merge_into(R"({"users":{"alias":{"age":1},"a/b~":{"age":2}}})", r), yyjson::bad_cast);
+    yyjson::merge_into(R"({"users":{"alias":null}})", r);
+    EXPECT_TRUE(r.users.empty());
+    EXPECT_THROW(yyjson::merge_into(R"({"users":{"alias":{"age":30}}})", r), yyjson::bad_cast);
+}
+
+TEST(KeyCaster, OneDirection)
+{
+    using In = key_test::Message<key_test::InputKeys>;
+    using Out = key_test::Message<key_test::OutputKeys>;
+    static_assert(yyjson::readable<In> && !yyjson::writable<In>);
+    static_assert(!yyjson::readable<Out> && yyjson::writable<Out>);
+    static_assert(!yyjson::castable<yyjson::reader::const_value_ref, Out>);
+    static_assert(!std::constructible_from<yyjson::value, const In&>);
+    static_assert(!yyjson::writable<std::vector<In>> && !yyjson::readable<std::vector<Out>>);
+    const auto text = R"({"data":{"a/b~":7}})";
+    auto in = yyjson::read<In>(text);
+    EXPECT_EQ(yyjson::read(text).cast<In>().data, in.data);
+    EXPECT_EQ(in.data.at(key_test::Id(1)), 7);
+    yyjson::merge_into(R"({"data":{"alias":null}})", in);
+    EXPECT_TRUE(in.data.empty());
+    yyjson::read_into(text, in);
+
+    const Out out{in.data};
+    const auto expected = R"({"data":{"1":7}})";
+    EXPECT_EQ(yyjson::write(out, yyjson::with_validation), expected);
+    EXPECT_EQ(yyjson::value(out).write(), expected);
+    std::string chunks;
+    yyjson::write_to(out, [&](std::string_view chunk) { chunks.append(chunk); });
+    EXPECT_EQ(chunks, expected);
+    EXPECT_EQ(yyjson::write(Out{}), "{}");
+    EXPECT_EQ(yyjson::write(Out{}, yyjson::emit_defaults), R"({"data":{}})");
+
+    static_assert(!yyjson::readable<key_test::Registered> && yyjson::writable<key_test::Registered>);
+    EXPECT_EQ(yyjson::write(key_test::Registered{{{1, 7}}}), expected);
+#if FIELD_RFL_ANNOTATIONS
+    static_assert(yyjson::readable<key_test::Input> && !yyjson::writable<key_test::Input>);
+    EXPECT_EQ(yyjson::read<key_test::Input>(text).data, in.data);
+#endif
+}
+
+TEST(KeyCaster, Emitters)
+{
+    using namespace key_test;
+    static_assert(yyjson::writable<Emitters> && !yyjson::readable<Emitters>);
+    const auto check = [](const auto& value, std::string_view expected) {
+        EXPECT_EQ(yyjson::write(value), expected);
+        EXPECT_EQ(yyjson::value(value).write(), expected);
+        std::string chunks;
+        yyjson::write_to(value, [&](std::string_view s) { chunks.append(s); });
+        EXPECT_EQ(chunks, expected);
+    };
+    const Emitters items{{{-1, yyjson::emit_object(+[](yyjson::object_emitter& out) { out.emplace("n", 1); })},
+                          {2, yyjson::emit_object(+[](yyjson::object_emitter&) {})}}};
+    check(items, R"({"items":{"-1":{"n":1},"2":{}}})");
+    check(yyjson::emit_object([&](auto& out) {
+              out.emplace_members(Directory{{{Id(1), {25}}}});
+              out.emplace("nested", items);
+              out.emplace_array("list", [](auto& list) { list.emplace_back(Request{{{3, 4}}, {}, {}}); });
+          }),
+          R"({"users":{"a/b~":{"age":25}},"nested":{"items":{"-1":{"n":1},"2":{}}},)"
+          R"("list":[{"initial_state":{"3":4},"pairs":[],"ids":{}}]})");
+
+    const auto collision = yyjson::emit_array([](auto& out) {
+        try
+        {
+            out.emplace_back(Directory{{{Id(1), {25}}, {Id(2), {30}}}});
+        }
+        catch (const std::invalid_argument&)
+        {
+            return;
+        }
+    });
+    EXPECT_THROW((void)yyjson::write(collision), std::logic_error);
+    EXPECT_THROW((void)yyjson::value(collision), std::logic_error);
+}
+
+TEST(KeyCaster, DefaultsAndMerge)
+{
+    using namespace key_test;
+    Defaults d;
+    EXPECT_EQ(yyjson::write(d), "{}");
+    yyjson::merge_into(R"({"users":{"2":{"age":12}}})", d);
+    EXPECT_EQ(yyjson::write(d), R"({"users":{"2":{"age":12}}})");
+    yyjson::merge_into(R"({"users":{"2":null}})", d);
+    EXPECT_TRUE(d.users.empty());
+    d.weights.emplace(Id(1), std::numeric_limits<double>::infinity());
+    EXPECT_THROW((void)yyjson::write(d, yyjson::WriteFlag::InfAndNanAsNull, yyjson::with_validation), yyjson::bad_cast);
+}
+
+TEST(KeyCaster, Recursive)
+{
+    const auto text = R"({"children":{"a/b~":{"children":{}}}})";
+    EXPECT_EQ(yyjson::write(yyjson::read<key_test::Node>(text)), text);
+}
+
+TEST(KeyCaster, FieldLocal)
+{
+    using key_test::Request;
+    const auto json = R"({"initial_state":{"-2147483648":1,"0":2,"5":-1},"pairs":[[5,-1]],)"
+                      R"("ids":{"18446744073709551615":"z"}})";
+    const Request expected{{{INT32_MIN, 1}, {0, 2}, {5, -1}}, {{5, -1}}, {{UINT64_MAX, "z"}}};
+    EXPECT_EQ(yyjson::read<Request>(json), expected);
+    EXPECT_EQ(yyjson::read(json).cast<Request>(), expected);
+    EXPECT_EQ(yyjson::write(expected), json);
+    EXPECT_EQ(yyjson::value(expected).write(), json);
+    EXPECT_EQ(yyjson::value(expected).cast<Request>(), expected);
+    std::string chunks;
+    yyjson::write_to(expected, [&](std::string_view s) { chunks.append(s); });
+    EXPECT_EQ(chunks, json);
+    auto value = expected;
+    yyjson::read_into(R"({"initial_state":{"\u0031":42,"2":3}})", value);
+    EXPECT_EQ(value, (Request{{{1, 42}, {2, 3}}, {}, {}}));
+    yyjson::merge_into(R"({"initial_state":{"2":null,"3":4}})", value);
+    EXPECT_EQ(value, (Request{{{1, 42}, {3, 4}}, {}, {}}));
+    const auto variant = yyjson::read<std::variant<Request, int>>(json);
+    EXPECT_EQ(std::get<Request>(variant), expected);
+}
+
+#if FIELD_RFL_ANNOTATIONS
+TEST(KeyCaster, MemberAnnotations)
+{
+    const auto text = R"({"state":{"1":2},"users":{"a/b~":{"age":25}}})";
+    EXPECT_EQ(yyjson::write(yyjson::read<key_test::Annotated>(text)), text);
+}
+#endif
+
+TEST(KeyCaster, InvalidKeys)
+{
+    using key_test::Request;
+    for (const auto key : {"", "01", "+1", "-0", " 2", "2.0", "1e2", "2147483648", "-2147483649", "1x"})
+    {
+        const auto json = std::format(R"({{"initial_state":{{"{}":1}}}})", key);
+        EXPECT_THROW((void)yyjson::read<Request>(json), yyjson::bad_cast) << key;
+        EXPECT_THROW((void)yyjson::read(json).cast<Request>(), yyjson::bad_cast) << key;
+    }
+    for (const auto json : {R"({"ids":{"-1":"a"}})", R"({"ids":{"18446744073709551616":"a"}})",
+                            R"({"initial_state":[[1,2]]})", R"({"initial_state":{"1":2,"1":3}})"})
+        EXPECT_THROW((void)yyjson::read<Request>(json), yyjson::bad_cast) << json;
+}
+
+TEST(KeyCaster, Custom)
+{
+    using namespace key_test;
+    const auto text = R"({"users":{"a/b~":{"age":25}}})";
+    auto d = yyjson::read<Directory>(text);
+    EXPECT_EQ(d.users.at(Id(1)).age, 25);
+    EXPECT_EQ(yyjson::write(d, yyjson::with_validation), text);
+    EXPECT_EQ(yyjson::value(d).write(), text);
+    EXPECT_EQ(yyjson::read(text).cast<Directory>().users.at(Id(1)).age, 25);
+    yyjson::merge_into(R"({"users":{"a/b~":{"age":31}}})", d);
+    EXPECT_EQ(d.users.at(Id(1)).age, 31);
+    d.users.at(Id(1)).age = -1;
+    try
+    {
+        yyjson::validate(d);
+        FAIL();
+    }
+    catch (const yyjson::bad_cast& e)
+    {
+        EXPECT_EQ(e.path(), "/users/a~1b~0/age");
+    }
+    d.users.emplace(Id(2), User{3});
+    EXPECT_THROW((void)yyjson::write(d), std::invalid_argument);
+    EXPECT_THROW((void)yyjson::value(d), std::invalid_argument);
+    const auto collision = R"({"users":{"a/b~":{"age":1},"alias":{"age":2}}})";
+    EXPECT_THROW((void)yyjson::read<Directory>(collision), yyjson::bad_cast);
+    EXPECT_THROW((void)yyjson::read(collision).cast<Directory>(), yyjson::bad_cast);
+    try
+    {
+        (void)yyjson::read<Directory>(R"({"users":{"bad/key":{}}})");
+        FAIL();
+    }
+    catch (const yyjson::bad_cast& e)
+    {
+        EXPECT_EQ(e.path(), "/users/bad~1key");
+        EXPECT_TRUE(e.position().has_value());
+    }
+}
+
 // NOLINTBEGIN
 
 // `yyjson::with_caster<T, X>`, whose value X converts instead of `caster<T>`

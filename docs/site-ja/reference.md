@@ -51,6 +51,7 @@
 
 *   登録：[`annotations<T>`, `annotate`](api-annotations.md#yyjsonannotationst-yyjsonannotate)、[`VISITABLE_STRUCT`](api-constraints.md#visitable_struct)
 *   メンバとキー：[`field`](api-annotations.md#yyjsonfield)、[`property`](api-annotations.md#yyjsonproperty)、[`rename`](api-annotations.md#yyjsonrename)、[`skip`](api-annotations.md#yyjsonskip)、[`extra_keys`](api-annotations.md#yyjsonextra_keys)、[`pattern_properties`](api-annotations.md#yyjsonpattern_properties)
+*   マップのキー：[`decimal_keys`, `key_caster<C>`, `from_key`, `to_key`](api-annotations.md#map-keys)
 *   データの表現：[`transparent`](api-annotations.md#yyjsontransparent)、[`as_array`, `extra_items`, `items(false)`](api-annotations.md#yyjsonas_array-yyjsonextra_items)
 *   キーの有無とデフォルト値：[`required`](api-annotations.md#yyjsonrequired)、[`default_`, `default_from`](api-annotations.md#yyjsondefault_-yyjsondefault_from)、[`emit_defaults`](api-annotations.md#yyjsonemit_defaults)
 *   バリアントと列挙型：[`internal_tag`, `adjacent_tag`](api-annotations.md#yyjsoninternal_tag-yyjsonadjacent_tag)、[`enumerator`, `enum_format::name`, `integer`, `name_or_integer`](api-annotations.md#yyjsonenum_format-yyjsonenumerator)

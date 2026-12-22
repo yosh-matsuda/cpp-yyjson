@@ -60,6 +60,7 @@ consteval field_annotation<As...> field(std::string_view member, As... values);
 | 目的 | 設定 |
 | --- | --- |
 | メンバを JSON に対応付ける | [`rename`](#yyjsonrename)、[`skip`](#yyjsonskip)、[`adjacent_tag`](#yyjsoninternal_tag-yyjsonadjacent_tag) |
+| マップのキーを変換する | [`decimal_keys`、`key_caster<C>`](#map-keys) |
 | フィールドの有無とデフォルト値を制御する | [`required`](#yyjsonrequired)、[`default_`、`default_from<f>`](#yyjsondefault_-yyjsondefault_from)、[`emit_defaults`](#yyjsonemit_defaults) |
 | 一致しなかった入力を集める | [`extra_items`](#yyjsonas_array-yyjsonextra_items)、[`extra_keys`](#yyjsonextra_keys)、[`pattern_properties`](#yyjsonpattern_properties) |
 | 値をチェックする | [制約](api-constraints.md#constraints)、[要素の制約](api-constraints.md#constraints-of-elements)、[コンビネータ](api-constraints.md#yyjsonnot_-yyjsonif_then_else-yyjsonall_of-yyjsonany_of-yyjsonone_of) |
@@ -70,6 +71,90 @@ consteval field_annotation<As...> field(std::string_view member, As... values);
 メンバの設定は C++ のメンバに適用されます。値の設定は、そのメンバの JSON キー（名前を変更した場合は変更後のキー）に [`yyjson::property("key", s...)`](#yyjsonproperty) を指定するのと同じ効果があります。`yyjson::required` を呼び出さずにタグとして指定すると、[`yyjson::required("key")`](#yyjsonrequired) も暗黙に指定されます。
 
 構造体を格納するフィールドには、その構造体に対するオブジェクトのキーワード（[`yyjson::property("key", s...)`](#yyjsonproperty)、[`yyjson::required("key", ...)`](#yyjsonrequired)、`yyjson::additional_properties(false)`、`yyjson::min_properties(n)`、`yyjson::max_properties(n)`、`yyjson::property_names(s...)`、[`yyjson::dependent_required`](api-constraints.md#yyjsondependent_required)）も指定できます。構造体の範囲に指定する `yyjson::items`、構造体を値とするマップに指定する `yyjson::additional_properties(s...)`、およびこれらの位置にあるコンビネータでも同様です。各キーは、その構造体のフィールドに対応する JSON キーです。[フィールドに指定するオブジェクトのキーワード](rules-conditions.md#keywords-of-an-object-at-a-field)を参照してください。
+
+## `yyjson::decimal_keys`, `yyjson::key_caster<C>` { #map-keys }
+
+整数をキーとするマップを JSON オブジェクトとして読み書きするには、`decimal_keys` を使います。表現が変わるのはアノテーションを付けたフィールドだけです。同じ型のほかのフィールドは、引き続き[ペアの配列](conversions.md#maps-represented-as-arrays-of-pairs)で表します。
+
+```cpp
+struct Request
+{
+    std::map<int, int> initial_state;
+    std::map<int, int> other;
+};
+
+template <>
+inline constexpr auto yyjson::annotations<Request> =
+    yyjson::annotate(yyjson::field("initial_state", yyjson::decimal_keys));
+
+Request request{{{0, 1}, {5, -1}}, {{5, -1}}};
+auto text = yyjson::write(request);
+auto copy = yyjson::read<Request>(text);
+```
+
+```json
+{"initial_state":{"0":1,"5":-1},"other":[[5,-1]]}
+```
+
+`decimal_keys` は、`bool` を除く 64 ビット以下の整数型に対応します。C++ の型で表せる範囲の整数を 10 進数の文字列で指定してください。先頭に余分なゼロがある数、`+` を付けた数、`-0`、空白を含む文字列、小数は読み込めません。
+
+独自の変換には `yyjson::field("users", yyjson::key_caster<UserIds>)` を使います。例えば次の変換では、`"u:42"` から、文字列 `"42"` を所有する `UserId` を作ります。
+
+```cpp
+struct UserId
+{
+    std::string id;
+    auto operator<=>(const UserId&) const = default;
+};
+
+struct UserIds
+{
+    static UserId from_key(std::string_view text)
+    {
+        if (!text.starts_with("u:")) throw std::invalid_argument("expected u: prefix");
+        return {std::string(text.substr(2))};
+    }
+
+    static std::string to_key(const UserId& user) { return "u:" + user.id; }
+};
+```
+
+使う方向の関数だけを定義してください。`from_key` だけを定義すると、マップを持つ構造体は読み込み専用になります。`to_key` だけを定義すると、書き出し専用になります。定義しなかった方向の[コンセプト](api-concepts.md#yyjsonreadablet-yyjsonwritablet)は `false` になります。そのフィールドを代わりにペアの配列として扱うことはありません。
+
+例えば、ユーザ ID を送信するだけのクライアントでは、ユーザ ID を解析する処理は不要です。
+
+```cpp
+struct WriteIds
+{
+    static std::string to_key(const UserId& user) { return "u:" + user.id; }
+};
+
+struct Update
+{
+    std::map<UserId, int> users;
+};
+
+template <>
+inline constexpr auto yyjson::annotations<Update> =
+    yyjson::annotate(yyjson::field("users", yyjson::key_caster<WriteIds>));
+
+static_assert(yyjson::writable<Update> && !yyjson::readable<Update>);
+auto body = yyjson::write(Update{{{UserId{"42"}, 7}}});
+```
+
+```json
+{"users":{"u:42":7}}
+```
+
+`from_key` はマップの `key_type` を返す必要があります。入力のビューを保持しないでください。名前を拒否するには `std::invalid_argument` を送出します。読み込み時には、そのメンバの位置で `yyjson::bad_cast` が発生します。`to_key` は文字列か、ライブラリがコピーするまで有効なビューを返す必要があります。定義した関数はそれぞれ繰り返し呼び出せるようにしてください。
+
+オブジェクトの名前付きフィールドには、`std::map` や `std::unordered_map` など、キーが重複しないマップを使ってください。このフィールドは JSON オブジェクトを受け取り、ペアの配列は受け取りません。どちらの設定も、フィールド自体に対する制約とは併用できません。コンビネータの中や、この構造体を持つ別の構造体から、`yyjson::property` でこのフィールドを制約することもできません。`read<T>` では、キーの型に `std::string_view` や `const char*` を含めることはできません。マップの値には通常の変換と制約が適用されます。
+
+読み込み時には、`reject_duplicates` を指定しなくても、変換後のキーが重複するとエラーになります。書き出し時に 2 つのキーから同じ名前を生成すると、`std::invalid_argument` が発生します。`merge_into` は `from_key` で変換したキーごとにメンバをマージし、値が `null` の項目を削除します。
+
+生成されるスキーマはオブジェクトを表し、`additionalProperties` でマップの値を定義します。`decimal_keys` の場合は、`propertyNames` で 10 進数の書式と範囲も検査します。スキーマの生成時には、独自の変換が受け付ける名前を推定できません。
+
+片方向だけを定義した場合は、その方向の[読み込み用または書き出し用スキーマ](api-schema.md#yyjsonjson_schema-yyjsonschema_options)だけを生成してください。書き出した値を読み戻せるか確認できないため、スキーマではそのフィールドの `default` を省略します。スキーマの生成時に `yyjson::examples` の各例を読み込んで検査するため、書き出し用スキーマでも例を指定するには `from_key` が必要です。
 
 ## `yyjson::property`
 

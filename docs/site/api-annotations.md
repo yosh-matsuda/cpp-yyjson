@@ -60,6 +60,7 @@ Pass one or more settings in `values`. The following names are relative to `yyjs
 | Purpose | Settings |
 | --- | --- |
 | Map a member to JSON | [`rename`](#yyjsonrename), [`skip`](#yyjsonskip), [`adjacent_tag`](#yyjsoninternal_tag-yyjsonadjacent_tag) |
+| Convert map keys | [`decimal_keys`, `key_caster<C>`](#map-keys) |
 | Control presence and defaults | [`required`](#yyjsonrequired), [`default_`, `default_from<f>`](#yyjsondefault_-yyjsondefault_from), [`emit_defaults`](#yyjsonemit_defaults) |
 | Collect unmatched input | [`extra_items`](#yyjsonas_array-yyjsonextra_items), [`extra_keys`](#yyjsonextra_keys), [`pattern_properties`](#yyjsonpattern_properties) |
 | Check the value | [Constraints](api-constraints.md#constraints), [element constraints](api-constraints.md#constraints-of-elements), [combinators](api-constraints.md#yyjsonnot_-yyjsonif_then_else-yyjsonall_of-yyjsonany_of-yyjsonone_of) |
@@ -70,6 +71,90 @@ Place `yyjson::field` directly inside `yyjson::annotate`. Nesting it in another 
 Member settings apply to the C++ member. Value settings have the same effect as [`yyjson::property("key", s...)`](#yyjsonproperty) on its JSON key after any rename. The bare `yyjson::required` tag also implies [`yyjson::required("key")`](#yyjsonrequired).
 
 A field that holds a struct also takes the keywords of an object for that struct: [`yyjson::property("key", s...)`](#yyjsonproperty), [`yyjson::required("key", ...)`](#yyjsonrequired), `yyjson::additional_properties(false)`, `yyjson::min_properties(n)`, `yyjson::max_properties(n)`, `yyjson::property_names(s...)` and [`yyjson::dependent_required`](api-constraints.md#yyjsondependent_required). So do `yyjson::items` of a range of structs, `yyjson::additional_properties(s...)` of a map of structs, and the combinators at these positions. Each key is a JSON key of a field of that struct. See [Object constraints on a field](rules-conditions.md#keywords-of-an-object-at-a-field).
+
+## `yyjson::decimal_keys`, `yyjson::key_caster<C>` { #map-keys }
+
+Use `decimal_keys` to read and write a map with integer keys as a JSON object. Only the annotated field changes. Other fields of the same type keep their [array of pairs](conversions.md#maps-represented-as-arrays-of-pairs).
+
+```cpp
+struct Request
+{
+    std::map<int, int> initial_state;
+    std::map<int, int> other;
+};
+
+template <>
+inline constexpr auto yyjson::annotations<Request> =
+    yyjson::annotate(yyjson::field("initial_state", yyjson::decimal_keys));
+
+Request request{{{0, 1}, {5, -1}}, {{5, -1}}};
+auto text = yyjson::write(request);
+auto copy = yyjson::read<Request>(text);
+```
+
+```json
+{"initial_state":{"0":1,"5":-1},"other":[[5,-1]]}
+```
+
+`decimal_keys` accepts integers up to 64 bits, except `bool`. Use decimal strings in the range of the C++ type. The reader rejects leading zeros, `+`, `-0`, whitespace and fractions.
+
+For other conversions, use `yyjson::field("users", yyjson::key_caster<UserIds>)`. For example, this converter maps `"u:42"` to a `UserId` that owns the string `"42"`:
+
+```cpp
+struct UserId
+{
+    std::string id;
+    auto operator<=>(const UserId&) const = default;
+};
+
+struct UserIds
+{
+    static UserId from_key(std::string_view text)
+    {
+        if (!text.starts_with("u:")) throw std::invalid_argument("expected u: prefix");
+        return {std::string(text.substr(2))};
+    }
+
+    static std::string to_key(const UserId& user) { return "u:" + user.id; }
+};
+```
+
+Define only the directions you use. With `from_key` alone, the enclosing struct supports reading but not writing. With `to_key` alone, it supports writing but not reading. The missing direction makes the corresponding [concept](api-concepts.md#yyjsonreadablet-yyjsonwritablet) `false`. The library never falls back to an array of pairs for that field.
+
+For example, a client that only sends user IDs needs no parser for them:
+
+```cpp
+struct WriteIds
+{
+    static std::string to_key(const UserId& user) { return "u:" + user.id; }
+};
+
+struct Update
+{
+    std::map<UserId, int> users;
+};
+
+template <>
+inline constexpr auto yyjson::annotations<Update> =
+    yyjson::annotate(yyjson::field("users", yyjson::key_caster<WriteIds>));
+
+static_assert(yyjson::writable<Update> && !yyjson::readable<Update>);
+auto body = yyjson::write(Update{{{UserId{"42"}, 7}}});
+```
+
+```json
+{"users":{"u:42":7}}
+```
+
+`from_key` must return the map's `key_type`. Do not retain the input view. Throw `std::invalid_argument` to reject a name. The reader reports `yyjson::bad_cast` at that member. `to_key` must return a string or a view that stays valid until the library copies it. Each function you define must tolerate repeated calls.
+
+Use a map with unique keys, such as `std::map` or `std::unordered_map`, in a named object field. The field must take a JSON object, not an array of pairs. Do not combine either setting with constraints on the field itself. This also applies to `yyjson::property` that names the field in a combinator or from an enclosing struct. With `read<T>`, the key type cannot hold a `std::string_view` or a `const char*`. The usual conversions and constraints still apply to the mapped values.
+
+The reader rejects duplicate keys after conversion, even without `reject_duplicates`. If two keys produce the same name, the writer throws `std::invalid_argument`. `merge_into` uses `from_key` to merge members by their converted keys and removes entries for `null`.
+
+The generated schema describes an object with `additionalProperties` for the mapped values. For `decimal_keys`, `propertyNames` also checks the decimal form and range. The schema cannot infer the names that a custom converter accepts.
+
+For a one-way converter, generate only the matching [read or write schema](api-schema.md#yyjsonjson_schema-yyjsonschema_options). The field has no `default` in the schema because the library cannot verify a round trip. Schema generation checks `yyjson::examples` by reading each example, so examples require `from_key` even in a write schema.
 
 ## `yyjson::property`
 
