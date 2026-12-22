@@ -12468,7 +12468,7 @@ namespace yyjson
         template <typename V>
         consteval bool holds_object_struct();
         template <typename V, typename Tree>
-        consteval bool holds_constrained_keyed_member(const Tree& tree, std::size_t first);
+        constexpr bool holds_constrained_keyed_member(const Tree& tree, std::size_t first);
 
         // Whether the subschema `Schema` checks the keys of an object read into a struct.
         template <typename Schema>
@@ -23021,8 +23021,9 @@ namespace yyjson
             else
                 return object_struct_value<V>();
         }
+        // Not consteval: MSVC rejects the recursive call in the lambda as no constant expression.
         template <typename V, typename Tree>
-        consteval bool holds_constrained_keyed_member(const Tree& tree, std::size_t first)
+        constexpr bool holds_constrained_keyed_member(const Tree& tree, std::size_t first)
         {
             if (first == 0) return false;
             if constexpr (variant_value<V>)
