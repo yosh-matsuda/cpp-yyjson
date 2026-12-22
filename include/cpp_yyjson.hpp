@@ -23795,6 +23795,11 @@ namespace yyjson
                     {
                         const auto key = std::string_view(std::get<0>(kv));
                         const auto kind = [&] {
+                            using Key = std::remove_cv_t<std::tuple_element_t<0, std::ranges::range_value_t<const V>>>;
+                            // write can give another form of the key than the patch
+                            if constexpr (enum_key<Key>)
+                                if (const auto e = enum_from_key<Key>(key); e.has_value())
+                                    return key_violation<names>(*e);
                             if constexpr (subtree_takes_string(names::tree, names::index))
                                 return constraint_violation<names, true>(std::string(key));
                             else
@@ -24637,6 +24642,12 @@ namespace yyjson
                             auto violated = constraint_kind::none;
                             if constexpr (constraint_string<Key> && std::constructible_from<Key, std::string_view>)
                                 violated = constraint_violation<keys, true>(Key(text));
+                            else if constexpr (enum_key<Key>)
+                            {
+                                const auto e = enum_from_key<Key>(text);
+                                violated = e.has_value() ? key_violation<keys>(*e)
+                                                         : constraint_violation<keys, true>(text);
+                            }
                             else
                                 violated = constraint_violation<keys, true>(text);
                             if (violated != constraint_kind::none)
@@ -36680,16 +36691,25 @@ namespace yyjson
             } patch;
 
             [[nodiscard]] const merged_origin* find(std::string_view key) const noexcept;
+            [[nodiscard]] const merged_member* find_written(std::string_view key) const noexcept;
         };
         struct merged_member
         {
+            // the key as the patch gives it, and as write gives it
             std::string key;
+            std::string written;
             merged_origin origin;
         };
         inline const merged_origin* merged_origin::find(std::string_view key) const noexcept
         {
             for (const auto& m : members)
                 if (m.key == key) return &m.origin;
+            return nullptr;
+        }
+        inline const merged_member* merged_origin::find_written(std::string_view key) const noexcept
+        {
+            for (const auto& m : members)
+                if (m.written == key) return &m;
             return nullptr;
         }
 
@@ -36720,9 +36740,10 @@ namespace yyjson
             if (earlier.from == source::patch) return merged_origin{.from = source::patch, .members = {}, .patch = {}};
             if (later.from == source::patch || earlier.from == source::kept) return later;
             for (auto& m : later.members)
-                if (const auto* e = earlier.find(m.key); e != nullptr) m.origin = composed_origin(m.origin, *e);
+                if (const auto* e = earlier.find_written(m.written); e != nullptr)
+                    m.origin = composed_origin(m.origin, e->origin);
             for (auto& m : earlier.members)
-                if (later.find(m.key) == nullptr) later.members.push_back(std::move(m));
+                if (later.find_written(m.written) == nullptr) later.members.push_back(std::move(m));
             return later;
         }
 
@@ -36792,6 +36813,23 @@ namespace yyjson
         {
             return writer::detail::json_value_access::get(json);
         }
+
+        // Whether a key of the map G reads from the name of an enumerator and from its integer.
+        template <typename G>
+        inline constexpr bool several_key_forms = false;
+        template <reader::detail::map_mergeable G>
+        requires enum_key<typename G::key_type>
+        inline constexpr bool several_key_forms<G> =
+            enum_by_name<typename G::key_type> && enum_by_integer<typename G::key_type>;
+        template <typename T>
+        struct key_forms_type_node : read_part_edges<key_forms_type_node, T, read_parts::candidates>
+        {
+            static constexpr bool marked = several_key_forms<T>;
+        };
+        // Whether the keywords `Schema` on a merged value of T need its type: for a C++ value, or for such a key.
+        template <typename Schema, typename T>
+        constexpr bool merged_check_takes_value =
+            schema_takes_value<Schema> || graph_search(&graph_node<key_forms_type_node<std::remove_cvref_t<T>>>);
 
         template <typename G, typename Name>
         void append_merged_object(const reader::const_value_ref& before, const reader::const_value_ref& patch,
@@ -36885,17 +36923,23 @@ namespace yyjson
 
         // Appends the merged JSON of the object `before` of G and the patch object `patch`: the members of `before`
         // in their order, then the new members of the patch.  The members of a repeated key merge in order.
-        // `name_of` gives the name that `before` has for a key of the patch.
+        // `name_of` gives the key that write gives for a key that reads as the same one.
         template <typename G, typename Name>
         void append_merged_object(const reader::const_value_ref& before, const reader::const_value_ref& patch,
                                   std::string& out, merged_origin& origin, const Name& name_of)
         {
             const auto b_obj = before.as_object();
             const auto p_obj = patch.as_object();
-            auto names = std::vector<std::string>();
+            // An earlier member of a repeated key can have left another form of a key in `before`.
+            auto b_names = std::vector<std::string>();
+            auto p_names = std::vector<std::string>();
             if constexpr (!std::same_as<Name, std::identity>)
-                for (auto&& [k, v] : *p_obj) names.push_back(name_of(std::string_view(k)));
-            const auto name = [&]([[maybe_unused]] std::size_t i, std::string_view k) {
+            {
+                for (auto&& [k, v] : *b_obj) b_names.push_back(name_of(std::string_view(k)));
+                for (auto&& [k, v] : *p_obj) p_names.push_back(name_of(std::string_view(k)));
+            }
+            const auto name = []([[maybe_unused]] const auto& names, [[maybe_unused]] std::size_t i,
+                                 [[maybe_unused]] std::string_view k) {
                 if constexpr (std::same_as<Name, std::identity>)
                     return k;
                 else
@@ -36906,7 +36950,7 @@ namespace yyjson
             auto first = true;
             auto text = std::string();
             using access = writer::detail::json_value_access;
-            const auto member = [&](std::string_view key, const reader::const_value_ref* old) {
+            const auto member = [&](std::string_view key, std::string_view shown, const reader::const_value_ref* old) {
                 auto docs = std::optional<std::deque<reader::value>>();
                 auto value = old == nullptr ? std::optional<reader::const_value_ref>() : std::optional(*old);
                 auto patched = false;
@@ -36915,11 +36959,10 @@ namespace yyjson
                     .members = {},
                     .patch = {}};
                 text.clear();
-                auto shown = key;
                 std::size_t i = 0;
                 for (auto&& [k, v] : *p_obj)
                 {
-                    if (name(i++, k) != key) continue;
+                    if (name(p_names, i++, k) != key) continue;
                     shown = k;  // errors locate the member in the patch
                     // a repeated key merges into the value that the member before it gave
                     const bool again = patched && value.has_value();
@@ -36954,30 +36997,32 @@ namespace yyjson
                 {
                     out += text;
                     if (from.from != merged_origin::source::kept)
-                        origin.members.push_back(merged_member{std::string(shown), std::move(from)});
+                        origin.members.push_back(merged_member{std::string(shown), std::string(key), std::move(from)});
                 }
                 else
                     append_json_text(*old, out);
             };
+            std::size_t i = 0;
             for (auto&& [k, v] : *b_obj)
             {
                 const auto old = reader::const_value_ref(v);
-                member(std::string_view(k), &old);
+                member(name(b_names, i++, k), k, &old);
             }
-            std::size_t i = 0;
+            i = 0;
             for (auto&& [k, v] : *p_obj)
             {
-                const auto key = name(i++, k);
+                const auto key = name(p_names, i++, k);
                 auto seen = false;
-                for (auto&& [b, w] : *b_obj) seen = seen || std::string_view(b) == key;
-                // the first member of a repeated key gives it its place
                 std::size_t j = 0;
+                for (auto&& [b, w] : *b_obj) seen = seen || name(b_names, j++, b) == key;
+                // the first member of a repeated key gives it its place
+                j = 0;
                 for (auto&& [q, w] : *p_obj)
                 {
                     if (seen || access::get(w) == access::get(v)) break;
-                    seen = name(j++, q) == key;
+                    seen = name(p_names, j++, q) == key;
                 }
-                if (!seen) member(key, nullptr);
+                if (!seen) member(key, k, nullptr);
             }
             out += first ? "{}" : "}";
         }
@@ -37035,6 +37080,12 @@ namespace yyjson
                              ...);
                         }(std::make_index_sequence<std::variant_size_v<G>>{});
                 }
+                else if constexpr (several_key_forms<G>)
+                    append_merged_object<G>(*before, patch, out, origin, [](std::string_view name) {
+                        auto buf = enum_key_buffer();
+                        const auto e = enum_from_key<typename G::key_type>(name);
+                        return std::string(e.has_value() ? enum_key_text(*e, buf) : name);
+                    });
                 else
                     append_merged_object<G>(*before, patch, out, origin, std::identity{});
             }
@@ -50309,7 +50360,7 @@ namespace yyjson
                     check_with_unknowns(json_address(value), kind, [&] {
                         const auto violation = [&] {
                             if constexpr (object_struct_value<V>() || variant_value<V> ||
-                                          (map_takes_merged_input<V>() && schema_takes_value<schema>))
+                                          (map_takes_merged_input<V>() && merged_check_takes_value<schema, F>))
                             {
                                 // the patch merges only into an object
                                 const auto o = value.as_object();
@@ -50317,7 +50368,7 @@ namespace yyjson
                                 const merged_object merged(*o, &origin, false, &value);
                                 return constraint_violation<schema>(field, input_for<schema, F>(&merged));
                             }
-                            else if constexpr (schema_takes_value<schema>)
+                            else if constexpr (merged_check_takes_value<schema, F>)
                                 return constraint_violation<schema>(field, input_for<schema, F>(&value));
                             else
                                 return constraint_violation<schema>(value);
@@ -50441,7 +50492,7 @@ namespace yyjson
                 throw_in_document(json, [&](const reader::const_value_ref& value) {
                     check_with_unknowns(json_address(value), deferred_check::map_value, [&] {
                         const auto kind = [&] {
-                            if constexpr (!schema_takes_value<values>)
+                            if constexpr (!merged_check_takes_value<values, E>)
                                 return constraint_violation<values, true>(value);
                             else if (const auto o = value.as_object(); o.has_value())
                             {
@@ -50571,13 +50622,15 @@ namespace yyjson
                         else
                             return map_key_codec<typename Setting::converter, typename M::key_type>::write(kv.first);
                     }();
-                    const auto* sub = origin.find(key);
+                    const auto* merged = origin.find_written(key);
+                    const auto* sub = merged != nullptr ? &merged->origin : nullptr;
                     if (sub != nullptr ? sub->from == merged_origin::source::patch : !validation_walks<E, false>)
                         continue;
-                    const auto* found = members.find(key);
+                    const auto shown = merged != nullptr ? std::string_view(merged->key) : std::string_view(key);
+                    const auto* found = members.find(shown);
                     if (found == nullptr) continue;
                     const auto member = *found;
-                    validate_at([&] { return key; },
+                    validate_at([&] { return shown; },
                                 [&] {
                                     if (sub == nullptr || sub->from == merged_origin::source::kept)
                                         validate_nested<false>(std::get<1>(kv), WriteFlag::NoFlag, nullptr, &member);
@@ -50731,13 +50784,14 @@ namespace yyjson
                                                     using C = field_key_converter<S, struct_declared_index<S, K>>;
                                                     auto members = written_members(&member);
                                                     for_each_keyed_member<C>(field, [&](auto key, const auto& v) {
-                                                        const auto* sub = m.origin.find(key);
-                                                        if (!sub || sub->from != merged_origin::source::both) return;
-                                                        if (const auto* value = members.find(key))
-                                                            validate_at([&] { return key; },
+                                                        const auto* sub = m.origin.find_written(key);
+                                                        if (!sub || sub->origin.from != merged_origin::source::both)
+                                                            return;
+                                                        if (const auto* value = members.find(sub->key))
+                                                            validate_at([&] { return std::string_view(sub->key); },
                                                                         [&] {
-                                                                            check_deferred_value(v, *value, *sub,
-                                                                                                 nullptr);
+                                                                            check_deferred_value(v, *value,
+                                                                                                 sub->origin, nullptr);
                                                                         });
                                                     });
                                                 }
@@ -50813,7 +50867,7 @@ namespace yyjson
                 for (const auto& m : origin.members)
                 {
                     if (m.origin.from != merged_origin::source::both) continue;
-                    const auto* e = merged_entry(v, m.key);
+                    const auto* e = merged_entry(v, m.written);
                     const auto found = merged_member_of(*obj, m.key);
                     if (e == nullptr || !found.has_value()) continue;
                     const auto member = *found;
@@ -50853,7 +50907,7 @@ namespace yyjson
             }
             else if constexpr (reader::detail::map_mergeable<G>)
                 members([&](const merged_member& m) {
-                    if (const auto* e = merged_entry(v, m.key); e != nullptr) note_unknowns(u, *e, m.origin);
+                    if (const auto* e = merged_entry(v, m.written); e != nullptr) note_unknowns(u, *e, m.origin);
                 });
             else if constexpr (reader::detail::struct_mergeable<G>)
                 members([&](const merged_member& m) {
@@ -50870,7 +50924,8 @@ namespace yyjson
                                 {
                                     using C = field_key_converter<G, struct_declared_index<G, K>>;
                                     for_each_keyed_member<C>(field, [&](auto key, const auto& e) {
-                                        if (const auto* sub = m.origin.find(key)) note_unknowns(u, e, *sub);
+                                        if (const auto* sub = m.origin.find_written(key))
+                                            note_unknowns(u, e, sub->origin);
                                     });
                                 }
                                 else

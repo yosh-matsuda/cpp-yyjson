@@ -80,6 +80,28 @@ namespace key_test
         std::map<Id, Role> users;
     };
 
+    enum class Hue
+    {
+        red = 1,
+        blue = 2
+    };
+    struct Range
+    {
+        int low = 0;
+        int high = 0;
+        std::map<std::string, int> tags;
+        bool operator==(const Range&) const = default;
+    };
+    inline constexpr auto few_tags = [](const std::map<std::string, int>& tags) { return tags.size() < 2; };
+    struct Palette
+    {
+        std::map<Hue, Range> colors;
+        std::map<Hue, std::map<Hue, Range>> nested;
+        std::map<Id, Range> coded;
+        std::map<Hue, int> named;
+        bool operator==(const Palette&) const = default;
+    };
+
     // The caster of the key cannot be called, and only the key caster reads it.
     struct Key
     {
@@ -162,6 +184,67 @@ template <>
 inline constexpr auto yyjson::annotations<key_test::Coded> =
     yyjson::annotate(yyjson::field("data", yyjson::key_caster<key_test::CodedKeys>));
 
+template <>
+inline constexpr auto yyjson::annotations<key_test::Hue> = yyjson::annotate(yyjson::enum_format::name_or_integer);
+template <>
+inline constexpr auto yyjson::annotations<key_test::Range> =
+    yyjson::annotate(yyjson::field("low", yyjson::required), yyjson::field("high", yyjson::required),
+                     yyjson::field("tags", yyjson::satisfies<key_test::few_tags>),
+                     yyjson::if_then_else(yyjson::if_(yyjson::property("low", yyjson::minimum(10))),
+                                          yyjson::then(yyjson::property("high", yyjson::minimum(20)))));
+template <>
+inline constexpr auto yyjson::annotations<key_test::Palette> =
+    yyjson::annotate(yyjson::field("coded", yyjson::key_caster<key_test::IdKeys>),
+                     yyjson::field("named", yyjson::property_names(yyjson::max_length(3), yyjson::min_length(2))));
+
+// One key can have several forms in a patch, such as the name and the integer of an enumerator.
+TEST(KeyCaster, MergeKeyForms)
+{
+    using namespace key_test;
+    const Range range{1, 5, {{"a", 1}}};
+    const Palette start{{{Hue::red, range}}, {{Hue::red, {{Hue::blue, range}}}}, {{Id(1), range}}, {{Hue::red, 1}}};
+    const auto merged = [&](std::string_view patch) {
+        auto p = start;
+        yyjson::merge_into(patch, p);
+        return p;
+    };
+    EXPECT_EQ(merged(R"({"colors":{"1":{"low":3}}})").colors.at(Hue::red), (Range{3, 5, {{"a", 1}}}));
+    EXPECT_EQ(merged(R"({"colors":{"1":{"low":12},"red":{"high":30}}})").colors.at(Hue::red),
+              (Range{12, 30, {{"a", 1}}}));
+    EXPECT_EQ(merged(R"({"nested":{"1":{"2":{"low":3}},"red":{"blue":{"high":9}}}})").nested.at(Hue::red),
+              (std::map<Hue, Range>{{Hue::blue, {3, 9, {{"a", 1}}}}}));
+    EXPECT_TRUE(merged(R"({"colors":{"1":null}})").colors.empty());
+    EXPECT_EQ(merged(R"({"named":{"1":2}})").named.at(Hue::red), 2);
+
+    // The checks of the merged value find the entry too, and a patch that fails leaves the value as it is.
+    for (const auto& [patch, path] : {
+             std::pair{R"({"colors":{"1":{"low":12}}})", "/colors/1/high"},
+             std::pair{R"({"colors":{"2":{"low":1}}})", "/colors/2"},
+             std::pair{R"({"nested":{"1":{"2":{"low":12}}}})", "/nested/1/2/high"},
+             std::pair{R"({"coded":{"alias":{"low":12}}})", "/coded/alias/high"},
+             std::pair{R"({"named":{"2":2}})", "/named/2"},
+             std::pair{R"({"colors":{"1":{"tags":{"b":2}}}})", "/colors/1/tags"},
+             std::pair{R"({"coded":{"alias":{"tags":{"b":2}}}})", "/coded/alias/tags"},
+         })
+    {
+        auto p = start;
+        try
+        {
+            yyjson::merge_into(patch, p);
+            ADD_FAILURE() << patch;
+        }
+        catch (const yyjson::bad_cast& e)
+        {
+            EXPECT_EQ(e.path(), path) << patch;
+        }
+        // a predicate on the C++ value runs after the merge
+        if (std::string_view(patch).find("tags") == std::string_view::npos)
+        {
+            EXPECT_EQ(p, start) << patch;
+        }
+    }
+}
+
 TEST(KeyCaster, KeyTypeCaster)
 {
     static_assert(yyjson::readable<key_test::Coded> && yyjson::writable<key_test::Coded>);
@@ -183,7 +266,7 @@ TEST(KeyCaster, MergeAlias)
     catch (const yyjson::bad_cast& e)
     {
         EXPECT_EQ(e.path(), "/users/alias/age");
-        EXPECT_TRUE(e.position().has_value());
+        EXPECT_EQ(r.users.at(Id(1)).age, 30);
     }
     EXPECT_THROW(yyjson::merge_into(R"({"users":{"alias":{"age":1},"a/b~":{"age":2}}})", r), yyjson::bad_cast);
     yyjson::merge_into(R"({"users":{"alias":null}})", r);
