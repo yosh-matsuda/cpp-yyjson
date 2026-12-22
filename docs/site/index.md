@@ -104,9 +104,17 @@ Built on [yyjson](https://github.com/ibireme/yyjson), a high-performance JSON li
 
 ## Performance { #performance }
 
-The chart compares two ways to read JSON with cpp-yyjson: directly into a struct or through the DOM. Glaze and reflect-cpp read the same fields. Each call creates a new object. Taller bars mean higher throughput in GB/s.
+=== "Read"
 
-[![Read throughput for seven documents and two short messages](benchmark/images/typed_read_throughput.svg){ loading=lazy width=980 height=432 }](benchmark/images/typed_read_throughput.svg)
+    The chart compares two ways to read JSON with cpp-yyjson: directly into a struct or through the DOM. Glaze and reflect-cpp read the same fields. Each call creates a new object. Taller bars mean higher throughput in GB/s.
+
+    [![Read throughput for seven documents and two short messages](benchmark/images/typed_read_throughput.svg){ loading=lazy width=980 height=432 }](benchmark/images/typed_read_throughput.svg)
+
+=== "Write"
+
+    The chart compares two ways to write JSON with cpp-yyjson: directly from a struct or through the DOM. Glaze and reflect-cpp write the same fields. Each call creates a new output string. Taller bars mean higher throughput in GB/s.
+
+    [![Write throughput for seven documents and two short messages](benchmark/images/typed_write_throughput.svg){ loading=lazy width=980 height=432 }](benchmark/images/typed_write_throughput.svg)
 
 cpp-yyjson 2.7.0 · Intel Core i9-12900K · GCC 15.2 · [Measurement method](benchmark-method.md)
 

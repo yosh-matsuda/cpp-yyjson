@@ -104,9 +104,17 @@ cpp-yyjson は、C 言語向けの高速な JSON ライブラリ [yyjson](https:
 
 ## 性能 { #performance }
 
-グラフでは、cpp-yyjson で JSON を構造体に直接読み込む場合と、DOM を経由する場合を比較しています。Glaze と reflect-cpp でも同じフィールドを読み込みます。読み込み先のオブジェクトは毎回新しく作成します。棒が高いほどスループット（GB/s）が高くなります。
+=== "読み込み"
 
-[![7 つのドキュメントと 2 つの短いメッセージの読み込みスループット](benchmark/images/typed_read_throughput.svg){ loading=lazy width=980 height=432 }](benchmark/images/typed_read_throughput.svg)
+    グラフでは、cpp-yyjson で JSON を構造体に直接読み込む場合と、DOM を経由する場合を比較しています。Glaze と reflect-cpp でも同じフィールドを読み込みます。読み込み先のオブジェクトは毎回新しく作成します。棒が高いほどスループット（GB/s）が高くなります。
+
+    [![7 つのドキュメントと 2 つの短いメッセージの読み込みスループット](benchmark/images/typed_read_throughput.svg){ loading=lazy width=980 height=432 }](benchmark/images/typed_read_throughput.svg)
+
+=== "書き出し"
+
+    グラフでは、cpp-yyjson で構造体から JSON を直接書き出す場合と、DOM を経由する場合を比較しています。Glaze と reflect-cpp でも同じフィールドを書き出します。出力文字列は毎回新しく作成します。棒が高いほどスループット（GB/s）が高くなります。
+
+    [![7 つのドキュメントと 2 つの短いメッセージの書き出しスループット](benchmark/images/typed_write_throughput.svg){ loading=lazy width=980 height=432 }](benchmark/images/typed_write_throughput.svg)
 
 cpp-yyjson 2.7.0 · Intel Core i9-12900K · GCC 15.2 · [測定方法](benchmark-method.md)
 
