@@ -897,17 +897,13 @@ template <>
 inline constexpr auto yyjson::annotations<skipped_values::Array> = yyjson::annotate(yyjson::field(
     "pair", yyjson::contains(yyjson::property("items", yyjson::additional_properties(skipped_values::noted)))));
 template <typename C>
-inline constexpr auto yyjson::annotations<skipped_values::Switched<C>> = [] {
-    const auto then = [](const auto& elements) {
-        return yyjson::annotate(
-            yyjson::if_then_else(yyjson::if_(yyjson::property("on", yyjson::satisfies<skipped_values::is_on>)),
-                                 yyjson::then(yyjson::property("items", elements))));
-    };
-    if constexpr (requires { typename C::mapped_type; })
-        return then(yyjson::additional_properties(skipped_values::noted));
-    else
-        return then(yyjson::items(skipped_values::noted));
-}();
+inline constexpr auto yyjson::annotations<skipped_values::Switched<C>> = yyjson::annotate(yyjson::if_then_else(
+    yyjson::if_(yyjson::property("on", yyjson::satisfies<skipped_values::is_on>)),
+    yyjson::then(yyjson::property("items", yyjson::additional_properties(skipped_values::noted)))));
+template <>
+inline constexpr auto yyjson::annotations<skipped_values::Switched<std::set<skipped_values::Item>>> = yyjson::annotate(
+    yyjson::if_then_else(yyjson::if_(yyjson::property("on", yyjson::satisfies<skipped_values::is_on>)),
+                         yyjson::then(yyjson::property("items", yyjson::items(skipped_values::noted)))));
 template <>
 inline constexpr auto yyjson::annotations<skipped_values::Nulls> = yyjson::annotate(yyjson::field(
     "list", yyjson::items(yyjson::all_of(yyjson::minimum(0.0), yyjson::satisfies<skipped_values::is_optional>))));
