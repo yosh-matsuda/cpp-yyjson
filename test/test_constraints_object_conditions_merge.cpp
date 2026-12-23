@@ -125,6 +125,122 @@ TEST(Constraints, MergedAbsentFlatMap)
 }
 #endif
 
+namespace merged_entries
+{
+    struct Item
+    {
+        int size = 0;
+        std::optional<int> note;
+        auto operator<=>(const Item&) const = default;
+    };
+    struct Flag
+    {
+        bool on = false;
+    };
+    inline constexpr auto is_on = [](const Flag& f) { return f.on; };
+    inline constexpr auto large = [](const Item& i) { return i.size >= 10; };
+    inline constexpr auto small = [](const Item& i) { return i.size < 10; };
+    template <typename M>
+    struct Small
+    {
+        M items;
+    };
+    template <typename M>
+    struct Noted
+    {
+        M items;
+    };
+    template <typename M>
+    struct Switched
+    {
+        Flag flag;
+        M items;
+    };
+}  // namespace merged_entries
+
+template <typename M>
+inline constexpr auto yyjson::annotations<merged_entries::Small<M>> =
+    yyjson::annotate(yyjson::field("items", yyjson::additional_properties(yyjson::satisfies<merged_entries::small>)));
+// The predicate takes the C++ value of an entry, and the count takes its JSON.
+template <typename M>
+inline constexpr auto yyjson::annotations<merged_entries::Noted<M>> = yyjson::annotate(yyjson::field(
+    "items", yyjson::additional_properties(yyjson::if_then_else(yyjson::if_(yyjson::satisfies<merged_entries::large>),
+                                                                yyjson::then(yyjson::min_properties(2))))));
+
+template <>
+inline constexpr auto yyjson::annotations<merged_entries::Switched<std::set<merged_entries::Item>>> =
+    yyjson::annotate(yyjson::if_then_else(
+        yyjson::if_(yyjson::property("flag", yyjson::satisfies<merged_entries::is_on>)),
+        yyjson::then(yyjson::property(
+            "items", yyjson::items(yyjson::if_then_else(yyjson::if_(yyjson::satisfies<merged_entries::large>),
+                                                        yyjson::then(yyjson::min_properties(2))))))));
+template <>
+inline constexpr auto
+    yyjson::annotations<merged_entries::Switched<std::optional<std::map<std::string, merged_entries::Item>>>> =
+        yyjson::annotate(yyjson::if_then_else(
+            yyjson::if_(yyjson::property("flag", yyjson::satisfies<merged_entries::is_on>)),
+            yyjson::then(yyjson::property("items", yyjson::additional_properties(yyjson::if_then_else(
+                                                       yyjson::if_(yyjson::satisfies<merged_entries::large>),
+                                                       yyjson::then(yyjson::min_properties(2))))))));
+
+// A merge adds a new key at the end of the JSON object, and a map can put its entry before the others.
+template <typename M>
+class MergedEntryOrder : public testing::Test
+{
+};
+using MergedEntryMaps =
+    testing::Types<std::map<std::string, merged_entries::Item>, std::unordered_map<std::string, merged_entries::Item>>;
+TYPED_TEST_SUITE(MergedEntryOrder, MergedEntryMaps);
+
+TYPED_TEST(MergedEntryOrder, PairsByKey)
+{
+    using namespace merged_entries;
+    const auto rejected = [](auto t, std::string_view patch) {
+        try
+        {
+            yyjson::merge_into(patch, t);
+            ADD_FAILURE() << patch;
+        }
+        catch (const yyjson::bad_cast& e)
+        {
+            EXPECT_EQ(e.path(), "/items/b") << patch;
+        }
+    };
+    rejected(Small<TypeParam>{{{"b", {5, 1}}}}, R"({"items":{"b":{"size":15},"a":{"size":5}}})");
+    rejected(Noted<TypeParam>{{{"b", {5, {}}}}}, R"({"items":{"b":{"size":16},"a":{"size":5,"note":1}}})");
+
+    auto t = Noted<TypeParam>{{{"b", {15, 1}}}};
+    yyjson::merge_into(R"({"items":{"b":{"size":5,"note":null},"a":{"size":16,"note":1}}})", t);
+    EXPECT_EQ(t.items, (TypeParam{{"a", {16, 1}}, {"b", {5, {}}}}));
+}
+
+// A set orders its elements and drops repeated ones, and a map drops repeated keys, but the merged JSON keeps the
+// text of the patch.  A merge into an empty value accepts what read accepts.
+TEST(Constraints, MergedPatchOrder)
+{
+    using namespace merged_entries;
+    const auto agrees = []<typename T>(std::type_identity<T>, std::string_view json, bool accepted) {
+        auto t = T();
+        if (accepted)
+        {
+            EXPECT_NO_THROW((void)yyjson::read<T>(json)) << json;
+            EXPECT_NO_THROW(yyjson::merge_into(json, t)) << json;
+        }
+        else
+        {
+            EXPECT_THROW((void)yyjson::read<T>(json), yyjson::bad_cast) << json;
+            EXPECT_THROW(yyjson::merge_into(json, t), yyjson::bad_cast) << json;
+        }
+    };
+    constexpr auto set = std::type_identity<Switched<std::set<Item>>>();
+    agrees(set, R"({"flag":{"on":true},"items":[{"size":16,"note":1},{"size":5}]})", true);
+    agrees(set, R"({"flag":{"on":true},"items":[{"size":16},{"size":5,"note":1}]})", false);
+    agrees(set, R"({"flag":{"on":true},"items":[{"size":5},{"size":5},{"size":16,"note":1}]})", true);
+    constexpr auto map = std::type_identity<Switched<std::optional<std::map<std::string, Item>>>>();
+    agrees(map, R"({"flag":{"on":true},"items":{"a":{"size":16,"note":1},"a":{"size":5}}})", true);
+    agrees(map, R"({"flag":{"on":true},"items":{"a":{"size":5},"a":{"size":16}}})", false);
+}
+
 TEST(Constraints, MergedObjectRule)
 {
     // merge_into accepts a patch when reading the merge of the patch into what `t` writes accepts it

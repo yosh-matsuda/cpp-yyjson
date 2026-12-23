@@ -1193,14 +1193,19 @@ namespace yyjson
             T& variable_;
             T before_;
         };
-        // A scope in which a public function, which a function of the user can call in the check before a merge,
-        // knows each value and runs each check: the state of the speculation belongs to that check only.
+        // Whether the JSON that the checks take as written is the merged JSON of a patch.  Its members and elements
+        // have the order of the patch, not that of the C++ range.
+        inline constinit thread_local bool checks_merged_order = false;
+        // A scope in which a public function, which a function of the user can call in the check of a merge, knows
+        // each value and runs each check: the state of the speculation belongs to that check only.
         class independent_checks
         {
         public:
             independent_checks() noexcept
-                : unknowns_(current_unknowns), speculative_(speculative_checks), stopped_(speculative_stopped)
+                : unknowns_(current_unknowns), speculative_(speculative_checks), stopped_(speculative_stopped),
+                  merged_order_(checks_merged_order)
             {
+                checks_merged_order = false;
                 current_unknowns = nullptr;
                 speculative_checks = false;
                 speculative_stopped = false;
@@ -1212,12 +1217,14 @@ namespace yyjson
                 current_unknowns = unknowns_;
                 speculative_checks = speculative_;
                 speculative_stopped = stopped_;
+                checks_merged_order = merged_order_;
             }
 
         private:
             unknown_values* unknowns_;
             bool speculative_;
             bool stopped_;
+            bool merged_order_;
         };
         // Whether a value of T may hold a keyword or a type that a caster of the user converts, which can read the
         // state of the speculation.
@@ -13083,6 +13090,11 @@ namespace yyjson
                 speculative_stopped = true;
                 return true;
             }
+            if (checks_merged_order) [[unlikely]]
+            {
+                const independent_checks independent;
+                return predicate.check(p);
+            }
             return predicate.check(p);
         }
         // Whether a check takes each unknown value as one that holds: the check then tells whether it can hold.
@@ -23288,7 +23300,7 @@ namespace yyjson
         };
 
         // The element at the index j of the tuple or the range of `c`, or null.  A range that is not ordered gives
-        // its elements only if the JSON array is `written`, the JSON that write gave for it.
+        // its elements only if the JSON array is `written`, the JSON that write gave for it, and not a merged one.
         template <typename V, std::size_t J>
         const typename array_element_of<V, J>::type* element_at(element_cursor<V>* c, std::size_t j, bool written)
         {
@@ -23297,7 +23309,7 @@ namespace yyjson
                 return element_address(std::get<J>(*c->v), std::get<J>(c->held));
             else if constexpr (array_written_range<V>)
             {
-                if (!ordered_array_range<V> && !written) return nullptr;
+                if (!ordered_array_range<V> && (!written || checks_merged_order)) return nullptr;
                 if (!c->started || j < c->at)
                 {
                     c->it = std::ranges::begin(*c->v);
@@ -23636,6 +23648,49 @@ namespace yyjson
             return it == std::ranges::end(v) ? static_cast<const E*>(nullptr) : &std::get<1>(*it);
         }
 
+        // Whether the members of a merged object can have another order than the entries of V, which has its own.
+        template <typename V>
+        concept keyed_entries = requires {
+            typename V::key_type;
+            typename V::mapped_type;
+        };
+        // The value of the entry of the map `v` that the member `name` at the index i of the merged object `o` gives,
+        // or null.  A later member of a repeated key gives none, nor does a member of a map that can repeat a key.
+        template <typename V, typename O>
+        const auto* merged_member_value(const V& v, const O& o, std::size_t i, std::string_view name)
+        {
+            using E = std::remove_cv_t<std::tuple_element_t<1, std::ranges::range_value_t<const V>>>;
+            const E* value = nullptr;
+            if constexpr (keyed_entries<V> && unique_key_map<V>)
+            {
+                using Key = std::remove_cv_t<typename V::key_type>;
+                constexpr bool finds = requires(const Key& key) {
+                    { v.find(key) } -> std::same_as<std::ranges::iterator_t<const V>>;
+                };
+                const auto entry_of = [&v](std::string_view key) {
+                    if constexpr (finds && (std::same_as<Key, std::string> || std::same_as<Key, std::string_view>))
+                        return v.find(Key(key));
+                    else if constexpr (finds && enum_key<Key>)
+                    {
+                        const auto e = enum_from_key<Key>(key);
+                        return e.has_value() ? v.find(*e) : std::ranges::end(v);
+                    }
+                    else
+                        return std::ranges::find_if(v, [key](const auto& e) { return is_json_key<V>(e, key); });
+                };
+                const auto entry = entry_of(name);
+                if (entry == std::ranges::end(v)) return value;
+                if (o.size() > static_cast<std::size_t>(std::ranges::distance(v)))
+                    for (const auto& kv : o)
+                    {
+                        if (i-- == 0) break;
+                        if (entry_of(std::string_view(std::get<0>(kv))) == entry) return value;
+                    }
+                value = std::addressof(std::get<1>(*entry));
+            }
+            return value;
+        }
+
         // The number of the members of the JSON object that the map `v` was read from, as `input` gives it, or of
         // the map.
         template <typename V, typename Input>
@@ -23713,7 +23768,8 @@ namespace yyjson
                 {
                     const auto o = input->as_object();
                     // write gives a member for each entry in order, and its key can differ from the entry's key
-                    if (o.has_value() && written_input(input) &&
+                    const bool merged = keyed_entries<V> && written_input(input) && checks_merged_order;
+                    if (o.has_value() && written_input(input) && !merged &&
                         o->size() == static_cast<std::size_t>(std::ranges::distance(v)))
                     {
                         auto entry = std::ranges::begin(v);
@@ -23723,8 +23779,11 @@ namespace yyjson
                                 return constraint_kind::additional_properties;
                     }
                     else if (o.has_value())
+                    {
+                        std::size_t i = 0;
                         for (const auto& kv : *o)
                         {
+                            [[maybe_unused]] const auto index = i++;
                             const auto& json = std::get<1>(kv);
                             // a null of a patch of `merge_into` erases its key, which `v` then lacks
                             if (json.is_null() && !holds_json_key(v, std::get<0>(kv))) continue;
@@ -23735,9 +23794,11 @@ namespace yyjson
                                     return constraint_kind::additional_properties;
                             }
                             // the value that write gave as `json` keeps what its JSON value rounds
-                            else if (const E* value = checks_caster_json<properties, E>() || written_input(input)
-                                                          ? json_key_value(v, std::get<0>(kv))
-                                                          : nullptr;
+                            else if (const E* value =
+                                         merged ? merged_member_value(v, *o, index, std::string_view(std::get<0>(kv)))
+                                         : checks_caster_json<properties, E>() || written_input(input)
+                                             ? json_key_value(v, std::get<0>(kv))
+                                             : nullptr;
                                      value != nullptr)
                             {
                                 if (written_input(input) ? written_field_violation<properties, true>(*value, json) !=
@@ -23748,6 +23809,7 @@ namespace yyjson
                             else if (!holds(E(cast_nested<E>(json)), &json))
                                 return constraint_kind::additional_properties;
                         }
+                    }
                     else if (const auto a = input->as_array(); a.has_value())
                     {
                         // a range of pairs read from `[[key, value], ...]` holds an entry for each element in order
@@ -24621,11 +24683,16 @@ namespace yyjson
                         const bool paired = v != nullptr;
                         auto it = std::ranges::iterator_t<const V>{};
                         if (paired) it = std::ranges::begin(*v);
+                        const bool merged = keyed_entries<V> && paired && checks_merged_order;
+                        std::size_t i = 0;
                         for (const auto& kv : *o)
                         {
                             const E* x = nullptr;
                             auto held = std::optional<E>();
-                            if (paired && it != std::ranges::end(*v)) x = element_address(std::get<1>(*it++), held);
+                            if (merged)
+                                x = merged_member_value(*v, *o, i++, std::string_view(std::get<0>(kv)));
+                            else if (paired && it != std::ranges::end(*v))
+                                x = element_address(std::get<1>(*it++), held);
                             throw_if_violated<S, K, schema_at<Schema, Schema::node.properties>, E, E>(std::get<1>(kv),
                                                                                                       x);
                         }
@@ -50949,6 +51016,7 @@ namespace yyjson
         {
             if (checked.deferred.empty()) return;
             const scoped_value deferred(deferred_checks, &checked.deferred);
+            const scoped_value order(checks_merged_order, true);
             const auto policies = read_policies;
             const exact_policy_scope scope(
                 static_cast<std::uint8_t>(policies & ~(missing_keys_policy | null_as_missing_policy)));
@@ -51127,6 +51195,7 @@ namespace yyjson
                 std::exchange(reader::detail::absent_before, nullptr);
             const flag_scope written_{checks_written_numbers, false};
             const flag_scope compared_{compares_written_numbers, false};
+            const flag_scope merged_{checks_merged_order, false};
 
         public:
             fresh_call_scope() = default;
