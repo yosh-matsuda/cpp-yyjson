@@ -784,4 +784,208 @@ TEST(Validate, RepeatedKeys)
     EXPECT_EQ(validate_allocations(std::multimap<std::string, int>{{"a", 1}, {"b", 2}}), 0U);
 }
 
+namespace skipped_values
+{
+    struct Item
+    {
+        int size = 0;
+        std::optional<int> note;
+        int hidden = 0;
+        auto operator<=>(const Item&) const = default;
+    };
+    inline constexpr auto is_hidden = [](const Item& i) { return i.hidden >= 10; };
+    // The predicate takes a field that the JSON lacks, and the count takes the JSON.
+    inline constexpr auto noted =
+        yyjson::if_then_else(yyjson::if_(yyjson::satisfies<is_hidden>), yyjson::then(yyjson::min_properties(2)));
+    struct Box
+    {
+        std::map<std::string, Item> items;
+        std::vector<Item> list;
+    };
+    struct Items
+    {
+        Box box;
+    };
+    struct List
+    {
+        Box box;
+    };
+    struct Contains
+    {
+        Box box;
+    };
+    struct Boxes
+    {
+        std::map<std::string, std::optional<Box>> boxes;
+    };
+    struct Nested
+    {
+        Items inner;
+    };
+    struct Conditional
+    {
+        bool on = true;
+        std::map<std::string, Item> items;
+    };
+    struct Pair
+    {
+        Box first;
+        Box second;
+    };
+    struct Array
+    {
+        Pair pair;
+    };
+    struct Switch
+    {
+        int value = 0;
+    };
+    inline constexpr auto is_on = [](const Switch& s) { return s.value > 0; };
+    template <typename C>
+    struct Switched
+    {
+        Switch on;
+        C items;
+    };
+    struct Numbers
+    {
+        std::vector<std::optional<double>> list;
+    };
+    // A null that no number gives keeps the C++ value: the alternative of a variant and a skipped field.
+    using Empty = std::variant<std::monostate, std::optional<double>>;
+    inline constexpr auto is_optional = [](const Empty& v) { return v.index() == 1; };
+    struct Nulls
+    {
+        std::vector<Empty> list;
+    };
+    template <bool Negated>
+    struct Bounded
+    {
+        Numbers numbers;
+    };
+}  // namespace skipped_values
+
+template <>
+inline constexpr auto yyjson::annotations<skipped_values::Item> =
+    yyjson::annotate(yyjson::field("hidden", yyjson::skip));
+template <>
+inline constexpr auto yyjson::annotations<skipped_values::Items> = yyjson::annotate(
+    yyjson::field("box", yyjson::property("items", yyjson::additional_properties(skipped_values::noted))));
+template <>
+inline constexpr auto yyjson::annotations<skipped_values::List> =
+    yyjson::annotate(yyjson::field("box", yyjson::property("list", yyjson::items(skipped_values::noted))));
+template <>
+inline constexpr auto yyjson::annotations<skipped_values::Contains> = yyjson::annotate(yyjson::field(
+    "box", yyjson::property("list", yyjson::contains(yyjson::all_of(yyjson::satisfies<skipped_values::is_hidden>,
+                                                                    yyjson::min_properties(1))))));
+template <>
+inline constexpr auto yyjson::annotations<skipped_values::Boxes> =
+    yyjson::annotate(yyjson::field("boxes", yyjson::additional_properties(yyjson::property(
+                                                "items", yyjson::additional_properties(skipped_values::noted)))));
+template <>
+inline constexpr auto yyjson::annotations<skipped_values::Nested> = yyjson::annotate(
+    yyjson::field("inner", yyjson::property("box", yyjson::property("list", yyjson::items(skipped_values::noted)))));
+template <>
+inline constexpr auto yyjson::annotations<skipped_values::Conditional> = yyjson::annotate(yyjson::if_then_else(
+    yyjson::if_(yyjson::property("on", yyjson::const_(true))),
+    yyjson::then(yyjson::property("items", yyjson::additional_properties(skipped_values::noted)))));
+
+template <>
+inline constexpr auto yyjson::annotations<skipped_values::Pair> =
+    yyjson::annotate(yyjson::as_array, yyjson::items(false));
+template <>
+inline constexpr auto yyjson::annotations<skipped_values::Array> = yyjson::annotate(yyjson::field(
+    "pair", yyjson::contains(yyjson::property("items", yyjson::additional_properties(skipped_values::noted)))));
+template <typename C>
+inline constexpr auto yyjson::annotations<skipped_values::Switched<C>> = [] {
+    const auto then = [](const auto& elements) {
+        return yyjson::annotate(
+            yyjson::if_then_else(yyjson::if_(yyjson::property("on", yyjson::satisfies<skipped_values::is_on>)),
+                                 yyjson::then(yyjson::property("items", elements))));
+    };
+    if constexpr (requires { typename C::mapped_type; })
+        return then(yyjson::additional_properties(skipped_values::noted));
+    else
+        return then(yyjson::items(skipped_values::noted));
+}();
+template <>
+inline constexpr auto yyjson::annotations<skipped_values::Nulls> = yyjson::annotate(yyjson::field(
+    "list", yyjson::items(yyjson::all_of(yyjson::minimum(0.0), yyjson::satisfies<skipped_values::is_optional>))));
+template <>
+inline constexpr auto yyjson::annotations<skipped_values::Bounded<false>> =
+    yyjson::annotate(yyjson::field("numbers", yyjson::property("list", yyjson::items(yyjson::minimum(0.0)))));
+template <>
+inline constexpr auto yyjson::annotations<skipped_values::Bounded<true>> = yyjson::annotate(
+    yyjson::field("numbers", yyjson::property("list", yyjson::items(yyjson::not_(yyjson::minimum(0.0))))));
+
+// A merge checks what it keeps as `validate` does, also when the check waits for the end of the merge.
+TEST(Validate, SkippedValuesKeptByMerge)
+{
+    using namespace skipped_values;
+    const auto rejected = [](auto t, std::string_view patch, std::string_view path) {
+        try
+        {
+            yyjson::merge_into(patch, t);
+            ADD_FAILURE() << patch;
+        }
+        catch (const yyjson::bad_cast& e)
+        {
+            EXPECT_EQ(e.path(), path) << patch;
+        }
+    };
+    const auto bad = Item{2, {}, 20};
+    const auto good = Item{1, 1, 20};
+    constexpr auto on = R"({"on":{"value":1}})";
+    rejected(Switched<std::set<Item>>{{}, {good, bad}}, on, "/items/1");
+    rejected(Switched<std::multimap<std::string, Item>>{{}, {{"a", good}, {"b", bad}}}, on, "/items/b");
+    rejected(Switched<std::map<std::string, Item>>{{}, {{"a", good}, {"b", bad}}}, on, "/items/b");
+    rejected(Boxes{{{"k", Box{{{"a", bad}}, {}}}}}, R"({"boxes":{"j":{"items":{},"list":[]}}})", "/boxes");
+    rejected(Conditional{false, {{"a", good}, {"b", bad}}}, R"({"on":true})", "/items/b");
+}
+
+// A NaN is checked as the null that write gives for it.
+TEST(Validate, NonFiniteNumbersInProperties)
+{
+    using namespace skipped_values;
+    const auto numbers = Numbers{{std::numeric_limits<double>::quiet_NaN()}};
+    const auto flag = yyjson::WriteFlag::InfAndNanAsNull;
+    EXPECT_EQ(yyjson::write(Bounded<false>{numbers}, flag, yyjson::with_validation), R"({"numbers":{"list":[null]}})");
+    EXPECT_THROW((void)yyjson::write(Bounded<true>{numbers}, flag, yyjson::with_validation), yyjson::bad_cast);
+    EXPECT_NO_THROW(yyjson::validate(Nulls{{Empty(std::in_place_index<1>, std::nullopt)}}));
+}
+
+TEST(Validate, SkippedValuesInProperties)
+{
+    using namespace skipped_values;
+    const auto check = [](const auto& t, std::string_view path) {
+        const auto result = [&](const auto& f) -> std::string {
+            try
+            {
+                f();
+                return "valid";
+            }
+            catch (const yyjson::bad_cast& e)
+            {
+                return std::string(e.path());
+            }
+        };
+        EXPECT_EQ(result([&] { yyjson::validate(t); }), path);
+        EXPECT_EQ(result([&] { (void)yyjson::write(t, yyjson::with_validation); }), path);
+    };
+    const auto bad = Item{1, {}, 20};
+    const auto good = Item{1, 1, 20};
+    check(Items{{{{"a", bad}}, {}}}, "/box");
+    check(Items{{{{"a", good}}, {}}}, "valid");
+    check(List{{{}, {good, bad}}}, "/box");
+    check(List{{{}, {good, good}}}, "valid");
+    check(Boxes{{{"k", Box{{{"a", bad}}, {}}}}}, "/boxes/k");
+    check(Nested{{{{}, {bad}}}}, "/inner");
+    check(Contains{{{}, {Item{}, bad}}}, "valid");
+    check(Contains{{{}, {Item{}}}}, "/box");
+    check(Conditional{true, {{"a", good}, {"b", bad}}}, "/items/b");
+    check(Conditional{false, {{"b", bad}}}, "valid");
+    check(Array{{{{{"a", bad}}, {}}, {{{"b", bad}}, {}}}}, "/pair");
+    check(Array{{{{{"a", bad}}, {}}, {{{"b", good}}, {}}}}, "valid");
+}
+
 // NOLINTEND

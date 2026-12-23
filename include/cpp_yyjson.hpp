@@ -12941,6 +12941,15 @@ namespace yyjson
         // Whether `input`, the input of a keyword, is the JSON that write gave for the value that it checks.
         template <typename Input>
         constexpr bool written_input(const Input& input) noexcept;
+        // Whether F holds a floating-point number that write can give as null, and reads that null.
+        template <typename F>
+        constexpr bool writes_number_as_null = false;
+        // Whether `f` holds a floating-point number that no caster of the user writes.  Defined after the concepts.
+        template <typename F>
+        bool holds_number(const F& f) noexcept;
+        // Whether write gives `json` for `x`.  Defined after `write`.
+        template <typename E, typename Json>
+        bool writes_same_json(const E& x, const Json& json);
         // `constraint_violation` of the field `field` with its JSON value `json`, as `written_value`.
         template <typename Schema, bool Element = false, typename F, typename Json>
         constraint_kind written_field_violation(const F& field, const Json& json);
@@ -14246,7 +14255,20 @@ namespace yyjson
                     }();
                     if (kind == constraint_kind::none) break;
                     if constexpr ((N::constraints.bits & structure_constraints) != 0)
-                        throw_located_violation<T, k, N, constrained_value_t<struct_field_type<T, k>>>(value, kind);
+                    {
+                        using V = constrained_value_t<struct_field_type<T, k>>;
+                        const V* written = nullptr;
+                        if constexpr (requires { obj.origin; })
+                        {
+                            const auto* sub = obj.origin->find(struct_field_key<T, k>);
+                            using source = std::remove_cvref_t<decltype(*sub)>::source;
+                            if (obj.committed || sub == nullptr || sub->from == source::kept)
+                                written = held_value(struct_field<k>(t));
+                        }
+                        else if (written_input(obj))
+                            written = held_value(struct_field<k>(t));
+                        throw_located_violation<T, k, N, V>(value, kind, written);
+                    }
                     throw_constraint_violation<T, k, N>(value, kind, constraint_subject::value);
                 }
             }
@@ -23195,6 +23217,13 @@ namespace yyjson
         {
             if constexpr (std::derived_from<Json, reader::const_value_ref>)
             {
+                // the null that write gives for a NaN or an infinity is checked as read takes it
+                if constexpr (writes_number_as_null<F>)
+                    if (json.is_null() && holds_number(field))
+                    {
+                        const F value(cast_nested<F>(json));
+                        return constraint_violation<Schema, Element>(value, input_for<Schema, F>(&json));
+                    }
                 const written_value value(json);
                 return constraint_violation<Schema, Element>(field, input_for<Schema, F>(&value));
             }
@@ -23300,16 +23329,18 @@ namespace yyjson
         };
 
         // The element at the index j of the tuple or the range of `c`, or null.  A range that is not ordered gives
-        // its elements only if the JSON array is `written`, the JSON that write gave for it, and not a merged one.
-        template <typename V, std::size_t J>
-        const typename array_element_of<V, J>::type* element_at(element_cursor<V>* c, std::size_t j, bool written)
+        // its elements only if the JSON array is `written`, the JSON that write gave for it.  In a merged object, `e`,
+        // the JSON element, tells whether the merge kept the array.
+        template <typename V, std::size_t J, typename Json>
+        const typename array_element_of<V, J>::type* element_at(element_cursor<V>* c, std::size_t j, const Json& e,
+                                                                bool written)
         {
             if (c == nullptr || c->v == nullptr) return nullptr;
             if constexpr (array_written_tuple<V>)
                 return element_address(std::get<J>(*c->v), std::get<J>(c->held));
             else if constexpr (array_written_range<V>)
             {
-                if (!ordered_array_range<V> && (!written || checks_merged_order)) return nullptr;
+                if (!ordered_array_range<V> && !written) return nullptr;
                 if (!c->started || j < c->at)
                 {
                     c->it = std::ranges::begin(*c->v);
@@ -23319,7 +23350,10 @@ namespace yyjson
                 const auto end = std::ranges::end(*c->v);
                 for (; c->at < j && c->it != end; ++c->at) ++c->it;
                 if (c->it == end) return nullptr;
-                return element_address(*c->it, c->held);
+                const auto* const x = element_address(*c->it, c->held);
+                if constexpr (!ordered_array_range<V>)
+                    if (checks_merged_order && x != nullptr && !writes_same_json(*x, e)) return nullptr;
+                return x;
             }
             else
                 return nullptr;
@@ -23359,14 +23393,14 @@ namespace yyjson
                     // the element of `v` at j, which `validate` writes as `e`, or else the value that `e` reads as
                     if constexpr (checks_caster_json<S, E>())
                     {
-                        if (const E* x = element_at<V, J>(&cursor, j, written); x != nullptr)
+                        if (const E* x = element_at<V, J>(&cursor, j, e, written); x != nullptr)
                         {
                             if (written) return written_field_violation<S, true>(*x, e);
                             return constraint_violation<S, true>(*x, input_for<S, E>(&e));
                         }
                     }
                     // a predicate takes the element that was written, and a listed value its JSON value
-                    else if (const E* x = written ? element_at<V, J>(&cursor, j, true) : nullptr; x != nullptr)
+                    else if (const E* x = written ? element_at<V, J>(&cursor, j, e, true) : nullptr; x != nullptr)
                         return written_field_violation<S, true>(*x, e);
                     // the value read from `e` is not the value that wrote it
                     const E value(cast_nested<typename array_element_of<V, J>::read>(e));
@@ -23654,11 +23688,13 @@ namespace yyjson
             typename V::key_type;
             typename V::mapped_type;
         };
-        // The value of the entry of the map `v` that the member `name` at the index i of the merged object `o` gives,
-        // or null.  A later member of a repeated key gives none, nor does a member of a map that can repeat a key.
-        template <typename V, typename O>
-        const auto* merged_member_value(const V& v, const O& o, std::size_t i, std::string_view name)
+        // The value of the entry of the map `v` that the member `kv` at the index i of the merged object `o` gives, or
+        // null.  A later member of a repeated key gives none, nor does a new member of a map that can repeat a key.
+        // `at` is the entry at the index i.
+        template <typename V, typename O, typename It, typename Member>
+        const auto* merged_member_value(const V& v, const O& o, std::size_t i, const It& at, const Member& kv)
         {
+            const auto name = std::string_view(std::get<0>(kv));
             using E = std::remove_cv_t<std::tuple_element_t<1, std::ranges::range_value_t<const V>>>;
             const E* value = nullptr;
             if constexpr (keyed_entries<V> && unique_key_map<V>)
@@ -23681,12 +23717,18 @@ namespace yyjson
                 const auto entry = entry_of(name);
                 if (entry == std::ranges::end(v)) return value;
                 if (o.size() > static_cast<std::size_t>(std::ranges::distance(v)))
-                    for (const auto& kv : o)
+                    for (const auto& earlier : o)
                     {
                         if (i-- == 0) break;
-                        if (entry_of(std::string_view(std::get<0>(kv))) == entry) return value;
+                        if (entry_of(std::string_view(std::get<0>(earlier))) == entry) return value;
                     }
                 value = std::addressof(std::get<1>(*entry));
+            }
+            else if constexpr (keyed_entries<V> && std::is_lvalue_reference_v<std::ranges::range_reference_t<const V>>)
+            {
+                if (at != std::ranges::end(v) && is_json_key<V>(*at, name) &&
+                    writes_same_json(std::get<1>(*at), std::get<1>(kv)))
+                    value = std::addressof(std::get<1>(*at));
             }
             return value;
         }
@@ -23749,7 +23791,7 @@ namespace yyjson
                             const std::remove_cvref_t<decltype(*input)> merged(*o, sub, input->committed, &json);
                             if (!holds(*value, &merged)) return constraint_kind::additional_properties;
                         }
-                        else if (!holds(*value, &json))
+                        else if (written_field_violation<properties, true>(*value, json) != constraint_kind::none)
                             return constraint_kind::additional_properties;
                     }
                 }
@@ -23781,9 +23823,12 @@ namespace yyjson
                     else if (o.has_value())
                     {
                         std::size_t i = 0;
+                        auto entry = std::ranges::begin(v);
                         for (const auto& kv : *o)
                         {
                             [[maybe_unused]] const auto index = i++;
+                            [[maybe_unused]] const auto at = entry;
+                            if (merged && entry != std::ranges::end(v)) ++entry;
                             const auto& json = std::get<1>(kv);
                             // a null of a patch of `merge_into` erases its key, which `v` then lacks
                             if (json.is_null() && !holds_json_key(v, std::get<0>(kv))) continue;
@@ -23795,7 +23840,7 @@ namespace yyjson
                             }
                             // the value that write gave as `json` keeps what its JSON value rounds
                             else if (const E* value =
-                                         merged ? merged_member_value(v, *o, index, std::string_view(std::get<0>(kv)))
+                                         merged ? merged_member_value(v, *o, index, at, kv)
                                          : checks_caster_json<properties, E>() || written_input(input)
                                              ? json_key_value(v, std::get<0>(kv))
                                              : nullptr;
@@ -24266,10 +24311,15 @@ namespace yyjson
             constexpr const field_constraints& c = Schema::constraints;
             constexpr auto named = members_key_mask<S>(Schema::tree, node.members);
             static_assert(struct_position_keys_fit<Schema, Tagged, S>());
-            // a merged object keeps the origin of its members
+            // a merged object keeps the origin of its members, and the JSON that write gave stays marked as such
             const auto obj = [&] {
                 if constexpr (requires { json.origin; })
                     return std::optional<Json>(json);
+                else if constexpr (std::same_as<Json, written_value>)
+                {
+                    const auto o = json.as_object();
+                    return o.has_value() ? std::optional<written_object>(*o) : std::nullopt;
+                }
                 else
                     return json.as_object();
             }();
@@ -24379,6 +24429,27 @@ namespace yyjson
             }
             else
                 return true;
+        }
+
+        template <typename F>
+        bool holds_number(const F& f) noexcept
+        {
+            using V = constrained_value_t<F>;
+            const V* value = held_value(f);
+            if (value == nullptr) return false;
+            if constexpr (std::floating_point<V>)
+                return true;
+            else if constexpr (user_written_value<V>)
+                return false;
+            else if constexpr (variant_value<V>)
+            {
+                if (value->valueless_by_exception()) return false;
+                return std::visit([](const auto& a) { return holds_number(a); }, as_std_variant(*value));
+            }
+            else if constexpr (transparent_struct<V>)
+                return holds_number(struct_field<0>(*value));
+            else
+                return false;
         }
 
         // The keyword of `Schema` that the alternative `a` of a variant, read from `whole` unless it is `no_input`,
@@ -24653,7 +24724,7 @@ namespace yyjson
                         [&]<std::size_t... J>(std::index_sequence<J...>) {
                             ((J < a->size()
                                   ? throw_if_violated<S, K, schema_at<Schema, Schema::node.prefix_first + J>, E, Read>(
-                                        (*a)[J], element_at<V, J>(&cursor, J, written))
+                                        (*a)[J], element_at<V, J>(&cursor, J, (*a)[J], written))
                                   : void()),
                              ...);
                         }(std::make_index_sequence<Schema::node.prefix_count>{});
@@ -24664,7 +24735,7 @@ namespace yyjson
                         for (const auto& e : *a)
                             if (j++ >= n.prefix_count)
                                 throw_if_violated<S, K, schema_at<Schema, Schema::node.items>, E, Read>(
-                                    e, element_at<V, 0>(&cursor, j - 1, written));
+                                    e, element_at<V, 0>(&cursor, j - 1, e, written));
                     }
                 if constexpr (Schema::constraints.template has<unique_items_t>())
                     if (kind == constraint_kind::unique_items) throw_duplicate<S, K, Schema, E, Read>(*a);
@@ -24690,7 +24761,10 @@ namespace yyjson
                             const E* x = nullptr;
                             auto held = std::optional<E>();
                             if (merged)
-                                x = merged_member_value(*v, *o, i++, std::string_view(std::get<0>(kv)));
+                            {
+                                x = merged_member_value(*v, *o, i++, it, kv);
+                                if (it != std::ranges::end(*v)) ++it;
+                            }
                             else if (paired && it != std::ranges::end(*v))
                                 x = element_address(std::get<1>(*it++), held);
                             throw_if_violated<S, K, schema_at<Schema, Schema::node.properties>, E, E>(std::get<1>(kv),
@@ -28075,7 +28149,14 @@ namespace yyjson
                 const auto arr = input->as_array();
                 if (!arr.has_value()) return constraint_kind::none;
                 const auto size = arr->size();
-                return array_struct_violation<Schema>(t, std::min(size, array_position_count<S>), size, &*arr);
+                const auto fields = std::min(size, array_position_count<S>);
+                if constexpr (std::same_as<Input, const written_value*>)
+                {
+                    const written_array written(*arr);
+                    return array_struct_violation<Schema>(t, fields, size, &written);
+                }
+                else
+                    return array_struct_violation<Schema>(t, fields, size, &*arr);
             }
             else
                 return constraint_kind::none;
@@ -48040,6 +48121,10 @@ namespace yyjson
         template <typename T>
         inline constexpr bool writes_floating_point =
             graph_search(&graph_node<floating_point_node<std::remove_cvref_t<T>>>);
+        template <typename F>
+        requires writes_floating_point<F> &&
+                 requires(const reader::const_value_ref& json) { F(cast_nested<F>(json)); }
+        constexpr bool writes_number_as_null<F> = true;
 
         // Whether the keywords of the struct S count a part of the JSON that write gives for it.
         template <typename S>
@@ -51009,6 +51094,21 @@ namespace yyjson
                         });
                     }
                 });
+        }
+
+        template <typename E, typename Json>
+        bool writes_same_json(const E& x, const Json& json)
+        {
+            if constexpr (writable<E>)
+            {
+                const auto text = yyjson::write(x);
+                const auto kept = json.write();
+                if (std::string_view(text) == std::string_view(kept)) return true;
+                // a document gives another text for a raw number
+                return std::string_view(reader::read(text).write()) == std::string_view(kept);
+            }
+            else
+                return false;
         }
 
         template <typename T>
