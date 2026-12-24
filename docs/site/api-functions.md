@@ -212,7 +212,9 @@ void write(const T& t, std::string& out, WriteFlag flag, emit_defaults_t);
 
 With the same flags, `write(t, flag)` and `write(t, out, flag)` produce the same bytes as `value(t).write(flag)`.
 
-When the direct writer needs more capacity in `out`, the string copies its existing bytes to a larger buffer. For one large output into a fresh buffer, `write(t)` can be faster. Reuse `out` for repeated writes. If you know the required size, call `out.reserve(size)` before writing.
+When the direct writer needs more capacity in `out`, the string copies its existing bytes to a larger buffer. For one large output into a fresh buffer, `write(t)` can be faster. Reuse `out` for repeated writes.
+
+<a id="output-capacity"></a>If you know the output size, call `out.reserve` with a larger number before writing. Before each value, the writer makes room for the longest text that the value could need. For a string, that is 6 bytes for each input byte, plus a small constant. For a number, it is at most 48 bytes. If that room is missing, the capacity of `out` can double or grow further, even when the final text would fit. A reused string keeps the larger capacity.
 
 If serialization fails with [`yyjson::write_error`](api-exceptions.md#yyjsonwrite_error), the overloads above leave `out` empty. A failed [validation check](#yyjsonvalidate-yyjsonwith_validation) leaves the previous text intact.
 

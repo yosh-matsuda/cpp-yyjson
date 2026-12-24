@@ -127,7 +127,7 @@ gate: 0
 
 ## 出力文字列を再利用する { #reuse-the-output-string }
 
-`write` の第 2 引数に同じ `std::string` を渡します。呼び出すたびに前のテキストが上書きされ、文字列の容量は維持されます。想定するバイト数が分かっていれば、ループの前に 1 回だけその容量を確保します。
+`write` の第 2 引数に同じ `std::string` を渡します。呼び出すたびに前のテキストが上書きされ、文字列の容量は維持されます。想定するバイト数が分かっていれば、ループの前に 1 回だけ、[その値より大きい容量を確保](api-functions.md#output-capacity)します。
 
 ```cpp
 #include "cpp_yyjson.hpp"
@@ -144,7 +144,7 @@ int main()
 {
     const Reading readings[] = {{"greenhouse", 21}, {"roof", 9}};
     std::string output;
-    output.reserve(64);
+    output.reserve(4096);
     for (const auto& reading : readings)
     {
         yyjson::write(reading, output);

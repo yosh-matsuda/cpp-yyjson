@@ -127,7 +127,7 @@ The reader can [reuse string and vector capacity](performance.md#reuse-the-resul
 
 ## Reuse the output string
 
-Pass the same `std::string` as the second argument to `write`. Each call overwrites the previous text and keeps the string's capacity. If you know the expected size in bytes, reserve it once before the loop.
+Pass the same `std::string` as the second argument to `write`. Each call overwrites the previous text and keeps the string's capacity. If you know the expected size in bytes, [reserve more than that size](api-functions.md#output-capacity) once before the loop.
 
 ```cpp
 #include "cpp_yyjson.hpp"
@@ -144,7 +144,7 @@ int main()
 {
     const Reading readings[] = {{"greenhouse", 21}, {"roof", 9}};
     std::string output;
-    output.reserve(64);
+    output.reserve(4096);
     for (const auto& reading : readings)
     {
         yyjson::write(reading, output);

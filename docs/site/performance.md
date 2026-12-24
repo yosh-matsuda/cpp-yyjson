@@ -31,7 +31,7 @@ for (const auto input : {R"({"host":"localhost","port":8080})",
 
 The second line is `{"host":"edge","port":80}`. `read_into` resets omitted fields but can reuse string and vector capacity and, for [supported maps](api-functions.md#yyjsonread_into-yyjsonmerge_into), map nodes. Use `merge_into` for a [patch](direct-read-write.md#replace-or-patch) that keeps port `8080`. On the six benchmark documents with strings, `read_into` saved 8–42% of the time of a fresh read and `merge_into` saved 8–44%.
 
-`write(t, out)` overwrites `out`. Keep it separate from the data in `t`. If you know the output size, call `out.reserve(size)` first. Each time the direct writer outgrows the string, it must copy the bytes already written. For one large output, try `write(t)` instead: after the first growth it uses `realloc`, which can extend the buffer in place.
+`write(t, out)` overwrites `out`. Keep it separate from the data in `t`. If you know the output size, [reserve more than that size](api-functions.md#output-capacity) first. Each time the direct writer outgrows the string, it must copy the bytes already written. For one large output, try `write(t)` instead: after the first growth it uses `realloc`, which can extend the buffer in place.
 
 ## Write casters that convert C++ values
 

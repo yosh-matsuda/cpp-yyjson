@@ -78,6 +78,23 @@
 
 `e.code()` と `e.what()` を調べてください。[メッセージだけから構築した `write_error`](api-exceptions.md#yyjsonwrite_error) では、書き出しが失敗していても `code()` は `yyjson::WriteErrorCode::Success` を返します。`nan or inf number is not allowed` の場合は、受信側の要件に合うなら、[非有限数を `null` として書き出してください](files-and-formats.md#read-and-write-nan-and-infinity)。[名前のない列挙値](cpp-type-conversions.md#map-enums-to-names-or-integers)、バッファの容量不足、[メモリ割り当ての失敗](rules-errors.md#error-reporting-and-diagnostics)がないかも確認してください。
 
+NaN や無限大の位置を調べるには、`catch` ブロックの中で `InfAndNanAsNull` と `with_validation` を指定し、もう一度書き出します。
+
+```cpp
+catch (const yyjson::write_error&)
+{
+    // throws yyjson::bad_cast: expected a number, got null at /terms/1/c; reading double
+    (void)yyjson::write(model, yyjson::WriteFlag::InfAndNanAsNull, yyjson::with_validation);
+}
+```
+
+この `bad_cast` の `path()` が位置を示します。2 回目の書き出しは、原因の調査だけに使ってください。
+
+*   例外が発生しない場合は、`null` を含む JSON を返します。
+*   `std::vector<std::optional<double>>` の要素など、`null` を受け入れる位置の数値は検出しません。`null` を受け入れる `yyjson::value` の数値も検出しません。`yyjson::emit_object` や `yyjson::emit_array` に渡した値は検査しません。
+*   先に別の制約違反が見つかると、その違反を報告します。
+*   caster をもう一度呼び出します。
+
 `doc.write(buffer, flags)` では、`doc.write_max_memory_usage(flags)` で[バッファのサイズを決めてください](dom-memory.md#write-into-an-existing-buffer)。最終的なテキストが収まるバッファでも、書き出し時の一時データを格納するには容量が足りないことがあります。
 
 [位置でフィールドを対応付ける構造体](rules-fields.md#a-struct-as-a-json-array)では、値のある要素より前に空の `std::optional` がないか確認してください。その位置を省略すると、後続の要素の位置がずれます。欠けている値を指定するか、末尾に連続する要素だけを省略してください。

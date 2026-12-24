@@ -78,6 +78,23 @@ For a normal read, [use an optional of `nullable`](field-names-and-defaults.md#p
 
 Inspect `e.code()` and `e.what()`. A [`write_error` constructed from a message alone](api-exceptions.md#yyjsonwrite_error) returns `yyjson::WriteErrorCode::Success` from `code()` even though the write failed. For `nan or inf number is not allowed`, [write non-finite numbers as `null`](files-and-formats.md#read-and-write-nan-and-infinity) if that suits the receiver. Also check for [unnamed enum values](cpp-type-conversions.md#map-enums-to-names-or-integers), insufficient buffer space or an [allocation failure](rules-errors.md#error-reporting-and-diagnostics).
 
+To find the NaN or infinity, write the value again with `InfAndNanAsNull` and `with_validation` inside the `catch` block:
+
+```cpp
+catch (const yyjson::write_error&)
+{
+    // throws yyjson::bad_cast: expected a number, got null at /terms/1/c; reading double
+    (void)yyjson::write(model, yyjson::WriteFlag::InfAndNanAsNull, yyjson::with_validation);
+}
+```
+
+`path()` of that `bad_cast` gives the location. Use the second write only for diagnosis:
+
+*   It returns `null` in the JSON when it does not throw.
+*   It accepts a number where `null` is valid, such as an element of `std::vector<std::optional<double>>`. It also accepts a number in a `yyjson::value` that allows `null`, and it does not check values given to `yyjson::emit_object` or `yyjson::emit_array`.
+*   It reports another constraint violation instead if it finds that first.
+*   It calls your casters again.
+
 For `doc.write(buffer, flags)`, [size the buffer](dom-memory.md#write-into-an-existing-buffer) with `doc.write_max_memory_usage(flags)`. A buffer that fits the final text may still lack space for the writer's temporary data.
 
 For a [positional struct](rules-fields.md#a-struct-as-a-json-array), look for an empty `std::optional` before a later value. Omitting that position would shift the remaining elements. Supply the missing value or make the omitted positions a trailing sequence.
