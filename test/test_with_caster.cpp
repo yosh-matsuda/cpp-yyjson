@@ -58,6 +58,29 @@ namespace key_test
     {
         static std::string to_key(const Id& id) { return std::to_string(id.value()); }
     };
+    // The field `type` makes the check of the internal tag write the alternative.
+    struct Tagged
+    {
+        std::optional<std::string> type;
+        std::map<Id, int> users;
+    };
+    // It reads another type than it writes, so that a search for a NaN writes the value.
+    struct Wrapped
+    {
+        Tagged inner;
+    };
+    struct Holder
+    {
+        std::optional<Wrapped> field;
+    };
+    class Emitting
+    {
+        Tagged inner_;
+
+    public:
+        explicit Emitting(Tagged inner) : inner_(std::move(inner)) {}
+        const Tagged& inner() const { return inner_; }
+    };
     template <typename C>
     struct Message
     {
@@ -149,6 +172,38 @@ inline constexpr auto yyjson::annotations<key_test::User> = yyjson::annotate(yyj
 template <>
 inline constexpr auto yyjson::annotations<key_test::Directory> =
     yyjson::annotate(yyjson::field("users", yyjson::key_caster<key_test::IdKeys>, yyjson::required));
+template <>
+inline constexpr auto yyjson::annotations<key_test::Tagged> =
+    yyjson::annotate(yyjson::field("users", yyjson::key_caster<key_test::IdKeys>));
+template <>
+struct yyjson::caster<key_test::Emitting>
+{
+    static void to_json(yyjson::object_emitter& out, const key_test::Emitting& e) { out.emplace("d", e.inner()); }
+};
+template <>
+inline constexpr auto yyjson::annotations<std::variant<key_test::Emitting>> =
+    yyjson::annotate(yyjson::internal_tag("type", {"emitting"}));
+template <>
+inline constexpr auto yyjson::annotations<std::variant<key_test::Tagged>> =
+    yyjson::annotate(yyjson::internal_tag("type", {"tagged"}));
+template <>
+struct yyjson::caster<key_test::Wrapped>
+{
+    struct Input
+    {
+        double x = 0;
+    };
+    struct Output
+    {
+        double x = 1;
+        std::map<key_test::Id, int> users;
+    };
+    static Output to_json(const key_test::Wrapped& w) { return {1, w.inner.users}; }
+    static key_test::Wrapped from_json(const Input&) { return {}; }
+};
+template <>
+inline constexpr auto yyjson::annotations<yyjson::caster<key_test::Wrapped>::Output> =
+    yyjson::annotate(yyjson::field("users", yyjson::key_caster<key_test::IdKeys>));
 template <>
 inline constexpr auto yyjson::annotations<key_test::Defaults> =
     yyjson::annotate(yyjson::field("users", yyjson::decimal_keys, yyjson::default_),
@@ -401,8 +456,20 @@ TEST(KeyCaster, InvalidKeys)
     for (const auto key : {"", "01", "+1", "-0", " 2", "2.0", "1e2", "2147483648", "-2147483649", "1x"})
     {
         const auto json = std::format(R"({{"initial_state":{{"{}":1}}}})", key);
-        EXPECT_THROW((void)yyjson::read<Request>(json), yyjson::bad_cast) << key;
-        EXPECT_THROW((void)yyjson::read(json).cast<Request>(), yyjson::bad_cast) << key;
+        const auto check = [&](const auto& read) {
+            try
+            {
+                read();
+                ADD_FAILURE() << key;
+            }
+            catch (const yyjson::bad_cast& e)
+            {
+                EXPECT_EQ(e.kind(), yyjson::error_kind::unknown_key) << key;
+                EXPECT_EQ(e.path(), std::string("/initial_state/") + key);
+            }
+        };
+        check([&] { (void)yyjson::read<Request>(json); });
+        check([&] { (void)yyjson::read(json).cast<Request>(); });
     }
     for (const auto json : {R"({"ids":{"-1":"a"}})", R"({"ids":{"18446744073709551616":"a"}})",
                             R"({"initial_state":[[1,2]]})", R"({"initial_state":{"1":2,"1":3}})"})
@@ -433,6 +500,36 @@ TEST(KeyCaster, Custom)
     d.users.emplace(Id(2), User{3});
     EXPECT_THROW((void)yyjson::write(d), std::invalid_argument);
     EXPECT_THROW((void)yyjson::value(d), std::invalid_argument);
+    const auto expect_duplicate = [](const auto& check, std::string_view path) {
+        try
+        {
+            check();
+            FAIL();
+        }
+        catch (const yyjson::bad_cast& e)
+        {
+            EXPECT_EQ(e.kind(), yyjson::error_kind::duplicate);
+            EXPECT_EQ(e.path(), path);
+        }
+    };
+    // the first user violates its keyword too: a repeated name is reported first
+    auto out = std::string("kept");
+    expect_duplicate([&] { yyjson::validate(d); }, "/users/a~1b~0");
+    expect_duplicate([&] { (void)yyjson::write(d, yyjson::with_validation); }, "/users/a~1b~0");
+    expect_duplicate([&] { yyjson::write(d, out, yyjson::with_validation); }, "/users/a~1b~0");
+    EXPECT_EQ(out, "kept");
+    const auto unconstrained = Message<IdKeys>{{{Id(1), 1}, {Id(2), 2}}};
+    EXPECT_THROW(yyjson::validate(unconstrained), yyjson::bad_cast);
+    EXPECT_THROW(yyjson::validate(std::variant<int, Message<IdKeys>>(unconstrained)), yyjson::bad_cast);
+    const auto twice = Tagged{{}, {{Id(1), 1}, {Id(2), 2}}};
+    const auto tagged = std::variant<Tagged>(twice);
+    expect_duplicate([&] { yyjson::validate(tagged); }, "/users/a~1b~0");
+    expect_duplicate([&] { (void)yyjson::write(tagged, yyjson::with_validation); }, "/users/a~1b~0");
+    // no check reaches the map that an emitter writes
+    EXPECT_THROW(yyjson::validate(std::variant<Emitting>(Emitting(twice))), std::invalid_argument);
+    const auto holder = Holder{Wrapped{twice}};
+    expect_duplicate([&] { (void)yyjson::write(holder, yyjson::WriteFlag::InfAndNanAsNull, yyjson::with_validation); },
+                     "/field/users/a~1b~0");
     const auto collision = R"({"users":{"a/b~":{"age":1},"alias":{"age":2}}})";
     EXPECT_THROW((void)yyjson::read<Directory>(collision), yyjson::bad_cast);
     EXPECT_THROW((void)yyjson::read(collision).cast<Directory>(), yyjson::bad_cast);

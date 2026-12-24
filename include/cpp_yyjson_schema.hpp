@@ -2395,7 +2395,7 @@ namespace yyjson
                 {
                     out.emplace("type", "object");
                     emit<typename F::mapped_type>(out.emplace("additionalProperties", empty_object));
-                    if constexpr (std::is_void_v<yd::field_key_converter<S, r>>)
+                    if constexpr (std::same_as<yd::field_key_converter<S, r>, yd::decimal_key_converter>)
                         emit_decimal_names<typename F::key_type>(out.emplace("propertyNames", empty_object));
                 }
                 else if constexpr (yd::adjacent_field<S, K> && internal_tagged_variant<F>)

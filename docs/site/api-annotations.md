@@ -146,11 +146,11 @@ auto body = yyjson::write(Update{{{UserId{"42"}, 7}}});
 {"users":{"u:42":7}}
 ```
 
-`from_key` must return the map's `key_type`. Do not retain the input view. Throw `std::invalid_argument` to reject a name. The reader reports `yyjson::bad_cast` at that member. `to_key` must return a string or a view that stays valid until the library copies it. Each function you define must tolerate repeated calls.
+`from_key` must return the map's `key_type`. Do not retain the input view. Throw `std::invalid_argument` to reject a name. The reader reports `yyjson::bad_cast` with `error_kind::unknown_key` at that member. `decimal_keys` reports the same kind for a malformed or out-of-range key. `to_key` must return a string or a view that stays valid until the library copies it. Each function you define must tolerate repeated calls.
 
 Use a map with unique keys, such as `std::map` or `std::unordered_map`, in a named object field. The field must take a JSON object, not an array of pairs. Do not combine either setting with constraints on the field itself. This also applies to `yyjson::property` that names the field in a combinator or from an enclosing struct. With `read<T>`, the key type cannot hold a `std::string_view` or a `const char*`. The usual conversions and constraints still apply to the mapped values.
 
-The reader rejects duplicate keys after conversion, even without `reject_duplicates`. If two keys produce the same name, the writer throws `std::invalid_argument`. `merge_into` uses `from_key` to merge members by their converted keys and removes entries for `null`.
+The reader rejects duplicate keys after conversion, even without `reject_duplicates`. If two keys produce the same name, the writer throws `std::invalid_argument`. `validate` and `with_validation` throw `yyjson::bad_cast` with `error_kind::duplicate` at that member instead. `merge_into` uses `from_key` to merge members by their converted keys and removes entries for `null`.
 
 The generated schema describes an object with `additionalProperties` for the mapped values. For `decimal_keys`, `propertyNames` also checks the decimal form and range. The schema cannot infer the names that a custom converter accepts.
 

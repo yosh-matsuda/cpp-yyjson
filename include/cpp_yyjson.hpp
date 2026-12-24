@@ -2324,14 +2324,24 @@ namespace yyjson
     };
     inline constexpr extra_keys_t extra_keys{};
 
+    namespace detail
+    {
+        // The converter of `yyjson::decimal_keys`.
+        struct decimal_key_converter
+        {
+        };
+    }  // namespace detail
+
     template <typename C>
     struct key_caster_t
     {
+        static_assert(std::is_class_v<C>,
+                      "yyjson::key_caster needs a class with from_key(string_view) or to_key(key)");
         using converter = C;
     };
     template <typename C>
     inline constexpr key_caster_t<C> key_caster{};
-    inline constexpr auto decimal_keys = key_caster<void>;
+    inline constexpr auto decimal_keys = key_caster<detail::decimal_key_converter>;
 
     // A map field that takes each member whose key matches the regular expression `re` and names no field and no
     // tag, as JSON Schema's `patternProperties`.  `additional_properties` and `property_names` on the same field
@@ -8732,11 +8742,11 @@ namespace yyjson
                                  };
 
         template <typename C, typename K>
-        concept reads_map_key = std::is_void_v<C> || requires(std::string_view text) {
+        concept reads_map_key = std::same_as<C, decimal_key_converter> || requires(std::string_view text) {
             { C::from_key(text) } -> std::same_as<K>;
         };
         template <typename C, typename K>
-        concept writes_map_key = std::is_void_v<C> || requires(const K& k) {
+        concept writes_map_key = std::same_as<C, decimal_key_converter> || requires(const K& k) {
             { C::to_key(k) } -> std::convertible_to<std::string_view>;
         };
 
@@ -8756,7 +8766,7 @@ namespace yyjson
             static_assert(unique_key_map<M>, "yyjson::key_caster needs a map with unique keys");
             using K = typename M::key_type;
             using C = field_key_converter<S, R>;
-            static_assert(!std::is_void_v<C> ||
+            static_assert(!std::same_as<C, decimal_key_converter> ||
                               (std::integral<K> && !std::same_as<K, bool> && sizeof(K) <= sizeof(std::uint64_t)),
                           "yyjson::decimal_keys needs an integer key other than bool, up to 64 bits");
             static constexpr bool reads_keys = reads_map_key<C, K>;
@@ -14902,7 +14912,7 @@ namespace yyjson
         };
 
         template <typename K>
-        struct map_key_codec<void, K>
+        struct map_key_codec<decimal_key_converter, K>
         {
             static K read(std::string_view key, cast_target at)
             {
@@ -14924,19 +14934,26 @@ namespace yyjson
             explicit keyed_output(const M& m) : map(m) {}
         };
 
-        template <typename C, typename M, typename Fn>
+        // Two keys of a map that `to_key` gives the same text.
+        struct repeated_converted_key : std::invalid_argument
+        {
+            using std::invalid_argument::invalid_argument;
+        };
+
+        // Calls `fn` with the text of each key of `map` and its value.  `Unique` tells that no text repeats.
+        template <typename C, bool Unique = std::same_as<C, decimal_key_converter>, typename M, typename Fn>
         void for_each_keyed_member(const M& map, Fn&& fn)
         {
             std::unordered_set<std::string> seen;
             for (const auto& [key, value] : map)
             {
                 auto text = map_key_codec<C, typename M::key_type>::write(key);
-                if constexpr (std::is_void_v<C>)
+                if constexpr (Unique)
                     fn(std::string_view(text), value);
                 else
                 {
                     const auto [it, added] = seen.insert(std::move(text));
-                    if (!added) throw std::invalid_argument("yyjson::key_caster produced a duplicate key: " + *it);
+                    if (!added) throw repeated_converted_key("yyjson::key_caster produced a duplicate key: " + *it);
                     fn(std::string_view(*it), value);
                 }
             }
@@ -37101,7 +37118,7 @@ namespace yyjson
                         constexpr auto r = struct_declared_index<G, K>;
                         using C = field_key_converter<G, r>;
                         using O = std::remove_cvref_t<field_conversion_t<G, r, V>>;
-                        if constexpr (!std::is_void_v<C>)
+                        if constexpr (!std::same_as<C, decimal_key_converter>)
                             if (before != nullptr && before->is_object() && patch.is_object())
                             {
                                 append_merged_object<O>(*before, patch, out, origin, [](std::string_view name) {
@@ -48002,8 +48019,9 @@ namespace yyjson
                 return false;
         }
         // Throws what write throws for `a`, the alternative of the variant V tagged by `internal_tag`.
+        // Two keys that `yyjson::key_caster` gives the same text are returned instead, as a later check can name them.
         template <typename V, typename A>
-        void check_internal_alternative(const A& a, std::size_t index)
+        std::exception_ptr check_internal_alternative(const A& a, std::size_t index)
         {
             using tags = variant_tags<V>;
             if constexpr (rejects_internal_alternative<tags, A>())
@@ -48019,10 +48037,18 @@ namespace yyjson
                 {
                     auto doc = writer::detail::mutable_document();
                     auto val = doc.template get_empty_value_ref<writer::value_ref>();
-                    val = a;
+                    try
+                    {
+                        val = a;
+                    }
+                    catch (const repeated_converted_key&)
+                    {
+                        return std::current_exception();
+                    }
                     insert_variant_tag(val, tags::key, tags::ids[index], type_name<V>());
                 }
             }
+            return nullptr;
         }
         // Whether a write of S checks a tag field beside a variant that `adjacent_tag` tags.
         template <typename S>
@@ -48280,6 +48306,10 @@ namespace yyjson
                 if (e.code() != yyjson::WriteErrorCode::NanOrInf) throw;
                 return true;
             }
+            catch (const repeated_converted_key&)
+            {
+                return false;  // the check of the map reports it with its path
+            }
             return false;
         }
 
@@ -48520,6 +48550,22 @@ namespace yyjson
             auto it = std::ranges::begin(r);
             std::ranges::advance(it, static_cast<std::ranges::range_difference_t<const R>>(j));
             throw_repeated_written_key<T>(written_key_text(std::get<0>(*it)));
+        }
+
+        // Throws if `yyjson::key_caster<C>` gives two keys of the map field `map` the same text.
+        template <typename C, typename M>
+        void validate_converted_keys(const M& map)
+        {
+            if constexpr (!std::same_as<C, decimal_key_converter>)
+            {
+                std::unordered_set<std::string> seen;
+                for (const auto& [key, value] : map)
+                {
+                    const auto [it, added] = seen.insert(map_key_codec<C, typename M::key_type>::write(key));
+                    if (!added) [[unlikely]]
+                        throw_repeated_written_key<M>(*it);
+                }
+            }
         }
 
         // Throws for the range `r` of the type T, which write gives as a JSON object, if it gives a key twice.
@@ -49321,8 +49367,9 @@ namespace yyjson
             if constexpr (converted_map_field<S, K>)
             {
                 using C = field_key_converter<S, struct_declared_index<S, K>>;
+                validate_converted_keys<C>(field);
                 auto members = written_members(json_of(written...));
-                for_each_keyed_member<C>(field, [&](std::string_view key, const auto& v) {
+                for_each_keyed_member<C, true>(field, [&](std::string_view key, const auto& v) {
                     validate_at([&] { return key; },
                                 [&] {
                                     validate_nested<AsNull>(v, flag, nullptr, members.find(key));
@@ -50323,8 +50370,11 @@ namespace yyjson
                     if (v.valueless_by_exception()) return;
                     const auto inner = validated_tag{variant_tags<T>::key, variant_tags<T>::ids[v.index()], tag};
                     visit_alternative(v, [&](const auto& a) {
-                        check_internal_alternative<T>(a, v.index());
+                        // the check of the alternative gives the path of a repeated key, if it reaches the map
+                        const auto repeated = check_internal_alternative<T>(a, v.index());
                         validate_nested<AsNull>(a, flag, &inner, json);
+                        if (repeated) [[unlikely]]
+                            std::rethrow_exception(repeated);
                     });
                 }
                 else
@@ -50442,7 +50492,14 @@ namespace yyjson
                 failure = std::current_exception();
             }
             auto scratch = std::string();
-            yyjson::write(t, scratch, flag);
+            try
+            {
+                yyjson::write(t, scratch, flag);
+            }
+            catch (const repeated_converted_key&)
+            {
+                // the check reports it as a `bad_cast` too, unless it found another violation first
+            }
             std::rethrow_exception(failure);
         }
 

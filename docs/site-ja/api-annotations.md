@@ -146,11 +146,11 @@ auto body = yyjson::write(Update{{{UserId{"42"}, 7}}});
 {"users":{"u:42":7}}
 ```
 
-`from_key` はマップの `key_type` を返す必要があります。入力のビューを保持しないでください。名前を拒否するには `std::invalid_argument` を送出します。読み込み時には、そのメンバの位置で `yyjson::bad_cast` が発生します。`to_key` は文字列か、ライブラリがコピーするまで有効なビューを返す必要があります。定義した関数はそれぞれ繰り返し呼び出せるようにしてください。
+`from_key` はマップの `key_type` を返す必要があります。入力のビューを保持しないでください。名前を拒否するには `std::invalid_argument` を送出します。読み込み時には、そのメンバの位置で `error_kind::unknown_key` の `yyjson::bad_cast` が発生します。`decimal_keys` では、形式が正しくないキーや範囲外のキーも同じ種類のエラーになります。`to_key` は文字列か、ライブラリがコピーするまで有効なビューを返す必要があります。定義した関数はそれぞれ繰り返し呼び出せるようにしてください。
 
 オブジェクトの名前付きフィールドには、`std::map` や `std::unordered_map` など、キーが重複しないマップを使ってください。このフィールドは JSON オブジェクトを受け取り、ペアの配列は受け取りません。どちらの設定も、フィールド自体に対する制約とは併用できません。コンビネータの中や、この構造体を持つ別の構造体から、`yyjson::property` でこのフィールドを制約することもできません。`read<T>` では、キーの型に `std::string_view` や `const char*` を含めることはできません。マップの値には通常の変換と制約が適用されます。
 
-読み込み時には、`reject_duplicates` を指定しなくても、変換後のキーが重複するとエラーになります。書き出し時に 2 つのキーから同じ名前を生成すると、`std::invalid_argument` が発生します。`merge_into` は `from_key` で変換したキーごとにメンバをマージし、値が `null` の項目を削除します。
+読み込み時には、`reject_duplicates` を指定しなくても、変換後のキーが重複するとエラーになります。書き出し時に 2 つのキーから同じ名前を生成すると、`std::invalid_argument` が発生します。`validate` と `with_validation` では、代わりにそのメンバの位置で `error_kind::duplicate` の `yyjson::bad_cast` が発生します。`merge_into` は `from_key` で変換したキーごとにメンバをマージし、値が `null` の項目を削除します。
 
 生成されるスキーマはオブジェクトを表し、`additionalProperties` でマップの値を定義します。`decimal_keys` の場合は、`propertyNames` で 10 進数の書式と範囲も検査します。スキーマの生成時には、独自の変換が受け付ける名前を推定できません。
 
