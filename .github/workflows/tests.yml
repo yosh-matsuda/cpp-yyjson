@@ -40,8 +40,13 @@ env:
 jobs:
   select-tier:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+      contents: read
     outputs:
       full: ${{ steps.select.outputs.full }}
+      run: ${{ steps.tested.outputs.run }}
       ubuntu: ${{ steps.select.outputs.ubuntu }}
       macos: ${{ steps.select.outputs.macos }}
     steps:
@@ -59,8 +64,29 @@ jobs:
             '.[$os] | map(select($full or .gate)) | select(length > 0)' .github/ci/compilers.json)
           echo "$os=$rows" >> "$GITHUB_OUTPUT"
         done
+    # A release pushes a tested commit to main and to a tag. The daily run also looks for changes of the
+    # runners and the compilers, so it repeats a commit after a week. A manual run always tests.
+    - id: tested
+      env:
+        GH_TOKEN: ${{ github.token }}
+        FULL: ${{ steps.select.outputs.full }}
+        EVENT: ${{ github.event_name }}
+      run: |
+        run=true
+        if [[ "$FULL" == true && "$EVENT" != workflow_dispatch ]]; then
+          passed=$(.github/ci/full-passed.sh "$GITHUB_REPOSITORY" "$(git rev-parse HEAD)") || passed=
+          oldest=0
+          if [[ "$EVENT" == schedule ]]; then oldest=$(date -d '7 days ago' +%s); fi
+          if [[ -n "$passed" ]] && (( $(date -d "$passed" +%s) >= oldest )); then
+            run=false
+            echo "The full matrix passed for this commit at $passed." >> "$GITHUB_STEP_SUMMARY"
+          fi
+        fi
+        echo "run=$run" >> "$GITHUB_OUTPUT"
 
   installed-codegen:
+    needs: select-tier
+    if: needs.select-tier.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -97,6 +123,7 @@ jobs:
 
   windows-build:
     needs: select-tier
+    if: needs.select-tier.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -141,6 +168,7 @@ jobs:
 
   ubuntu-build:
     needs: select-tier
+    if: needs.select-tier.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -214,7 +242,7 @@ jobs:
 
   generated-models:
     needs: select-tier
-    if: needs.select-tier.outputs.full == 'true'
+    if: needs.select-tier.outputs.run == 'true' && needs.select-tier.outputs.full == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -304,7 +332,7 @@ jobs:
 
   ubuntu-target-build:
     needs: select-tier
-    if: needs.select-tier.outputs.full == 'true'
+    if: needs.select-tier.outputs.run == 'true' && needs.select-tier.outputs.full == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -354,7 +382,7 @@ jobs:
 
   upstream-yyjson-build:
     needs: select-tier
-    if: needs.select-tier.outputs.full == 'true'
+    if: needs.select-tier.outputs.run == 'true' && needs.select-tier.outputs.full == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -404,6 +432,8 @@ jobs:
         ctest --test-dir ${{ github.workspace }}/build -C Release --output-on-failure --timeout 900
 
   dependencies:
+    needs: select-tier
+    if: needs.select-tier.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -457,6 +487,7 @@ jobs:
 
   macos-build:
     needs: select-tier
+    if: needs.select-tier.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -525,3 +556,20 @@ jobs:
           ${{ github.workspace }}/crash
           ~/Library/Logs/DiagnosticReports/clang*
         if-no-files-found: ignore
+
+  # `.github/ci/full-passed.sh` looks for this job by its name. It runs only if no job above fails the run.
+  full-passed:
+    needs:
+    - select-tier
+    - installed-codegen
+    - windows-build
+    - ubuntu-build
+    - generated-models
+    - ubuntu-target-build
+    - upstream-yyjson-build
+    - dependencies
+    - macos-build
+    if: needs.select-tier.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    steps:
+    - run: echo "The full matrix passed for ${{ github.sha }}."
