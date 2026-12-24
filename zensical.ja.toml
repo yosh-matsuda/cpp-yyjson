@@ -110,6 +110,7 @@ nav = [
             "upgrade-241.md",
             "upgrade-25.md",
             "upgrade-26.md",
+            "upgrade-27.md",
         ] },
         "upgrading.md",
         "acknowledgements.md",

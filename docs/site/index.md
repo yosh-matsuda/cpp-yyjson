@@ -124,4 +124,4 @@ cpp-yyjson 2.7.0 · Intel Core i9-12900K · GCC 15.2 · [Measurement method](ben
 
 [Quick start](quick-start.md) · [How-to guides](how-to.md) · [JSON Schema and code generation](schema-overview.md) · [API reference](reference.md)
 
-[FAQ](faq.md) · [Troubleshooting](troubleshooting.md) · [Upgrade to 2.7](upgrading.md) · [Libraries and licenses](acknowledgements.md)
+[FAQ](faq.md) · [Troubleshooting](troubleshooting.md) · [Upgrade to 2.8](upgrading.md) · [Libraries and licenses](acknowledgements.md)

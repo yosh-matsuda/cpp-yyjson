@@ -44,7 +44,7 @@ cpp-yyjson-codegen <schema.json|-> [options]
 
 CLI による型の生成は、各方言の仕様の一部にだけ対応しています。生成に成功しても、仕様全体を検証したことにはなりません。一方、C++ から[出力できる](schema-export.md)のは JSON Schema 2020-12 または OpenAPI 3.1 の Schema Object だけです。
 
-2.6.0 の CLI では、警告なしで[パターン用のフィールドが欠落する](schema-input.md#routing-keys-to-pattern-fields)ことがありました。[2.7.0 の CLI でヘッダを再生成してください](upgrading.md#regenerate-headers)。
+2.6.0 の CLI では、警告なしで[パターン用のフィールドが欠落する](schema-input.md#routing-keys-to-pattern-fields)ことがありました。[2.7.0 の CLI でヘッダを再生成してください](upgrade-27.md#regenerate-headers)。
 
 | 入力 | 指定方法 | 生成の起点 |
 | --- | --- | --- |

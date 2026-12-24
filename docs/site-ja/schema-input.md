@@ -352,7 +352,7 @@ JSON のキーは文字列なので、`propertyNames: {"type":"string"}` を指�
 
 !!! warning "2.6.0 で生成したヘッダ：パターン用フィールドの欠落に注意"
 
-    2.7.0 の CLI でこの問題を修正しました。**ライブラリを更新しても、生成済みのヘッダは変わりません。** [モデルごとにヘッダを再生成し、プログラムを再ビルドしてください](upgrading.md#regenerate-headers)。
+    2.7.0 の CLI でこの問題を修正しました。**ライブラリを更新しても、生成済みのヘッダは変わりません。** [モデルごとにヘッダを再生成し、プログラムを再ビルドしてください](upgrade-27.md#regenerate-headers)。
 
     Linux 上の GCC 15.2.0 でビルドした 2.6.0 の Release 版 CLI（`-O3 -DNDEBUG`）は、次のスキーマに対して `extra` だけを生成しました。`--model=read` と `--model=write` はどちらも、`--warnings-as-errors` を指定しても警告なしで正常終了しました。Debug 版 CLI は `yyjson::pattern_properties` のアノテーションを両方とも出力しました。
 

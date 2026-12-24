@@ -93,7 +93,7 @@ cpp-yyjson-codegen typo.json --warnings-as-errors=unknown-keyword -o host.hpp
 
 | 症状 | 次の手順 |
 | --- | --- |
-| モデルが `patternProperties` に違反する値を受け付ける | 生成されたヘッダに `pattern_properties` アノテーションがあるか確認します。[2 つのパターンを指定した例](schema-input.md#routing-keys-to-pattern-fields)では、2.6.0 の Release 版 CLI はどちらのアノテーションも出力しませんでした。[2.7.0 でヘッダを再生成し、再ビルドします](upgrading.md#regenerate-headers)。 |
+| モデルが `patternProperties` に違反する値を受け付ける | 生成されたヘッダに `pattern_properties` アノテーションがあるか確認します。[2 つのパターンを指定した例](schema-input.md#routing-keys-to-pattern-fields)では、2.6.0 の Release 版 CLI はどちらのアノテーションも出力しませんでした。[2.7.0 でヘッダを再生成し、再ビルドします](upgrade-27.md#regenerate-headers)。 |
 | `OpenAPI documents require --input=openapi` | [OpenAPI モードを使い](schema-codegen.md#openapi-component-schemas)、`--root-name` を省略します。YAML で JSON の解析エラーが出る場合は、[先に変換します](schema-codegen.md#convert-yaml-to-json)。 |
 | `$ref` を解決できない | [参照元のディレクトリまたは draft-07 の URI 登録を確認します](schema-codegen.md#resolve-references-across-files)。 |
 | `schema nesting exceeds 100 levels` | [生成する型の深さを確認します](codegen-cli.md#supported-input-and-limits)。ネストしたスキーマを参照先の定義に移しても、2020-12 の深さのカウントはリセットされません。 |

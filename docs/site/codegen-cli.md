@@ -44,7 +44,7 @@ Keep header, depfile and stamp paths distinct from each other and from the input
 
 The CLI generates types for a subset of each dialect. A successful generation does not validate the whole specification. For the other direction, C++ [exports](schema-export.md) JSON Schema 2020-12 or OpenAPI 3.1 Schema Objects only.
 
-The 2.6.0 CLI could [omit pattern fields](schema-input.md#routing-keys-to-pattern-fields) without a warning. [Regenerate the headers with the 2.7.0 CLI](upgrading.md#regenerate-headers).
+The 2.6.0 CLI could [omit pattern fields](schema-input.md#routing-keys-to-pattern-fields) without a warning. [Regenerate the headers with the 2.7.0 CLI](upgrade-27.md#regenerate-headers).
 
 | Input | How to select it | Starting point |
 | --- | --- | --- |

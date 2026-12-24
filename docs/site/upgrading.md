@@ -1,10 +1,10 @@
-# Upgrade from 2.6 to 2.7 { #upgrading-from-26-to-27 }
+# Upgrade from 2.7 to 2.8 { #upgrading-from-27-to-28 }
 
-If you use `cpp-yyjson-codegen`, [regenerate your headers](#regenerate-headers). Check the [bundled C API changes](#backend) before you rebuild.
+If you copy the headers by hand or include `<field_reflection.hpp>`, [update your header paths](#field-reflection-header). If you use constraints, [run your validation tests again](#validation): 2.8 rejects some invalid values that 2.7 accepted. If you write [emitter callbacks](#emitters), check for appends to an outer emitter and for caught exceptions.
 
 ## Migration across releases { #upgrading-across-releases }
 
-Start with the row for your current version and follow the table down to 2.7. On the documentation site, **Next** at the bottom of each page follows the same order. Even if you skip 2.4.0, read the 2.4.1 notes to see which changes to range handling were temporary.
+Start with the row for your current version and follow the table down to 2.8. On the documentation site, **Next** at the bottom of each page follows the same order. Even if you skip 2.4.0, read the 2.4.1 notes to see which changes to range handling were temporary.
 
 | Current version | Read first | What to check |
 | --- | --- | --- |
@@ -14,27 +14,68 @@ Start with the row for your current version and follow the table down to 2.7. On
 | 2.4.0 | [2.4.0 → 2.4.1](upgrade-241.md) | Side effects in `push_back` |
 | 2.4.1 | [2.4 → 2.5](upgrade-25.md) | Numeric diagnostics and generated string alternatives |
 | 2.5.0 | [2.5 → 2.6](upgrade-26.md) | Shared definitions, union defaults and `allOf` |
-| 2.6.0 | [2.6 → 2.7](#regenerate-headers) | Generated headers and bundled C names |
+| 2.6.0 | [2.6 → 2.7](upgrade-27.md) | Generated headers and bundled C names |
+| 2.7.0 | [2.7 → 2.8](#field-reflection-header) | Header layout, validation results and emitters |
 
-## Regenerate headers { #regenerate-headers }
+## Bundled `field_reflection.hpp` { #field-reflection-header }
 
-The 2.6.0 Release CLI could omit `patternProperties` constraints without a warning, even with `--warnings-as-errors`. **Updating the library alone does not repair existing headers.**
+The bundled header moved from `field_reflection.hpp` to `cpp_yyjson/field_reflection.hpp`. If you only link `cpp_yyjson::cpp_yyjson` and include `cpp_yyjson.hpp`, you do not need to change your code.
 
-1.  [Build and install the 2.7.0 CLI](schema-codegen.md#build-the-cli).
-2.  Run it again for each model you use. Keep the original schema, model and other options. This example uses separate namespaces so you can include both headers together:
+*   **Headers copied by hand:** Copy the `cpp_yyjson` directory next to `cpp_yyjson.hpp`. Delete the old copy of `field_reflection.hpp`.
+*   **Installation in the same prefix:** Remove the `field_reflection.hpp` that 2.7 installed. A separate field-reflection package can then install its own header there.
+*   **Your code includes `<field_reflection.hpp>`:** Install [field-reflection](https://github.com/yosh-matsuda/field-reflection) 1.2.0 or later. Configure cpp-yyjson with `-DCPPYYJSON_USE_BUNDLED_FIELD_REFLECTION=OFF`. Do not include the bundled path directly.
 
-    ```sh
-    cpp-yyjson-codegen schema.json --namespace incoming --model=read --warnings-as-errors -o read.hpp
-    cpp-yyjson-codegen schema.json --namespace outgoing --model=write --warnings-as-errors -o write.hpp
-    ```
+See [External field-reflection](api-build.md#external-field-reflection) for subprojects, installed packages and builds without CMake.
 
-3.  If the new headers contain `yyjson::pattern_properties`, supply a [`yyjson::pattern_matcher<>` specialization](rules-formats.md#pattern-matcher) before you use the models. Rebuild all programs and libraries that include the generated headers.
-4.  Test a valid value and a value that must fail. In the [two-pattern example](schema-input.md#routing-keys-to-pattern-fields), reads and validated writes must accept `{"x-name":"ok"}` and reject `{"x-name":1}`.
+## Validation and `merge_into` { #validation }
 
-## Bundled C API { #backend }
+These corrections can change whether a call throws `yyjson::bad_cast`, and the `path()` and `keyword()` of the exception. Update any test or stored data that depends on the 2.7 result.
 
-The bundled backend now uses `yyjson_simd.h`, `src/yyjson_simd.c` and the `yyjson_simd_` prefix. The C++ namespace remains `yyjson`. Remove the old bundled `yyjson.h` from your include path. Keep any upstream installation.
+| Your code | In 2.7 | In 2.8 |
+| --- | --- | --- |
+| `merge_into` patches a map with enum keys, and the patch uses the other spelling of a key, such as `"1"` for `"admin"` | A violated constraint on the merged value could pass, or a valid patch could fail. | The constraint checks the merged entry. |
+| `merge_into` checks map values with both `yyjson::satisfies` and a constraint on the JSON, such as `yyjson::min_properties` | If the patch added a key that the map orders before an existing key, the check could combine two different entries. A `std::set`, or a patch that repeats a key, could have the same problem. | Each entry is checked with its own JSON. |
+| `validate`, `with_validation` or `merge_into` checks the elements of a map or an array with such a combination inside `yyjson::property`, and the predicate reads a field with `yyjson::skip` | The predicate could see the default instead of the value of the field. | The predicate sees the value of the field. |
+| `validate` checks a range that returns key-value pairs by value, such as `std::views::transform` | Different keys could fail as duplicates. The check read destroyed strings. | Only repeated keys fail. |
+| `validate` checks a key type of your own that converts to a null `const char*` | The program crashed. | `validate` skips the key. The direct writer still throws `yyjson::write_error`. |
 
-Use the [migration table](api-build.md#backend-migration) to replace backend-specific names. For example, use `yyjson::allocator` for the allocator type and `yyjson::allocator_like` for the concept. The old concept `yyjson::yyjson_allocator` still works.
+For example, this patch breaks the rule `low <= high` for the `admin` entry. In 2.7, `merge_into` accepted it. In 2.8, it throws `yyjson::bad_cast` at `/roles/1`:
 
-Rebuild all consumers with the same backend. To use external yyjson, configure cpp-yyjson with `-DCPPYYJSON_USE_BUNDLED_YYJSON=OFF`.
+```cpp
+enum class Role { admin = 1, guest = 2 };
+
+template <>
+inline constexpr auto yyjson::annotations<Role> =
+    yyjson::annotate(yyjson::enum_format::name_or_integer);
+
+struct Quota
+{
+    int low = 0;
+    int high = 0;
+};
+inline constexpr auto ordered = [](const Quota& q) { return q.low <= q.high; };
+
+struct Limits
+{
+    std::map<Role, Quota> roles;
+};
+
+template <>
+inline constexpr auto yyjson::annotations<Limits> = yyjson::annotate(
+    yyjson::field("roles", yyjson::additional_properties(yyjson::satisfies<ordered>)));
+
+Limits limits{{{Role::admin, {1, 5}}}};
+yyjson::merge_into(R"({"roles":{"1":{"high":0}}})", limits);
+```
+
+With MSVC, the bundled field-reflection 1.2.0 also finds names of negative enumerators that 2.7 could miss. Such a value can now be read and written by name.
+
+## Emitters { #emitters }
+
+2.8 throws `std::logic_error` for two mistakes that 2.7 could accept, in both direct writes and DOM construction.
+
+**A callback appends to the outer emitter while a nested value is in progress.** In 2.7, `yyjson::value(t)` added the member to the outer object. If the caster of a nested value made the append, `write(t)` could put the member in the nested object instead. Move the append outside the nested value.
+
+**A callback catches an exception from an append operation, then returns or appends a fallback.** In 2.7, `yyjson::value(t)` accepted this, and `write(t)` could return invalid JSON such as `{"t":,"t":"fallback"}`. Rethrow the exception, or convert the value before you append it.
+
+With external yyjson before 0.12.0, `write(t)` in 2.7 behaved like `yyjson::value(t)`. See [Writing members with an emitter](rules-casters.md#writing-members-with-an-emitter).

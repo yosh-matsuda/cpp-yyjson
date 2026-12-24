@@ -429,7 +429,7 @@ To use the upstream yyjson instead, configure with `-DCPPYYJSON_USE_BUNDLED_YYJS
 *   [How-to guides](https://yosh-matsuda.github.io/cpp-yyjson/how-to/): [Updates and memory reuse](https://yosh-matsuda.github.io/cpp-yyjson/updates-and-memory-reuse/), [Validation and errors](https://yosh-matsuda.github.io/cpp-yyjson/validation-and-errors/), [Type conversions between C++ and JSON](https://yosh-matsuda.github.io/cpp-yyjson/cpp-type-conversions/)
 *   [JSON Schema and code generation](https://yosh-matsuda.github.io/cpp-yyjson/schema-overview/): [Export a schema](https://yosh-matsuda.github.io/cpp-yyjson/schema-export/), [Generate C++ types](https://yosh-matsuda.github.io/cpp-yyjson/schema-codegen/)
 *   Reference: [Symbol index](https://yosh-matsuda.github.io/cpp-yyjson/reference/), [Conversion rules](https://yosh-matsuda.github.io/cpp-yyjson/conversions/), [Validation rules](https://yosh-matsuda.github.io/cpp-yyjson/validation/)
-*   Help: [FAQ](https://yosh-matsuda.github.io/cpp-yyjson/faq/), [Troubleshooting](https://yosh-matsuda.github.io/cpp-yyjson/troubleshooting/), [Upgrade to 2.7](https://yosh-matsuda.github.io/cpp-yyjson/upgrading/), [Earlier releases](https://yosh-matsuda.github.io/cpp-yyjson/upgrading/#upgrading-across-releases)
+*   Help: [FAQ](https://yosh-matsuda.github.io/cpp-yyjson/faq/), [Troubleshooting](https://yosh-matsuda.github.io/cpp-yyjson/troubleshooting/), [Upgrade to 2.8](https://yosh-matsuda.github.io/cpp-yyjson/upgrading/), [Earlier releases](https://yosh-matsuda.github.io/cpp-yyjson/upgrading/#upgrading-across-releases)
 
 The Markdown sources are available in [English](docs/site/index.md) and [Japanese](docs/site-ja/index.md).
 
