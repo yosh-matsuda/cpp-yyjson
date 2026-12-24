@@ -849,7 +849,10 @@ TEST(Validate, NullAndStringOnlyKeys)
         auto t = pointers{{null, 1}, {null, 2}, {VdPointerKey(""), 3}, {VdPointerKey("a"), 4}};
         for (const auto& k : keys) t.emplace_back(VdPointerKey(k.c_str()), 0);
         EXPECT_NO_THROW(yyjson::validate(t));
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
+        // the DOM API, which writes with an older backend, takes no null string
         EXPECT_THROW((void)yyjson::write(t, yyjson::with_validation), yyjson::write_error);
+#endif
         t.emplace_back(VdPointerKey("a"), 5);
         EXPECT_EQ(validation_error([&] { yyjson::validate(t); }).path(), "/a");
     }
