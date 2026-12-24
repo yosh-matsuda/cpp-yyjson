@@ -784,6 +784,103 @@ TEST(Validate, RepeatedKeys)
     EXPECT_EQ(validate_allocations(std::multimap<std::string, int>{{"a", 1}, {"b", 2}}), 0U);
 }
 
+// a key that converts to a pointer, which can be null, and one that converts only to a string of its own
+class VdPointerKey
+{
+    const char* s_ = nullptr;
+
+public:
+    VdPointerKey() = default;
+    explicit VdPointerKey(const char* s) : s_(s) {}
+    operator const char*() const { return s_; }
+};
+template <typename S = std::string>
+class VdStringKey
+{
+    std::string s_;
+
+public:
+    VdStringKey() = default;
+    explicit VdStringKey(std::string s) : s_(std::move(s)) {}
+    operator S() const { return s_; }
+};
+template <typename K>
+struct VdNamedKeys
+{
+    std::vector<std::pair<K, int>> m;
+};
+template <typename K>
+inline constexpr auto yyjson::annotations<VdNamedKeys<K>> =
+    yyjson::annotate(yyjson::field("m", yyjson::property_names(yyjson::max_length(3))));
+
+TEST(Validate, RepeatedKeysOfPairsByValue)
+{
+    // the pair owns the text of its key, in the key or in the value
+    const auto check = [](const auto& member) {
+        for (const auto n : {2, 16, 17, 40})
+        {
+            const auto distinct = std::views::iota(0, n) | std::views::transform(member);
+            EXPECT_NO_THROW(yyjson::validate(distinct)) << n;
+            const auto repeated =
+                std::views::iota(0, n) | std::views::transform([&](int i) { return member(i == n - 1 ? 0 : i); });
+            EXPECT_EQ(validation_error([&] { yyjson::validate(repeated); }).path(),
+                      "/" + std::string(std::get<0>(member(0))))
+                << n;
+        }
+    };
+    check([](int i) { return std::pair(std::to_string(i), i); });
+    check([](int i) { return std::pair(std::string(40, 'k') + std::to_string(i), i); });
+    check([](int i) {
+        auto text = std::vector<char>(40, 'k');
+        text.push_back(static_cast<char>('a' + i));
+        const auto key = std::string_view(text.data(), text.size());
+        return std::pair(key, std::move(text));
+    });
+}
+
+TEST(Validate, NullAndStringOnlyKeys)
+{
+    using pointers = std::vector<std::pair<VdPointerKey, int>>;
+    const auto null = VdPointerKey();
+    for (const auto extra : {0, 20})
+    {
+        auto keys = std::vector<std::string>();
+        for (int i = 0; i < extra; ++i) keys.push_back(std::to_string(i));
+        auto t = pointers{{null, 1}, {null, 2}, {VdPointerKey(""), 3}, {VdPointerKey("a"), 4}};
+        for (const auto& k : keys) t.emplace_back(VdPointerKey(k.c_str()), 0);
+        EXPECT_NO_THROW(yyjson::validate(t));
+        EXPECT_THROW((void)yyjson::write(t, yyjson::with_validation), yyjson::write_error);
+        t.emplace_back(VdPointerKey("a"), 5);
+        EXPECT_EQ(validation_error([&] { yyjson::validate(t); }).path(), "/a");
+    }
+    EXPECT_NO_THROW(yyjson::validate(std::tuple(std::pair(null, 1), std::pair(null, 2))));
+    EXPECT_NO_THROW(yyjson::validate(VdNamedKeys<VdPointerKey>{{{null, 1}, {VdPointerKey("abc"), 2}}}));
+    EXPECT_NO_THROW(yyjson::validate(VdNamedKeys<const char*>{{{nullptr, 1}, {"abc", 2}}}));
+
+    const auto check = [&]<typename K>(std::type_identity<K>) {
+        const auto key = [](std::string s) { return K(std::move(s)); };
+        using strings = std::vector<std::pair<K, int>>;
+        auto t = strings();
+        for (int i = 0; i < 20; ++i)
+        {
+            t.emplace_back(key(std::string(40, 'k') + std::to_string(i)), i);
+            EXPECT_NO_THROW(yyjson::validate(t));
+        }
+        t.emplace_back(t[7]);
+        EXPECT_EQ(validation_error([&] { yyjson::validate(t); }).path(), "/" + std::string(40, 'k') + "7");
+        EXPECT_EQ(validation_error([&] { yyjson::validate(std::tuple(t[0], t[1], t[0])); }).path(),
+                  "/" + std::string(40, 'k') + "0");
+        EXPECT_NO_THROW(yyjson::validate(VdNamedKeys<K>{{{key("abc"), 1}}}));
+        EXPECT_EQ(validation_error([&] { yyjson::validate(VdNamedKeys<K>{{{key("abcd"), 1}}}); }).keyword(),
+                  "maxLength");
+    };
+    check(std::type_identity<VdStringKey<>>());
+#if defined(__GNUC__) && !defined(__clang__)
+    // Clang finds this conversion ambiguous, and cannot write the key
+    check(std::type_identity<VdStringKey<const std::string>>());
+#endif
+}
+
 namespace skipped_values
 {
     struct Item

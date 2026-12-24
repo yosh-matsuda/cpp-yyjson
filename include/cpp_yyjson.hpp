@@ -22942,6 +22942,61 @@ namespace yyjson
                 return constraint_violation<Schema, true>(writer::value(e));
         }
 
+        // What the text of a key can refer to.
+        struct key_text_storage
+        {
+            enum_key_buffer digits;
+            std::optional<std::string> text;
+        };
+        // Takes a key as the overloads of the writer take it.
+        struct key_text_reader
+        {
+            key_text_storage& storage;
+
+            std::optional<std::string_view> operator()(const std::string& s) const { return s; }
+            std::optional<std::string_view> operator()(std::string&& s) const
+            {
+                return storage.text.emplace(std::move(s));
+            }
+            std::optional<std::string_view> operator()(const std::string&& s) const { return storage.text.emplace(s); }
+            std::optional<std::string_view> operator()(std::string_view s) const { return s; }
+            std::optional<std::string_view> operator()(const char* s) const
+            {
+                return s != nullptr ? std::optional<std::string_view>(s) : std::nullopt;
+            }
+        };
+        struct key_text_owner
+        {
+            std::false_type operator()(const std::string&) const;
+            std::true_type operator()(std::string&&) const;
+            std::true_type operator()(const std::string&&) const;
+            std::false_type operator()(std::string_view) const;
+            std::false_type operator()(const char*) const;
+        };
+        // Whether a key of the type K converts to a string of its own.
+        template <typename K>
+        inline constexpr bool converts_to_own_string = [] {
+            if constexpr (!enum_key<K> && !char_string_array<K> && std::invocable<key_text_owner, const K&>)
+                return std::invoke_result_t<key_text_owner, const K&>::value;
+            else
+                return false;
+        }();
+
+        // The JSON string that the key `k` of a map or of a pair is written as, or none for a null pointer, which
+        // write rejects.  It refers to `k` or to `storage`.
+        template <typename K>
+        std::optional<std::string_view> written_key_view(const K& k, key_text_storage& storage)
+        {
+            if constexpr (enum_key<K>)
+                return enum_key_text(k, storage.digits);
+            else if constexpr (char_string_array<K>)
+                return char_array_as_string(k);
+            else if constexpr (std::invocable<key_text_reader, const K&>)
+                return key_text_reader{storage}(k);
+            else
+                return std::string_view(k);
+        }
+
         // The keyword of `Schema` that the key `key` of a map, as the JSON string that it is written as, does not
         // satisfy.
         template <typename Schema, typename Key>
@@ -22957,7 +23012,11 @@ namespace yyjson
             else if constexpr (constraint_string<Key>)
                 return constraint_violation<Schema, true>(key);
             else
-                return constraint_violation<Schema, true>(std::string_view(key));
+            {
+                auto storage = key_text_storage();
+                const auto text = written_key_view(key, storage);
+                return text.has_value() ? constraint_violation<Schema, true>(*text) : constraint_kind::none;
+            }
         }
 
         // The type of the element J of V, a tuple or a range written as a JSON array, and the type that reads it.
@@ -48339,15 +48398,8 @@ namespace yyjson
         template <typename K>
         std::string written_key_text(const K& k)
         {
-            if constexpr (enum_key<K>)
-            {
-                auto buf = enum_key_buffer();
-                return std::string(enum_key_text(k, buf));
-            }
-            else if constexpr (std::is_pointer_v<K>)
-                return k != nullptr ? std::string(k) : std::string();
-            else
-                return std::string(std::string_view(k));
+            auto storage = key_text_storage();
+            return std::string(written_key_view(k, storage).value_or(std::string_view()));
         }
 
         // Calls `f()`, and puts the member or the element that `key()` names in front of the path of a `bad_cast`
@@ -48371,18 +48423,6 @@ namespace yyjson
                 failure = std::current_exception();
             }
             std::rethrow_exception(failure);
-        }
-
-        // The JSON string that the key `k` is written as, kept in `buf` for an enumerator.
-        template <typename K>
-        std::string_view written_key_view(const K& k, enum_key_buffer& buf)
-        {
-            if constexpr (enum_key<K>)
-                return enum_key_text(k, buf);
-            else if constexpr (std::is_pointer_v<K>)
-                return k != nullptr ? std::string_view(k) : std::string_view();
-            else
-                return std::string_view(k);
         }
 
         // Whether R keeps the members with equal keys next to each other, and two keys are equal if and only if
@@ -48410,44 +48450,39 @@ namespace yyjson
             using K = std::remove_cvref_t<std::tuple_element_t<0, std::ranges::range_value_t<const R>>>;
             if (std::ranges::distance(r) > 16)
             {
-                if constexpr (enum_key<K>)
+                // a key can refer to any part of its pair, which a range that gives pairs by value does not keep
+                constexpr auto owned = enum_key<K> || converts_to_own_string<K> ||
+                                       !std::is_lvalue_reference_v<std::ranges::range_reference_t<const R>>;
+                auto storage = key_text_storage();
+                auto texts = std::vector<std::pair<std::conditional_t<owned, std::string, std::string_view>,
+                                                   std::size_t>>();
+                auto j = std::size_t{0};
+                for (const auto& e : r)
                 {
-                    auto keys = std::vector<std::string>();
-                    for (const auto& e : r) keys.push_back(written_key_text(std::get<0>(e)));
-                    return first_duplicate(keys);
+                    if (const auto key = written_key_view(std::get<0>(e), storage); key.has_value())
+                        texts.emplace_back(*key, j);
+                    ++j;
                 }
-                else if constexpr (std::is_pointer_v<K>)
-                {
-                    auto keys = std::vector<std::pair<std::string_view, std::size_t>>();
-                    auto j = std::size_t{0};
-                    for (const auto& e : r)
-                    {
-                        if (std::get<0>(e) != nullptr) keys.emplace_back(std::get<0>(e), j);
-                        ++j;
-                    }
-                    return first_repeated_key(keys);
-                }
+                if constexpr (!owned)
+                    return first_repeated_key(texts);
                 else
                 {
-                    auto buf = enum_key_buffer();
-                    auto keys = std::vector<std::string_view>();
-                    for (const auto& e : r) keys.push_back(written_key_view(std::get<0>(e), buf));
-                    return first_duplicate(keys);
+                    auto keys = std::vector<std::pair<std::string_view, std::size_t>>(texts.begin(), texts.end());
+                    return first_repeated_key(keys);
                 }
             }
-            auto a = enum_key_buffer();
-            auto b = enum_key_buffer();
+            auto a = key_text_storage();
+            auto b = key_text_storage();
             auto j = std::size_t{0};
             for (auto it = std::ranges::begin(r); it != std::ranges::end(r); ++it, ++j)
             {
-                if constexpr (std::is_pointer_v<K>)
-                    if (std::get<0>(*it) == nullptr) continue;
-                const auto key = written_key_view(std::get<0>(*it), a);
+                const auto& member = *it;
+                const auto key = written_key_view(std::get<0>(member), a);
+                if (!key.has_value()) continue;
                 for (auto jt = std::ranges::begin(r); jt != it; ++jt)
                 {
-                    if constexpr (std::is_pointer_v<K>)
-                        if (std::get<0>(*jt) == nullptr) continue;
-                    if (written_key_view(std::get<0>(*jt), b) == key) return j;
+                    const auto& earlier = *jt;
+                    if (written_key_view(std::get<0>(earlier), b) == key) return j;
                 }
             }
             return no_duplicate;
@@ -48506,13 +48541,11 @@ namespace yyjson
         void validate_written_tuple_keys(const T& t)
         {
             constexpr auto n = std::tuple_size_v<T>;
-            [[maybe_unused]] auto bufs = std::array<enum_key_buffer, n>();
+            [[maybe_unused]] auto storage = std::array<key_text_storage, n>();
             const auto keys = [&]<std::size_t... Is>(std::index_sequence<Is...>) {
                 return std::array<std::optional<std::string_view>, n>{[&]() -> std::optional<std::string_view> {
                     const auto& [key, value] = std::get<Is>(t);
-                    if constexpr (std::is_pointer_v<std::remove_cvref_t<decltype(key)>>)
-                        if (key == nullptr) return std::nullopt;
-                    return written_key_view(key, bufs[Is]);
+                    return written_key_view(key, storage[Is]);
                 }()...};
             }(std::make_index_sequence<n>{});
             for (std::size_t j = 1; j < n; ++j)
@@ -50338,10 +50371,11 @@ namespace yyjson
                     (
                         [&] {
                             const auto& [key, value] = std::get<Is>(v);
-                            if constexpr (std::is_pointer_v<std::remove_cvref_t<decltype(key)>>)
-                                if (key == nullptr) return;
-                            const auto member = members.open() ? members.find(written_key_text(key)) : nullptr;
-                            validate_at([&] { return written_key_text(key); },
+                            auto storage = key_text_storage();
+                            const auto text = written_key_view(key, storage);
+                            if (!text.has_value()) return;
+                            const auto member = members.open() ? members.find(*text) : nullptr;
+                            validate_at([&] { return *text; },
                                         [&] { validate_nested<AsNull>(value, flag, nullptr, member); });
                         }(),
                         ...);
