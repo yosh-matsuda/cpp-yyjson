@@ -77,7 +77,7 @@ auto first = cast<Color>(arr[0]);
 // -> {255, 128, 0}
 ```
 
-`cast<Color>(json)` is then `caster<Color>::from_json(cast<std::string_view>(json))`, and `yyjson::read<Color>` reads the string straight into the parameter. The value that `to_json` returns can be anything that `yyjson::value` can be constructed from, including a `yyjson::value`, which is written as it is.
+`cast<Color>(json)` is then `caster<Color>::from_json(cast<std::string_view>(json))`, and `yyjson::read<Color>` reads the string straight into the parameter. The value that `to_json` returns can be anything that `yyjson::value` can be constructed from, including a `yyjson::value`, which is written as it is. To avoid a copy of a large member, see [what `to_json` returns](#what-to_json-returns).
 
 The parameter of `from_json` can have any type that `cast` converts a JSON value to:
 
@@ -92,6 +92,88 @@ The library finds the type of the parameter from the type of the function, which
 *   There is one function of each form. The type of the parameter cannot be found for two functions of the same form, such as `from_json(int)` and `from_json(double)`, nor for a function template.
 *   A `from_json` that takes a JSON value of the DOM API, such as `const reader::const_value_ref&` or a template parameter, is the [form that takes a JSON value](#reading-a-json-value-in-a-caster), not a translator. When the caster has both, that form is used. A parameter of type `yyjson::value`, `yyjson::object` or `yyjson::array` makes a translator, since these types own their documents.
 *   A caster whose `from_json` cannot be called in any form is a compile error, and so is a parameter of type `X`.
+
+### Return a value or refer to one { #what-to_json-returns }
+
+The type that `to_json` returns decides whether the writer copies your data. An owning type hands over a value. A type that only refers to data lets the writer read your object in place.
+
+| Return | What the writer does | Use it for |
+| --- | --- | --- |
+| A value, such as `std::string`, `std::vector<T>` or a struct | Takes the value | Data that `to_json` creates |
+| `const T&` | Copies the object and writes the copy | The same as a value |
+| `std::string_view` or `const char*` | Reads the characters in place | A string member |
+| `std::span<const T>` | Reads the elements in place | An array in contiguous memory, or a part of it |
+| Another view, such as `std::views::filter` or `std::views::transform` | Reads the elements that the view gives | Some of the elements, or converted elements |
+| `std::cref(x)` | Reads `x` in place, as its own type | A struct, a type with its own caster or settings, or a type that you do not know |
+
+For example, a view leaves out the hidden tracks without a second vector:
+
+```cpp
+struct Track
+{
+    std::string title;
+    bool hidden = false;
+};
+struct Album
+{
+    std::vector<Track> tracks;
+};
+
+template <>
+struct yyjson::caster<Album>
+{
+    static auto to_json(const Album& album)
+    {
+        return album.tracks | std::views::filter([](const Track& t) { return !t.hidden; });
+    }
+};
+
+auto json = yyjson::write(Album{{{"Intro"}, {"Demo", true}}});
+// -> [{"title":"Intro","hidden":false}]
+```
+
+A wrapper that holds any type can return `std::cref`. The value inside is then written with its own caster and [settings](api-annotations.md):
+
+```cpp
+template <typename T>
+struct Tracked
+{
+    T value{};
+    int changes = 0;
+};
+
+template <typename T>
+struct yyjson::caster<Tracked<T>>
+{
+    static auto to_json(const Tracked<T>& t)
+    {
+        return std::cref(t.value);
+    }
+};
+
+auto text = yyjson::write(Tracked<Track>{{"Intro"}});
+// -> {"title":"Intro","hidden":false}
+auto list = yyjson::write(Tracked<std::vector<int>>{{1, 2}});
+// -> [1,2]
+```
+
+Choose in this order:
+
+1.  Return a value if `to_json` creates it.
+2.  Return a view if the JSON holds only a part of your data, or a converted form of it.
+3.  Return `std::cref` if the JSON holds an existing object as it is. For a string member, `std::string_view` has the same effect.
+
+An object that you refer to must stay valid and unchanged while the writer reads it:
+
+*   `yyjson::write` reads it until the call returns.
+*   A [document](api-lifetimes.md#strings-that-a-mutable-document-is-built-from), such as `yyjson::value(t)`, refers to its strings for as long as you use the document. To copy the strings, pass `yyjson::copy_string`. If `t` is a temporary object, the document copies the strings of its casters itself.
+
+Two mistakes leave the writer with invalid data:
+
+*   **Do not refer to a local variable of `to_json`.** The variable is destroyed when the function returns. Return it by value.
+*   **Do not refer to a buffer that the caster uses again.** A nested value can call the same caster, which then changes the buffer while the writer still reads the outer value. Return the buffer by value or by `const T&`, which copies it.
+
+A view of a container does not use a caster or the settings of the container type itself. `std::cref` does. A `std::reference_wrapper` has this meaning only as the result of `to_json`, and only from version 2.9.
 
 ## Read into an existing field { #reading-into-an-existing-field }
 

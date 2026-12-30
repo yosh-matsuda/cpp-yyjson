@@ -77,7 +77,7 @@ auto first = cast<Color>(arr[0]);
 // -> {255, 128, 0}
 ```
 
-このとき、`cast<Color>(json)` は `caster<Color>::from_json(cast<std::string_view>(json))` と同じ処理になり、`yyjson::read<Color>` は文字列を引数に直接読み込みます。`to_json` は `yyjson::value` を構築できる値なら何でも返すことができ、`yyjson::value` 自体を返すとそのまま書き出されます。
+このとき、`cast<Color>(json)` は `caster<Color>::from_json(cast<std::string_view>(json))` と同じ処理になり、`yyjson::read<Color>` は文字列を引数に直接読み込みます。`to_json` は `yyjson::value` を構築できる値なら何でも返すことができ、`yyjson::value` 自体を返すとそのまま書き出されます。大きなメンバのコピーを避ける方法は、[`to_json` の戻り値](#what-to_json-returns)を参照してください。
 
 `from_json` のパラメータには、`cast` が JSON 値から変換できる任意の型を使えます。
 
@@ -92,6 +92,88 @@ auto first = cast<Color>(arr[0]);
 *   関数は各形式につき 1 つです。`from_json(int)` と `from_json(double)` のように同じ形式の関数が 2 つある場合や、関数テンプレートの場合は、パラメータの型を特定できません。
 *   `const reader::const_value_ref&` やテンプレートパラメータなどで DOM API の JSON 値を受け取る `from_json` は、translator ではなく [JSON 値を受け取る形式](#reading-a-json-value-in-a-caster)です。caster が両方を持つ場合は、JSON 値を受け取る形式が使われます。パラメータの型が `yyjson::value`、`yyjson::object`、`yyjson::array` の場合は、これらの型がドキュメントを所有するため translator になります。
 *   caster の `from_json` をどの形式でも呼び出せない場合や、パラメータの型が `X` の場合はコンパイルエラーになります。
+
+### 値を返すか、参照するかを選ぶ { #what-to_json-returns }
+
+書き出し時にデータをコピーするかどうかは、`to_json` の戻り値の型で決まります。データを所有する型を返すと、値を渡すことになります。データを参照するだけの型を返すと、書き出し処理は元のオブジェクトを直接読み取ります。
+
+| 戻り値 | 書き出し処理の動作 | 適した用途 |
+| --- | --- | --- |
+| `std::string`、`std::vector<T>`、構造体などの値 | 値を受け取る | `to_json` の中で作成したデータ |
+| `const T&` | オブジェクトをコピーし、そのコピーを書き出す | 値を返す場合と同じ |
+| `std::string_view` または `const char*` | 文字を直接読み取る | メンバの文字列 |
+| `std::span<const T>` | 要素を直接読み取る | メモリ上で連続する配列、またはその一部 |
+| `std::views::filter` や `std::views::transform` などのビュー | ビューが返す要素を読み取る | 一部の要素、または変換した要素 |
+| `std::cref(x)` | `x` を元の型のまま直接読み取る | 構造体、独自の caster や設定を持つ型、型が決まっていない値 |
+
+例えば、ビューを使うと、別の `std::vector` を作らずに非公開の曲を除外できます。
+
+```cpp
+struct Track
+{
+    std::string title;
+    bool hidden = false;
+};
+struct Album
+{
+    std::vector<Track> tracks;
+};
+
+template <>
+struct yyjson::caster<Album>
+{
+    static auto to_json(const Album& album)
+    {
+        return album.tracks | std::views::filter([](const Track& t) { return !t.hidden; });
+    }
+};
+
+auto json = yyjson::write(Album{{{"Intro"}, {"Demo", true}}});
+// -> [{"title":"Intro","hidden":false}]
+```
+
+任意の型を保持するラッパーでは、`std::cref` を返せます。中の値は、その型の caster と[設定](api-annotations.md)に従って書き出されます。
+
+```cpp
+template <typename T>
+struct Tracked
+{
+    T value{};
+    int changes = 0;
+};
+
+template <typename T>
+struct yyjson::caster<Tracked<T>>
+{
+    static auto to_json(const Tracked<T>& t)
+    {
+        return std::cref(t.value);
+    }
+};
+
+auto text = yyjson::write(Tracked<Track>{{"Intro"}});
+// -> {"title":"Intro","hidden":false}
+auto list = yyjson::write(Tracked<std::vector<int>>{{1, 2}});
+// -> [1,2]
+```
+
+次の順に選びます。
+
+1.  `to_json` の中で作成した値は、値として返します。
+2.  データの一部、または変換した結果を JSON に含める場合は、ビューを返します。
+3.  既存のオブジェクトをそのまま JSON に含める場合は、`std::cref` を返します。メンバの文字列には `std::string_view` を使っても同じ結果になります。
+
+参照先のオブジェクトは、書き出し処理が読み取る間、有効なまま変更されないようにしてください。
+
+*   `yyjson::write` は、呼び出しが終わるまで参照先を読み取ります。
+*   `yyjson::value(t)` などの[ドキュメント](api-lifetimes.md#strings-that-a-mutable-document-is-built-from)は、使い終わるまで文字列を参照します。文字列をコピーするには `yyjson::copy_string` を渡してください。`t` が一時オブジェクトの場合、caster が返す文字列は自動的にドキュメントへコピーされます。
+
+次の 2 つの誤りがあると、書き出し処理が無効なデータを読み取ります。
+
+*   **`to_json` のローカル変数を参照しないでください。** ローカル変数は関数の終了時に破棄されます。値として返してください。
+*   **caster が使い回すバッファを参照しないでください。** 入れ子の値が同じ caster を呼び出すと、外側の値を読み取っている途中でバッファの内容が変わります。値または `const T&` で返すと、コピーが作られます。
+
+コンテナのビューを返すと、コンテナの型自体の caster や設定は使われません。`std::cref` を返すと使われます。`std::reference_wrapper` がこの意味を持つのは、バージョン 2.9 以降で `to_json` の戻り値として使った場合だけです。
 
 ## 既存のフィールドへの読み込み { #reading-into-an-existing-field }
 

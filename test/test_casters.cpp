@@ -1167,6 +1167,176 @@ struct OtherSkips
 
 TEST(Yyjson, CasterSkipIsConstantBool) { expect_written(OtherSkips(), R"({"a":1,"b":2,"c":3,"d":4})"); }
 
+// A value that counts its copies, and wrappers whose casters return it in different ways.
+struct CountedText
+{
+    static inline int copies = 0;
+    std::string text = "a string that is longer than a small buffer";
+    CountedText() = default;
+    CountedText(const CountedText& o) : text(o.text) { ++copies; }
+    CountedText(CountedText&&) = default;
+    CountedText& operator=(const CountedText&) = default;
+    CountedText& operator=(CountedText&&) = default;
+};
+template <>
+struct yyjson::caster<CountedText>
+{
+    static std::string_view to_json(const CountedText& t) { return t.text; }
+};
+template <typename T>
+struct Referring
+{
+    T value{};
+};
+template <typename T>
+struct yyjson::caster<Referring<T>>
+{
+    static auto to_json(const Referring<T>& t) { return std::cref(t.value); }
+};
+struct ReturnsReference
+{
+    CountedText value;
+};
+template <>
+struct yyjson::caster<ReturnsReference>
+{
+    static const CountedText& to_json(const ReturnsReference& t) { return t.value; }
+};
+// Its caster creates the object that the next caster refers to.
+struct ReferringLater
+{
+};
+template <>
+struct yyjson::caster<ReferringLater>
+{
+    static Referring<std::vector<std::string>> to_json(const ReferringLater&)
+    {
+        return {{"a string that is longer than a small buffer"}};
+    }
+};
+// Its caster creates a value whose caster gives a view of it.
+struct TextLater
+{
+};
+template <>
+struct yyjson::caster<TextLater>
+{
+    static CountedText to_json(const TextLater&) { return {}; }
+};
+// Gives the visible children through a buffer that every call uses.
+struct BufferedTree;
+struct BufferedChildren
+{
+    std::vector<BufferedTree> all;
+};
+struct BufferedTree
+{
+    int id = 0;
+    bool hidden = false;
+    BufferedChildren children;
+};
+template <>
+struct yyjson::caster<BufferedChildren>
+{
+    static const std::vector<BufferedTree>& to_json(const BufferedChildren& c)
+    {
+        static std::vector<BufferedTree> visible;
+        auto next = std::vector<BufferedTree>();
+        for (const auto& t : c.all)
+            if (!t.hidden) next.push_back(t);
+        visible = std::move(next);
+        return visible;
+    }
+};
+// A caster of the wrapper itself keeps its meaning.
+struct WrappedByCaster
+{
+    int n = 4;
+};
+template <>
+struct yyjson::caster<std::reference_wrapper<const WrappedByCaster>>
+{
+    static int to_json(std::reference_wrapper<const WrappedByCaster> r) { return -r.get().n; }
+};
+struct ReferringPositive
+{
+    int n = 1;
+};
+template <>
+inline constexpr auto yyjson::annotations<ReferringPositive> = yyjson::annotate(yyjson::field("n", yyjson::minimum(0)));
+struct ReferringMembers
+{
+    Referring<std::string> s{"x"};
+    Referring<int> i{2};
+    Referring<std::vector<std::string>> v{{"a", "b"}};
+    Referring<std::map<std::string, int>> m{{{"k", 1}}};
+    Referring<ReferringPositive> p;
+    Referring<Referring<double>> d{{0.5}};
+    Referring<std::unique_ptr<int>> u{std::make_unique<int>(3)};
+    Referring<WrappedByCaster> w;
+};
+
+TEST(Yyjson, CasterRefersToValue)
+{
+    expect_written(ReferringMembers(), R"({"s":"x","i":2,"v":["a","b"],"m":{"k":1},"p":{"n":1},"d":0.5,"u":3,"w":-4})");
+
+    const auto text = R"(["a string that is longer than a small buffer"])";
+    const auto refers = std::vector<Referring<CountedText>>(1);
+    const auto copies = std::vector<ReturnsReference>(1);
+    CountedText::copies = 0;
+    EXPECT_EQ(yyjson::write(refers), text);
+    EXPECT_EQ(yyjson::value(refers).write(), text);
+    EXPECT_EQ(CountedText::copies, 0);
+    EXPECT_EQ(yyjson::write(copies), text);
+    EXPECT_EQ(CountedText::copies, 1);
+
+    expect_written(ReferringLater(), text);
+    expect_written(TextLater(), R"("a string that is longer than a small buffer")");
+    static_assert(yyjson::writable<std::vector<Referring<std::vector<std::unique_ptr<int>>>>>);
+
+    // the value is checked and described as itself
+    auto invalid = Referring<ReferringPositive>{{-1}};
+    try
+    {
+        yyjson::validate(invalid);
+        FAIL();
+    }
+    catch (const yyjson::bad_cast& e)
+    {
+        EXPECT_EQ(e.path(), "/n");
+    }
+}
+
+TEST(Yyjson, CasterRefersToValueInDocument)
+{
+    using text = Referring<std::string>;
+    auto t = text{"abc"};
+    const auto refers = yyjson::value(t);
+    const auto copies = yyjson::value(t, yyjson::copy_string);
+    t.value[0] = 'z';
+    EXPECT_EQ(refers.write(), R"("zbc")");
+    EXPECT_EQ(copies.write(), R"("abc")");
+
+    // the strings of a temporary object are copied
+    const auto lengthy = std::string(40, 'x');
+    const auto expected = '"' + lengthy + '"';
+    EXPECT_EQ(yyjson::value(text{lengthy}).write(), expected);
+    const auto counted = yyjson::value(CountedText());
+    EXPECT_EQ(counted.write(), R"("a string that is longer than a small buffer")");
+    EXPECT_EQ(yyjson::value(std::vector<text>{{lengthy}}).write(), '[' + expected + ']');
+    EXPECT_EQ(yyjson::value(std::map<std::string, text>{{"k", {lengthy}}}).write(), R"({"k":)" + expected + '}');
+    auto object = yyjson::object();
+    object.emplace("k", text{lengthy});
+    EXPECT_EQ(object.write(), R"({"k":)" + expected + '}');
+}
+
+TEST(Yyjson, CasterReturnsReusedBuffer)
+{
+    const auto t = BufferedTree{1, false, {{{2, false, {{{4, false, {}}}}}, {3, false, {}}, {5, true, {}}}}};
+    expect_written(t, R"({"id":1,"hidden":false,"children":[{"id":2,"hidden":false,"children":[)"
+                      R"({"id":4,"hidden":false,"children":[]}]},{"id":3,"hidden":false,"children":[]}]})");
+}
+
 // The members of other values appended to an object by `object_emitter::emplace_members`.
 struct MemberMaybe
 {

@@ -24,6 +24,7 @@
 #include <deque>
 #include <exception>
 #include <forward_list>
+#include <functional>
 #include <initializer_list>
 #include <list>
 #include <map>
@@ -5091,6 +5092,22 @@ namespace yyjson
         concept caster_names_to_json =
             std::is_class_v<caster<T>> && (!std::is_final_v<caster<T>>) &&
             (!requires { &caster_conversion_lookup<T>::to_json; } || requires { &caster<T>::to_json; });
+
+        // What the writer takes from a `to_json` that returns R: the object that a `std::reference_wrapper` refers to,
+        // unless a caster converts the wrapper, or else a value.
+        template <typename R>
+        struct caster_output
+        {
+            using type = std::decay_t<R>;
+        };
+        template <typename T>
+        requires std::is_object_v<T> && (!std::is_array_v<T>) && (!caster_names_to_json<std::reference_wrapper<T>>)
+        struct caster_output<std::reference_wrapper<T>>
+        {
+            using type = const T&;
+        };
+        template <typename R>
+        using caster_output_t = typename caster_output<std::remove_cvref_t<R>>::type;
 
         // An enumeration that its `caster` neither writes nor reads is a key of a JSON object as well, by the name
         // of its enumerator or its integer as `enum_key_text` writes it.  One that a caster converts would need the
@@ -12332,7 +12349,7 @@ namespace yyjson
         struct caster_signature<R (*)(A, As...)>
         {
             static constexpr bool known = true;
-            using result = std::remove_cvref_t<R>;
+            using result = std::remove_cvref_t<caster_output_t<R>>;
             using source = std::remove_cvref_t<A>;
         };
         // the in-place `from_json(T&, source)` reads its second parameter
@@ -16623,21 +16640,27 @@ namespace yyjson
             }
             template <to_json_usr_ext T, typename... Ts>
             requires copy_string_args<Ts...>
-            auto to_json_wrapper(T&& t, Ts... ts)
+            decltype(auto) to_json_wrapper(T&& t, Ts... ts)
             {
-                return caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t), ts...);
+                using R = decltype(caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t), ts...));
+                return static_cast<yyjson::detail::caster_output_t<R>>(
+                    caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t), ts...));
             }
             template <to_json_usr_noext T, typename... Ts>
             requires copy_string_args<Ts...> && (!to_json_usr_ext<T>)
-            auto to_json_wrapper(T&& t, Ts...)
+            decltype(auto) to_json_wrapper(T&& t, Ts...)
             {
-                return caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t));
+                using R = decltype(caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t)));
+                return static_cast<yyjson::detail::caster_output_t<R>>(
+                    caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t)));
             }
             template <to_json_usr_only_ext T, typename... Ts>
             requires copy_string_args<Ts...> && (!to_json_usr_ext<T>)
-            auto to_json_wrapper(T&& t, Ts...)
+            decltype(auto) to_json_wrapper(T&& t, Ts...)
             {
-                return caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t), copy_string);
+                using R = decltype(caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t), copy_string));
+                return static_cast<yyjson::detail::caster_output_t<R>>(
+                    caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t), copy_string));
             }
 
             template <typename V, typename T, typename... Ts>
@@ -16682,20 +16705,13 @@ namespace yyjson
                 auto emitter = emitter_access::make<to_json_emitter<V, T>>(v);
                 to_json_wrapper(emitter, std::forward<T>(t), ts...);
             }
+            // One step of the conversion.  The caller passes the result on in the same expression, which keeps it alive
+            // for the next caster, whose result can refer to it.
             template <to_json_defined T, typename... Ts>
             requires copy_string_args<Ts...>
-            auto convert(T&& t, Ts... ts)
+            decltype(auto) convert(T&& t, Ts... ts)
             {
-                auto result = to_json_wrapper(std::forward<T>(t), ts...);
-                using result_type = decltype(result);
-                if constexpr (to_json_defined<result_type>)
-                {
-                    return convert(std::move(result), ts...);
-                }
-                else
-                {
-                    return result;
-                }
+                return to_json_wrapper(std::forward<T>(t), ts...);
             }
 
             // A `from_json` that takes only the value of the DOM API that reads JSON is given a copy.  A
@@ -17103,7 +17119,10 @@ namespace yyjson
                 CPPYYJSON_C(mut_val)* create_primitive(T&& t, Ts... ts)
                 {
                     // T -(convert)-> value
-                    return create_primitive(convert(std::forward<T>(t), ts...), ts...);
+                    if constexpr (!std::is_lvalue_reference_v<T>)  // the result can refer to a part of `t`
+                        return create_primitive(convert(std::forward<T>(t), copy_string), copy_string);
+                    else
+                        return create_primitive(convert(std::forward<T>(t), ts...), ts...);
                 }
                 template <typename T, typename... Ts>
                 requires copy_string_args<Ts...> && (!to_json_inp_defined<T>) && convertible_to_json_value<T>
@@ -17128,7 +17147,10 @@ namespace yyjson
                 CPPYYJSON_C(mut_val)* create_array(T&& t, Ts... ts)
                 {
                     // T -(convert)-> array
-                    return create_array(convert(std::forward<T>(t), ts...), ts...);
+                    if constexpr (!std::is_lvalue_reference_v<T>)  // the result can refer to a part of `t`
+                        return create_array(convert(std::forward<T>(t), copy_string), copy_string);
+                    else
+                        return create_array(convert(std::forward<T>(t), ts...), ts...);
                 }
                 template <std::ranges::input_range Range, typename... Args>
                 requires copy_string_args<Args...> && create_value_range<Range>
@@ -17259,7 +17281,10 @@ namespace yyjson
                 CPPYYJSON_C(mut_val)* create_object(T&& t, Ts... ts)
                 {
                     // T -(convert)-> object
-                    return create_object(convert(std::forward<T>(t), ts...), ts...);
+                    if constexpr (!std::is_lvalue_reference_v<T>)  // the result can refer to a part of `t`
+                        return create_object(convert(std::forward<T>(t), copy_string), copy_string);
+                    else
+                        return create_object(convert(std::forward<T>(t), ts...), ts...);
                 }
                 template <std::ranges::input_range Range, typename... Ts>
                 requires copy_string_args<Ts...> && create_value_key_value_range<Range>
@@ -21713,7 +21738,8 @@ namespace yyjson
         }
         struct plain_to_json_result<C, T>
         {
-            using type = std::remove_cvref_t<decltype(std::declval<C&>().to_json(std::declval<const T&>()))>;
+            using type = std::remove_cvref_t<
+                caster_output_t<decltype(std::declval<C&>().to_json(std::declval<const T&>()))>>;
         };
         template <typename C, typename T>
         requires (!requires(C& c, const T& t) { c.to_json(t); }) && requires(C& c, const T& t) {
@@ -21723,7 +21749,8 @@ namespace yyjson
         struct plain_to_json_result<C, T>
         {
             using type =
-                std::remove_cvref_t<decltype(std::declval<C&>().to_json(std::declval<const T&>(), copy_string))>;
+                std::remove_cvref_t<
+                    caster_output_t<decltype(std::declval<C&>().to_json(std::declval<const T&>(), copy_string))>>;
         };
         template <typename T>
         using caster_result_t = typename plain_to_json_result<typename caster_to_json_of<T>::converter,
@@ -47972,7 +47999,8 @@ namespace yyjson
         template <typename V>
         concept scalar_translated =
             writer::detail::to_json_usr_translator<const V&> && writer::detail::to_json_usr_noext<const V&> &&
-            exact_json_scalar<std::remove_cvref_t<decltype(caster<V>::to_json(std::declval<const V&>()))>>;
+            exact_json_scalar<
+                std::remove_cvref_t<caster_output_t<decltype(caster<V>::to_json(std::declval<const V&>()))>>>;
 
         // Whether the keywords of the field K of S may reject `field`, whose caster translates it to a scalar,
         // checked on that scalar without a document.  A real that `flag` may write in another form may be rejected.
@@ -47982,14 +48010,14 @@ namespace yyjson
             using V = constrained_value_t<F>;
             const V* const v = held_value(field);
             if (v == nullptr) return field_violation<S, K>(field) != constraint_kind::none;
-            using U = std::remove_cvref_t<decltype(caster<V>::to_json(*v))>;
+            using U = std::remove_cvref_t<caster_output_t<decltype(caster<V>::to_json(*v))>>;
             if constexpr (std::same_as<U, double>)
             {
                 constexpr auto real_form = static_cast<std::uint32_t>(CPPYYJSON_CONST(WRITE_FP_TO_FIXED)(15)) |
                                            static_cast<std::uint32_t>(CPPYYJSON_CONST(WRITE_FP_TO_FLOAT));
                 if ((to_underlying(flag) & real_form) != 0) return true;
             }
-            const auto& u = caster<V>::to_json(*v);
+            const auto& u = writer::detail::to_json_wrapper(*v);
             auto val = CPPYYJSON_C(val){};
             if constexpr (std::same_as<U, bool>)
                 CPPYYJSON_UNSAFE(set_bool)(&val, u);
