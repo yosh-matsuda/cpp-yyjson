@@ -1,6 +1,6 @@
 # 2.7 から 2.8 への移行 { #upgrading-from-27-to-28 }
 
-ヘッダを手動でコピーしている場合や、`<field_reflection.hpp>` をインクルードしている場合は、[ヘッダのパスを変更してください](#field-reflection-header)。制約を使っている場合は、[検証のテストを再実行してください](#validation)。2.7 で受け入れていた不正な値の一部を、2.8 では拒否します。[エミッタのコールバック](#emitters)を書いている場合は、外側のエミッタへの追加と、例外の捕捉がないか確認してください。
+ヘッダを手動でコピーしている場合や、`<field_reflection.hpp>` をインクルードしている場合は、[ヘッダのパスを変更してください](#field-reflection-header)。制約を使っている場合は、[検証のテストを再実行してください](#validation)。2.7 で受け入れていた不正な値の一部を、2.8 では拒否します。[エミッタのコールバック](#emitters)を書いている場合は、外側のエミッタへの追加と、例外の捕捉がないか確認してください。[caster](#casters) を書いている場合は、メンバの名前と、`yyjson::copy_string` を受け取る `to_json` を確認してください。
 
 ## 複数のリリースをまたぐ移行 { #upgrading-across-releases }
 
@@ -15,7 +15,7 @@
 | 2.4.1 | [2.4 → 2.5](upgrade-25.md) | 数値の診断と生成された文字列の選択肢 |
 | 2.5.0 | [2.5 → 2.6](upgrade-26.md) | 共有定義、共用体のデフォルト値、`allOf` |
 | 2.6.0 | [2.6 → 2.7](upgrade-27.md) | 生成済みのヘッダと同梱の C API の名前 |
-| 2.7.0 | [2.7 → 2.8](#field-reflection-header) | ヘッダの配置、検証結果、エミッタ |
+| 2.7.0 | [2.7 → 2.8](#field-reflection-header) | ヘッダの配置、検証結果、エミッタ、caster |
 
 ## 同梱の `field_reflection.hpp` { #field-reflection-header }
 
@@ -79,3 +79,16 @@ MSVC では、同梱の field-reflection 1.2.0 により、2.7 で取得でき�
 **コールバックが追加処理の例外を捕捉し、そのまま戻るか代わりの値を追加する場合：** 2.7 の `yyjson::value(t)` はこの処理を受け入れ、`write(t)` は `{"t":,"t":"fallback"}` のような不正な JSON を返すことがありました。例外を再送出するか、追加する前に値を変換してください。
 
 外部の yyjson 0.12.0 より前のバージョンを使う場合、2.7 の `write(t)` の動作は `yyjson::value(t)` と同じでした。詳細は[エミッタによるメンバの書き出し](rules-casters.md#writing-members-with-an-emitter)を参照してください。
+
+## caster { #casters }
+
+ほとんどの caster は変更不要です。次に該当するものがないか確認してください。
+
+| 対象の caster | 2.7 | 2.8 |
+| --- | --- | --- |
+| `to_json` が値を値渡しで返し、その値の caster が `std::string_view` などのビューを返す | 解放済みのメモリを読み取ることがありました。 | 書き出し処理が読み終えるまで、値が保持されます。 |
+| 値を返す `to_json` が `yyjson::copy_string` またはパラメータパックも受け取り、`yyjson::value` に一時オブジェクトを渡す | 呼び出し時に指定した場合だけ、`to_json` に `yyjson::copy_string` が渡されました。 | 常に渡されます。一時オブジェクトの文字列はドキュメントにコピーする必要があるためです。[JSON 値に書き込む](rules-casters.md#writing-into-a-json-value-in-a-caster) `to_json` には、これまでどおり呼び出し時に指定した場合だけ渡されます。 |
+| caster に `static constexpr bool skip = true` というメンバがある | 意味を持ちませんでした。 | 構造体が、この型の[フィールドをすべて除外](rules-casters.md#skipping-every-field-of-a-type)します。 |
+| caster に `presence_type` というメンバ型がある | 意味を持ちませんでした。 | この型のフィールドを [JSON で省略できるか](rules-casters.md#presence-type)が決まります。 |
+
+caster で `std::optional` を包んでいる場合は、`presence_type` を宣言すると、キーのない JSON も `yyjson::strict` で読み込めます。大きなメンバのコピーを避けるには、`to_json` から [`std::cref`](rules-casters.md#what-to_json-returns) を返してください。`const T&` を返す `to_json` は、これまでどおりオブジェクトをコピーします。

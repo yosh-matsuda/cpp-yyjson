@@ -1,6 +1,6 @@
 # Upgrade from 2.7 to 2.8 { #upgrading-from-27-to-28 }
 
-If you copy the headers by hand or include `<field_reflection.hpp>`, [update your header paths](#field-reflection-header). If you use constraints, [run your validation tests again](#validation): 2.8 rejects some invalid values that 2.7 accepted. If you write [emitter callbacks](#emitters), check for appends to an outer emitter and for caught exceptions.
+If you copy the headers by hand or include `<field_reflection.hpp>`, [update your header paths](#field-reflection-header). If you use constraints, [run your validation tests again](#validation): 2.8 rejects some invalid values that 2.7 accepted. If you write [emitter callbacks](#emitters), check for appends to an outer emitter and for caught exceptions. If you write [casters](#casters), check their member names and any `to_json` that takes `yyjson::copy_string`.
 
 ## Migration across releases { #upgrading-across-releases }
 
@@ -15,7 +15,7 @@ Start with the row for your current version and follow the table down to 2.8. On
 | 2.4.1 | [2.4 → 2.5](upgrade-25.md) | Numeric diagnostics and generated string alternatives |
 | 2.5.0 | [2.5 → 2.6](upgrade-26.md) | Shared definitions, union defaults and `allOf` |
 | 2.6.0 | [2.6 → 2.7](upgrade-27.md) | Generated headers and bundled C names |
-| 2.7.0 | [2.7 → 2.8](#field-reflection-header) | Header layout, validation results and emitters |
+| 2.7.0 | [2.7 → 2.8](#field-reflection-header) | Header layout, validation results, emitters and casters |
 
 ## Bundled `field_reflection.hpp` { #field-reflection-header }
 
@@ -79,3 +79,16 @@ With MSVC, the bundled field-reflection 1.2.0 also finds names of negative enume
 **A callback catches an exception from an append operation, then returns or appends a fallback.** In 2.7, `yyjson::value(t)` accepted this, and `write(t)` could return invalid JSON such as `{"t":,"t":"fallback"}`. Rethrow the exception, or convert the value before you append it.
 
 With external yyjson before 0.12.0, `write(t)` in 2.7 behaved like `yyjson::value(t)`. See [Writing members with an emitter](rules-casters.md#writing-members-with-an-emitter).
+
+## Casters { #casters }
+
+Most casters need no change. Check yours for these cases:
+
+| Your caster | In 2.7 | In 2.8 |
+| --- | --- | --- |
+| `to_json` returns a value by value, and the caster of that value returns a view of it, such as a `std::string_view` | The writer could read freed memory. | The value lives until the writer has read it. |
+| `to_json` returns a value and takes `yyjson::copy_string` or a parameter pack, and `yyjson::value` receives a temporary object | `to_json` received `yyjson::copy_string` only if the call passed it. | `to_json` always receives it, because the document must copy the strings of a temporary object. A `to_json` that [fills a JSON value](rules-casters.md#writing-into-a-json-value-in-a-caster) still receives it only from the call. |
+| The caster has a member `static constexpr bool skip = true` | The member had no meaning. | Structs [skip every field](rules-casters.md#skipping-every-field-of-a-type) of the type. |
+| The caster has a member type `presence_type` | The member had no meaning. | It decides whether the JSON [may leave out a field](rules-casters.md#presence-type) of the type. |
+
+If a caster wraps a `std::optional`, declare `presence_type` to let `yyjson::strict` accept JSON without the key. To avoid a copy of a large member, return [`std::cref`](rules-casters.md#what-to_json-returns) from `to_json`. A `to_json` that returns `const T&` still copies the object.
