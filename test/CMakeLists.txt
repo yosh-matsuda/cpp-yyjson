@@ -88,6 +88,7 @@ set(full_suite_sources
   test_nullable.cpp
   test_with_caster.cpp
   test_presence.cpp
+  test_presence_casters.cpp
   test_constraints.cpp
   test_constraints_listed.cpp
   test_constraints_elements.cpp

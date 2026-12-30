@@ -20,6 +20,7 @@ caster の形式を優先順に示します。
 | コピーもムーブもできないフィールドに読み込む | [インプレースの translator](#reading-into-an-existing-field)：`void from_json(X&, U)` | 読み込み |
 | 値に応じて異なるメンバを書き出す | [emitter](#writing-members-with-an-emitter)：`void to_json(object_emitter&, const X&)` | 書き出し |
 | JSON オブジェクトからフィールドを省略する | [`should_omit`](#omitting-a-field-with-no-value)：`bool should_omit(const X&)` | 書き出し |
+| この型のフィールドを JSON で省略できるようにする | [`presence_type`](#presence-type)：`using presence_type = std::optional<T>` | 読み込み |
 | 実行時にしかキーが分からないオブジェクトなど、値の内容に応じて読み込み方法を決める | [`json_view` を受け取る `from_json`](#reading-a-json-value-in-a-caster) | 読み込み |
 | 同じ処理を DOM API で行う | [JSON 値を受け取る `from_json`](#reading-a-json-value-in-a-caster) | 読み込み |
 
@@ -166,7 +167,9 @@ auto list = yyjson::write(Tracked<std::vector<int>>{{1, 2}});
 参照先のオブジェクトは、書き出し処理が読み取る間、有効なまま変更されないようにしてください。
 
 *   `yyjson::write` は、呼び出しが終わるまで参照先を読み取ります。
-*   `yyjson::value(t)` などの[ドキュメント](api-lifetimes.md#strings-that-a-mutable-document-is-built-from)は、使い終わるまで文字列を参照します。文字列をコピーするには `yyjson::copy_string` を渡してください。`t` が一時オブジェクトの場合、caster が返す文字列は自動的にドキュメントへコピーされます。
+*   `yyjson::value(t)` などの[ドキュメント](api-lifetimes.md#strings-that-a-mutable-document-is-built-from)は、使い終わるまで文字列を参照します。文字列をコピーするには `yyjson::copy_string` を渡してください。`t` が一時オブジェクトの場合、caster が返す文字列は自動的にドキュメントへコピーされます。スマートポインタが指す文字列はコピーされないため、`yyjson::copy_string` を渡してください。[JSON 値に書き込む](#writing-into-a-json-value-in-a-caster) caster では、caster の中で `yyjson::copy_string` を指定して文字列をコピーする必要があります。
+
+`std::cref` に C 配列は渡せません。C 配列には `std::span` を返してください。
 
 次の 2 つの誤りがあると、書き出し処理が無効なデータを読み取ります。
 
@@ -356,9 +359,88 @@ auto json = yyjson::write(Config());
 
 コンパイル時リフレクションですでに書き出せる型なら、caster には `should_omit` があれば十分で、`to_json` は不要です。値の書き出しは引き続きリフレクションが行い、`should_omit` はフィールドを出力に含めるかどうかだけを決めます。
 
+## JSON でのフィールドの省略を許可する { #presence-type }
+
+`std::optional<int>` のフィールドは、[`yyjson::strict`](rules-policies.md#read-policies) を指定しても JSON から省略できます。一方、caster を持つ型のフィールドは、通常は省略できません。ライブラリから見えるのはフィールドの型だけで、caster が内部に何を保持しているかは分からないためです。省略できることは、caster の `presence_type` で伝えます。
+
+```cpp
+template <typename T>
+struct Setting
+{
+    T value{};
+    bool from_user = false;
+};
+
+template <typename T>
+struct yyjson::caster<Setting<T>>
+{
+    using presence_type = T;
+
+    static auto to_json(const Setting<T>& s)
+    {
+        return std::cref(s.value);
+    }
+    static void from_json(Setting<T>& s, T value)
+    {
+        s.value = std::move(value);
+        s.from_user = true;
+    }
+    static bool should_omit(const Setting<T>& s)
+    requires requires { yyjson::caster<T>::should_omit(s.value); }
+    {
+        return yyjson::caster<T>::should_omit(s.value);
+    }
+};
+
+struct Options
+{
+    Setting<int> port;
+    Setting<std::optional<int>> threads;
+};
+
+auto options = yyjson::read<Options>(R"({"port":80})", yyjson::strict);
+auto text = yyjson::write(options);
+// -> {"port":80}
+yyjson::read<Options>(R"({"threads":4})", yyjson::strict);
+// throws: the required key "port" is missing (line 1, column 1, pos 0); reading the key "port" of Options
+```
+
+`presence_type` には型を指定します。ライブラリは、キーを省略できるかどうかと、`null` をキーの省略と見なすかどうかを、その型のフィールドと同じ規則で判断します。この例では、`threads` は `std::optional<int>` の規則に、`port` は `int` の規則に従います。
+
+変わるのは、構造体がこの型のフィールドを読み込むときの動作だけです。
+
+| `threads` の JSON | 読み込みポリシー | `presence_type` がない場合 | `presence_type = std::optional<int>` の場合 |
+| --- | --- | --- | --- |
+| キーなし | なし | フィールドは初期値のまま | 同じ |
+| キーなし | `yyjson::reject_missing_keys` または `yyjson::strict` | エラー | フィールドは初期値のまま |
+| `null` | なし | `from_json` が空の `std::optional` を受け取る | フィールドは初期値のまま。`from_json` は呼ばれない |
+| `null` | `yyjson::reject_null_as_missing` または `yyjson::strict` | `from_json` が空の `std::optional` を受け取る | エラー |
+| `4` | 任意 | `from_json` が `4` を受け取る | 同じ |
+
+右端の列は、通常の `std::optional<int>` のフィールドと同じ動作です。
+
+*   **値の変換は引き続き caster が行います。** `presence_type` は変換に関与しません。`presence_type` が `std::optional<int>` でも、`from_json` は `std::string_view` など別の型を受け取れます。
+*   **キーの省略と見なす `null` では `from_json` を呼びません。** セッターの呼び出しなど、`null` でも `from_json` の処理が必要な場合は、`presence_type` を宣言しないでください。
+*   **書き出す JSON は変わりません。** 空の値を省略するには [`should_omit`](#omitting-a-field-with-no-value) を追加します。`should_omit` がなければ空の値は `null` として書き出され、その JSON を `yyjson::strict` で読み込むとエラーになります。`yyjson::validate` はこの問題を報告しません。
+*   **配列の要素、マップの値、ルートは、`null` でも常に `from_json` に渡されます。** 省略できるキーがないためです。
+*   **[`yyjson::as_array`](api-annotations.md#yyjsonas_array-yyjsonextra_items) を指定した構造体では、要素の `null` は常にエラーです。** これは `std::optional` のフィールドと同じです。`should_omit` がないと、書き出した配列を読み戻せないことがあります。
+*   `yyjson::merge_into` は、このフィールドの `null` を、指定した型のフィールドの `null` と同じように扱います。
+*   構造体の読み込み用の [JSON Schema](json-schema.md) でも、キーを `required` に含めるかどうかと、`null` を受け入れるかどうかは、同じ規則で決まります。書き出し用のスキーマは、`to_json` が返す可能性のある `null` を引き続き許可します。
+
+`presence_type` には、フィールドの型として使える完全型を指定できます。値を包む型では、通常は中の値の型を指定します。
+
+| `presence_type` | `yyjson::strict` での動作 |
+| --- | --- |
+| `int` や `std::string` など、デフォルト値のない型 | 宣言しない場合と同じく、キーが必要 |
+| `std::optional<int>` | キーを省略できる。`null` はエラー |
+| `std::optional<std::optional<int>>` | キーを省略できる。`null` は値として `from_json` に渡される |
+| caster に `presence_type` がある別の型、または[透過構造体](rules-fields.md#a-struct-as-the-value-of-its-field) | 中の型の規則に従う |
+
+`presence_type` をたどって同じ型に戻る宣言は、コンパイルエラーになります。`presence_type` によって省略できるフィールドに [`yyjson::required`](api-annotations.md#yyjsonrequired) を指定した場合も同様です。[`with_caster<T, X>`](api-utilities.md#yyjsonwith_caster) のフィールドには `X` の `presence_type` が使われます。`presence_type` はバージョン 2.9 以降で有効です。それより前のバージョンでは無視されます。
+
 ## 特定の型のフィールドをすべて除外する { #skipping-every-field-of-a-type }
 
-キャッシュやミューテックスのように JSON に含めない型では、その型の caster に `static constexpr bool skip = true` を宣言します。リフレクションで変換する構造体は、各フィールドに [`yyjson::skip`](api-annotations.md#yyjsonskip) を指定した場合と同じように、この型のフィールドを読み書きしません。
+キャッシュやコールバックのように JSON に含めない型では、その型の caster に `static constexpr bool skip = true` を宣言します。リフレクションで変換する構造体は、各フィールドに [`yyjson::skip`](api-annotations.md#yyjsonskip) を指定した場合と同じように、この型のフィールドを読み書きしません。
 
 ```cpp
 struct Cache

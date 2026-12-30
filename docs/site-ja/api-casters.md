@@ -29,6 +29,7 @@ struct caster
 | [インプレースの translator](rules-casters.md#reading-into-an-existing-field) | `void from_json(T&, U)` | 読み込み |
 | [emitter](rules-casters.md#writing-members-with-an-emitter) | `void to_json(yyjson::object_emitter&, const T&)` または `void to_json(yyjson::array_emitter&, const T&)` | 書き出し |
 | [`should_omit`](rules-casters.md#omitting-a-field-with-no-value) | `bool should_omit(const T&)` | 書き出し |
+| [`presence_type`](rules-casters.md#presence-type) | `using presence_type = U`（型） | 読み込み |
 | [`skip`](rules-casters.md#skipping-every-field-of-a-type) | `constexpr bool skip`（変数） | 読み込みと書き出し |
 | [JSON ビュー](rules-casters.md#reading-a-json-value-in-a-caster) | `T from_json(yyjson::json_view)` または `void from_json(T&, yyjson::json_view)` | 読み込み |
 | [DOM 値](rules-casters.md#reading-a-json-value-in-a-caster) | `T from_json(const Json&)` または `void from_json(T&, const Json&)`（`Json` をパラメータとするテンプレート） | 読み込み |

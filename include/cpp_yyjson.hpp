@@ -8601,11 +8601,36 @@ namespace yyjson
             std::derived_from<caster<struct_field_type<T, 0>>, builtin_caster> &&
             !owning_pointer<typename struct_field_type<T, 0>::value_type>;
 
+        // The caster of F names the type whose rules tell whether the key of a field of type F may be left out and
+        // whether null is a missing key.
+        template <typename F>
+        concept declares_presence = requires { typename caster<F>::presence_type; };
+        // The type that `presence_type` of F leads to, or F.
+        template <typename F, typename... Seen>
+        struct presence_source
+        {
+            using type = F;
+        };
+        template <declares_presence F, typename... Seen>
+        struct presence_source<F, Seen...>
+        {
+            using next = typename caster<F>::presence_type;
+            static_assert(std::is_object_v<next> && requires { sizeof(next); },
+                          "caster<T>::presence_type is a complete type that a field can have");
+            static_assert((!std::same_as<F, Seen> && ...), "caster<T>::presence_type leads back to T");
+            using type = typename std::conditional_t<(std::same_as<F, Seen> || ...), std::type_identity<F>,
+                                                     presence_source<std::remove_cv_t<next>, F, Seen...>>::type;
+        };
+        template <typename F>
+        using presence_source_t = typename presence_source<F>::type;
+
         // Whether `yyjson::reject_missing_keys` lets an object leave out the key of a field of type F: a
         // `std::optional`, or a transparent struct over a field that may be left out.
         template <typename F>
         inline constexpr bool may_be_absent = [] {
-            if constexpr (is_std_optional<F>::value)
+            if constexpr (declares_presence<F>)
+                return may_be_absent<presence_source_t<F>>;
+            else if constexpr (is_std_optional<F>::value)
                 return true;
             else if constexpr (transparent_struct<F>)
             {
@@ -8626,18 +8651,35 @@ namespace yyjson
             using type = void;
         };
         template <typename F>
-        requires null_reads_as_missing<F> && std::derived_from<caster<F>, builtin_caster>
+        requires null_reads_as_missing<F> && std::derived_from<caster<F>, builtin_caster> && (!declares_presence<F>)
         struct null_missing_optional<F>
         {
             using type = F;
         };
         template <typename F>
-        requires transparent_struct<F> && std::derived_from<caster<F>, builtin_caster>
+        requires transparent_struct<F> && std::derived_from<caster<F>, builtin_caster> && (!declares_presence<F>)
         struct null_missing_optional<F> : null_missing_optional<struct_field_type<F, 0>>
+        {
+        };
+        template <declares_presence F>
+        struct null_missing_optional<F> : null_missing_optional<presence_source_t<F>>
         {
         };
         template <typename F>
         inline constexpr bool null_missing_field = !std::is_void_v<typename null_missing_optional<F>::type>;
+        // Whether a null that is a missing key leaves the field alone instead of going to its caster.
+        template <typename F>
+        concept null_skips_caster = declares_presence<F> && null_missing_field<F>;
+        // The same for the value of a transparent struct too.
+        template <typename F>
+        inline constexpr bool null_missing_by_caster = [] {
+            if constexpr (declares_presence<F>)
+                return null_missing_field<F>;
+            else if constexpr (transparent_struct<F> && std::derived_from<caster<F>, builtin_caster>)
+                return null_missing_by_caster<struct_field_type<F, 0>>;
+            else
+                return false;
+        }();
 
         // The `field_keys` of the struct S that hold the settings of its fields, or void if S has none.
         template <typename S>
@@ -8692,10 +8734,11 @@ namespace yyjson
             else
             {
                 constexpr auto& table = keys::table;
-                constexpr bool optional = is_std_optional<declared_field_type<S, R>>::value;
+                using F = declared_field_type<S, R>;
+                constexpr bool optional = is_std_optional<F>::value || (declares_presence<F> && may_be_absent<F>);
                 static_assert(!(table.required[R] && optional),
-                              "yyjson::required on a field of std::optional: the key of a std::optional field may be "
-                              "left out; use the type of its value");
+                              "yyjson::required on a field of std::optional, or of a type whose presence_type is one: "
+                              "the key of such a field may be left out; use the type of its value");
                 constexpr bool own =
                     table.required[R] || table.defaulted[R] || table.defaults[R].has_value() || optional;
                 return field_presence{table.required[R], table.defaulted[R] || (table.struct_default && !own),
@@ -13435,7 +13478,7 @@ namespace yyjson
         template <typename S, std::size_t K, typename F, typename Json>
         CPPYYJSON_ALWAYS_INLINE inline void check_field_constraints(const F& field, const Json& json)
         {
-            if constexpr (null_reads_as_missing<F>)
+            if constexpr (null_reads_as_missing<F> || null_skips_caster<F>)
                 if (json.is_null()) return;
             if (const auto kind = field_violation<S, K>(field, &json); kind != constraint_kind::none) [[unlikely]]
                 throw_field_violation<S, K, F>(json, kind);
@@ -14583,6 +14626,8 @@ namespace yyjson
         void assign_reflected_field_impl(Field& field, const Json& value, bool replaceable)
         {
             using field_type = std::remove_cvref_t<Field>;
+            if constexpr (null_skips_caster<field_type>)
+                if (value.is_null()) return;
             if constexpr (c_array<field_type>)
             {
                 assign_c_array(field, value);
@@ -26510,12 +26555,25 @@ namespace yyjson
         {
             using type = with_caster_converter<T, X>;
         };
+        // The `presence_type` of X is that of the wrapper.
+        template <typename X>
+        struct with_caster_presence
+        {
+        };
+        template <typename X>
+        requires complete_converter<X> && requires { typename X::presence_type; }
+        struct with_caster_presence<X>
+        {
+            using presence_type = typename X::presence_type;
+        };
     }  // namespace detail
 
     // `yyjson::with_caster<T, X>`, which X reads and writes in the forms of a caster of T.  A caster of the user,
     // whose forms the library tells as for any other.
     template <typename T, typename X>
-    struct caster<with_caster<T, X>> : detail::with_caster_library_tag, detail::with_caster_bases<T, X>::type
+    struct caster<with_caster<T, X>> : detail::with_caster_library_tag,
+                                       detail::with_caster_presence<X>,
+                                       detail::with_caster_bases<T, X>::type
     {
     };
 
@@ -41667,6 +41725,14 @@ namespace yyjson
                             return;
                         }
                     }
+                    if constexpr (!Merge && yyjson::detail::null_skips_caster<field_type>)
+                    {
+                        if (*cur_ == 'n')
+                        {
+                            std::forward<Read>(read)(struct_field<I>(t));
+                            return;
+                        }
+                    }
                     if constexpr (!Merge && yyjson::detail::recorded_field<T, I>)
                     {
                         // the conditions of T read the record in `keys`; the keywords alone need a local one
@@ -45183,6 +45249,14 @@ namespace yyjson
                                                     [[maybe_unused]] OnNull on_null = {})
             {
                 using field_type = std::remove_cvref_t<Field>;
+                if constexpr (yyjson::detail::null_skips_caster<field_type>)
+                {
+                    if (*cur_ == 'n')
+                    {
+                        read_literal("null");
+                        return;
+                    }
+                }
                 if constexpr (std::is_array_v<field_type>)
                     read_c_array(field);
                 else if constexpr (transparent_readable<field_type>)
@@ -48678,6 +48752,11 @@ namespace yyjson
                 {
                     if constexpr (transparent_struct<S>)
                         return;
+                    else if constexpr (as_array_struct<S> && null_missing_by_caster<F>)
+                    {
+                        read_back_field<S, K>(field, flag);
+                        return;
+                    }
                     else if constexpr (reads_by_user_caster<F>)
                         read_back_positions<F, true>(field, flag);
                     else

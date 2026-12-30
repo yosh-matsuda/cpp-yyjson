@@ -170,7 +170,7 @@ struct std::formatter<yyjson::with_caster<T, X>, CharT>;   // formats the value 
 // std::basic_common_reference: the common reference of T and U, so that with_caster<int, X> and int are comparable
 ```
 
-`X` には [caster の静的関数](api-casters.md#yyjsoncastert)として `from_json` と `to_json` のいずれかまたは両方を定義し、必要に応じて `should_omit` も定義します。関数を定義しなかった方向には、`T` の通常の変換を使います。
+`X` には [caster の静的関数](api-casters.md#yyjsoncastert)として `from_json` と `to_json` のいずれかまたは両方を定義し、必要に応じて `should_omit` と `presence_type` も定義します。関数を定義しなかった方向には、`T` の通常の変換を使います。
 
 *   ラッパーのサイズは `T` と同じです。`T` がトリビアル型ならラッパーもトリビアル型ですが、集成体ではありません。
 *   `operator*`、`operator->`、参照への変換が返す参照は `value` を指します。`const std::string& s = make().password;` のように一時ラッパーの値に参照を束縛すると、コンパイラが警告を出すことがあります。
