@@ -225,6 +225,34 @@ TEST(Presence, CasterPresenceTypeCalls)
     EXPECT_EQ(yyjson::read<PreField<nested>>(R"({"a":1,"b":null})", yyjson::strict).b.sets, 1);
 }
 
+// a map with converted keys, whose caster gives only the presence of the field
+struct PreKeyed : std::map<int, int>
+{
+    using std::map<int, int>::map;
+};
+template <>
+struct yyjson::caster<PreKeyed>
+{
+    using presence_type = std::optional<int>;
+    static bool should_omit(const PreKeyed& m) { return m.empty(); }
+};
+struct PreKeyedField
+{
+    PreKeyed m;
+    int z = 1;
+};
+template <>
+inline constexpr auto yyjson::annotations<PreKeyedField> = yyjson::annotate(yyjson::field("m", yyjson::decimal_keys));
+
+TEST(Presence, CasterPresenceTypeOfConvertedKeys)
+{
+    EXPECT_EQ(yyjson::write(PreKeyedField()), R"({"z":1})");
+    EXPECT_EQ(yyjson::value(PreKeyedField()).write(), R"({"z":1})");
+    const auto full = PreKeyedField{{{2, 3}}, 4};
+    EXPECT_EQ(yyjson::write(full), R"({"m":{"2":3},"z":4})");
+    EXPECT_EQ(yyjson::value(full).write(), R"({"m":{"2":3},"z":4})");
+}
+
 // `validate` rejects the null of a NaN at an element, as the read of the array does
 TEST(Presence, CasterPresenceTypeValidation)
 {

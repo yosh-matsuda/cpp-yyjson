@@ -16748,8 +16748,13 @@ namespace yyjson
                     if (omitted_default<S, R>(field)) return;
                 }
                 if constexpr (keyed_field<S, R>)
+                {
+                    // `keyed_output` hides the caster of the field from the emitter
+                    if constexpr (omittable<Field>)
+                        if (should_omit_field(field)) return;
                     emitter.template emplace<Plain>(
                         key, keyed_output<field_key_converter<S, R>, std::remove_cvref_t<Field>>(field), ts...);
+                }
                 else
                     emitter.template emplace<Plain>(key, std::forward<Field>(field), ts...);
             }
