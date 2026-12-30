@@ -274,6 +274,37 @@ auto json = yyjson::write(Config());
 
 コンパイル時リフレクションですでに書き出せる型なら、caster には `should_omit` があれば十分で、`to_json` は不要です。値の書き出しは引き続きリフレクションが行い、`should_omit` はフィールドを出力に含めるかどうかだけを決めます。
 
+## 特定の型のフィールドをすべて除外する { #skipping-every-field-of-a-type }
+
+キャッシュやミューテックスのように JSON に含めない型では、その型の caster で `skip` を `true` にします。リフレクションで変換する構造体は、各フィールドに [`yyjson::skip`](api-annotations.md#yyjsonskip) を指定した場合と同じように、この型のフィールドを読み書きしません。
+
+```cpp
+struct Cache
+{
+    std::map<int, double> values;
+};
+
+template <>
+struct yyjson::caster<Cache>
+{
+    static constexpr bool skip = true;
+};
+
+struct Model
+{
+    int order = 2;
+    Cache cache;
+};
+
+auto json = yyjson::write(Model());
+// -> {"order":2}
+```
+
+*   caster にほかの関数は必要ありません。
+*   `yyjson::skip` を指定したフィールドとは異なり、`read_into` でもフィールドの値は変わりません。
+*   このフィールドに `yyjson::rename` などのほかの設定は指定できません。
+*   `skip` は、コンパイル時リフレクションで変換する構造体のフィールドだけに適用されます。`VISITABLE_STRUCT` では、対象のフィールドをマクロに列挙します。
+
 ## caster での JSON 値の読み込み { #reading-a-json-value-in-a-caster }
 
 [ビュークラス](api-casters.md#yyjsonjson_view)には、同梱のバックエンドまたは外部の yyjson 0.12.0 以降が必要です。後述の DOM 形式は、より古いバックエンドでも使えます。

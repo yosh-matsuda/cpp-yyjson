@@ -29,6 +29,7 @@ struct caster
 | [In-place translator](rules-casters.md#reading-into-an-existing-field) | `void from_json(T&, U)` | read |
 | [Emitter](rules-casters.md#writing-members-with-an-emitter) | `void to_json(yyjson::object_emitter&, const T&)` or `void to_json(yyjson::array_emitter&, const T&)` | write |
 | [`should_omit`](rules-casters.md#omitting-a-field-with-no-value) | `bool should_omit(const T&)` | write |
+| [`skip`](rules-casters.md#skipping-every-field-of-a-type) | `constexpr bool skip`, a variable | read and write |
 | [JSON view](rules-casters.md#reading-a-json-value-in-a-caster) | `T from_json(yyjson::json_view)` or `void from_json(T&, yyjson::json_view)` | read |
 | [DOM value](rules-casters.md#reading-a-json-value-in-a-caster) | `T from_json(const Json&)` or `void from_json(T&, const Json&)`, a template of `Json` | read |
 | [DOM value](rules-casters.md#writing-into-a-json-value-in-a-caster) | `void to_json(writer::object_ref&, const T&)`, or the same with `writer::array_ref&` or `writer::value_ref&` | write |

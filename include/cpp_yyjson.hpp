@@ -5103,6 +5103,19 @@ namespace yyjson
             { caster<std::remove_cvref_t<T>>::should_omit(t) } -> std::convertible_to<bool>;
         };
 
+        // Whether `caster<T>::skip` is true: a reflected struct neither reads nor writes its fields of type T.
+        template <typename T>
+        concept skipped_by_caster = requires { requires static_cast<bool>(caster<std::remove_cvref_t<T>>::skip); };
+        template <typename T>
+        inline constexpr bool has_fields_skipped_by_caster = [] {
+            if constexpr (field_reflection::field_referenceable<T>)
+                return []<std::size_t... Is>(std::index_sequence<Is...>) {
+                    return (skipped_by_caster<field_reflection::field_type<T, Is>> || ...);
+                }(std::make_index_sequence<field_reflection::field_count<T>>{});
+            else
+                return false;
+        }();
+
         // Tells whether the reflection writer leaves this field out of the object.
         template <typename T>
         requires omittable<T>
@@ -6451,7 +6464,10 @@ namespace yyjson
                                !type_annotation_error_of<T>().empty())
                 return true;
             else if constexpr (!visitable<T>)
-                return annotated_members<T>;
+                return annotated_members<T> || has_fields_skipped_by_caster<T>;
+#else
+            else if constexpr (!visitable<T>)
+                return has_fields_skipped_by_caster<T>;
 #endif
             else
                 return false;
@@ -6539,6 +6555,16 @@ namespace yyjson
                     type_presence_annotated<T> || !type_keys<T>.empty())
                     builder.object_keyword();
 #endif
+                if constexpr (reflected)
+                    [&]<std::size_t... Is>(std::index_sequence<Is...>) {
+                        (
+                            [&] {
+                                if (skipped_by_caster<field_reflection::field_type<T, Is>> &&
+                                    !builder.table.skipped[Is])
+                                    builder.skip_field(Is);
+                            }(),
+                            ...);
+                    }(std::make_index_sequence<n>{});
                 for_each_annotation([&](const auto& a) { builder.apply_type_key(a); }, annotations<T>.values);
 #if FIELD_RFL_ANNOTATIONS
                 [&]<std::size_t... Ks>(std::index_sequence<Ks...>) {
@@ -6589,7 +6615,7 @@ namespace yyjson
                           "yyjson::adjacent_tag, or any key with yyjson::extra_keys or yyjson::pattern_properties; a "
                           "skipped field has no key");
             static_assert(table.error != field_key_error::skipped_with_setting,
-                          "a field annotated with yyjson::skip takes no other setting");
+                          "a field annotated with yyjson::skip, or whose caster has `skip`, takes no other setting");
             static_assert(table.error != field_key_error::skip_visitable,
                           "VISITABLE_STRUCT converts only the members that it lists: leave the member out of it "
                           "instead of yyjson::skip");
@@ -35204,11 +35230,20 @@ namespace yyjson
         }
 
         // Whether T has fields annotated with `yyjson::skip`, which `read_into` gives their values in `T()` as
-        // `t = read<T>(json)` does.
+        // `t = read<T>(json)` does.  It leaves a field alone that its caster skips.
+        template <typename T, std::size_t I>
+        inline constexpr bool resets_skipped_field =
+            yyjson::detail::field_keys<T, yyjson::detail::reflected_field_names<T>>::table.skipped[I] &&
+            !yyjson::detail::skipped_by_caster<field_reflection::field_type<T, I>>;
         template <typename T>
         inline constexpr bool has_skipped_fields = [] {
             if constexpr (!yyjson::detail::visitable<T> && yyjson::detail::annotated_fields<T>)
-                return yyjson::detail::reflected_fields<T>::size() != field_reflection::field_count<T>;
+                return []<std::size_t... Is>(std::index_sequence<Is...>) {
+                    return yyjson::detail::reflected_fields<T>::size() +
+                               yyjson::detail::count_true<
+                                   yyjson::detail::skipped_by_caster<field_reflection::field_type<T, Is>>...> !=
+                           sizeof...(Is);
+                }(std::make_index_sequence<field_reflection::field_count<T>>{});
             else
                 return false;
         }();
@@ -35216,12 +35251,10 @@ namespace yyjson
         template <typename T>
         void reset_skipped_fields(T& t, T& defaults)
         {
-            using keys = yyjson::detail::field_keys<T, yyjson::detail::reflected_field_names<T>>;
-            constexpr auto& skipped = keys::table.skipped;
             [&]<std::size_t... Is>(std::index_sequence<Is...>) {
                 (
                     [&] {
-                        if constexpr (skipped[Is])
+                        if constexpr (resets_skipped_field<T, Is>)
                             yyjson::detail::move_field(field_reflection::get_field<Is>(t),
                                                        field_reflection::get_field<Is>(defaults));
                     }(),

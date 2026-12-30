@@ -1053,6 +1053,59 @@ TEST(Writer, Emitter)
     expect_direct_write(EmittedShape{"\xff", {}, {"\xc3"}, {{"\x80", 1}}});
 }
 
+// A type whose fields are not a part of the JSON.
+struct CasterSkipped
+{
+    int n = 1;
+};
+template <>
+struct yyjson::caster<CasterSkipped>
+{
+    static constexpr bool skip = true;
+};
+struct CasterSkippedMembers
+{
+    CasterSkipped first;
+    int a = 1;
+    CasterSkipped second;
+    std::optional<int> b;
+    std::string c = "x";
+};
+struct CasterSkippedAndAnnotated
+{
+    CasterSkipped cache;
+    int a = 1;
+    int b = 2;
+};
+template <>
+inline constexpr auto yyjson::annotations<CasterSkippedAndAnnotated> = yyjson::annotate(
+    yyjson::field("cache", yyjson::skip), yyjson::field("a", yyjson::rename("A")), yyjson::field("b", yyjson::skip));
+
+TEST(Yyjson, CasterSkipsFields)
+{
+    auto t = CasterSkippedMembers();
+    t.a = 2;
+    expect_direct_write(t);
+    EXPECT_EQ(std::string(yyjson::write(t)), R"({"a":2,"c":"x"})");
+
+    const auto json = R"({"a":3,"b":4,"c":"y"})";
+    const auto r = yyjson::read<CasterSkippedMembers>(json, yyjson::strict, yyjson::reject_unknown_keys);
+    EXPECT_EQ(r.a, 3);
+    EXPECT_EQ(r.b, 4);
+    EXPECT_EQ(r.c, "y");
+    EXPECT_EQ(yyjson::cast<CasterSkippedMembers>(yyjson::read(json)).a, 3);
+    EXPECT_THROW((void)yyjson::read<CasterSkippedMembers>(R"({"first":1})", yyjson::reject_unknown_keys),
+                 std::exception);
+
+    // unlike a field annotated with `yyjson::skip`, the field keeps its value
+    t.first.n = 5;
+    yyjson::read_into(R"({"b":1})", t);
+    EXPECT_EQ(t.first.n, 5);
+    EXPECT_EQ(t.a, 1);
+
+    EXPECT_EQ(std::string(yyjson::write(CasterSkippedAndAnnotated())), R"({"A":1})");
+}
+
 // The direct writer does not copy the value that a caster returns by reference.
 struct CasterReferred : std::vector<int>
 {

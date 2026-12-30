@@ -274,6 +274,37 @@ This applies both to a struct that the compile-time reflection converts and to a
 
 A caster that has `should_omit` and no `to_json` is enough for a type that the compile-time reflection already writes. The reflection continues to write the value, and `should_omit` only decides whether the field appears.
 
+## Skip every field of a type { #skipping-every-field-of-a-type }
+
+Set `skip` to `true` in the caster of a type that never belongs to the JSON, such as a cache or a mutex. Every reflected struct then neither reads nor writes its fields of this type, as if each field had [`yyjson::skip`](api-annotations.md#yyjsonskip):
+
+```cpp
+struct Cache
+{
+    std::map<int, double> values;
+};
+
+template <>
+struct yyjson::caster<Cache>
+{
+    static constexpr bool skip = true;
+};
+
+struct Model
+{
+    int order = 2;
+    Cache cache;
+};
+
+auto json = yyjson::write(Model());
+// -> {"order":2}
+```
+
+*   The caster needs no other function.
+*   Unlike a field with `yyjson::skip`, the field keeps its value in `read_into`.
+*   The field takes no other setting, such as `yyjson::rename`.
+*   `skip` applies only to the fields of a struct that the compile-time reflection converts. `VISITABLE_STRUCT` lists its fields itself.
+
 ## Read a JSON value in a caster { #reading-a-json-value-in-a-caster }
 
 The [view classes](api-casters.md#yyjsonjson_view) require the bundled backend or external yyjson 0.12.0 or later. The DOM form below works with older backends too.
