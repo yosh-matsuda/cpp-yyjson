@@ -16693,27 +16693,6 @@ namespace yyjson
                 }
             }
 
-            // The reference that the caster of T returns to a value which is written without another caster.  The
-            // direct writer writes that value at once, whereas a document copies it, because it can outlive the value.
-            template <typename T>
-            concept returns_written_reference = to_json_usr_noext<T> && (!to_json_usr_ext<T>) && requires(T&& t) {
-                requires std::is_lvalue_reference_v<decltype(caster<std::remove_cvref_t<T>>::to_json(
-                    std::forward<T>(t)))>;
-                requires std::is_object_v<
-                    std::remove_reference_t<decltype(caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t)))>>;
-                requires !std::is_array_v<
-                    std::remove_reference_t<decltype(caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t)))>>;
-                requires !to_json_defined<decltype(caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t)))>;
-            };
-            template <to_json_defined T>
-            decltype(auto) convert_for_direct_write(T&& t)
-            {
-                if constexpr (returns_written_reference<T>)
-                    return caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t));
-                else
-                    return convert(std::forward<T>(t));
-            }
-
             // A `from_json` that takes only the value of the DOM API that reads JSON is given a copy.  A
             // `json_view` would view that copy after its release, so it is not.
             template <typename T>
@@ -34239,7 +34218,7 @@ namespace yyjson
             requires (!to_json_inp_defined<T>) && convertible_to_create_primitive_callable<T>
             void write_primitive(T&& t)
             {
-                write_primitive(convert_for_direct_write(std::forward<T>(t)));
+                write_primitive(convert(std::forward<T>(t)));
             }
             template <typename T>
             requires (!to_json_inp_defined<T>) && convertible_to_json_value<T>
@@ -34255,7 +34234,7 @@ namespace yyjson
             requires (!to_json_arr_defined<T>) && convertible_to_create_array_callable<T>
             void write_array(T&& t)
             {
-                write_array(convert_for_direct_write(std::forward<T>(t)));
+                write_array(convert(std::forward<T>(t)));
             }
             template <std::ranges::input_range Range>
             requires create_value_range<Range> || mutable_value_range<Range> || reader_value_ref_range<Range>
@@ -34347,7 +34326,7 @@ namespace yyjson
             requires (!to_json_obj_defined<T>) && convertible_to_create_object_callable<T>
             void write_object(T&& t)
             {
-                write_object(convert_for_direct_write(std::forward<T>(t)));
+                write_object(convert(std::forward<T>(t)));
             }
             template <std::ranges::input_range Range>
             requires create_value_key_value_range<Range> || mutable_value_key_value_range<Range> ||

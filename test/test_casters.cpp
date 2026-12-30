@@ -1106,34 +1106,6 @@ TEST(Yyjson, CasterSkipsFields)
     EXPECT_EQ(std::string(yyjson::write(CasterSkippedAndAnnotated())), R"({"A":1})");
 }
 
-// The direct writer does not copy the value that a caster returns by reference.
-struct CasterReferred : std::vector<int>
-{
-    static inline int copies = 0;
-    CasterReferred() = default;
-    CasterReferred(const CasterReferred& o) : std::vector<int>(o) { ++copies; }
-    CasterReferred& operator=(const CasterReferred&) = default;
-};
-struct CasterReferring
-{
-    CasterReferred values;
-};
-template <>
-struct yyjson::caster<CasterReferring>
-{
-    static const CasterReferred& to_json(const CasterReferring& t) { return t.values; }
-};
-
-TEST(Yyjson, WriteReferenceOfCaster)
-{
-    auto t = std::vector<CasterReferring>(2);
-    t[0].values.assign({1, 2});
-    CasterReferred::copies = 0;
-    EXPECT_EQ(std::string(yyjson::write(t)), "[[1,2],[]]");
-    EXPECT_EQ(CasterReferred::copies, 0);
-    expect_direct_write(t);
-}
-
 // The members of other values appended to an object by `object_emitter::emplace_members`.
 struct MemberMaybe
 {
