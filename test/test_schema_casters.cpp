@@ -164,6 +164,10 @@ namespace schema_test::casters
     {
         yyjson::value value;
     };
+    struct PresentInside
+    {
+        PresentReturned<std::optional<int>> value;
+    };
     template <typename T>
     struct PresentField
     {
@@ -171,6 +175,8 @@ namespace schema_test::casters
         T b{};
     };
 }  // namespace schema_test::casters
+template <>
+inline constexpr auto yyjson::annotations<schema_test::casters::PresentInside> = yyjson::annotate(yyjson::transparent);
 template <typename T>
 struct yyjson::caster<schema_test::casters::Present<T>>
 {
@@ -412,6 +418,7 @@ TEST(Schema, CasterPresenceType)
     check<returned>(docs);
     check<nested>(docs);
     check<PresentField<casters::PresentAny>>(docs);
+    check<PresentField<casters::PresentInside>>(docs);
     const std::initializer_list<doc> values = {R"({"a":1})", R"({"a":1,"b":null})", R"({"a":1,"b":2})"};
     check<PresentField<casters::Present<int>>>(values);
     check<PresentField<casters::Present<std::optional<optional>>>>(values);

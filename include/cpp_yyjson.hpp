@@ -15080,7 +15080,11 @@ namespace yyjson
         {
             constexpr auto r = struct_declared_index<S, K>;
             if constexpr (keyed_field<S, r>)
+            {
+                if constexpr (null_skips_caster<Field>)
+                    if (value.is_null()) return;
                 field = read_keyed_map<field_key_converter<S, r>, Field>(value);
+            }
             else
                 with_dom_field_bounds<S, K>(value, [&] { assign_reflected_field(field, value, replaceable); });
         }

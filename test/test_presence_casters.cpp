@@ -251,6 +251,16 @@ TEST(Presence, CasterPresenceTypeOfConvertedKeys)
     const auto full = PreKeyedField{{{2, 3}}, 4};
     EXPECT_EQ(yyjson::write(full), R"({"m":{"2":3},"z":4})");
     EXPECT_EQ(yyjson::value(full).write(), R"({"m":{"2":3},"z":4})");
+
+    const auto text = std::string(R"({"m":null,"z":2})");
+    EXPECT_EQ(yyjson::write(yyjson::read<PreKeyedField>(text)), R"({"z":2})");
+    EXPECT_EQ(yyjson::write(yyjson::cast<PreKeyedField>(yyjson::read(text))), R"({"z":2})");
+    EXPECT_EQ(yyjson::write(yyjson::cast<PreKeyedField>(yyjson::value(yyjson::read(text)))), R"({"z":2})");
+    EXPECT_THROW((void)yyjson::read<PreKeyedField>(text, yyjson::strict), yyjson::bad_cast);
+    EXPECT_THROW((void)yyjson::cast<PreKeyedField>(yyjson::read(text), yyjson::strict), yyjson::bad_cast);
+    auto merged = full;
+    yyjson::merge_into(text, merged);
+    EXPECT_EQ(yyjson::write(merged), R"({"z":2})");
 }
 
 // `validate` rejects the null of a NaN at an element, as the read of the array does

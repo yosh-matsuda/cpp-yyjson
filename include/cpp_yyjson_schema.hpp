@@ -2303,7 +2303,7 @@ namespace yyjson
                 {
                     if (text && !field_read_takes(field)) text.reset();
                     // the read schema leaves out a null that is a missing key
-                    if constexpr (yd::null_skips_caster<std::remove_cv_t<F>>)
+                    if constexpr (yd::null_missing_by_caster<std::remove_cv_t<F>>)
                         if (text && *text == "null") text.reset();
                 }
                 else if (text && !read_schema_takes(field))
