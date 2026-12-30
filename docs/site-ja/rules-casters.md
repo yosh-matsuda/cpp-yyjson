@@ -276,7 +276,7 @@ auto json = yyjson::write(Config());
 
 ## 特定の型のフィールドをすべて除外する { #skipping-every-field-of-a-type }
 
-キャッシュやミューテックスのように JSON に含めない型では、その型の caster で `skip` を `true` にします。リフレクションで変換する構造体は、各フィールドに [`yyjson::skip`](api-annotations.md#yyjsonskip) を指定した場合と同じように、この型のフィールドを読み書きしません。
+キャッシュやミューテックスのように JSON に含めない型では、その型の caster に `static constexpr bool skip = true` を宣言します。リフレクションで変換する構造体は、各フィールドに [`yyjson::skip`](api-annotations.md#yyjsonskip) を指定した場合と同じように、この型のフィールドを読み書きしません。
 
 ```cpp
 struct Cache
@@ -301,6 +301,7 @@ auto json = yyjson::write(Model());
 ```
 
 *   caster にほかの関数は必要ありません。
+*   `skip` の型は `bool` にしてください。`skip` という名前の関数、列挙子、整数は効果がありません。
 *   `yyjson::skip` を指定したフィールドとは異なり、`read_into` でもフィールドの値は変わりません。
 *   このフィールドに `yyjson::rename` などのほかの設定は指定できません。
 *   `skip` は、コンパイル時リフレクションで変換する構造体のフィールドだけに適用されます。`VISITABLE_STRUCT` では、対象のフィールドをマクロに列挙します。

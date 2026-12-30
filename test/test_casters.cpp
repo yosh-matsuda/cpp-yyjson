@@ -1106,6 +1106,67 @@ TEST(Yyjson, CasterSkipsFields)
     EXPECT_EQ(std::string(yyjson::write(CasterSkippedAndAnnotated())), R"({"A":1})");
 }
 
+template <typename T>
+static void expect_written(const T& t, std::string_view json)
+{
+    expect_direct_write(t);
+    EXPECT_EQ(yyjson::write(t), json);
+}
+
+// Members named `skip` that are not a `static constexpr bool` do not skip the fields.
+struct SkipFunction
+{
+    int n = 1;
+};
+template <>
+struct yyjson::caster<SkipFunction>
+{
+    static bool skip(const SkipFunction&) { return true; }
+    static int to_json(const SkipFunction& t) { return t.n; }
+};
+struct SkipInteger
+{
+    int n = 2;
+};
+template <>
+struct yyjson::caster<SkipInteger>
+{
+    static constexpr int skip = 4;
+    static int to_json(const SkipInteger& t) { return t.n; }
+};
+struct SkipEnumerator
+{
+    int n = 3;
+};
+template <>
+struct yyjson::caster<SkipEnumerator>
+{
+    enum
+    {
+        skip = 1
+    };
+    static int to_json(const SkipEnumerator& t) { return t.n; }
+};
+struct SkipFalse
+{
+    int n = 4;
+};
+template <>
+struct yyjson::caster<SkipFalse>
+{
+    static constexpr bool skip = false;
+    static int to_json(const SkipFalse& t) { return t.n; }
+};
+struct OtherSkips
+{
+    SkipFunction a;
+    SkipInteger b;
+    SkipEnumerator c;
+    SkipFalse d;
+};
+
+TEST(Yyjson, CasterSkipIsConstantBool) { expect_written(OtherSkips(), R"({"a":1,"b":2,"c":3,"d":4})"); }
+
 // The members of other values appended to an object by `object_emitter::emplace_members`.
 struct MemberMaybe
 {

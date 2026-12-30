@@ -5104,8 +5104,13 @@ namespace yyjson
         };
 
         // Whether `caster<T>::skip` is true: a reflected struct neither reads nor writes its fields of type T.
+        // Another member of that name, such as a function, has no meaning here.
         template <typename T>
-        concept skipped_by_caster = requires { requires static_cast<bool>(caster<std::remove_cvref_t<T>>::skip); };
+        concept skipped_by_caster = requires {
+            requires std::same_as<decltype(caster<std::remove_cvref_t<T>>::skip), const bool>;
+            typename std::bool_constant<caster<std::remove_cvref_t<T>>::skip>;
+            requires std::bool_constant<caster<std::remove_cvref_t<T>>::skip>::value;
+        };
         template <typename T>
         inline constexpr bool has_fields_skipped_by_caster = [] {
             if constexpr (field_reflection::field_referenceable<T>)

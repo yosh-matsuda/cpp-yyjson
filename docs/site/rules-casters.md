@@ -276,7 +276,7 @@ A caster that has `should_omit` and no `to_json` is enough for a type that the c
 
 ## Skip every field of a type { #skipping-every-field-of-a-type }
 
-Set `skip` to `true` in the caster of a type that never belongs to the JSON, such as a cache or a mutex. Every reflected struct then neither reads nor writes its fields of this type, as if each field had [`yyjson::skip`](api-annotations.md#yyjsonskip):
+Declare `static constexpr bool skip = true` in the caster of a type that never belongs to the JSON, such as a cache or a mutex. Every reflected struct then neither reads nor writes its fields of this type, as if each field had [`yyjson::skip`](api-annotations.md#yyjsonskip):
 
 ```cpp
 struct Cache
@@ -301,6 +301,7 @@ auto json = yyjson::write(Model());
 ```
 
 *   The caster needs no other function.
+*   `skip` must have exactly the type `bool`. A function, an enumerator or an integer named `skip` has no effect.
 *   Unlike a field with `yyjson::skip`, the field keeps its value in `read_into`.
 *   The field takes no other setting, such as `yyjson::rename`.
 *   `skip` applies only to the fields of a struct that the compile-time reflection converts. `VISITABLE_STRUCT` lists its fields itself.
