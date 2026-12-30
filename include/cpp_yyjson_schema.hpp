@@ -192,6 +192,16 @@ namespace yyjson
             }
             return out.emplace("allOf", empty_array).emplace_back(empty_object);
         }
+        // Whether `type` of the schema `out` leaves out null.
+        inline bool excludes_null(object_ref out)
+        {
+            const auto it = out.find("type");
+            if (it == out.end()) return false;
+            if (const auto name = it->second.as_string()) return *name != "null";
+            if (const auto names = it->second.as_array())
+                return std::ranges::none_of(*names, [](const auto& n) { return n.as_string() == "null"; });
+            return false;
+        }
         // `out`, or a conjunct of it if it has `key`.
         inline object_ref place(object_ref out, std::string_view key)
         {
@@ -1011,6 +1021,20 @@ namespace yyjson
             std::vector<const void*> casters_;
             // Whether the next value is a field of a struct, which a caster reads by its in-place `from_json`.
             bool field_ = false;
+            // Whether the next value is a field without null, which its caster takes as a `std::optional`.
+            bool present_ = false;
+            template <typename U>
+            void emit_present(object_ref out, bool present)
+            {
+                if constexpr (yyjson::detail::is_std_optional<U>::value)
+                    if (present)
+                    {
+                        emit<typename U::value_type>(out);
+                        return;
+                    }
+                present_ = present;
+                emit<U>(out);
+            }
 
             // A transparent struct that holds itself at the same value never ends a read, and one inside another
             // has its schema there, so that no chain of references comes back to a schema without a value between.
@@ -1102,9 +1126,9 @@ namespace yyjson
             template <typename T>
             void emit_user(object_ref out);
             template <typename T>
-            void emit_caster_read(object_ref out, const registry::tag_keys& tags, bool field);
+            void emit_caster_read(object_ref out, const registry::tag_keys& tags, bool field, bool present);
             template <typename T, bool Field>
-            void emit_caster_source(object_ref out);
+            void emit_caster_source(object_ref out, bool present);
             template <typename T>
             void emit_caster_write(object_ref out, const registry::tag_keys& tags);
             template <typename T>
@@ -1233,6 +1257,7 @@ namespace yyjson
             auto tags = std::exchange(tags_, {});
             auto within = std::exchange(within_, {});
             const auto field = std::exchange(field_, false);
+            const auto present = std::exchange(present_, false);
             const auto pass = [&] {
                 tags_ = std::move(tags);
                 within_ = std::move(within);
@@ -1241,6 +1266,7 @@ namespace yyjson
             {
                 pass();
                 field_ = field;
+                present_ = present;
                 emit<std::remove_cv_t<T>>(out);
             }
             else if constexpr (std::same_as<T, json_view> || std::same_as<T, writer::value>)
@@ -1265,6 +1291,7 @@ namespace yyjson
                 emit_described(out, caster_metadata<T>(field && !writing_), [&] {
                     pass();
                     field_ = field;
+                    present_ = present;
                     emit_user<T>(out);
                 });
             else if constexpr (variant_type<T>)
@@ -1786,12 +1813,13 @@ namespace yyjson
                                             " converts a value that holds the type again, which has no name in $defs");
             const auto tags = std::exchange(tags_, {});
             const auto field = std::exchange(field_, false);
+            const auto present = std::exchange(present_, false);
             within_.clear();
             casters_.push_back(&type_identity_tag<T>);
             if (writing_)
                 emit_caster_write<T>(out, tags);
             else
-                emit_caster_read<T>(out, tags, field);
+                emit_caster_read<T>(out, tags, field, present);
             casters_.pop_back();
             emit_caster_keywords<T>(out, tags);
             // the keywords on the type check the JSON that the caster reads or writes; the library checks its own
@@ -1803,17 +1831,17 @@ namespace yyjson
         // The source that the library gives to `from_json`, and `{}` for a JSON value.  A field of a struct reads by
         // the in-place form if the caster has one, and any other position by the returning form.
         template <typename T>
-        void generator::emit_caster_read(object_ref out, const registry::tag_keys& tags, bool field)
+        void generator::emit_caster_read(object_ref out, const registry::tag_keys& tags, bool field, bool present)
         {
             tags_ = tags;
             if (field)
-                emit_caster_source<T, true>(out);
+                emit_caster_source<T, true>(out, present);
             else
-                emit_caster_source<T, false>(out);
+                emit_caster_source<T, false>(out, present);
             tags_.clear();
         }
         template <typename T, bool Field>
-        void generator::emit_caster_source(object_ref out)
+        void generator::emit_caster_source(object_ref out, bool present)
         {
             namespace yd = yyjson::detail;
             constexpr auto source = caster_source_of<T, Field>();
@@ -1825,9 +1853,9 @@ namespace yyjson
             else if constexpr (source == caster_source::library)
                 emit<T, false>(out);
             else if constexpr (source == caster_source::in_place)
-                emit<yd::from_json_in_place_source<T>>(out);
+                emit_present<yd::from_json_in_place_source<T>>(out, present);
             else if constexpr (source == caster_source::returning)
-                emit<yd::from_json_source<T>>(out);
+                emit_present<yd::from_json_source<T>>(out, present);
         }
 
         // What `to_json` returns or the kind of the reference or the emitter that it fills.  `with_caster` whose X
@@ -2274,6 +2302,9 @@ namespace yyjson
                 if constexpr (Field)
                 {
                     if (text && !field_read_takes(field)) text.reset();
+                    // the read schema leaves out a null that is a missing key
+                    if constexpr (yd::null_skips_caster<std::remove_cv_t<F>>)
+                        if (text && *text == "null") text.reset();
                 }
                 else if (text && !read_schema_takes(field))
                     text.reset();
@@ -2421,9 +2452,12 @@ namespace yyjson
                 emit<typename F::value_type>(out);
             else
             {
+                // a caster can write null where a `std::optional` leaves out its key
+                const auto present = yd::null_missing_field<F> && !(writing_ && yd::null_missing_by_caster<F>);
                 field_ = true;
+                present_ = present && yd::null_skips_caster<F>;
                 emit<F>(out);
-                if constexpr (yd::transparent_struct<F> && yd::null_missing_field<F>)
+                if (present && !excludes_null(out))
                     place(out, "not").emplace("not", empty_object).emplace("type", "null");
             }
         }

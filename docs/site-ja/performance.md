@@ -38,7 +38,7 @@ for (const auto input : {R"({"host":"localhost","port":8080})",
 まず、[キー名の変更](annotations.md)、[タグ付きバリアント](rules-tags.md#tagged-variants)、[`yyjson::value` 型のフィールド](mixed.md)のいずれかで、必要な変換をすでに表現できないか確認してください。
 
 *   **読み込み：** [translator](caster.md)は C++ の値を受け取ります。[インプレース形式](rules-casters.md#reading-into-an-existing-field)なら、既存のフィールドに値を格納できます。caster 内で JSON を調べるには、[`yyjson::json_view`](rules-casters.md#reading-a-json-value-in-a-caster) を受け取り、その呼び出し中だけ使ってください。これらの形式では直接読み込めます。DOM の値を受け取る caster や[登録済みの配列シンク](conversions.md#read-only-array-sinks)にはドキュメントが必要です。入力のどの範囲をドキュメントにするかは、[その値を含む型](read-paths.md)によって決まることがあります。
-*   **書き出し：** `to_json` から C++ の値を返すか、[emitter](rules-casters.md#writing-members-with-an-emitter)を使ってください。フィールドを省略するには [`should_omit`](rules-casters.md#omitting-a-field-with-no-value) を使ってください。[変更可能な DOM 参照に値を書き込む](rules-casters.md#writing-into-a-json-value-in-a-caster) caster には、変換対象の値を格納する一時ドキュメントが必要です。その場合も、その値を含むオブジェクトは直接書き出せます。
+*   **書き出し：** `to_json` から C++ の値を返すか、[emitter](rules-casters.md#writing-members-with-an-emitter)を使ってください。大きなメンバでは、[ビューまたは `std::cref` を返す](rules-casters.md#what-to_json-returns)とコピーを避けられます。フィールドを省略するには [`should_omit`](rules-casters.md#omitting-a-field-with-no-value) を使ってください。[変更可能な DOM 参照に値を書き込む](rules-casters.md#writing-into-a-json-value-in-a-caster) caster には、変換対象の値を格納する一時ドキュメントが必要です。その場合も、その値を含むオブジェクトは直接書き出せます。
 
 ## DOM API でアロケータを再利用する { #reuse-an-allocator-with-the-dom-api }
 

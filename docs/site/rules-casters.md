@@ -20,6 +20,7 @@ The forms of a caster are listed below in the order to choose them:
 | Read into a field that cannot be copied or moved | [in-place translator](#reading-into-an-existing-field): `void from_json(X&, U)` | read |
 | Write members that depend on the value | [emitter](#writing-members-with-an-emitter): `void to_json(object_emitter&, const X&)` | write |
 | Leave a field out of the JSON object | [`should_omit`](#omitting-a-field-with-no-value): `bool should_omit(const X&)` | write |
+| Let the JSON leave out a field of the type | [`presence_type`](#presence-type): `using presence_type = std::optional<T>` | read |
 | Decide how to read a value from its content, such as an object of keys known only at run time | [`from_json` that takes a `json_view`](#reading-a-json-value-in-a-caster) | read |
 | The same, with the DOM API | [`from_json` that takes a JSON value](#reading-a-json-value-in-a-caster) | read |
 
@@ -77,7 +78,7 @@ auto first = cast<Color>(arr[0]);
 // -> {255, 128, 0}
 ```
 
-`cast<Color>(json)` is then `caster<Color>::from_json(cast<std::string_view>(json))`, and `yyjson::read<Color>` reads the string straight into the parameter. The value that `to_json` returns can be anything that `yyjson::value` can be constructed from, including a `yyjson::value`, which is written as it is.
+`cast<Color>(json)` is then `caster<Color>::from_json(cast<std::string_view>(json))`, and `yyjson::read<Color>` reads the string straight into the parameter. The value that `to_json` returns can be anything that `yyjson::value` can be constructed from, including a `yyjson::value`, which is written as it is. To avoid a copy of a large member, see [what `to_json` returns](#what-to_json-returns).
 
 The parameter of `from_json` can have any type that `cast` converts a JSON value to:
 
@@ -92,6 +93,90 @@ The library finds the type of the parameter from the type of the function, which
 *   There is one function of each form. The type of the parameter cannot be found for two functions of the same form, such as `from_json(int)` and `from_json(double)`, nor for a function template.
 *   A `from_json` that takes a JSON value of the DOM API, such as `const reader::const_value_ref&` or a template parameter, is the [form that takes a JSON value](#reading-a-json-value-in-a-caster), not a translator. When the caster has both, that form is used. A parameter of type `yyjson::value`, `yyjson::object` or `yyjson::array` makes a translator, since these types own their documents.
 *   A caster whose `from_json` cannot be called in any form is a compile error, and so is a parameter of type `X`.
+
+### Return a value or refer to one { #what-to_json-returns }
+
+The type that `to_json` returns decides whether the writer copies your data. An owning type hands over a value. A type that only refers to data lets the writer read your object in place.
+
+| Return | What the writer does | Use it for |
+| --- | --- | --- |
+| A value, such as `std::string`, `std::vector<T>` or a struct | Takes the value | Data that `to_json` creates |
+| `const T&` | Copies the object and writes the copy | The same as a value |
+| `std::string_view` or `const char*` | Reads the characters in place | A string member |
+| `std::span<const T>` | Reads the elements in place | An array in contiguous memory, or a part of it |
+| Another view, such as `std::views::filter` or `std::views::transform` | Reads the elements that the view gives | Some of the elements, or converted elements |
+| `std::cref(x)` | Reads `x` in place, as its own type | A struct, a type with its own caster or settings, or a type that you do not know |
+
+For example, a view leaves out the hidden tracks without a second vector:
+
+```cpp
+struct Track
+{
+    std::string title;
+    bool hidden = false;
+};
+struct Album
+{
+    std::vector<Track> tracks;
+};
+
+template <>
+struct yyjson::caster<Album>
+{
+    static auto to_json(const Album& album)
+    {
+        return album.tracks | std::views::filter([](const Track& t) { return !t.hidden; });
+    }
+};
+
+auto json = yyjson::write(Album{{{"Intro"}, {"Demo", true}}});
+// -> [{"title":"Intro","hidden":false}]
+```
+
+A wrapper that holds any type can return `std::cref`. The value inside is then written with its own caster and [settings](api-annotations.md):
+
+```cpp
+template <typename T>
+struct Tracked
+{
+    T value{};
+    int changes = 0;
+};
+
+template <typename T>
+struct yyjson::caster<Tracked<T>>
+{
+    static auto to_json(const Tracked<T>& t)
+    {
+        return std::cref(t.value);
+    }
+};
+
+auto text = yyjson::write(Tracked<Track>{{"Intro"}});
+// -> {"title":"Intro","hidden":false}
+auto list = yyjson::write(Tracked<std::vector<int>>{{1, 2}});
+// -> [1,2]
+```
+
+Choose in this order:
+
+1.  Return a value if `to_json` creates it.
+2.  Return a view if the JSON holds only a part of your data, or a converted form of it.
+3.  Return `std::cref` if the JSON holds an existing object as it is. For a string member, `std::string_view` has the same effect.
+
+An object that you refer to must stay valid and unchanged while the writer reads it:
+
+*   `yyjson::write` reads it until the call returns.
+*   A [document](api-lifetimes.md#strings-that-a-mutable-document-is-built-from), such as `yyjson::value(t)`, refers to its strings for as long as you use the document. To copy the strings, pass `yyjson::copy_string`. If `t` is a temporary object, the document copies the strings that its casters return. It does not copy the strings behind a smart pointer, so pass `yyjson::copy_string` for them. A caster that [fills a JSON value](#writing-into-a-json-value-in-a-caster) must copy its strings with `yyjson::copy_string` itself.
+
+`std::cref` takes no C array. Return a `std::span` for one.
+
+Two mistakes leave the writer with invalid data:
+
+*   **Do not refer to a local variable of `to_json`.** The variable is destroyed when the function returns. Return it by value.
+*   **Do not refer to a buffer that the caster uses again.** A nested value can call the same caster, which then changes the buffer while the writer still reads the outer value. Return the buffer by value or by `const T&`, which copies it.
+
+A view of a container does not use a caster or the settings of the container type itself. `std::cref` does. A `std::reference_wrapper` has this meaning only as the result of `to_json`, and only from version 2.8.
 
 ## Read into an existing field { #reading-into-an-existing-field }
 
@@ -275,6 +360,117 @@ This applies both to a struct that the compile-time reflection converts and to a
 `std::optional` needs no work, because the library gives `caster<std::optional<T>>` a `should_omit`. A specialization of your own for a `std::optional` type replaces the one that the library gives. Define `should_omit` and the in-place `from_json(T&, json_view)` in it as well, to keep the behavior of a `std::optional` field.
 
 A caster that has `should_omit` and no `to_json` is enough for a type that the compile-time reflection already writes. The reflection continues to write the value, and `should_omit` only decides whether the field appears.
+
+## Let the JSON leave out a field { #presence-type }
+
+A `std::optional<int>` field may be absent from the JSON, even under [`yyjson::strict`](rules-policies.md#read-policies). A field whose type has a caster normally may not. The library sees only the type of the field and does not know what the caster holds. The caster says so with `presence_type`:
+
+```cpp
+template <typename T>
+struct Setting
+{
+    T value{};
+    bool from_user = false;
+};
+
+template <typename T>
+struct yyjson::caster<Setting<T>>
+{
+    using presence_type = T;
+
+    static auto to_json(const Setting<T>& s)
+    {
+        return std::cref(s.value);
+    }
+    static void from_json(Setting<T>& s, T value)
+    {
+        s.value = std::move(value);
+        s.from_user = true;
+    }
+    static bool should_omit(const Setting<T>& s)
+    requires requires { yyjson::caster<T>::should_omit(s.value); }
+    {
+        return yyjson::caster<T>::should_omit(s.value);
+    }
+};
+
+struct Options
+{
+    Setting<int> port;
+    Setting<std::optional<int>> threads;
+};
+
+auto options = yyjson::read<Options>(R"({"port":80})", yyjson::strict);
+auto text = yyjson::write(options);
+// -> {"port":80}
+yyjson::read<Options>(R"({"threads":4})", yyjson::strict);
+// throws: the required key "port" is missing (line 1, column 1, pos 0); reading the key "port" of Options
+```
+
+`presence_type` names a type. The library then decides whether the key may be left out, and whether `null` means a missing key, as it does for a field of that type. Here `threads` follows the rules of `std::optional<int>`, and `port` follows the rules of `int`.
+
+It changes only how a struct reads a field of the caster's type:
+
+| JSON of `threads` | Read policies | Without `presence_type` | With `presence_type = std::optional<int>` |
+| --- | --- | --- | --- |
+| No key | none | The field keeps its initial value | The same |
+| No key | `yyjson::reject_missing_keys` or `yyjson::strict` | Error | The field keeps its initial value |
+| `null` | none | `from_json` receives an empty `std::optional` | The field keeps its initial value, and `from_json` is not called |
+| `null` | `yyjson::reject_null_as_missing` or `yyjson::strict` | `from_json` receives an empty `std::optional` | Error |
+| `4` | any | `from_json` receives `4` | The same |
+
+The last column is what a plain `std::optional<int>` field does.
+
+*   **The value still goes through the caster.** `presence_type` does not convert anything. `from_json` can take another type, such as a `std::string_view` for a `presence_type` of `std::optional<int>`.
+*   **A `null` that means a missing key does not call `from_json`.** If your `from_json` must run for `null`, for example to call a setter, do not declare `presence_type`.
+*   **The written JSON does not change.** Add [`should_omit`](#omitting-a-field-with-no-value) to leave out an empty value. Without it, an empty value is written as `null`, which `yyjson::strict` then rejects. `yyjson::validate` does not report this.
+*   **Array elements, map values and the root always go to `from_json`**, also for `null`. They have no key to leave out.
+*   **In a struct with [`yyjson::as_array`](api-annotations.md#yyjsonas_array-yyjsonextra_items), `null` at the element is always an error**, as for a `std::optional` field. Such a field needs `should_omit`, or the array that you write cannot be read back.
+*   `yyjson::merge_into` reads `null` for the field as it does for a field of the named type.
+*   The [JSON Schema](json-schema.md) of a struct for reading lists a key in `required`, and accepts `null`, by the same rules. The schema for writing still allows any `null` that `to_json` can return.
+
+Name any complete type that a field can have. In most wrappers, it is the type of the value inside:
+
+| `presence_type` | Under `yyjson::strict` |
+| --- | --- |
+| `int`, `std::string` or another type without a default | The key is required, as without a declaration |
+| `std::optional<int>` | The key may be left out, and `null` is an error |
+| `std::optional<std::optional<int>>` | The key may be left out, and `null` is a value that `from_json` receives |
+| Another type whose caster has a `presence_type`, or a [transparent struct](rules-fields.md#a-struct-as-the-value-of-its-field) | As for the type inside |
+
+A chain of declarations that leads back to the same type is a compile error. So is [`yyjson::required`](api-annotations.md#yyjsonrequired) on a field that `presence_type` lets the JSON leave out. A [`with_caster<T, X>`](api-utilities.md#yyjsonwith_caster) field uses the `presence_type` of `X`. `presence_type` has a meaning only from version 2.8. Earlier versions ignore it.
+
+## Skip every field of a type { #skipping-every-field-of-a-type }
+
+Declare `static constexpr bool skip = true` in the caster of a type that never belongs to the JSON, such as a cache or a callback. Every reflected struct then neither reads nor writes its fields of this type, as if each field had [`yyjson::skip`](api-annotations.md#yyjsonskip):
+
+```cpp
+struct Cache
+{
+    std::map<int, double> values;
+};
+
+template <>
+struct yyjson::caster<Cache>
+{
+    static constexpr bool skip = true;
+};
+
+struct Model
+{
+    int order = 2;
+    Cache cache;
+};
+
+auto json = yyjson::write(Model());
+// -> {"order":2}
+```
+
+*   The caster needs no other function.
+*   `skip` must have exactly the type `bool`. A function, an enumerator or an integer named `skip` has no effect.
+*   Unlike a field with `yyjson::skip`, the field keeps its value in `read_into`.
+*   The field takes no other setting, such as `yyjson::rename`.
+*   `skip` applies only to the fields of a struct that the compile-time reflection converts. `VISITABLE_STRUCT` lists its fields itself.
 
 ## Read a JSON value in a caster { #reading-a-json-value-in-a-caster }
 

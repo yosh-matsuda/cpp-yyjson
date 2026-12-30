@@ -20,6 +20,7 @@ caster の形式を優先順に示します。
 | コピーもムーブもできないフィールドに読み込む | [インプレースの translator](#reading-into-an-existing-field)：`void from_json(X&, U)` | 読み込み |
 | 値に応じて異なるメンバを書き出す | [emitter](#writing-members-with-an-emitter)：`void to_json(object_emitter&, const X&)` | 書き出し |
 | JSON オブジェクトからフィールドを省略する | [`should_omit`](#omitting-a-field-with-no-value)：`bool should_omit(const X&)` | 書き出し |
+| この型のフィールドを JSON で省略できるようにする | [`presence_type`](#presence-type)：`using presence_type = std::optional<T>` | 読み込み |
 | 実行時にしかキーが分からないオブジェクトなど、値の内容に応じて読み込み方法を決める | [`json_view` を受け取る `from_json`](#reading-a-json-value-in-a-caster) | 読み込み |
 | 同じ処理を DOM API で行う | [JSON 値を受け取る `from_json`](#reading-a-json-value-in-a-caster) | 読み込み |
 
@@ -77,7 +78,7 @@ auto first = cast<Color>(arr[0]);
 // -> {255, 128, 0}
 ```
 
-このとき、`cast<Color>(json)` は `caster<Color>::from_json(cast<std::string_view>(json))` と同じ処理になり、`yyjson::read<Color>` は文字列を引数に直接読み込みます。`to_json` は `yyjson::value` を構築できる値なら何でも返すことができ、`yyjson::value` 自体を返すとそのまま書き出されます。
+このとき、`cast<Color>(json)` は `caster<Color>::from_json(cast<std::string_view>(json))` と同じ処理になり、`yyjson::read<Color>` は文字列を引数に直接読み込みます。`to_json` は `yyjson::value` を構築できる値なら何でも返すことができ、`yyjson::value` 自体を返すとそのまま書き出されます。大きなメンバのコピーを避ける方法は、[`to_json` の戻り値](#what-to_json-returns)を参照してください。
 
 `from_json` のパラメータには、`cast` が JSON 値から変換できる任意の型を使えます。
 
@@ -92,6 +93,90 @@ auto first = cast<Color>(arr[0]);
 *   関数は各形式につき 1 つです。`from_json(int)` と `from_json(double)` のように同じ形式の関数が 2 つある場合や、関数テンプレートの場合は、パラメータの型を特定できません。
 *   `const reader::const_value_ref&` やテンプレートパラメータなどで DOM API の JSON 値を受け取る `from_json` は、translator ではなく [JSON 値を受け取る形式](#reading-a-json-value-in-a-caster)です。caster が両方を持つ場合は、JSON 値を受け取る形式が使われます。パラメータの型が `yyjson::value`、`yyjson::object`、`yyjson::array` の場合は、これらの型がドキュメントを所有するため translator になります。
 *   caster の `from_json` をどの形式でも呼び出せない場合や、パラメータの型が `X` の場合はコンパイルエラーになります。
+
+### 値を返すか、参照するかを選ぶ { #what-to_json-returns }
+
+書き出し時にデータをコピーするかどうかは、`to_json` の戻り値の型で決まります。データを所有する型を返すと、値を渡すことになります。データを参照するだけの型を返すと、書き出し処理は元のオブジェクトを直接読み取ります。
+
+| 戻り値 | 書き出し処理の動作 | 適した用途 |
+| --- | --- | --- |
+| `std::string`、`std::vector<T>`、構造体などの値 | 値を受け取る | `to_json` の中で作成したデータ |
+| `const T&` | オブジェクトをコピーし、そのコピーを書き出す | 値を返す場合と同じ |
+| `std::string_view` または `const char*` | 文字を直接読み取る | メンバの文字列 |
+| `std::span<const T>` | 要素を直接読み取る | メモリ上で連続する配列、またはその一部 |
+| `std::views::filter` や `std::views::transform` などのビュー | ビューが返す要素を読み取る | 一部の要素、または変換した要素 |
+| `std::cref(x)` | `x` を元の型のまま直接読み取る | 構造体、独自の caster や設定を持つ型、型が決まっていない値 |
+
+例えば、ビューを使うと、別の `std::vector` を作らずに非公開の曲を除外できます。
+
+```cpp
+struct Track
+{
+    std::string title;
+    bool hidden = false;
+};
+struct Album
+{
+    std::vector<Track> tracks;
+};
+
+template <>
+struct yyjson::caster<Album>
+{
+    static auto to_json(const Album& album)
+    {
+        return album.tracks | std::views::filter([](const Track& t) { return !t.hidden; });
+    }
+};
+
+auto json = yyjson::write(Album{{{"Intro"}, {"Demo", true}}});
+// -> [{"title":"Intro","hidden":false}]
+```
+
+任意の型を保持するラッパーでは、`std::cref` を返せます。中の値は、その型の caster と[設定](api-annotations.md)に従って書き出されます。
+
+```cpp
+template <typename T>
+struct Tracked
+{
+    T value{};
+    int changes = 0;
+};
+
+template <typename T>
+struct yyjson::caster<Tracked<T>>
+{
+    static auto to_json(const Tracked<T>& t)
+    {
+        return std::cref(t.value);
+    }
+};
+
+auto text = yyjson::write(Tracked<Track>{{"Intro"}});
+// -> {"title":"Intro","hidden":false}
+auto list = yyjson::write(Tracked<std::vector<int>>{{1, 2}});
+// -> [1,2]
+```
+
+次の順に選びます。
+
+1.  `to_json` の中で作成した値は、値として返します。
+2.  データの一部、または変換した結果を JSON に含める場合は、ビューを返します。
+3.  既存のオブジェクトをそのまま JSON に含める場合は、`std::cref` を返します。メンバの文字列には `std::string_view` を使っても同じ結果になります。
+
+参照先のオブジェクトは、書き出し処理が読み取る間、有効なまま変更されないようにしてください。
+
+*   `yyjson::write` は、呼び出しが終わるまで参照先を読み取ります。
+*   `yyjson::value(t)` などの[ドキュメント](api-lifetimes.md#strings-that-a-mutable-document-is-built-from)は、使い終わるまで文字列を参照します。文字列をコピーするには `yyjson::copy_string` を渡してください。`t` が一時オブジェクトの場合、caster が返す文字列は自動的にドキュメントへコピーされます。スマートポインタが指す文字列はコピーされないため、`yyjson::copy_string` を渡してください。[JSON 値に書き込む](#writing-into-a-json-value-in-a-caster) caster では、caster の中で `yyjson::copy_string` を指定して文字列をコピーする必要があります。
+
+`std::cref` に C 配列は渡せません。C 配列には `std::span` を返してください。
+
+次の 2 つの誤りがあると、書き出し処理が無効なデータを読み取ります。
+
+*   **`to_json` のローカル変数を参照しないでください。** ローカル変数は関数の終了時に破棄されます。値として返してください。
+*   **caster が使い回すバッファを参照しないでください。** 入れ子の値が同じ caster を呼び出すと、外側の値を読み取っている途中でバッファの内容が変わります。値または `const T&` で返すと、コピーが作られます。
+
+コンテナのビューを返すと、コンテナの型自体の caster や設定は使われません。`std::cref` を返すと使われます。`std::reference_wrapper` がこの意味を持つのは、バージョン 2.8 以降で `to_json` の戻り値として使った場合だけです。
 
 ## 既存のフィールドへの読み込み { #reading-into-an-existing-field }
 
@@ -275,6 +360,117 @@ auto json = yyjson::write(Config());
 `std::optional` では、ライブラリが `caster<std::optional<T>>` に `should_omit` を定義しているため、追加の作業は不要です。`std::optional` 型に独自の特殊化を定義すると、ライブラリが提供する特殊化が置き換わります。`std::optional` 型のフィールドの動作を保つには、その特殊化にも `should_omit` とインプレース形式の `from_json(T&, json_view)` を定義してください。
 
 コンパイル時リフレクションですでに書き出せる型なら、caster には `should_omit` があれば十分で、`to_json` は不要です。値の書き出しは引き続きリフレクションが行い、`should_omit` はフィールドを出力に含めるかどうかだけを決めます。
+
+## JSON でのフィールドの省略を許可する { #presence-type }
+
+`std::optional<int>` のフィールドは、[`yyjson::strict`](rules-policies.md#read-policies) を指定しても JSON から省略できます。一方、caster を持つ型のフィールドは、通常は省略できません。ライブラリから見えるのはフィールドの型だけで、caster が内部に何を保持しているかは分からないためです。省略できることは、caster の `presence_type` で伝えます。
+
+```cpp
+template <typename T>
+struct Setting
+{
+    T value{};
+    bool from_user = false;
+};
+
+template <typename T>
+struct yyjson::caster<Setting<T>>
+{
+    using presence_type = T;
+
+    static auto to_json(const Setting<T>& s)
+    {
+        return std::cref(s.value);
+    }
+    static void from_json(Setting<T>& s, T value)
+    {
+        s.value = std::move(value);
+        s.from_user = true;
+    }
+    static bool should_omit(const Setting<T>& s)
+    requires requires { yyjson::caster<T>::should_omit(s.value); }
+    {
+        return yyjson::caster<T>::should_omit(s.value);
+    }
+};
+
+struct Options
+{
+    Setting<int> port;
+    Setting<std::optional<int>> threads;
+};
+
+auto options = yyjson::read<Options>(R"({"port":80})", yyjson::strict);
+auto text = yyjson::write(options);
+// -> {"port":80}
+yyjson::read<Options>(R"({"threads":4})", yyjson::strict);
+// throws: the required key "port" is missing (line 1, column 1, pos 0); reading the key "port" of Options
+```
+
+`presence_type` には型を指定します。ライブラリは、キーを省略できるかどうかと、`null` をキーの省略と見なすかどうかを、その型のフィールドと同じ規則で判断します。この例では、`threads` は `std::optional<int>` の規則に、`port` は `int` の規則に従います。
+
+変わるのは、構造体がこの型のフィールドを読み込むときの動作だけです。
+
+| `threads` の JSON | 読み込みポリシー | `presence_type` がない場合 | `presence_type = std::optional<int>` の場合 |
+| --- | --- | --- | --- |
+| キーなし | なし | フィールドは初期値のまま | 同じ |
+| キーなし | `yyjson::reject_missing_keys` または `yyjson::strict` | エラー | フィールドは初期値のまま |
+| `null` | なし | `from_json` が空の `std::optional` を受け取る | フィールドは初期値のまま。`from_json` は呼ばれない |
+| `null` | `yyjson::reject_null_as_missing` または `yyjson::strict` | `from_json` が空の `std::optional` を受け取る | エラー |
+| `4` | 任意 | `from_json` が `4` を受け取る | 同じ |
+
+右端の列は、通常の `std::optional<int>` のフィールドと同じ動作です。
+
+*   **値の変換は引き続き caster が行います。** `presence_type` は変換に関与しません。`presence_type` が `std::optional<int>` でも、`from_json` は `std::string_view` など別の型を受け取れます。
+*   **キーの省略と見なす `null` では `from_json` を呼びません。** セッターの呼び出しなど、`null` でも `from_json` の処理が必要な場合は、`presence_type` を宣言しないでください。
+*   **書き出す JSON は変わりません。** 空の値を省略するには [`should_omit`](#omitting-a-field-with-no-value) を追加します。`should_omit` がなければ空の値は `null` として書き出され、その JSON を `yyjson::strict` で読み込むとエラーになります。`yyjson::validate` はこの問題を報告しません。
+*   **配列の要素、マップの値、ルートは、`null` でも常に `from_json` に渡されます。** 省略できるキーがないためです。
+*   **[`yyjson::as_array`](api-annotations.md#yyjsonas_array-yyjsonextra_items) を指定した構造体では、要素の `null` は常にエラーです。** これは `std::optional` のフィールドと同じです。`should_omit` がないと、書き出した配列を読み戻せないことがあります。
+*   `yyjson::merge_into` は、このフィールドの `null` を、指定した型のフィールドの `null` と同じように扱います。
+*   構造体の読み込み用の [JSON Schema](json-schema.md) でも、キーを `required` に含めるかどうかと、`null` を受け入れるかどうかは、同じ規則で決まります。書き出し用のスキーマは、`to_json` が返す可能性のある `null` を引き続き許可します。
+
+`presence_type` には、フィールドの型として使える完全型を指定できます。値を包む型では、通常は中の値の型を指定します。
+
+| `presence_type` | `yyjson::strict` での動作 |
+| --- | --- |
+| `int` や `std::string` など、デフォルト値のない型 | 宣言しない場合と同じく、キーが必要 |
+| `std::optional<int>` | キーを省略できる。`null` はエラー |
+| `std::optional<std::optional<int>>` | キーを省略できる。`null` は値として `from_json` に渡される |
+| caster に `presence_type` がある別の型、または[透過構造体](rules-fields.md#a-struct-as-the-value-of-its-field) | 中の型の規則に従う |
+
+`presence_type` をたどって同じ型に戻る宣言は、コンパイルエラーになります。`presence_type` によって省略できるフィールドに [`yyjson::required`](api-annotations.md#yyjsonrequired) を指定した場合も同様です。[`with_caster<T, X>`](api-utilities.md#yyjsonwith_caster) のフィールドには `X` の `presence_type` が使われます。`presence_type` はバージョン 2.8 以降で有効です。それより前のバージョンでは無視されます。
+
+## 特定の型のフィールドをすべて除外する { #skipping-every-field-of-a-type }
+
+キャッシュやコールバックのように JSON に含めない型では、その型の caster に `static constexpr bool skip = true` を宣言します。リフレクションで変換する構造体は、各フィールドに [`yyjson::skip`](api-annotations.md#yyjsonskip) を指定した場合と同じように、この型のフィールドを読み書きしません。
+
+```cpp
+struct Cache
+{
+    std::map<int, double> values;
+};
+
+template <>
+struct yyjson::caster<Cache>
+{
+    static constexpr bool skip = true;
+};
+
+struct Model
+{
+    int order = 2;
+    Cache cache;
+};
+
+auto json = yyjson::write(Model());
+// -> {"order":2}
+```
+
+*   caster にほかの関数は必要ありません。
+*   `skip` の型は `bool` にしてください。`skip` という名前の関数、列挙子、整数は効果がありません。
+*   `yyjson::skip` を指定したフィールドとは異なり、`read_into` でもフィールドの値は変わりません。
+*   このフィールドに `yyjson::rename` などのほかの設定は指定できません。
+*   `skip` は、コンパイル時リフレクションで変換する構造体のフィールドだけに適用されます。`VISITABLE_STRUCT` では、対象のフィールドをマクロに列挙します。
 
 ## caster での JSON 値の読み込み { #reading-a-json-value-in-a-caster }
 

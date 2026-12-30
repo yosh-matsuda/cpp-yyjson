@@ -24,6 +24,7 @@
 #include <deque>
 #include <exception>
 #include <forward_list>
+#include <functional>
 #include <initializer_list>
 #include <list>
 #include <map>
@@ -5135,6 +5136,22 @@ namespace yyjson
             std::is_class_v<caster<T>> && (!std::is_final_v<caster<T>>) &&
             (!requires { &caster_conversion_lookup<T>::to_json; } || requires { &caster<T>::to_json; });
 
+        // What the writer takes from a `to_json` that returns R: the object that a `std::reference_wrapper` refers to,
+        // unless a caster converts the wrapper, or else a value.
+        template <typename R>
+        struct caster_output
+        {
+            using type = std::decay_t<R>;
+        };
+        template <typename T>
+        requires std::is_object_v<T> && (!std::is_array_v<T>) && (!caster_names_to_json<std::reference_wrapper<T>>)
+        struct caster_output<std::reference_wrapper<T>>
+        {
+            using type = const T&;
+        };
+        template <typename R>
+        using caster_output_t = typename caster_output<std::remove_cvref_t<R>>::type;
+
         // An enumeration that its `caster` neither writes nor reads is a key of a JSON object as well, by the name
         // of its enumerator or its integer as `enum_key_text` writes it.  One that a caster converts would need the
         // caster to give a string, so that a map with such keys stays an array of pairs.
@@ -5145,6 +5162,24 @@ namespace yyjson
         concept omittable = requires(const std::remove_cvref_t<T>& t) {
             { caster<std::remove_cvref_t<T>>::should_omit(t) } -> std::convertible_to<bool>;
         };
+
+        // Whether `caster<T>::skip` is true: a reflected struct neither reads nor writes its fields of type T.
+        // Another member of that name, such as a function, has no meaning here.
+        template <typename T>
+        concept skipped_by_caster = requires {
+            requires std::same_as<decltype(caster<std::remove_cvref_t<T>>::skip), const bool>;
+            typename std::bool_constant<caster<std::remove_cvref_t<T>>::skip>;
+            requires std::bool_constant<caster<std::remove_cvref_t<T>>::skip>::value;
+        };
+        template <typename T>
+        inline constexpr bool has_fields_skipped_by_caster = [] {
+            if constexpr (field_reflection::field_referenceable<T>)
+                return []<std::size_t... Is>(std::index_sequence<Is...>) {
+                    return (skipped_by_caster<field_reflection::field_type<T, Is>> || ...);
+                }(std::make_index_sequence<field_reflection::field_count<T>>{});
+            else
+                return false;
+        }();
 
         // Tells whether the reflection writer leaves this field out of the object.
         template <typename T>
@@ -6524,7 +6559,10 @@ namespace yyjson
                                !type_annotation_error_of<T>().empty())
                 return true;
             else if constexpr (!visitable<T>)
-                return annotated_members<T>;
+                return annotated_members<T> || has_fields_skipped_by_caster<T>;
+#else
+            else if constexpr (!visitable<T>)
+                return has_fields_skipped_by_caster<T>;
 #endif
             else
                 return false;
@@ -6612,6 +6650,16 @@ namespace yyjson
                     type_presence_annotated<T> || !type_keys<T>.empty())
                     builder.object_keyword();
 #endif
+                if constexpr (reflected)
+                    [&]<std::size_t... Is>(std::index_sequence<Is...>) {
+                        (
+                            [&] {
+                                if (skipped_by_caster<field_reflection::field_type<T, Is>> &&
+                                    !builder.table.skipped[Is])
+                                    builder.skip_field(Is);
+                            }(),
+                            ...);
+                    }(std::make_index_sequence<n>{});
                 for_each_annotation([&](const auto& a) { builder.apply_type_key(a); }, annotations<T>.values);
 #if FIELD_RFL_ANNOTATIONS
                 [&]<std::size_t... Ks>(std::index_sequence<Ks...>) {
@@ -6666,7 +6714,7 @@ namespace yyjson
                           "yyjson::adjacent_tag, or any key with yyjson::extra_keys or yyjson::pattern_properties; a "
                           "skipped field has no key");
             static_assert(table.error != field_key_error::skipped_with_setting,
-                          "a field annotated with yyjson::skip takes no other setting");
+                          "a field annotated with yyjson::skip, or whose caster has `skip`, takes no other setting");
             static_assert(table.error != field_key_error::skip_visitable,
                           "VISITABLE_STRUCT converts only the members that it lists: leave the member out of it "
                           "instead of yyjson::skip");
@@ -8630,11 +8678,36 @@ namespace yyjson
             std::derived_from<caster<struct_field_type<T, 0>>, builtin_caster> &&
             !owning_pointer<typename struct_field_type<T, 0>::value_type>;
 
+        // The caster of F names the type whose rules tell whether the key of a field of type F may be left out and
+        // whether null is a missing key.
+        template <typename F>
+        concept declares_presence = requires { typename caster<F>::presence_type; };
+        // The type that `presence_type` of F leads to, or F.
+        template <typename F, typename... Seen>
+        struct presence_source
+        {
+            using type = F;
+        };
+        template <declares_presence F, typename... Seen>
+        struct presence_source<F, Seen...>
+        {
+            using next = typename caster<F>::presence_type;
+            static_assert(std::is_object_v<next> && requires { sizeof(next); },
+                          "caster<T>::presence_type is a complete type that a field can have");
+            static_assert((!std::same_as<F, Seen> && ...), "caster<T>::presence_type leads back to T");
+            using type = typename std::conditional_t<(std::same_as<F, Seen> || ...), std::type_identity<F>,
+                                                     presence_source<std::remove_cv_t<next>, F, Seen...>>::type;
+        };
+        template <typename F>
+        using presence_source_t = typename presence_source<F>::type;
+
         // Whether `yyjson::reject_missing_keys` lets an object leave out the key of a field of type F: a
         // `std::optional`, or a transparent struct over a field that may be left out.
         template <typename F>
         inline constexpr bool may_be_absent = [] {
-            if constexpr (is_std_optional<F>::value)
+            if constexpr (declares_presence<F>)
+                return may_be_absent<presence_source_t<F>>;
+            else if constexpr (is_std_optional<F>::value)
                 return true;
             else if constexpr (transparent_struct<F>)
             {
@@ -8655,18 +8728,35 @@ namespace yyjson
             using type = void;
         };
         template <typename F>
-        requires null_reads_as_missing<F> && std::derived_from<caster<F>, builtin_caster>
+        requires null_reads_as_missing<F> && std::derived_from<caster<F>, builtin_caster> && (!declares_presence<F>)
         struct null_missing_optional<F>
         {
             using type = F;
         };
         template <typename F>
-        requires transparent_struct<F> && std::derived_from<caster<F>, builtin_caster>
+        requires transparent_struct<F> && std::derived_from<caster<F>, builtin_caster> && (!declares_presence<F>)
         struct null_missing_optional<F> : null_missing_optional<struct_field_type<F, 0>>
+        {
+        };
+        template <declares_presence F>
+        struct null_missing_optional<F> : null_missing_optional<presence_source_t<F>>
         {
         };
         template <typename F>
         inline constexpr bool null_missing_field = !std::is_void_v<typename null_missing_optional<F>::type>;
+        // Whether a null that is a missing key leaves the field alone instead of going to its caster.
+        template <typename F>
+        concept null_skips_caster = declares_presence<F> && null_missing_field<F>;
+        // The same for the value of a transparent struct too.
+        template <typename F>
+        inline constexpr bool null_missing_by_caster = [] {
+            if constexpr (declares_presence<F>)
+                return null_missing_field<F>;
+            else if constexpr (transparent_struct<F> && std::derived_from<caster<F>, builtin_caster>)
+                return null_missing_by_caster<struct_field_type<F, 0>>;
+            else
+                return false;
+        }();
 
         // The `field_keys` of the struct S that hold the settings of its fields, or void if S has none.
         template <typename S>
@@ -8834,10 +8924,11 @@ namespace yyjson
             else
             {
                 constexpr auto& table = keys::table;
-                constexpr bool optional = is_std_optional<declared_field_type<S, R>>::value;
+                using F = declared_field_type<S, R>;
+                constexpr bool optional = is_std_optional<F>::value || (declares_presence<F> && may_be_absent<F>);
                 static_assert(!(table.required[R] && optional),
-                              "yyjson::required on a field of std::optional: the key of a std::optional field may be "
-                              "left out; use the type of its value");
+                              "yyjson::required on a field of std::optional, or of a type whose presence_type is one: "
+                              "the key of such a field may be left out; use the type of its value");
                 constexpr bool own =
                     table.required[R] || table.defaulted[R] || table.defaults[R].has_value() || optional;
                 return field_presence{table.required[R], table.defaulted[R] || (table.struct_default && !own),
@@ -12514,7 +12605,7 @@ namespace yyjson
         struct caster_signature<R (*)(A, As...)>
         {
             static constexpr bool known = true;
-            using result = std::remove_cvref_t<R>;
+            using result = std::remove_cvref_t<caster_output_t<R>>;
             using source = std::remove_cvref_t<A>;
         };
         // the in-place `from_json(T&, source)` reads its second parameter
@@ -13617,7 +13708,7 @@ namespace yyjson
         template <typename S, std::size_t K, typename F, typename Json>
         CPPYYJSON_ALWAYS_INLINE inline void check_field_constraints(const F& field, const Json& json)
         {
-            if constexpr (null_reads_as_missing<F>)
+            if constexpr (null_reads_as_missing<F> || null_skips_caster<F>)
                 if (json.is_null()) return;
             if (const auto kind = field_violation<S, K>(field, &json); kind != constraint_kind::none) [[unlikely]]
                 throw_field_violation<S, K, F>(json, kind);
@@ -14778,6 +14869,8 @@ namespace yyjson
         void assign_reflected_field_impl(Field& field, const Json& value, bool replaceable)
         {
             using field_type = std::remove_cvref_t<Field>;
+            if constexpr (null_skips_caster<field_type>)
+                if (value.is_null()) return;
             if constexpr (c_array<field_type>)
             {
                 assign_c_array(field, value);
@@ -16939,21 +17032,27 @@ namespace yyjson
             }
             template <to_json_usr_ext T, typename... Ts>
             requires copy_string_args<Ts...>
-            auto to_json_wrapper(T&& t, Ts... ts)
+            decltype(auto) to_json_wrapper(T&& t, Ts... ts)
             {
-                return caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t), ts...);
+                using R = decltype(caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t), ts...));
+                return static_cast<yyjson::detail::caster_output_t<R>>(
+                    caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t), ts...));
             }
             template <to_json_usr_noext T, typename... Ts>
             requires copy_string_args<Ts...> && (!to_json_usr_ext<T>)
-            auto to_json_wrapper(T&& t, Ts...)
+            decltype(auto) to_json_wrapper(T&& t, Ts...)
             {
-                return caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t));
+                using R = decltype(caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t)));
+                return static_cast<yyjson::detail::caster_output_t<R>>(
+                    caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t)));
             }
             template <to_json_usr_only_ext T, typename... Ts>
             requires copy_string_args<Ts...> && (!to_json_usr_ext<T>)
-            auto to_json_wrapper(T&& t, Ts...)
+            decltype(auto) to_json_wrapper(T&& t, Ts...)
             {
-                return caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t), copy_string);
+                using R = decltype(caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t), copy_string));
+                return static_cast<yyjson::detail::caster_output_t<R>>(
+                    caster<std::remove_cvref_t<T>>::to_json(std::forward<T>(t), copy_string));
             }
 
             template <typename V, typename T, typename... Ts>
@@ -17004,20 +17103,13 @@ namespace yyjson
                 to_json_wrapper(emitter, std::forward<T>(t), ts...);
                 emitter_access::check(emitter);
             }
+            // One step of the conversion.  The caller passes the result on in the same expression, which keeps it alive
+            // for the next caster, whose result can refer to it.
             template <to_json_defined T, typename... Ts>
             requires copy_string_args<Ts...>
-            auto convert(T&& t, Ts... ts)
+            decltype(auto) convert(T&& t, Ts... ts)
             {
-                auto result = to_json_wrapper(std::forward<T>(t), ts...);
-                using result_type = decltype(result);
-                if constexpr (to_json_defined<result_type>)
-                {
-                    return convert(std::move(result), ts...);
-                }
-                else
-                {
-                    return result;
-                }
+                return to_json_wrapper(std::forward<T>(t), ts...);
             }
 
             // A `from_json` that takes only the value of the DOM API that reads JSON is given a copy.  A
@@ -17432,7 +17524,10 @@ namespace yyjson
                 CPPYYJSON_C(mut_val)* create_primitive(T&& t, Ts... ts)
                 {
                     // T -(convert)-> value
-                    return create_primitive(convert(std::forward<T>(t), ts...), ts...);
+                    if constexpr (!std::is_lvalue_reference_v<T>)  // the result can refer to a part of `t`
+                        return create_primitive(convert(std::forward<T>(t), copy_string), copy_string);
+                    else
+                        return create_primitive(convert(std::forward<T>(t), ts...), ts...);
                 }
                 template <typename T, typename... Ts>
                 requires copy_string_args<Ts...> && (!to_json_inp_defined<T>) && convertible_to_json_value<T>
@@ -17457,7 +17552,10 @@ namespace yyjson
                 CPPYYJSON_C(mut_val)* create_array(T&& t, Ts... ts)
                 {
                     // T -(convert)-> array
-                    return create_array(convert(std::forward<T>(t), ts...), ts...);
+                    if constexpr (!std::is_lvalue_reference_v<T>)  // the result can refer to a part of `t`
+                        return create_array(convert(std::forward<T>(t), copy_string), copy_string);
+                    else
+                        return create_array(convert(std::forward<T>(t), ts...), ts...);
                 }
                 template <std::ranges::input_range Range, typename... Args>
                 requires copy_string_args<Args...> && create_value_range<Range>
@@ -17588,7 +17686,10 @@ namespace yyjson
                 CPPYYJSON_C(mut_val)* create_object(T&& t, Ts... ts)
                 {
                     // T -(convert)-> object
-                    return create_object(convert(std::forward<T>(t), ts...), ts...);
+                    if constexpr (!std::is_lvalue_reference_v<T>)  // the result can refer to a part of `t`
+                        return create_object(convert(std::forward<T>(t), copy_string), copy_string);
+                    else
+                        return create_object(convert(std::forward<T>(t), ts...), ts...);
                 }
                 template <std::ranges::input_range Range, typename... Ts>
                 requires copy_string_args<Ts...> && create_value_key_value_range<Range>
@@ -22051,7 +22152,8 @@ namespace yyjson
         }
         struct plain_to_json_result<C, T>
         {
-            using type = std::remove_cvref_t<decltype(std::declval<C&>().to_json(std::declval<const T&>()))>;
+            using type = std::remove_cvref_t<
+                caster_output_t<decltype(std::declval<C&>().to_json(std::declval<const T&>()))>>;
         };
         template <typename C, typename T>
         requires (!requires(C& c, const T& t) { c.to_json(t); }) && requires(C& c, const T& t) {
@@ -22061,7 +22163,8 @@ namespace yyjson
         struct plain_to_json_result<C, T>
         {
             using type =
-                std::remove_cvref_t<decltype(std::declval<C&>().to_json(std::declval<const T&>(), copy_string))>;
+                std::remove_cvref_t<
+                    caster_output_t<decltype(std::declval<C&>().to_json(std::declval<const T&>(), copy_string))>>;
         };
         template <typename T>
         using caster_result_t = typename plain_to_json_result<typename caster_to_json_of<T>::converter,
@@ -27048,12 +27151,25 @@ namespace yyjson
         {
             using type = with_caster_converter<T, X>;
         };
+        // The `presence_type` of X is that of the wrapper.
+        template <typename X>
+        struct with_caster_presence
+        {
+        };
+        template <typename X>
+        requires complete_converter<X> && requires { typename X::presence_type; }
+        struct with_caster_presence<X>
+        {
+            using presence_type = typename X::presence_type;
+        };
     }  // namespace detail
 
     // `yyjson::with_caster<T, X>`, which X reads and writes in the forms of a caster of T.  A caster of the user,
     // whose forms the library tells as for any other.
     template <typename T, typename X>
-    struct caster<with_caster<T, X>> : detail::with_caster_library_tag, detail::with_caster_bases<T, X>::type
+    struct caster<with_caster<T, X>> : detail::with_caster_library_tag,
+                                       detail::with_caster_presence<X>,
+                                       detail::with_caster_bases<T, X>::type
     {
     };
 
@@ -35791,11 +35907,20 @@ namespace yyjson
         }
 
         // Whether T has fields annotated with `yyjson::skip`, which `read_into` gives their values in `T()` as
-        // `t = read<T>(json)` does.
+        // `t = read<T>(json)` does.  It leaves a field alone that its caster skips.
+        template <typename T, std::size_t I>
+        inline constexpr bool resets_skipped_field =
+            yyjson::detail::field_keys<T, yyjson::detail::reflected_field_names<T>>::table.skipped[I] &&
+            !yyjson::detail::skipped_by_caster<field_reflection::field_type<T, I>>;
         template <typename T>
         inline constexpr bool has_skipped_fields = [] {
             if constexpr (!yyjson::detail::visitable<T> && yyjson::detail::annotated_fields<T>)
-                return yyjson::detail::reflected_fields<T>::size() != field_reflection::field_count<T>;
+                return []<std::size_t... Is>(std::index_sequence<Is...>) {
+                    return yyjson::detail::reflected_fields<T>::size() +
+                               yyjson::detail::count_true<
+                                   yyjson::detail::skipped_by_caster<field_reflection::field_type<T, Is>>...> !=
+                           sizeof...(Is);
+                }(std::make_index_sequence<field_reflection::field_count<T>>{});
             else
                 return false;
         }();
@@ -35803,12 +35928,10 @@ namespace yyjson
         template <typename T>
         void reset_skipped_fields(T& t, T& defaults)
         {
-            using keys = yyjson::detail::field_keys<T, yyjson::detail::reflected_field_names<T>>;
-            constexpr auto& skipped = keys::table.skipped;
             [&]<std::size_t... Is>(std::index_sequence<Is...>) {
                 (
                     [&] {
-                        if constexpr (skipped[Is])
+                        if constexpr (resets_skipped_field<T, Is>)
                             yyjson::detail::move_field(field_reflection::get_field<Is>(t),
                                                        field_reflection::get_field<Is>(defaults));
                     }(),
@@ -42334,6 +42457,14 @@ namespace yyjson
                             return;
                         }
                     }
+                    if constexpr (!Merge && yyjson::detail::null_skips_caster<field_type>)
+                    {
+                        if (*cur_ == 'n')
+                        {
+                            std::forward<Read>(read)(struct_field<I>(t));
+                            return;
+                        }
+                    }
                     if constexpr (yyjson::detail::keyed_field<T, r>)
                     {
                         if constexpr (Merge)
@@ -45875,6 +46006,14 @@ namespace yyjson
                                                     [[maybe_unused]] OnNull on_null = {})
             {
                 using field_type = std::remove_cvref_t<Field>;
+                if constexpr (yyjson::detail::null_skips_caster<field_type>)
+                {
+                    if (*cur_ == 'n')
+                    {
+                        read_literal("null");
+                        return;
+                    }
+                }
                 if constexpr (std::is_array_v<field_type>)
                     read_c_array(field);
                 else if constexpr (transparent_readable<field_type>)
@@ -48699,7 +48838,8 @@ namespace yyjson
         template <typename V>
         concept scalar_translated =
             writer::detail::to_json_usr_translator<const V&> && writer::detail::to_json_usr_noext<const V&> &&
-            exact_json_scalar<std::remove_cvref_t<decltype(caster<V>::to_json(std::declval<const V&>()))>>;
+            exact_json_scalar<
+                std::remove_cvref_t<caster_output_t<decltype(caster<V>::to_json(std::declval<const V&>()))>>>;
 
         // Whether the keywords of the field K of S may reject `field`, whose caster translates it to a scalar,
         // checked on that scalar without a document.  A real that `flag` may write in another form may be rejected.
@@ -48709,14 +48849,14 @@ namespace yyjson
             using V = constrained_value_t<F>;
             const V* const v = held_value(field);
             if (v == nullptr) return field_violation<S, K>(field) != constraint_kind::none;
-            using U = std::remove_cvref_t<decltype(caster<V>::to_json(*v))>;
+            using U = std::remove_cvref_t<caster_output_t<decltype(caster<V>::to_json(*v))>>;
             if constexpr (std::same_as<U, double>)
             {
                 constexpr auto real_form = static_cast<std::uint32_t>(CPPYYJSON_CONST(WRITE_FP_TO_FIXED)(15)) |
                                            static_cast<std::uint32_t>(CPPYYJSON_CONST(WRITE_FP_TO_FLOAT));
                 if ((to_underlying(flag) & real_form) != 0) return true;
             }
-            const auto& u = caster<V>::to_json(*v);
+            const auto& u = writer::detail::to_json_wrapper(*v);
             auto val = CPPYYJSON_C(val){};
             if constexpr (std::same_as<U, bool>)
                 CPPYYJSON_UNSAFE(set_bool)(&val, u);
@@ -49392,6 +49532,11 @@ namespace yyjson
                 {
                     if constexpr (transparent_struct<S>)
                         return;
+                    else if constexpr (as_array_struct<S> && null_missing_by_caster<F>)
+                    {
+                        read_back_field<S, K>(field, flag);
+                        return;
+                    }
                     else if constexpr (reads_by_user_caster<F>)
                         read_back_positions<F, true>(field, flag);
                     else

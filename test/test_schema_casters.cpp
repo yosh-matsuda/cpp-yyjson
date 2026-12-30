@@ -141,6 +141,70 @@ TEST(Schema, KeyedEmitterExample)
 
 // NOLINTBEGIN
 
+// `caster<T>::presence_type` gives a field the schema of a field of the named type
+namespace schema_test::casters
+{
+    template <typename T>
+    struct Present
+    {
+        T value{};
+    };
+    template <typename T>
+    struct PresentReturned : Present<T>
+    {
+    };
+    // leaves out only a value that nothing assigned
+    struct PresentTouched
+    {
+        std::optional<int> value;
+        bool touched = false;
+    };
+    // reads and writes null besides the values of its type
+    struct PresentAny
+    {
+        yyjson::value value;
+    };
+    template <typename T>
+    struct PresentField
+    {
+        int a = 1;
+        T b{};
+    };
+}  // namespace schema_test::casters
+template <typename T>
+struct yyjson::caster<schema_test::casters::Present<T>>
+{
+    using presence_type = T;
+    static auto to_json(const schema_test::casters::Present<T>& p) { return std::cref(p.value); }
+    static void from_json(schema_test::casters::Present<T>& p, T v) { p.value = std::move(v); }
+    static bool should_omit(const schema_test::casters::Present<T>& p)
+    requires requires { yyjson::caster<T>::should_omit(p.value); }
+    {
+        return yyjson::caster<T>::should_omit(p.value);
+    }
+};
+template <typename T>
+struct yyjson::caster<schema_test::casters::PresentReturned<T>>
+{
+    using presence_type = T;
+    static auto to_json(const schema_test::casters::PresentReturned<T>& p) { return std::cref(p.value); }
+    static schema_test::casters::PresentReturned<T> from_json(T v) { return {{std::move(v)}}; }
+};
+template <>
+struct yyjson::caster<schema_test::casters::PresentTouched>
+{
+    using presence_type = std::optional<int>;
+    static std::optional<int> to_json(const schema_test::casters::PresentTouched& p) { return p.value; }
+    static schema_test::casters::PresentTouched from_json(std::optional<int> v) { return {v, true}; }
+    static bool should_omit(const schema_test::casters::PresentTouched& p) { return !p.touched; }
+};
+template <>
+struct yyjson::caster<schema_test::casters::PresentAny>
+{
+    using presence_type = std::optional<int>;
+    static schema_test::casters::PresentAny from_json(yyjson::value v) { return {std::move(v)}; }
+};
+
 TEST(Schema, Casters)
 {
     namespace casters = schema_test::casters;
@@ -331,6 +395,39 @@ TEST(Schema, Unconverted)
     check<casters::Unlisted>({R"({"a":1})", R"({"a":1,"p":1})"});
     EXPECT_FALSE(definition<casters::Skipping>(true)["properties"].contains("f"));
     EXPECT_FALSE(definition<casters::Unlisted>(true)["properties"].contains("p"));
+}
+
+TEST(Schema, CasterPresenceType)
+{
+    namespace casters = schema_test::casters;
+    using casters::PresentField;
+    using optional = std::optional<int>;
+    using plain = PresentField<optional>;
+    using held = PresentField<casters::Present<optional>>;
+    using returned = PresentField<casters::PresentReturned<optional>>;
+    using nested = PresentField<casters::Present<casters::Present<optional>>>;
+    const std::initializer_list<doc> docs = {R"({"a":1})", doc(R"({"a":1,"b":null})", lenient_null), R"({"a":1,"b":2})",
+                                             R"({"a":1,"b":"x"})", R"({"b":2})"};
+    check<held>(docs);
+    check<returned>(docs);
+    check<nested>(docs);
+    check<PresentField<casters::PresentAny>>(docs);
+    const std::initializer_list<doc> values = {R"({"a":1})", R"({"a":1,"b":null})", R"({"a":1,"b":2})"};
+    check<PresentField<casters::Present<int>>>(values);
+    check<PresentField<casters::Present<std::optional<optional>>>>(values);
+    EXPECT_EQ(definition<held>(false), definition<plain>(false));
+    EXPECT_EQ(definition<returned>(false), definition<plain>(false));
+    EXPECT_EQ(definition<nested>(false), definition<plain>(false));
+    // the write can give null, without `should_omit` or if it keeps an empty value
+    const auto check_written = []<typename T>(const T& t) {
+        const auto written = compile(checked_schema(yyjson::json_schema<T>(yyjson::write_direction)));
+        const auto text = std::string(yyjson::write(t));
+        EXPECT_EQ(text, R"({"a":1,"b":null})");
+        EXPECT_TRUE(written.is_valid(json::parse(text)));
+    };
+    check_written(returned());
+    check_written(PresentField<casters::PresentTouched>{1, {std::nullopt, true}});
+    check<PresentField<casters::PresentTouched>>(docs);
 }
 
 // NOLINTEND

@@ -170,7 +170,7 @@ struct std::formatter<yyjson::with_caster<T, X>, CharT>;   // formats the value 
 // std::basic_common_reference: the common reference of T and U, so that with_caster<int, X> and int are comparable
 ```
 
-`X` supplies [static caster functions](api-casters.md#yyjsoncastert): `from_json`, `to_json` or both, and optionally `should_omit`. A missing direction uses the normal conversion for `T`.
+`X` supplies [static caster functions](api-casters.md#yyjsoncastert): `from_json`, `to_json` or both, and optionally `should_omit` and `presence_type`. A missing direction uses the normal conversion for `T`.
 
 *   The wrapper has the size of `T`. It is trivial when `T` is, but it is not an aggregate.
 *   The reference that `operator*`, `operator->` and the conversions to a reference return refers to `value`. A compiler can warn when a reference binds to the value of a temporary wrapper, such as `const std::string& s = make().password;`.
