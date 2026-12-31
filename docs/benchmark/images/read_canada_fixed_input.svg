@@ -5,14 +5,14 @@
 <text x="16" y="26" class="title">canada</text>
 <text x="16" y="49" class="subtitle">Read-only fixed-length input</text>
 <text x="16" y="82" class="heading">New parser / allocator per parse</text>
-<text x="16" y="110" class="label">cpp-yyjson</text>
-<text x="404" y="110" text-anchor="end" class="value">2.447 ms</text>
+<text x="16" y="110" class="label">cpp-yyjson (copy + in-situ)</text>
+<text x="404" y="110" text-anchor="end" class="value">2.443 ms</text>
 <rect x="16" y="117" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="117" width="31.77" height="8" rx="2" fill="#2563eb"/>
-<text x="16" y="148" class="label">cpp-yyjson (copy + in-situ)</text>
-<text x="404" y="148" text-anchor="end" class="value">2.448 ms</text>
+<rect x="16" y="117" width="31.72" height="8" rx="2" fill="#2563eb"/>
+<text x="16" y="148" class="label">cpp-yyjson</text>
+<text x="404" y="148" text-anchor="end" class="value">2.447 ms</text>
 <rect x="16" y="155" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="155" width="31.78" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="155" width="31.77" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="186" class="label">yyjson (copy + in-situ)</text>
 <text x="404" y="186" text-anchor="end" class="value">2.784 ms</text>
 <rect x="16" y="193" width="388" height="8" rx="2" fill="#edf1f6"/>
@@ -47,13 +47,13 @@
 <rect x="16" y="459" width="388.00" height="8" rx="2" fill="#f97316"/>
 <text x="16" y="494" class="heading">Reused parser / allocator</text>
 <text x="16" y="522" class="label">cpp-yyjson (copy + in-situ)</text>
-<text x="404" y="522" text-anchor="end" class="value">2.454 ms</text>
+<text x="404" y="522" text-anchor="end" class="value">2.458 ms</text>
 <rect x="16" y="529" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="529" width="31.86" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="529" width="31.91" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="560" class="label">cpp-yyjson</text>
-<text x="404" y="560" text-anchor="end" class="value">2.457 ms</text>
+<text x="404" y="560" text-anchor="end" class="value">2.459 ms</text>
 <rect x="16" y="567" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="567" width="31.90" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="567" width="31.93" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="598" class="label">yyjson (copy + in-situ)</text>
 <text x="404" y="598" text-anchor="end" class="value">2.795 ms</text>
 <rect x="16" y="605" width="388" height="8" rx="2" fill="#edf1f6"/>

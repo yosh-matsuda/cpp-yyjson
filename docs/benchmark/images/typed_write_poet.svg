@@ -6,13 +6,13 @@
 <text x="16" y="49" class="subtitle">Write a C++ object</text>
 <text x="16" y="82" class="heading">New output buffer per write</text>
 <text x="16" y="110" class="label">cpp-yyjson write(t)</text>
-<text x="404" y="110" text-anchor="end" class="value">356.2 µs</text>
+<text x="404" y="110" text-anchor="end" class="value">354.9 µs</text>
 <rect x="16" y="117" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="117" width="62.01" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="117" width="61.79" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="148" class="label">cpp-yyjson DOM + write()</text>
-<text x="404" y="148" text-anchor="end" class="value">875.4 µs</text>
+<text x="404" y="148" text-anchor="end" class="value">874.5 µs</text>
 <rect x="16" y="155" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="155" width="152.40" height="8" rx="2" fill="#93c5fd"/>
+<rect x="16" y="155" width="152.25" height="8" rx="2" fill="#93c5fd"/>
 <text x="16" y="186" class="label">Glaze glz::write</text>
 <text x="404" y="186" text-anchor="end" class="value">898 µs</text>
 <rect x="16" y="193" width="388" height="8" rx="2" fill="#edf1f6"/>
@@ -23,15 +23,15 @@
 <rect x="16" y="231" width="388.00" height="8" rx="2" fill="#16a34a"/>
 <text x="16" y="266" class="heading">Reused output buffer</text>
 <text x="16" y="294" class="label">cpp-yyjson write(t, out)</text>
-<text x="404" y="294" text-anchor="end" class="value">346.1 µs</text>
+<text x="404" y="294" text-anchor="end" class="value">345.5 µs</text>
 <rect x="16" y="301" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="301" width="60.26" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="301" width="60.15" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="332" class="label">Glaze glz::write</text>
 <text x="404" y="332" text-anchor="end" class="value">546 µs</text>
 <rect x="16" y="339" width="388" height="8" rx="2" fill="#edf1f6"/>
 <rect x="16" y="339" width="95.06" height="8" rx="2" fill="#ca8a04"/>
 <text x="16" y="370" class="label">cpp-yyjson DOM + write(alc)</text>
-<text x="404" y="370" text-anchor="end" class="value">789.8 µs</text>
+<text x="404" y="370" text-anchor="end" class="value">787.5 µs</text>
 <rect x="16" y="377" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="377" width="137.50" height="8" rx="2" fill="#93c5fd"/>
+<rect x="16" y="377" width="137.10" height="8" rx="2" fill="#93c5fd"/>
 </svg>

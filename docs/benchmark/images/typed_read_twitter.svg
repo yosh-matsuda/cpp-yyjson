@@ -10,9 +10,9 @@
 <rect x="16" y="117" width="388" height="8" rx="2" fill="#edf1f6"/>
 <rect x="16" y="117" width="79.22" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="148" class="label">cpp-yyjson DOM: read + cast&lt;T&gt;</text>
-<text x="404" y="148" text-anchor="end" class="value">404.2 µs</text>
+<text x="404" y="148" text-anchor="end" class="value">403.3 µs</text>
 <rect x="16" y="155" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="155" width="99.63" height="8" rx="2" fill="#93c5fd"/>
+<rect x="16" y="155" width="99.40" height="8" rx="2" fill="#93c5fd"/>
 <text x="16" y="186" class="label">Glaze glz::read</text>
 <text x="404" y="186" text-anchor="end" class="value">457.7 µs</text>
 <rect x="16" y="193" width="388" height="8" rx="2" fill="#edf1f6"/>
@@ -23,13 +23,13 @@
 <rect x="16" y="231" width="388.00" height="8" rx="2" fill="#16a34a"/>
 <text x="16" y="266" class="heading">Reused result object</text>
 <text x="16" y="294" class="label">cpp-yyjson read_into</text>
-<text x="404" y="294" text-anchor="end" class="value">227.1 µs</text>
+<text x="404" y="294" text-anchor="end" class="value">224.5 µs</text>
 <rect x="16" y="301" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="301" width="55.97" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="301" width="55.34" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="332" class="label">cpp-yyjson merge_into</text>
-<text x="404" y="332" text-anchor="end" class="value">227.5 µs</text>
+<text x="404" y="332" text-anchor="end" class="value">224.9 µs</text>
 <rect x="16" y="339" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="339" width="56.08" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="339" width="55.43" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="370" class="label">Glaze glz::read</text>
 <text x="404" y="370" text-anchor="end" class="value">310.6 µs</text>
 <rect x="16" y="377" width="388" height="8" rx="2" fill="#edf1f6"/>

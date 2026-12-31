@@ -31,31 +31,31 @@
 <rect x="114.1" y="345.5" width="11.1" height="46.5" fill="#dc2626"/>
 <rect x="125.2" y="386.7" width="11.1" height="5.3" fill="#f97316"/>
 <text x="108.6" y="412" class="value" text-anchor="middle">canada</text>
-<rect x="170.1" y="189.5" width="11.1" height="202.5" fill="#2563eb"/>
+<rect x="170.1" y="191.4" width="11.1" height="200.6" fill="#2563eb"/>
 <rect x="181.2" y="244.9" width="11.1" height="147.1" fill="#16a34a"/>
 <rect x="192.3" y="204.6" width="11.1" height="187.4" fill="#9333ea"/>
 <rect x="203.3" y="300.7" width="11.1" height="91.3" fill="#dc2626"/>
 <rect x="214.4" y="377.8" width="11.1" height="14.2" fill="#f97316"/>
 <text x="197.8" y="412" class="value" text-anchor="middle">citm_catalog</text>
-<rect x="259.3" y="329.9" width="11.1" height="62.1" fill="#2563eb"/>
+<rect x="259.3" y="330.1" width="11.1" height="61.9" fill="#2563eb"/>
 <rect x="270.4" y="357.3" width="11.1" height="34.7" fill="#16a34a"/>
 <rect x="281.5" y="354.1" width="11.1" height="37.9" fill="#9333ea"/>
 <rect x="292.5" y="366.4" width="11.1" height="25.6" fill="#dc2626"/>
 <rect x="303.6" y="386.3" width="11.1" height="5.7" fill="#f97316"/>
 <text x="287.0" y="412" class="value" text-anchor="middle">fgo</text>
-<rect x="348.5" y="155.0" width="11.1" height="237.0" fill="#2563eb"/>
+<rect x="348.5" y="155.3" width="11.1" height="236.7" fill="#2563eb"/>
 <rect x="359.6" y="234.1" width="11.1" height="157.9" fill="#16a34a"/>
 <rect x="370.7" y="198.6" width="11.1" height="193.4" fill="#9333ea"/>
 <rect x="381.7" y="341.1" width="11.1" height="50.9" fill="#dc2626"/>
 <rect x="392.8" y="382.0" width="11.1" height="10.0" fill="#f97316"/>
 <text x="376.2" y="412" class="value" text-anchor="middle">github_events</text>
-<rect x="437.7" y="142.1" width="11.1" height="249.9" fill="#2563eb"/>
+<rect x="437.7" y="140.9" width="11.1" height="251.1" fill="#2563eb"/>
 <rect x="448.8" y="253.9" width="11.1" height="138.1" fill="#16a34a"/>
 <rect x="459.9" y="161.9" width="11.1" height="230.1" fill="#9333ea"/>
 <rect x="470.9" y="331.3" width="11.1" height="60.7" fill="#dc2626"/>
 <rect x="482.0" y="376.4" width="11.1" height="15.6" fill="#f97316"/>
 <text x="465.4" y="412" class="value" text-anchor="middle">gsoc-2018</text>
-<rect x="526.9" y="351.7" width="11.1" height="40.3" fill="#2563eb"/>
+<rect x="526.9" y="351.8" width="11.1" height="40.2" fill="#2563eb"/>
 <rect x="538.0" y="354.2" width="11.1" height="37.8" fill="#16a34a"/>
 <rect x="549.1" y="356.0" width="11.1" height="36.0" fill="#9333ea"/>
 <rect x="560.1" y="370.7" width="11.1" height="21.3" fill="#dc2626"/>
@@ -67,19 +67,19 @@
 <rect x="649.3" y="375.2" width="11.1" height="16.8" fill="#dc2626"/>
 <rect x="660.4" y="387.6" width="11.1" height="4.4" fill="#f97316"/>
 <text x="643.8" y="412" class="value" text-anchor="middle">otfcc</text>
-<rect x="705.3" y="186.9" width="11.1" height="205.1" fill="#2563eb"/>
+<rect x="705.3" y="186.8" width="11.1" height="205.2" fill="#2563eb"/>
 <rect x="716.4" y="202.2" width="11.1" height="189.8" fill="#16a34a"/>
 <rect x="727.5" y="203.8" width="11.1" height="188.2" fill="#9333ea"/>
 <rect x="738.5" y="334.2" width="11.1" height="57.8" fill="#dc2626"/>
 <rect x="749.6" y="376.5" width="11.1" height="15.5" fill="#f97316"/>
 <text x="733.0" y="412" class="value" text-anchor="middle">poet</text>
-<rect x="794.5" y="208.2" width="11.1" height="183.8" fill="#2563eb"/>
+<rect x="794.5" y="206.3" width="11.1" height="185.7" fill="#2563eb"/>
 <rect x="805.6" y="248.4" width="11.1" height="143.6" fill="#16a34a"/>
 <rect x="816.7" y="220.0" width="11.1" height="172.0" fill="#9333ea"/>
 <rect x="827.7" y="339.3" width="11.1" height="52.7" fill="#dc2626"/>
 <rect x="838.8" y="383.0" width="11.1" height="9.0" fill="#f97316"/>
 <text x="822.2" y="412" class="value" text-anchor="middle">twitter</text>
-<rect x="883.7" y="265.4" width="11.1" height="126.6" fill="#2563eb"/>
+<rect x="883.7" y="264.9" width="11.1" height="127.1" fill="#2563eb"/>
 <rect x="894.8" y="285.9" width="11.1" height="106.1" fill="#16a34a"/>
 <rect x="905.9" y="305.5" width="11.1" height="86.5" fill="#9333ea"/>
 <rect x="916.9" y="352.8" width="11.1" height="39.2" fill="#dc2626"/>

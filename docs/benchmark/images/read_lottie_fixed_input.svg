@@ -6,13 +6,13 @@
 <text x="16" y="49" class="subtitle">Read-only fixed-length input</text>
 <text x="16" y="82" class="heading">New parser / allocator per parse</text>
 <text x="16" y="110" class="label">cpp-yyjson</text>
-<text x="404" y="110" text-anchor="end" class="value">0.5016 ms</text>
+<text x="404" y="110" text-anchor="end" class="value">0.5025 ms</text>
 <rect x="16" y="117" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="117" width="31.58" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="117" width="31.63" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="148" class="label">cpp-yyjson (copy + in-situ)</text>
-<text x="404" y="148" text-anchor="end" class="value">0.5018 ms</text>
+<text x="404" y="148" text-anchor="end" class="value">0.5031 ms</text>
 <rect x="16" y="155" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="155" width="31.59" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="155" width="31.67" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="186" class="label">yyjson</text>
 <text x="404" y="186" text-anchor="end" class="value">0.5345 ms</text>
 <rect x="16" y="193" width="388" height="8" rx="2" fill="#edf1f6"/>
@@ -46,14 +46,14 @@
 <rect x="16" y="459" width="388" height="8" rx="2" fill="#edf1f6"/>
 <rect x="16" y="459" width="388.00" height="8" rx="2" fill="#f97316"/>
 <text x="16" y="494" class="heading">Reused parser / allocator</text>
-<text x="16" y="522" class="label">cpp-yyjson (copy + in-situ)</text>
-<text x="404" y="522" text-anchor="end" class="value">0.5017 ms</text>
+<text x="16" y="522" class="label">cpp-yyjson</text>
+<text x="404" y="522" text-anchor="end" class="value">0.5011 ms</text>
 <rect x="16" y="529" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="529" width="31.58" height="8" rx="2" fill="#2563eb"/>
-<text x="16" y="560" class="label">cpp-yyjson</text>
-<text x="404" y="560" text-anchor="end" class="value">0.5023 ms</text>
+<rect x="16" y="529" width="31.55" height="8" rx="2" fill="#2563eb"/>
+<text x="16" y="560" class="label">cpp-yyjson (copy + in-situ)</text>
+<text x="404" y="560" text-anchor="end" class="value">0.5012 ms</text>
 <rect x="16" y="567" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="567" width="31.62" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="567" width="31.55" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="598" class="label">yyjson</text>
 <text x="404" y="598" text-anchor="end" class="value">0.5326 ms</text>
 <rect x="16" y="605" width="388" height="8" rx="2" fill="#edf1f6"/>

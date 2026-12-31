@@ -6,13 +6,13 @@
 <text x="16" y="49" class="subtitle">Read-only fixed-length input</text>
 <text x="16" y="82" class="heading">New parser / allocator per parse</text>
 <text x="16" y="110" class="label">cpp-yyjson (copy + in-situ)</text>
-<text x="404" y="110" text-anchor="end" class="value">1.199 ms</text>
+<text x="404" y="110" text-anchor="end" class="value">1.196 ms</text>
 <rect x="16" y="117" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="117" width="29.40" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="117" width="29.32" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="148" class="label">cpp-yyjson</text>
-<text x="404" y="148" text-anchor="end" class="value">1.199 ms</text>
+<text x="404" y="148" text-anchor="end" class="value">1.198 ms</text>
 <rect x="16" y="155" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="155" width="29.40" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="155" width="29.39" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="186" class="label">yyjson (copy + in-situ)</text>
 <text x="404" y="186" text-anchor="end" class="value">1.294 ms</text>
 <rect x="16" y="193" width="388" height="8" rx="2" fill="#edf1f6"/>
@@ -46,11 +46,11 @@
 <rect x="16" y="459" width="388" height="8" rx="2" fill="#edf1f6"/>
 <rect x="16" y="459" width="388.00" height="8" rx="2" fill="#f97316"/>
 <text x="16" y="494" class="heading">Reused parser / allocator</text>
-<text x="16" y="522" class="label">cpp-yyjson</text>
+<text x="16" y="522" class="label">cpp-yyjson (copy + in-situ)</text>
 <text x="404" y="522" text-anchor="end" class="value">1.2 ms</text>
 <rect x="16" y="529" width="388" height="8" rx="2" fill="#edf1f6"/>
 <rect x="16" y="529" width="29.43" height="8" rx="2" fill="#2563eb"/>
-<text x="16" y="560" class="label">cpp-yyjson (copy + in-situ)</text>
+<text x="16" y="560" class="label">cpp-yyjson</text>
 <text x="404" y="560" text-anchor="end" class="value">1.207 ms</text>
 <rect x="16" y="567" width="388" height="8" rx="2" fill="#edf1f6"/>
 <rect x="16" y="567" width="29.60" height="8" rx="2" fill="#2563eb"/>

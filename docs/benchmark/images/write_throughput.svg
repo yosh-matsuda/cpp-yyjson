@@ -27,26 +27,26 @@
 <text x="56" y="116.0" class="value" text-anchor="end">12.5</text>
 <text x="24" y="102" class="value">GB/s</text>
 <line x1="64" y1="392" x2="956" y2="392" class="axis"/>
-<rect x="80.9" y="367.1" width="11.1" height="24.9" fill="#2563eb"/>
+<rect x="80.9" y="367.2" width="11.1" height="24.8" fill="#2563eb"/>
 <rect x="92.0" y="373.5" width="11.1" height="18.5" fill="#16a34a"/>
 <rect x="103.1" y="385.7" width="11.1" height="6.3" fill="#9333ea"/>
 <rect x="114.1" y="384.8" width="11.1" height="7.2" fill="#dc2626"/>
 <rect x="125.2" y="385.4" width="11.1" height="6.6" fill="#f97316"/>
 <text x="108.6" y="412" class="value" text-anchor="middle">canada</text>
-<rect x="170.1" y="330.8" width="11.1" height="61.2" fill="#2563eb"/>
+<rect x="170.1" y="330.9" width="11.1" height="61.1" fill="#2563eb"/>
 <rect x="181.2" y="339.4" width="11.1" height="52.6" fill="#16a34a"/>
 <rect x="192.3" y="372.0" width="11.1" height="20.0" fill="#9333ea"/>
 <rect x="203.3" y="378.7" width="11.1" height="13.3" fill="#dc2626"/>
 <rect x="214.4" y="383.2" width="11.1" height="8.8" fill="#f97316"/>
 <text x="197.8" y="412" class="value" text-anchor="middle">citm_catalog</text>
-<rect x="259.3" y="343.2" width="11.1" height="48.8" fill="#2563eb"/>
+<rect x="259.3" y="343.4" width="11.1" height="48.6" fill="#2563eb"/>
 <rect x="270.4" y="364.3" width="11.1" height="27.7" fill="#16a34a"/>
 <rect x="281.5" y="383.3" width="11.1" height="8.7" fill="#9333ea"/>
 <rect x="292.5" y="382.6" width="11.1" height="9.4" fill="#dc2626"/>
 <rect x="303.6" y="386.4" width="11.1" height="5.6" fill="#f97316"/>
 <text x="287.0" y="412" class="value" text-anchor="middle">fgo</text>
-<rect x="348.5" y="221.1" width="11.1" height="170.9" fill="#2563eb"/>
-<rect x="359.6" y="283.8" width="11.1" height="108.2" fill="#16a34a"/>
+<rect x="348.5" y="222.7" width="11.1" height="169.3" fill="#2563eb"/>
+<rect x="359.6" y="283.9" width="11.1" height="108.1" fill="#16a34a"/>
 <rect x="370.7" y="354.7" width="11.1" height="37.3" fill="#9333ea"/>
 <rect x="381.7" y="374.6" width="11.1" height="17.4" fill="#dc2626"/>
 <rect x="392.8" y="384.7" width="11.1" height="7.3" fill="#f97316"/>
@@ -63,7 +63,7 @@
 <rect x="560.1" y="384.9" width="11.1" height="7.1" fill="#dc2626"/>
 <rect x="571.2" y="386.7" width="11.1" height="5.3" fill="#f97316"/>
 <text x="554.6" y="412" class="value" text-anchor="middle">lottie</text>
-<rect x="616.1" y="359.1" width="11.1" height="32.9" fill="#2563eb"/>
+<rect x="616.1" y="359.0" width="11.1" height="33.0" fill="#2563eb"/>
 <rect x="627.2" y="370.4" width="11.1" height="21.6" fill="#16a34a"/>
 <rect x="638.3" y="384.0" width="11.1" height="8.0" fill="#9333ea"/>
 <rect x="649.3" y="382.5" width="11.1" height="9.5" fill="#dc2626"/>
@@ -81,7 +81,7 @@
 <rect x="827.7" y="379.1" width="11.1" height="12.9" fill="#dc2626"/>
 <rect x="838.8" y="384.6" width="11.1" height="7.4" fill="#f97316"/>
 <text x="822.2" y="412" class="value" text-anchor="middle">twitter</text>
-<rect x="883.7" y="315.8" width="11.1" height="76.2" fill="#2563eb"/>
+<rect x="883.7" y="315.5" width="11.1" height="76.5" fill="#2563eb"/>
 <rect x="894.8" y="327.7" width="11.1" height="64.3" fill="#16a34a"/>
 <rect x="905.9" y="360.7" width="11.1" height="31.3" fill="#9333ea"/>
 <rect x="916.9" y="378.9" width="11.1" height="13.1" fill="#dc2626"/>

@@ -6,9 +6,9 @@
 <text x="16" y="49" class="subtitle">Caller-prepared writable/padded buffer</text>
 <text x="16" y="82" class="heading">New parser / allocator per parse</text>
 <text x="16" y="110" class="label">cpp-yyjson (in-situ)</text>
-<text x="404" y="110" text-anchor="end" class="value">48.69 ms</text>
+<text x="404" y="110" text-anchor="end" class="value">48.77 ms</text>
 <rect x="16" y="117" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="117" width="177.09" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="117" width="177.38" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="148" class="label">simdjson On Demand (pad)</text>
 <text x="404" y="148" text-anchor="end" class="value">70.16 ms</text>
 <rect x="16" y="155" width="388" height="8" rx="2" fill="#edf1f6"/>
@@ -29,7 +29,7 @@
 <text x="16" y="332" class="label">cpp-yyjson (in-situ)</text>
 <text x="404" y="332" text-anchor="end" class="value">42.36 ms</text>
 <rect x="16" y="339" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="339" width="154.07" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="339" width="154.06" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="370" class="label">yyjson (in-situ)</text>
 <text x="404" y="370" text-anchor="end" class="value">47.15 ms</text>
 <rect x="16" y="377" width="388" height="8" rx="2" fill="#edf1f6"/>

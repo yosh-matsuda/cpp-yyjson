@@ -6,9 +6,9 @@
 <text x="16" y="49" class="subtitle">Document serialization</text>
 <text x="16" y="82" class="heading">New output buffer per write</text>
 <text x="16" y="110" class="label">cpp-yyjson</text>
-<text x="404" y="110" text-anchor="end" class="value">45.18 ms</text>
+<text x="404" y="110" text-anchor="end" class="value">45.11 ms</text>
 <rect x="16" y="117" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="117" width="61.80" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="117" width="61.70" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="148" class="label">yyjson</text>
 <text x="404" y="148" text-anchor="end" class="value">68.94 ms</text>
 <rect x="16" y="155" width="388" height="8" rx="2" fill="#edf1f6"/>
@@ -27,9 +27,9 @@
 <rect x="16" y="269" width="388.00" height="8" rx="2" fill="#f97316"/>
 <text x="16" y="304" class="heading">Reused output buffer</text>
 <text x="16" y="332" class="label">cpp-yyjson</text>
-<text x="404" y="332" text-anchor="end" class="value">41.02 ms</text>
+<text x="404" y="332" text-anchor="end" class="value">41.05 ms</text>
 <rect x="16" y="339" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="339" width="56.11" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="339" width="56.15" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="370" class="label">yyjson</text>
 <text x="404" y="370" text-anchor="end" class="value">51.79 ms</text>
 <rect x="16" y="377" width="388" height="8" rx="2" fill="#edf1f6"/>

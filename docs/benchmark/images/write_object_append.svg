@@ -5,9 +5,9 @@
 <text x="16" y="26" class="title">object_append</text>
 <text x="16" y="49" class="subtitle">Document construction and serialization</text>
 <text x="16" y="78" class="label">cpp-yyjson</text>
-<text x="404" y="78" text-anchor="end" class="value">27.18 ms</text>
+<text x="404" y="78" text-anchor="end" class="value">27.06 ms</text>
 <rect x="16" y="85" width="388" height="8" rx="2" fill="#edf1f6"/>
-<rect x="16" y="85" width="342.57" height="8" rx="2" fill="#2563eb"/>
+<rect x="16" y="85" width="341.13" height="8" rx="2" fill="#2563eb"/>
 <text x="16" y="116" class="label">yyjson</text>
 <text x="404" y="116" text-anchor="end" class="value">30.78 ms</text>
 <rect x="16" y="123" width="388" height="8" rx="2" fill="#edf1f6"/>
