@@ -84,7 +84,7 @@ Choose one method. Both use the bundled SIMD backend and enable C++20 through `c
 
 === "FetchContent"
 
-    Save this as `CMakeLists.txt` next to `main.cpp`. CMake fetches cpp-yyjson 2.7.0 from GitHub and builds it as part of your project.
+    Save this as `CMakeLists.txt` next to `main.cpp`. CMake fetches cpp-yyjson 2.8.0 from GitHub and builds it as part of your project.
 
     ```cmake
     cmake_minimum_required(VERSION 3.16)
@@ -94,7 +94,7 @@ Choose one method. Both use the bundled SIMD backend and enable C++20 through `c
     FetchContent_Declare(cpp_yyjson
         GIT_REPOSITORY
             https://github.com/yosh-matsuda/cpp-yyjson.git
-        GIT_TAG v2.7.0
+        GIT_TAG v2.8.0
         GIT_SHALLOW TRUE
         GIT_SUBMODULES "")
     FetchContent_MakeAvailable(cpp_yyjson)

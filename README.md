@@ -195,7 +195,7 @@ Add the following to your CMake project after defining `my_app`. By default, CMa
 include(FetchContent)
 FetchContent_Declare(cpp_yyjson
     GIT_REPOSITORY https://github.com/yosh-matsuda/cpp-yyjson.git
-    GIT_TAG v2.7.0
+    GIT_TAG v2.8.0
     GIT_SHALLOW TRUE
     GIT_SUBMODULES "")
 FetchContent_MakeAvailable(cpp_yyjson)

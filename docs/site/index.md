@@ -7,7 +7,7 @@ hide:
 <div class="intro" markdown="1">
 <div markdown="1">
 
-**cpp-yyjson 2.7**
+**cpp-yyjson 2.8**
 { .version }
 
 # JSON for C++20
