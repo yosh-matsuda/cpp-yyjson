@@ -38,15 +38,15 @@ Use these results for input that the parser may not overwrite. **Fresh** and **R
     | Input | cpp-yyjson | yyjson | RapidJSON | simdjson DOM | nlohmann-json |
     | --- | ---: | ---: | ---: | ---: | ---: |
     | [canada](benchmark/images/read_canada_fixed_input.svg) | 2.447 | 2.785 | 3.390 | 3.079 | 29.88 |
-    | [citm_catalog](benchmark/images/read_citm_catalog_fixed_input.svg) | 0.5970 | 0.8217 | 1.324 | 0.7444 | 8.533 |
-    | [fgo](benchmark/images/read_fgo_fixed_input.svg) | 54.96 | 98.28 | 133.1 | 126.0 | 603.5 |
-    | [github_events](benchmark/images/read_github_events_fixed_input.svg) | 0.01924 | 0.02887 | 0.08958 | 0.02398 | 0.4544 |
-    | [gsoc-2018](benchmark/images/read_gsoc-2018_fixed_input.svg) | 0.9322 | 1.687 | 3.838 | 1.056 | 14.89 |
-    | [lottie](benchmark/images/read_lottie_fixed_input.svg) | 0.5016 | 0.5345 | 0.9516 | 0.6340 | 6.163 |
-    | [otfcc](benchmark/images/read_otfcc_fixed_input.svg) | 122.1 | 203.1 | 277.0 | 260.8 | 1062 |
-    | [poet](benchmark/images/read_poet_fixed_input.svg) | 1.199 | 1.295 | 4.251 | 1.375 | 15.82 |
-    | [twitter](benchmark/images/read_twitter_fixed_input.svg) | 0.2405 | 0.3079 | 0.8385 | 0.2778 | 4.887 |
-    | [twitterescaped](benchmark/images/read_twitterescaped_fixed_input.svg) | 0.3109 | 0.3711 | 1.004 | 0.4915 | 4.818 |
+    | [citm_catalog](benchmark/images/read_citm_catalog_fixed_input.svg) | 0.6026 | 0.8217 | 1.324 | 0.7444 | 8.533 |
+    | [fgo](benchmark/images/read_fgo_fixed_input.svg) | 55.12 | 98.28 | 133.1 | 126.0 | 603.5 |
+    | [github_events](benchmark/images/read_github_events_fixed_input.svg) | 0.01926 | 0.02887 | 0.08958 | 0.02398 | 0.4544 |
+    | [gsoc-2018](benchmark/images/read_gsoc-2018_fixed_input.svg) | 0.9276 | 1.687 | 3.838 | 1.056 | 14.89 |
+    | [lottie](benchmark/images/read_lottie_fixed_input.svg) | 0.5025 | 0.5345 | 0.9516 | 0.6340 | 6.163 |
+    | [otfcc](benchmark/images/read_otfcc_fixed_input.svg) | 121.9 | 203.1 | 277.0 | 260.8 | 1062 |
+    | [poet](benchmark/images/read_poet_fixed_input.svg) | 1.198 | 1.295 | 4.251 | 1.375 | 15.82 |
+    | [twitter](benchmark/images/read_twitter_fixed_input.svg) | 0.2380 | 0.3079 | 0.8385 | 0.2778 | 4.887 |
+    | [twitterescaped](benchmark/images/read_twitterescaped_fixed_input.svg) | 0.3098 | 0.3711 | 1.004 | 0.4915 | 4.818 |
 
 === "Reused"
 
@@ -54,16 +54,16 @@ Use these results for input that the parser may not overwrite. **Fresh** and **R
 
     | Input | cpp-yyjson | yyjson | RapidJSON | simdjson DOM |
     | --- | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/read_canada_fixed_input.svg) | 2.457 | 2.795 | 3.399 | 3.084 |
-    | [citm_catalog](benchmark/images/read_citm_catalog_fixed_input.svg) | 0.5951 | 0.8224 | 1.283 | 0.7411 |
-    | [fgo](benchmark/images/read_fgo_fixed_input.svg) | 44.93 | 49.81 | 100.8 | 65.37 |
-    | [github_events](benchmark/images/read_github_events_fixed_input.svg) | 0.01939 | 0.02889 | 0.08495 | 0.02385 |
-    | [gsoc-2018](benchmark/images/read_gsoc-2018_fixed_input.svg) | 0.9285 | 1.683 | 3.555 | 1.064 |
-    | [lottie](benchmark/images/read_lottie_fixed_input.svg) | 0.5023 | 0.5326 | 0.9676 | 0.6321 |
+    | [canada](benchmark/images/read_canada_fixed_input.svg) | 2.459 | 2.795 | 3.399 | 3.084 |
+    | [citm_catalog](benchmark/images/read_citm_catalog_fixed_input.svg) | 0.6021 | 0.8224 | 1.283 | 0.7411 |
+    | [fgo](benchmark/images/read_fgo_fixed_input.svg) | 44.96 | 49.81 | 100.8 | 65.37 |
+    | [github_events](benchmark/images/read_github_events_fixed_input.svg) | 0.01940 | 0.02889 | 0.08495 | 0.02385 |
+    | [gsoc-2018](benchmark/images/read_gsoc-2018_fixed_input.svg) | 0.9317 | 1.683 | 3.555 | 1.064 |
+    | [lottie](benchmark/images/read_lottie_fixed_input.svg) | 0.5011 | 0.5326 | 0.9676 | 0.6321 |
     | [otfcc](benchmark/images/read_otfcc_fixed_input.svg) | 100.1 | 103.7 | 196.1 | 173.7 |
-    | [poet](benchmark/images/read_poet_fixed_input.svg) | 1.200 | 1.294 | 3.952 | 1.383 |
-    | [twitter](benchmark/images/read_twitter_fixed_input.svg) | 0.2377 | 0.3087 | 0.8086 | 0.2838 |
-    | [twitterescaped](benchmark/images/read_twitterescaped_fixed_input.svg) | 0.3096 | 0.3689 | 0.9928 | 0.4911 |
+    | [poet](benchmark/images/read_poet_fixed_input.svg) | 1.207 | 1.294 | 3.952 | 1.383 |
+    | [twitter](benchmark/images/read_twitter_fixed_input.svg) | 0.2384 | 0.3087 | 0.8086 | 0.2838 |
+    | [twitterescaped](benchmark/images/read_twitterescaped_fixed_input.svg) | 0.3106 | 0.3689 | 0.9928 | 0.4911 |
 
 === "Copy, fresh"
 
@@ -71,16 +71,16 @@ Use these results for input that the parser may not overwrite. **Fresh** and **R
 
     | Input | cpp-yyjson | yyjson | RapidJSON | simdjson DOM | On Demand |
     | --- | ---: | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/read_canada_fixed_input.svg) | 2.448 | 2.784 | 3.565 | 3.082 | 3.266 |
-    | [citm_catalog](benchmark/images/read_citm_catalog_fixed_input.svg) | 0.5944 | 0.8143 | 1.277 | 0.7463 | 0.6450 |
-    | [fgo](benchmark/images/read_fgo_fixed_input.svg) | 69.29 | 96.90 | 127.0 | 126.5 | 90.08 |
-    | [github_events](benchmark/images/read_github_events_fixed_input.svg) | 0.01921 | 0.02890 | 0.06127 | 0.02390 | 0.02357 |
-    | [gsoc-2018](benchmark/images/read_gsoc-2018_fixed_input.svg) | 0.9348 | 1.686 | 2.561 | 1.059 | 1.012 |
-    | [lottie](benchmark/images/read_lottie_fixed_input.svg) | 0.5018 | 0.5354 | 0.8113 | 0.6376 | 0.5612 |
+    | [canada](benchmark/images/read_canada_fixed_input.svg) | 2.443 | 2.784 | 3.565 | 3.082 | 3.266 |
+    | [citm_catalog](benchmark/images/read_citm_catalog_fixed_input.svg) | 0.5958 | 0.8143 | 1.277 | 0.7463 | 0.6450 |
+    | [fgo](benchmark/images/read_fgo_fixed_input.svg) | 69.24 | 96.90 | 127.0 | 126.5 | 90.08 |
+    | [github_events](benchmark/images/read_github_events_fixed_input.svg) | 0.01923 | 0.02890 | 0.06127 | 0.02390 | 0.02357 |
+    | [gsoc-2018](benchmark/images/read_gsoc-2018_fixed_input.svg) | 0.9361 | 1.686 | 2.561 | 1.059 | 1.012 |
+    | [lottie](benchmark/images/read_lottie_fixed_input.svg) | 0.5031 | 0.5354 | 0.8113 | 0.6376 | 0.5612 |
     | [otfcc](benchmark/images/read_otfcc_fixed_input.svg) | 142.0 | 201.7 | 262.5 | 261.6 | 174.2 |
-    | [poet](benchmark/images/read_poet_fixed_input.svg) | 1.199 | 1.294 | 2.841 | 1.375 | 1.306 |
-    | [twitter](benchmark/images/read_twitter_fixed_input.svg) | 0.2365 | 0.3067 | 0.5733 | 0.2796 | 0.2570 |
-    | [twitterescaped](benchmark/images/read_twitterescaped_fixed_input.svg) | 0.3092 | 0.3735 | 0.6870 | 0.4899 | 0.4549 |
+    | [poet](benchmark/images/read_poet_fixed_input.svg) | 1.196 | 1.294 | 2.841 | 1.375 | 1.306 |
+    | [twitter](benchmark/images/read_twitter_fixed_input.svg) | 0.2368 | 0.3067 | 0.5733 | 0.2796 | 0.2570 |
+    | [twitterescaped](benchmark/images/read_twitterescaped_fixed_input.svg) | 0.3087 | 0.3735 | 0.6870 | 0.4899 | 0.4549 |
 
 === "Copy, reused"
 
@@ -88,16 +88,16 @@ Use these results for input that the parser may not overwrite. **Fresh** and **R
 
     | Input | cpp-yyjson | yyjson | RapidJSON | simdjson DOM | On Demand |
     | --- | ---: | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/read_canada_fixed_input.svg) | 2.454 | 2.795 | 3.545 | 3.076 | 3.260 |
-    | [citm_catalog](benchmark/images/read_citm_catalog_fixed_input.svg) | 0.6011 | 0.8142 | 1.278 | 0.7426 | 0.6410 |
-    | [fgo](benchmark/images/read_fgo_fixed_input.svg) | 45.04 | 49.70 | 78.40 | 63.33 | 52.48 |
-    | [github_events](benchmark/images/read_github_events_fixed_input.svg) | 0.01928 | 0.02913 | 0.06080 | 0.02346 | 0.02268 |
-    | [gsoc-2018](benchmark/images/read_gsoc-2018_fixed_input.svg) | 0.9284 | 1.684 | 2.546 | 1.056 | 1.012 |
-    | [lottie](benchmark/images/read_lottie_fixed_input.svg) | 0.5017 | 0.5330 | 0.8171 | 0.6342 | 0.5591 |
-    | [otfcc](benchmark/images/read_otfcc_fixed_input.svg) | 100.0 | 103.9 | 162.2 | 159.2 | 118.9 |
-    | [poet](benchmark/images/read_poet_fixed_input.svg) | 1.207 | 1.283 | 2.841 | 1.377 | 1.311 |
-    | [twitter](benchmark/images/read_twitter_fixed_input.svg) | 0.2393 | 0.3096 | 0.5631 | 0.2778 | 0.2551 |
-    | [twitterescaped](benchmark/images/read_twitterescaped_fixed_input.svg) | 0.3095 | 0.3754 | 0.6819 | 0.4888 | 0.4555 |
+    | [canada](benchmark/images/read_canada_fixed_input.svg) | 2.458 | 2.795 | 3.545 | 3.076 | 3.260 |
+    | [citm_catalog](benchmark/images/read_citm_catalog_fixed_input.svg) | 0.6054 | 0.8142 | 1.278 | 0.7426 | 0.6410 |
+    | [fgo](benchmark/images/read_fgo_fixed_input.svg) | 44.95 | 49.70 | 78.40 | 63.33 | 52.48 |
+    | [github_events](benchmark/images/read_github_events_fixed_input.svg) | 0.01900 | 0.02913 | 0.06080 | 0.02346 | 0.02268 |
+    | [gsoc-2018](benchmark/images/read_gsoc-2018_fixed_input.svg) | 0.9286 | 1.684 | 2.546 | 1.056 | 1.012 |
+    | [lottie](benchmark/images/read_lottie_fixed_input.svg) | 0.5012 | 0.5330 | 0.8171 | 0.6342 | 0.5591 |
+    | [otfcc](benchmark/images/read_otfcc_fixed_input.svg) | 100.2 | 103.9 | 162.2 | 159.2 | 118.9 |
+    | [poet](benchmark/images/read_poet_fixed_input.svg) | 1.200 | 1.283 | 2.841 | 1.377 | 1.311 |
+    | [twitter](benchmark/images/read_twitter_fixed_input.svg) | 0.2390 | 0.3096 | 0.5631 | 0.2778 | 0.2551 |
+    | [twitterescaped](benchmark/images/read_twitterescaped_fixed_input.svg) | 0.3085 | 0.3754 | 0.6819 | 0.4888 | 0.4555 |
 
 ### Caller-prepared buffers: writable, padded or both { #caller-prepared-writablepadded-buffer }
 
@@ -124,37 +124,37 @@ These times exclude buffer preparation. cpp-yyjson, yyjson and RapidJSON modify 
 
     | Input | cpp-yyjson | yyjson | RapidJSON | simdjson DOM | On Demand |
     | --- | ---: | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/read_canada_prepared_input.svg) | 2.344 | 2.681 | 3.465 | 2.974 | 3.158 |
-    | [citm_catalog](benchmark/images/read_citm_catalog_prepared_input.svg) | 0.5131 | 0.7341 | 1.194 | 0.6665 | 0.5661 |
-    | [fgo](benchmark/images/read_fgo_prepared_input.svg) | 48.69 | 77.23 | 106.7 | 106.2 | 70.16 |
-    | [github_events](benchmark/images/read_github_events_prepared_input.svg) | 0.01788 | 0.02754 | 0.06034 | 0.02314 | 0.02127 |
-    | [gsoc-2018](benchmark/images/read_gsoc-2018_prepared_input.svg) | 0.7721 | 1.519 | 2.390 | 0.9077 | 0.8540 |
-    | [lottie](benchmark/images/read_lottie_prepared_input.svg) | 0.4905 | 0.5230 | 0.8005 | 0.6261 | 0.5526 |
+    | [canada](benchmark/images/read_canada_prepared_input.svg) | 2.342 | 2.681 | 3.465 | 2.974 | 3.158 |
+    | [citm_catalog](benchmark/images/read_citm_catalog_prepared_input.svg) | 0.5148 | 0.7341 | 1.194 | 0.6665 | 0.5661 |
+    | [fgo](benchmark/images/read_fgo_prepared_input.svg) | 48.77 | 77.23 | 106.7 | 106.2 | 70.16 |
+    | [github_events](benchmark/images/read_github_events_prepared_input.svg) | 0.01816 | 0.02754 | 0.06034 | 0.02314 | 0.02127 |
+    | [gsoc-2018](benchmark/images/read_gsoc-2018_prepared_input.svg) | 0.7642 | 1.519 | 2.390 | 0.9077 | 0.8540 |
+    | [lottie](benchmark/images/read_lottie_prepared_input.svg) | 0.4924 | 0.5230 | 0.8005 | 0.6261 | 0.5526 |
     | [otfcc](benchmark/images/read_otfcc_prepared_input.svg) | 114.0 | 174.2 | 236.6 | 233.6 | 147.2 |
-    | [poet](benchmark/images/read_poet_prepared_input.svg) | 1.038 | 1.122 | 2.676 | 1.211 | 1.137 |
-    | [twitter](benchmark/images/read_twitter_prepared_input.svg) | 0.2140 | 0.2857 | 0.5507 | 0.2510 | 0.2322 |
-    | [twitterescaped](benchmark/images/read_twitterescaped_prepared_input.svg) | 0.2886 | 0.3520 | 0.6698 | 0.4649 | 0.4348 |
+    | [poet](benchmark/images/read_poet_prepared_input.svg) | 1.028 | 1.122 | 2.676 | 1.211 | 1.137 |
+    | [twitter](benchmark/images/read_twitter_prepared_input.svg) | 0.2136 | 0.2857 | 0.5507 | 0.2510 | 0.2322 |
+    | [twitterescaped](benchmark/images/read_twitterescaped_prepared_input.svg) | 0.2881 | 0.3520 | 0.6698 | 0.4649 | 0.4348 |
 
 === "Reused"
 
     | Input | cpp-yyjson | yyjson | RapidJSON | simdjson DOM | On Demand |
     | --- | ---: | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/read_canada_prepared_input.svg) | 2.346 | 2.685 | 3.448 | 2.981 | 3.160 |
-    | [citm_catalog](benchmark/images/read_citm_catalog_prepared_input.svg) | 0.5121 | 0.7394 | 1.206 | 0.6633 | 0.5627 |
+    | [canada](benchmark/images/read_canada_prepared_input.svg) | 2.348 | 2.685 | 3.448 | 2.981 | 3.160 |
+    | [citm_catalog](benchmark/images/read_citm_catalog_prepared_input.svg) | 0.5122 | 0.7394 | 1.206 | 0.6633 | 0.5627 |
     | [fgo](benchmark/images/read_fgo_prepared_input.svg) | 42.36 | 47.15 | 75.98 | 60.51 | 49.19 |
-    | [github_events](benchmark/images/read_github_events_prepared_input.svg) | 0.01793 | 0.02763 | 0.05963 | 0.02268 | 0.02128 |
-    | [gsoc-2018](benchmark/images/read_gsoc-2018_prepared_input.svg) | 0.7652 | 1.521 | 2.387 | 0.9056 | 0.8573 |
-    | [lottie](benchmark/images/read_lottie_prepared_input.svg) | 0.4917 | 0.5250 | 0.8064 | 0.6231 | 0.5521 |
-    | [otfcc](benchmark/images/read_otfcc_prepared_input.svg) | 96.51 | 100.4 | 158.3 | 155.4 | 115.4 |
-    | [poet](benchmark/images/read_poet_prepared_input.svg) | 1.029 | 1.118 | 2.665 | 1.214 | 1.147 |
-    | [twitter](benchmark/images/read_twitter_prepared_input.svg) | 0.2140 | 0.2855 | 0.5383 | 0.2500 | 0.2312 |
-    | [twitterescaped](benchmark/images/read_twitterescaped_prepared_input.svg) | 0.2898 | 0.3547 | 0.6656 | 0.4642 | 0.4362 |
+    | [github_events](benchmark/images/read_github_events_prepared_input.svg) | 0.01797 | 0.02763 | 0.05963 | 0.02268 | 0.02128 |
+    | [gsoc-2018](benchmark/images/read_gsoc-2018_prepared_input.svg) | 0.7664 | 1.521 | 2.387 | 0.9056 | 0.8573 |
+    | [lottie](benchmark/images/read_lottie_prepared_input.svg) | 0.4914 | 0.5250 | 0.8064 | 0.6231 | 0.5521 |
+    | [otfcc](benchmark/images/read_otfcc_prepared_input.svg) | 96.45 | 100.4 | 158.3 | 155.4 | 115.4 |
+    | [poet](benchmark/images/read_poet_prepared_input.svg) | 1.026 | 1.118 | 2.665 | 1.214 | 1.147 |
+    | [twitter](benchmark/images/read_twitter_prepared_input.svg) | 0.2126 | 0.2855 | 0.5383 | 0.2500 | 0.2312 |
+    | [twitterescaped](benchmark/images/read_twitterescaped_prepared_input.svg) | 0.2889 | 0.3547 | 0.6656 | 0.4642 | 0.4362 |
 
 ### Read findings
 
-The two largest documents, `fgo` (48.8 MB) and `otfcc` (66.4 MB), account for most of the total time. On read-only input, reusing the allocator cut cpp-yyjson's time on `fgo` from 55.0 to 44.9 ms. Making a copy just to parse in place took 69.3 ms with fresh storage, whereas an already prepared buffer took 48.7 ms.
+The two largest documents, `fgo` (48.8 MB) and `otfcc` (66.4 MB), account for most of the total time. On read-only input, reusing the allocator cut cpp-yyjson's time on `fgo` from 55.1 to 45.0 ms. Making a copy just to parse in place took 69.2 ms with fresh storage, whereas an already prepared buffer took 48.8 ms.
 
-For a **single pass over all ten prepared inputs**, the medians sum to 168.34 ms for cpp-yyjson and 224.35 ms for simdjson On Demand with fresh storage. With reuse the sums were 144.54 and 171.54 ms. On Demand took 1.33× and 1.19× as long respectively. These ratios compare totals, not the average of ten per-document ratios.
+For a **single pass over all ten prepared inputs**, the medians sum to 168.38 ms for cpp-yyjson and 224.35 ms for simdjson On Demand with fresh storage. With reuse the sums were 144.47 and 171.54 ms. On Demand took 1.33× and 1.19× as long respectively. These ratios compare totals, not the average of ten per-document ratios.
 
 ## Write performance
 
@@ -183,16 +183,16 @@ The benchmark parses each document outside the timed region. Each library serial
 
     | Input | cpp-yyjson | yyjson | RapidJSON | nlohmann-json | simdjson |
     | --- | ---: | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/write_canada_document.svg) | 1.883 | 2.534 | 6.545 | 7.094 | 7.439 |
-    | [citm_catalog](benchmark/images/write_citm_catalog_document.svg) | 0.1830 | 0.2131 | 0.8422 | 1.276 | 0.5602 |
-    | [fgo](benchmark/images/write_fgo_document.svg) | 22.40 | 39.43 | 116.7 | 193.7 | 125.7 |
-    | [github_events](benchmark/images/write_github_events_document.svg) | 0.006989 | 0.01105 | 0.06863 | 0.1632 | 0.03202 |
+    | [canada](benchmark/images/write_canada_document.svg) | 1.887 | 2.534 | 6.545 | 7.094 | 7.439 |
+    | [citm_catalog](benchmark/images/write_citm_catalog_document.svg) | 0.1834 | 0.2131 | 0.8422 | 1.276 | 0.5602 |
+    | [fgo](benchmark/images/write_fgo_document.svg) | 22.50 | 39.43 | 116.7 | 193.7 | 125.7 |
+    | [github_events](benchmark/images/write_github_events_document.svg) | 0.007055 | 0.01105 | 0.06863 | 0.1632 | 0.03202 |
     | [gsoc-2018](benchmark/images/write_gsoc-2018_document.svg) | 0.4133 | 1.040 | 2.669 | 12.80 | 2.477 |
-    | [lottie](benchmark/images/write_lottie_document.svg) | 0.2867 | 0.3345 | 0.9145 | 1.216 | 0.8180 |
-    | [otfcc](benchmark/images/write_otfcc_document.svg) | 45.18 | 68.94 | 157.1 | 283.6 | 185.0 |
-    | [poet](benchmark/images/write_poet_document.svg) | 0.2946 | 0.4001 | 2.678 | 9.965 | 1.598 |
-    | [twitter](benchmark/images/write_twitter_document.svg) | 0.09602 | 0.1263 | 0.8123 | 1.406 | 0.3342 |
-    | [twitterescaped](benchmark/images/write_twitterescaped_document.svg) | 0.1372 | 0.1627 | 0.7966 | 1.405 | 0.3346 |
+    | [lottie](benchmark/images/write_lottie_document.svg) | 0.2868 | 0.3345 | 0.9145 | 1.216 | 0.8180 |
+    | [otfcc](benchmark/images/write_otfcc_document.svg) | 45.11 | 68.94 | 157.1 | 283.6 | 185.0 |
+    | [poet](benchmark/images/write_poet_document.svg) | 0.2947 | 0.4001 | 2.678 | 9.965 | 1.598 |
+    | [twitter](benchmark/images/write_twitter_document.svg) | 0.09604 | 0.1263 | 0.8123 | 1.406 | 0.3342 |
+    | [twitterescaped](benchmark/images/write_twitterescaped_document.svg) | 0.1368 | 0.1627 | 0.7966 | 1.405 | 0.3346 |
 
 === "Reused storage"
 
@@ -200,16 +200,16 @@ The benchmark parses each document outside the timed region. Each library serial
 
     | Input | cpp-yyjson | yyjson | RapidJSON |
     | --- | ---: | ---: | ---: |
-    | [canada](benchmark/images/write_canada_document.svg) | 1.884 | 2.535 | 6.522 |
-    | [citm_catalog](benchmark/images/write_citm_catalog_document.svg) | 0.1829 | 0.2127 | 0.8359 |
-    | [fgo](benchmark/images/write_fgo_document.svg) | 19.77 | 25.54 | 105.0 |
-    | [github_events](benchmark/images/write_github_events_document.svg) | 0.006968 | 0.01115 | 0.06824 |
-    | [gsoc-2018](benchmark/images/write_gsoc-2018_document.svg) | 0.4133 | 1.040 | 2.667 |
-    | [lottie](benchmark/images/write_lottie_document.svg) | 0.2867 | 0.3346 | 0.9059 |
-    | [otfcc](benchmark/images/write_otfcc_document.svg) | 41.02 | 51.79 | 142.0 |
-    | [poet](benchmark/images/write_poet_document.svg) | 0.2946 | 0.4009 | 2.734 |
-    | [twitter](benchmark/images/write_twitter_document.svg) | 0.09569 | 0.1260 | 0.7964 |
-    | [twitterescaped](benchmark/images/write_twitterescaped_document.svg) | 0.1363 | 0.1621 | 0.8133 |
+    | [canada](benchmark/images/write_canada_document.svg) | 1.882 | 2.535 | 6.522 |
+    | [citm_catalog](benchmark/images/write_citm_catalog_document.svg) | 0.1827 | 0.2127 | 0.8359 |
+    | [fgo](benchmark/images/write_fgo_document.svg) | 19.79 | 25.54 | 105.0 |
+    | [github_events](benchmark/images/write_github_events_document.svg) | 0.007014 | 0.01115 | 0.06824 |
+    | [gsoc-2018](benchmark/images/write_gsoc-2018_document.svg) | 0.4131 | 1.040 | 2.667 |
+    | [lottie](benchmark/images/write_lottie_document.svg) | 0.2874 | 0.3346 | 0.9059 |
+    | [otfcc](benchmark/images/write_otfcc_document.svg) | 41.05 | 51.79 | 142.0 |
+    | [poet](benchmark/images/write_poet_document.svg) | 0.2947 | 0.4009 | 2.734 |
+    | [twitter](benchmark/images/write_twitter_document.svg) | 0.09545 | 0.1260 | 0.7964 |
+    | [twitterescaped](benchmark/images/write_twitterescaped_document.svg) | 0.1365 | 0.1621 | 0.8133 |
 
 ### Document building
 
@@ -238,18 +238,18 @@ These tests include **both construction and serialization**. They compare C++ op
 
     | Case | cpp-yyjson | yyjson | Alternative (ms) |
     | --- | ---: | ---: | ---: |
-    | [array_double](benchmark/images/write_array_double.svg) | 6.362 | 7.523 | Reused: 6.406 |
-    | [array_double_append](benchmark/images/write_array_double_append.svg) | 14.47 | 14.38 | Range: 12.69 |
-    | [array_int64](benchmark/images/write_array_int64.svg) | 4.636 | 4.765 | Reused: 4.622 |
-    | [array_long_string](benchmark/images/write_array_long_string.svg) | 0.6399 | 2.515 | — |
-    | [array_long_string_copy](benchmark/images/write_array_long_string_copy.svg) | 1.466 | 2.911 | — |
-    | [array_object](benchmark/images/write_array_object.svg) | 62.96 | 108.1 | Macro: 63.03 |
-    | [array_string](benchmark/images/write_array_string.svg) | 7.639 | 8.967 | Reused: 7.701 |
-    | [array_string_copy](benchmark/images/write_array_string_copy.svg) | 19.16 | 19.56 | — |
-    | [array_tuple](benchmark/images/write_array_tuple.svg) | 45.50 | 60.52 | — |
-    | [object_append](benchmark/images/write_object_append.svg) | 27.18 | 30.78 | — |
-    | [object_append_string_copy](benchmark/images/write_object_append_string_copy.svg) | 32.52 | 36.01 | — |
-    | [object_range](benchmark/images/write_object_range.svg) | 16.05 | 30.45 | — |
+    | [array_double](benchmark/images/write_array_double.svg) | 6.374 | 7.523 | Reused: 6.434 |
+    | [array_double_append](benchmark/images/write_array_double_append.svg) | 14.54 | 14.38 | Range: 12.72 |
+    | [array_int64](benchmark/images/write_array_int64.svg) | 4.654 | 4.765 | Reused: 4.625 |
+    | [array_long_string](benchmark/images/write_array_long_string.svg) | 0.6427 | 2.515 | — |
+    | [array_long_string_copy](benchmark/images/write_array_long_string_copy.svg) | 1.478 | 2.911 | — |
+    | [array_object](benchmark/images/write_array_object.svg) | 62.97 | 108.1 | Macro: 63.09 |
+    | [array_string](benchmark/images/write_array_string.svg) | 7.680 | 8.967 | Reused: 7.718 |
+    | [array_string_copy](benchmark/images/write_array_string_copy.svg) | 19.26 | 19.56 | — |
+    | [array_tuple](benchmark/images/write_array_tuple.svg) | 45.57 | 60.52 | — |
+    | [object_append](benchmark/images/write_object_append.svg) | 27.06 | 30.78 | — |
+    | [object_append_string_copy](benchmark/images/write_object_append_string_copy.svg) | 32.49 | 36.01 | — |
+    | [object_range](benchmark/images/write_object_range.svg) | 16.01 | 30.45 | — |
 
     The fourth column reports a second cpp-yyjson implementation where one was measured. “Reused” means a reused allocator; “range” converts all elements in one call. For `array_object` the main column uses reflection and the alternative uses `VISITABLE_STRUCT`. The `_copy` cases copy strings into the document instead of borrowing them.
 
@@ -257,9 +257,9 @@ These tests include **both construction and serialization**. They compare C++ op
 
 ### Write findings
 
-*   **Serialization:** On `gsoc-2018` the bundled writer took 0.413 ms, versus 1.04 ms for yyjson. On `canada`, where the input consists largely of coordinates, the times were 1.88 and 2.53 ms. The bundled writer uses a [C port of xjb](acknowledgements.md#xjb) for floating-point numbers.
-*   **Buffer reuse:** On `fgo` a reused output allocator reduced the median from 22.4 to 19.8 ms. On `otfcc` it fell from 45.2 to 41.0 ms. These inputs are large enough for [huge-page behavior](benchmark-method.md#allocator) to affect the comparison.
-*   **Construction:** Appending doubles one at a time took 14.47 ms in C++ and 14.38 ms in C. Passing a range reduced the C++ time to 12.69 ms. Copying the short strings took about 2.5 times as long as borrowing them. Only borrow strings whose [storage stays valid](api-lifetimes.md#strings-that-a-mutable-document-is-built-from).
+*   **Serialization:** On `gsoc-2018` the bundled writer took 0.413 ms, versus 1.04 ms for yyjson. On `canada`, where the input consists largely of coordinates, the times were 1.89 and 2.53 ms. The bundled writer uses a [C port of xjb](acknowledgements.md#xjb) for floating-point numbers.
+*   **Buffer reuse:** On `fgo` a reused output allocator reduced the median from 22.5 to 19.8 ms. On `otfcc` it fell from 45.1 to 41.0 ms. These inputs are large enough for [huge-page behavior](benchmark-method.md#allocator) to affect the comparison.
+*   **Construction:** Appending doubles one at a time took 14.54 ms in C++ and 14.38 ms in C. Passing a range reduced the C++ time to 12.72 ms. Copying the short strings took about 2.5 times as long as borrowing them. Only borrow strings whose [storage stays valid](api-lifetimes.md#strings-that-a-mutable-document-is-built-from).
 
 ## Impact of large documents on total time { #how-much-do-the-largest-documents-matter }
 
@@ -267,7 +267,7 @@ Adding one median for each of the ten documents gives the time estimates below. 
 
 | Library | Read and visit (ms) | Relative | Serialize (ms) | Relative |
 | --- | ---: | ---: | ---: | ---: |
-| cpp-yyjson | 183.32 | 1.00× | 70.88 | 1.00× |
+| cpp-yyjson | 183.30 | 1.00× | 70.91 | 1.00× |
 | yyjson | 309.20 | 1.69× | 113.19 | 1.60× |
 | RapidJSON | 425.83 | 2.32× | 289.13 | 4.08× |
 | simdjson DOM | 394.48 | 2.15× | 324.24 | 4.57× |

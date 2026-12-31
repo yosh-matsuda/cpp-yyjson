@@ -116,7 +116,7 @@ cpp-yyjson は、C 言語向けの高速な JSON ライブラリ [yyjson](https:
 
     [![7 つのドキュメントと 2 つの短いメッセージの書き出しスループット](benchmark/images/typed_write_throughput.svg){ loading=lazy width=980 height=432 }](benchmark/images/typed_write_throughput.svg)
 
-cpp-yyjson 2.7.0 · Intel Core i9-12900K · GCC 15.2 · [測定方法](benchmark-method.md)
+cpp-yyjson 2.8.0 · Intel Core i9-12900K · GCC 15.2 · [測定方法](benchmark-method.md)
 
 [読み書きの性能を比較する](benchmarks.md) · [性能のチューニング](performance.md) · [読み込みにドキュメントが必要な条件](read-paths.md)
 

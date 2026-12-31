@@ -2,7 +2,7 @@
 
 The read benchmark measures the time to parse JSON and convert it to a **C++ object**. The write benchmark measures the time to produce a **JSON string** from a C++ object. The [DOM benchmarks](benchmark-dom.md) include a separate measurement for parsing JSON and visiting every element without a C++ model.
 
-The [models](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.7.0/test/bench_typed.hpp) account for every key, including names such as `@context` and `public`. The seven documents and two short messages use the same fields across libraries. The last three rows repeat `canada` with [different coordinate types](#other-number-types).
+The [models](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.8.0/test/bench_typed.hpp) account for every key, including names such as `@context` and `public`. The seven documents and two short messages use the same fields across libraries. The last three rows repeat `canada` with [different coordinate types](#other-number-types).
 
 Each chart compares **median time per operation in microseconds** for one input. Shorter bars are faster. Each chart has its own scale. Select a chart to enlarge it, or switch tabs for the tables. A dash means there was no comparable measurement, not zero time.
 
@@ -35,18 +35,18 @@ The [server configuration example](quick-start.md) uses `read<T>` to create a ne
 
     | Input | cpp-yyjson | Via DOM | Glaze | reflect-cpp |
     | --- | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/typed_read_canada.svg) | 1874 | 2357 | 2130 | 3309 |
-    | [citm_catalog](benchmark/images/typed_read_citm_catalog.svg) | 520.4 | 691.4 | 827.2 | 1673 |
-    | [twitter](benchmark/images/typed_read_twitter.svg) | 321.4 | 404.2 | 457.7 | 1574 |
-    | [twitterescaped](benchmark/images/typed_read_twitterescaped.svg) | 430.4 | 476.1 | 635.8 | 1602 |
-    | [poet](benchmark/images/typed_read_poet.svg) | 1318 | 1729 | 1943 | 2821 |
-    | [github_events](benchmark/images/typed_read_github_events.svg) | 37.10 | 47.46 | 59.88 | 126.1 |
-    | [gsoc-2018](benchmark/images/typed_read_gsoc-2018.svg) | 1407 | 1757 | 2002 | 3410 |
-    | [github_event](benchmark/images/typed_read_github_event.svg) | 0.6894 | 0.8960 | 0.9669 | 2.044 |
-    | [twitter_status](benchmark/images/typed_read_twitter_status.svg) | 1.238 | 1.860 | 1.829 | 7.794 |
-    | [canada (float)](benchmark/images/typed_read_canada_float.svg) | 1692 | 2376 | 2032 | 3279 |
-    | [canada (variant)](benchmark/images/typed_read_canada_variant.svg) | 2295 | 3103 | 2606 | 8191 |
-    | [canada (integer)](benchmark/images/typed_read_canada_integral_reals.svg) | 967.6 | 1378 | — | — |
+    | [canada](benchmark/images/typed_read_canada.svg) | 1873 | 2340 | 2130 | 3309 |
+    | [citm_catalog](benchmark/images/typed_read_citm_catalog.svg) | 518.5 | 690.8 | 827.2 | 1673 |
+    | [twitter](benchmark/images/typed_read_twitter.svg) | 321.4 | 403.3 | 457.7 | 1574 |
+    | [twitterescaped](benchmark/images/typed_read_twitterescaped.svg) | 432.5 | 473.6 | 635.8 | 1602 |
+    | [poet](benchmark/images/typed_read_poet.svg) | 1328 | 1706 | 1943 | 2821 |
+    | [github_events](benchmark/images/typed_read_github_events.svg) | 36.62 | 46.80 | 59.88 | 126.1 |
+    | [gsoc-2018](benchmark/images/typed_read_gsoc-2018.svg) | 1413 | 1763 | 2002 | 3410 |
+    | [github_event](benchmark/images/typed_read_github_event.svg) | 0.6871 | 0.9005 | 0.9669 | 2.044 |
+    | [twitter_status](benchmark/images/typed_read_twitter_status.svg) | 1.246 | 1.857 | 1.829 | 7.794 |
+    | [canada (float)](benchmark/images/typed_read_canada_float.svg) | 1691 | 2363 | 2032 | 3279 |
+    | [canada (variant)](benchmark/images/typed_read_canada_variant.svg) | 2301 | 3082 | 2606 | 8191 |
+    | [canada (integer)](benchmark/images/typed_read_canada_integral_reals.svg) | 970.9 | 1379 | — | — |
 
 === "Reused object"
 
@@ -54,18 +54,18 @@ The [server configuration example](quick-start.md) uses `read<T>` to create a ne
 
     | Input | `read_into` | `merge_into` | Glaze |
     | --- | ---: | ---: | ---: |
-    | [canada](benchmark/images/typed_read_canada.svg) | 1786 | 1783 | 2008 |
-    | [citm_catalog](benchmark/images/typed_read_citm_catalog.svg) | 477.8 | 480.2 | 636.2 |
-    | [twitter](benchmark/images/typed_read_twitter.svg) | 227.1 | 227.5 | 310.6 |
-    | [twitterescaped](benchmark/images/typed_read_twitterescaped.svg) | 323.4 | 323.2 | 484.3 |
-    | [poet](benchmark/images/typed_read_poet.svg) | 1005 | 1004 | 1263 |
-    | [github_events](benchmark/images/typed_read_github_events.svg) | 26.04 | 26.11 | 33.08 |
-    | [gsoc-2018](benchmark/images/typed_read_gsoc-2018.svg) | 820.6 | 794.3 | 1306 |
-    | [github_event](benchmark/images/typed_read_github_event.svg) | 0.5302 | 0.4723 | 0.5669 |
-    | [twitter_status](benchmark/images/typed_read_twitter_status.svg) | 1.093 | 1.143 | 1.415 |
-    | [canada (float)](benchmark/images/typed_read_canada_float.svg) | 1635 | 1643 | 1912 |
-    | [canada (variant)](benchmark/images/typed_read_canada_variant.svg) | 2144 | 2145 | 2433 |
-    | [canada (integer)](benchmark/images/typed_read_canada_integral_reals.svg) | 881.5 | 881.6 | — |
+    | [canada](benchmark/images/typed_read_canada.svg) | 1782 | 1776 | 2008 |
+    | [citm_catalog](benchmark/images/typed_read_citm_catalog.svg) | 477.0 | 478.1 | 636.2 |
+    | [twitter](benchmark/images/typed_read_twitter.svg) | 224.5 | 224.9 | 310.6 |
+    | [twitterescaped](benchmark/images/typed_read_twitterescaped.svg) | 319.1 | 318.6 | 484.3 |
+    | [poet](benchmark/images/typed_read_poet.svg) | 1005 | 1002 | 1263 |
+    | [github_events](benchmark/images/typed_read_github_events.svg) | 26.00 | 25.98 | 33.08 |
+    | [gsoc-2018](benchmark/images/typed_read_gsoc-2018.svg) | 813.1 | 794.3 | 1306 |
+    | [github_event](benchmark/images/typed_read_github_event.svg) | 0.5345 | 0.4697 | 0.5669 |
+    | [twitter_status](benchmark/images/typed_read_twitter_status.svg) | 1.078 | 1.138 | 1.415 |
+    | [canada (float)](benchmark/images/typed_read_canada_float.svg) | 1634 | 1642 | 1912 |
+    | [canada (variant)](benchmark/images/typed_read_canada_variant.svg) | 2148 | 2146 | 2433 |
+    | [canada (integer)](benchmark/images/typed_read_canada_integral_reals.svg) | 883.9 | 883.0 | — |
 
 === "DOM stages"
 
@@ -92,18 +92,18 @@ The [server configuration example](quick-start.md) uses `read<T>` to create a ne
 
     | Input | Parse only | Parse + cast | Pool + cast |
     | --- | ---: | ---: | ---: |
-    | [canada](benchmark/images/typed_stages_canada.svg) | 2210 | 2357 | 2357 |
-    | [citm_catalog](benchmark/images/typed_stages_citm_catalog.svg) | 489.8 | 691.4 | 685.0 |
-    | [twitter](benchmark/images/typed_stages_twitter.svg) | 194.3 | 404.2 | 402.3 |
-    | [twitterescaped](benchmark/images/typed_stages_twitterescaped.svg) | 265.1 | 476.1 | 472.9 |
-    | [poet](benchmark/images/typed_stages_poet.svg) | 1104 | 1729 | 1718 |
-    | [github_events](benchmark/images/typed_stages_github_events.svg) | 15.03 | 47.46 | 47.58 |
-    | [gsoc-2018](benchmark/images/typed_stages_gsoc-2018.svg) | 874.6 | 1757 | 1739 |
-    | [github_event](benchmark/images/typed_stages_github_event.svg) | 0.3627 | 0.8960 | 0.8721 |
-    | [twitter_status](benchmark/images/typed_stages_twitter_status.svg) | 0.8755 | 1.860 | 1.809 |
-    | [canada (float)](benchmark/images/typed_stages_canada_float.svg) | 2212 | 2376 | 2378 |
-    | [canada (variant)](benchmark/images/typed_stages_canada_variant.svg) | 2211 | 3103 | 3111 |
-    | [canada (integer)](benchmark/images/typed_stages_canada_integral_reals.svg) | 1046 | 1378 | 1378 |
+    | [canada](benchmark/images/typed_stages_canada.svg) | 2193 | 2340 | 2340 |
+    | [citm_catalog](benchmark/images/typed_stages_citm_catalog.svg) | 490.2 | 690.8 | 686.7 |
+    | [twitter](benchmark/images/typed_stages_twitter.svg) | 193.9 | 403.3 | 404.1 |
+    | [twitterescaped](benchmark/images/typed_stages_twitterescaped.svg) | 264.2 | 473.6 | 475.6 |
+    | [poet](benchmark/images/typed_stages_poet.svg) | 1100 | 1706 | 1717 |
+    | [github_events](benchmark/images/typed_stages_github_events.svg) | 14.72 | 46.80 | 46.68 |
+    | [gsoc-2018](benchmark/images/typed_stages_gsoc-2018.svg) | 880.3 | 1763 | 1745 |
+    | [github_event](benchmark/images/typed_stages_github_event.svg) | 0.3632 | 0.9005 | 0.8649 |
+    | [twitter_status](benchmark/images/typed_stages_twitter_status.svg) | 0.8850 | 1.857 | 1.802 |
+    | [canada (float)](benchmark/images/typed_stages_canada_float.svg) | 2190 | 2363 | 2362 |
+    | [canada (variant)](benchmark/images/typed_stages_canada_variant.svg) | 2192 | 3082 | 3105 |
+    | [canada (integer)](benchmark/images/typed_stages_canada_integral_reals.svg) | 1042 | 1379 | 1377 |
 
 ### Missing fields on input { #what-the-reader-does-with-missing-fields }
 
@@ -140,18 +140,18 @@ For independent messages, [replace the previous object](updates-and-memory-reuse
 
     | Input | cpp-yyjson | Via DOM | Glaze | reflect-cpp |
     | --- | ---: | ---: | ---: | ---: |
-    | [canada](benchmark/images/typed_write_canada.svg) | 1979 | 2320 | 2299 | 3394 |
-    | [citm_catalog](benchmark/images/typed_write_citm_catalog.svg) | 119.5 | 337.5 | 167.9 | 619.1 |
-    | [twitter](benchmark/images/typed_write_twitter.svg) | 73.47 | 189.6 | 143.2 | 416.9 |
-    | [twitterescaped](benchmark/images/typed_write_twitterescaped.svg) | 87.19 | 189.3 | 144.0 | 416.8 |
-    | [poet](benchmark/images/typed_write_poet.svg) | 356.2 | 875.4 | 898.0 | 2229 |
-    | [github_events](benchmark/images/typed_write_github_events.svg) | 8.481 | 15.94 | 13.43 | 38.63 |
-    | [gsoc-2018](benchmark/images/typed_write_gsoc-2018.svg) | 358.8 | 663.1 | 914.6 | 1918 |
-    | [github_event](benchmark/images/typed_write_github_event.svg) | 0.1833 | 0.5223 | 0.3300 | 1.045 |
-    | [twitter_status](benchmark/images/typed_write_twitter_status.svg) | 0.5329 | 1.168 | 0.6568 | 2.319 |
-    | [canada (float)](benchmark/images/typed_write_canada_float.svg) | 1746 | 2066 | 2598 | 3768 |
-    | [canada (variant)](benchmark/images/typed_write_canada_variant.svg) | 2030 | 2571 | 2375 | 3426 |
-    | [canada (integer)](benchmark/images/typed_write_canada_integral_reals.svg) | 181.6 | 721.6 | — | — |
+    | [canada](benchmark/images/typed_write_canada.svg) | 1987 | 2314 | 2299 | 3394 |
+    | [citm_catalog](benchmark/images/typed_write_citm_catalog.svg) | 121.8 | 339.3 | 167.9 | 619.1 |
+    | [twitter](benchmark/images/typed_write_twitter.svg) | 73.54 | 190.2 | 143.2 | 416.9 |
+    | [twitterescaped](benchmark/images/typed_write_twitterescaped.svg) | 87.81 | 189.3 | 144.0 | 416.8 |
+    | [poet](benchmark/images/typed_write_poet.svg) | 354.9 | 874.5 | 898.0 | 2229 |
+    | [github_events](benchmark/images/typed_write_github_events.svg) | 8.471 | 15.92 | 13.43 | 38.63 |
+    | [gsoc-2018](benchmark/images/typed_write_gsoc-2018.svg) | 357.7 | 668.4 | 914.6 | 1918 |
+    | [github_event](benchmark/images/typed_write_github_event.svg) | 0.1810 | 0.5384 | 0.3300 | 1.045 |
+    | [twitter_status](benchmark/images/typed_write_twitter_status.svg) | 0.5392 | 1.169 | 0.6568 | 2.319 |
+    | [canada (float)](benchmark/images/typed_write_canada_float.svg) | 1749 | 2067 | 2598 | 3768 |
+    | [canada (variant)](benchmark/images/typed_write_canada_variant.svg) | 2028 | 2564 | 2375 | 3426 |
+    | [canada (integer)](benchmark/images/typed_write_canada_integral_reals.svg) | 181.5 | 717.6 | — | — |
 
 === "Reused storage"
 
@@ -159,18 +159,18 @@ For independent messages, [replace the previous object](updates-and-memory-reuse
 
     | Input | `write(t, out)` | Via DOM | Glaze |
     | --- | ---: | ---: | ---: |
-    | [canada](benchmark/images/typed_write_canada.svg) | 1978 | 2324 | 2092 |
-    | [citm_catalog](benchmark/images/typed_write_citm_catalog.svg) | 117.3 | 338.7 | 134.2 |
-    | [twitter](benchmark/images/typed_write_twitter.svg) | 72.76 | 191.6 | 102.8 |
-    | [twitterescaped](benchmark/images/typed_write_twitterescaped.svg) | 72.50 | 191.4 | 103.5 |
-    | [poet](benchmark/images/typed_write_poet.svg) | 346.1 | 789.8 | 546.0 |
-    | [github_events](benchmark/images/typed_write_github_events.svg) | 7.099 | 15.94 | 10.58 |
-    | [gsoc-2018](benchmark/images/typed_write_gsoc-2018.svg) | 359.0 | 589.9 | 550.1 |
-    | [github_event](benchmark/images/typed_write_github_event.svg) | 0.1275 | 0.4589 | 0.1999 |
-    | [twitter_status](benchmark/images/typed_write_twitter_status.svg) | 0.3838 | 1.144 | 0.5161 |
-    | [canada (float)](benchmark/images/typed_write_canada_float.svg) | 1694 | 2066 | 2407 |
-    | [canada (variant)](benchmark/images/typed_write_canada_variant.svg) | 2010 | 2591 | 2174 |
-    | [canada (integer)](benchmark/images/typed_write_canada_integral_reals.svg) | 175.7 | 718.1 | — |
+    | [canada](benchmark/images/typed_write_canada.svg) | 1976 | 2320 | 2092 |
+    | [citm_catalog](benchmark/images/typed_write_citm_catalog.svg) | 118.3 | 338.8 | 134.2 |
+    | [twitter](benchmark/images/typed_write_twitter.svg) | 72.83 | 189.1 | 102.8 |
+    | [twitterescaped](benchmark/images/typed_write_twitterescaped.svg) | 72.53 | 188.6 | 103.5 |
+    | [poet](benchmark/images/typed_write_poet.svg) | 345.5 | 787.5 | 546.0 |
+    | [github_events](benchmark/images/typed_write_github_events.svg) | 7.047 | 15.89 | 10.58 |
+    | [gsoc-2018](benchmark/images/typed_write_gsoc-2018.svg) | 355.4 | 593.2 | 550.1 |
+    | [github_event](benchmark/images/typed_write_github_event.svg) | 0.1299 | 0.4733 | 0.1999 |
+    | [twitter_status](benchmark/images/typed_write_twitter_status.svg) | 0.3845 | 1.143 | 0.5161 |
+    | [canada (float)](benchmark/images/typed_write_canada_float.svg) | 1685 | 2063 | 2407 |
+    | [canada (variant)](benchmark/images/typed_write_canada_variant.svg) | 2009 | 2578 | 2174 |
+    | [canada (integer)](benchmark/images/typed_write_canada_integral_reals.svg) | 175.4 | 719.1 | — |
 
 Glaze enables `escape_control_characters` to produce valid JSON for control characters. The benchmark checks that each writer's output reads back into the reference object. Equal values need not have identical JSON text.
 
@@ -184,9 +184,9 @@ Glaze enables `escape_control_characters` to produce valid JSON for control char
 
 ## Data binding findings
 
-*   **Small messages:** `github_event` is a 1.1 KB event; `twitter_status` is a 2.5 KB status. Both have whitespace between tokens removed. The reader times 100 calls together and reports the time per call. Compared with [2.6.0](https://github.com/yosh-matsuda/cpp-yyjson/blob/v2.6.0/test/cpp_yyjson_bench_typed.log), writing `github_event` to a new string took 1.4% longer (0.1808 to 0.1833 µs). With a reused string, it took 7.5% less time (0.1379 to 0.1275 µs).
-*   **String-heavy inputs:** In 2.7.0, reusing the output string reduced write time by 16% on `github_events` and 17% on `twitterescaped`. The difference was less than 3% on each of the other five documents.
-*   **Three-byte UTF-8:** The AVX2 writer can check and copy ten three-byte characters at a time. On `poet`, direct writes to a new string took 356.2 µs, down from 499.4 µs in 2.6.0.
-*   **Coordinates:** Reading `canada` directly took 1,874 µs, versus 2,357 µs for a DOM read and cast. On the rounded integer input, `write(t)` took 182 µs, down from 376 µs in 2.5.0.
+*   **Small messages:** `github_event` is a 1.1 KB event; `twitter_status` is a 2.5 KB status. Both have whitespace between tokens removed. The reader times 100 calls together and reports the time per call. Writing `github_event` took 0.1810 µs with a new string and 0.1299 µs with a reused one.
+*   **String-heavy inputs:** Reusing the output string reduced write time by 17% on `github_events` and 17% on `twitterescaped`. The difference was less than 3% on each of the other five documents.
+*   **Three-byte UTF-8:** The AVX2 writer can check and copy ten three-byte characters at a time. On `poet`, a direct write to a new string took 354.9 µs.
+*   **Coordinates:** Reading `canada` directly took 1,873 µs, versus 2,340 µs for a DOM read and cast. On the rounded integer input, `write(t)` took 181 µs.
 
 Treat small differences cautiously. In a separate build, adding the `twitter_status` case changed the DOM read times for `twitter` and `twitterescaped` by 3.5% without changing the library. The [method and raw measurements](benchmark-method.md) describe the build, precision and checks.

@@ -116,7 +116,7 @@ Built on [yyjson](https://github.com/ibireme/yyjson), a high-performance JSON li
 
     [![Write throughput for seven documents and two short messages](benchmark/images/typed_write_throughput.svg){ loading=lazy width=980 height=432 }](benchmark/images/typed_write_throughput.svg)
 
-cpp-yyjson 2.7.0 · Intel Core i9-12900K · GCC 15.2 · [Measurement method](benchmark-method.md)
+cpp-yyjson 2.8.0 · Intel Core i9-12900K · GCC 15.2 · [Measurement method](benchmark-method.md)
 
 [Compare reads and writes](benchmarks.md) · [Tune performance](performance.md) · [When a read needs a DOM](read-paths.md)
 
