@@ -468,7 +468,7 @@ auto json = yyjson::write(Model());
 
 *   The caster needs no other function.
 *   `skip` must have exactly the type `bool`. A function, an enumerator or an integer named `skip` has no effect.
-*   Unlike a field with `yyjson::skip`, the field keeps its value in `read_into`.
+*   `read_into` gives the field its value in `T()`, as for a field with `yyjson::skip`. `merge_into` keeps the value that the field has.
 *   The field takes no other setting, such as `yyjson::rename`.
 *   `skip` applies only to the fields of a struct that the compile-time reflection converts. `VISITABLE_STRUCT` lists its fields itself.
 

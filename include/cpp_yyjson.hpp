@@ -35916,20 +35916,18 @@ namespace yyjson
                 yyjson::detail::call_at_index<struct_field_count<T>>(index, f);
         }
 
-        // Whether T has fields annotated with `yyjson::skip`, which `read_into` gives their values in `T()` as
-        // `t = read<T>(json)` does.  It leaves a field alone that its caster skips.
+        // Whether `read_into` gives the skipped field I of T its value in `T()`, as `t = read<T>(json)` does.  An
+        // empty class whose caster skips it has no value, but its assignment can have an effect.
         template <typename T, std::size_t I>
         inline constexpr bool resets_skipped_field =
             yyjson::detail::field_keys<T, yyjson::detail::reflected_field_names<T>>::table.skipped[I] &&
-            !yyjson::detail::skipped_by_caster<field_reflection::field_type<T, I>>;
+            !(std::is_empty_v<field_reflection::field_type<T, I>> &&
+              yyjson::detail::skipped_by_caster<field_reflection::field_type<T, I>>);
         template <typename T>
         inline constexpr bool has_skipped_fields = [] {
             if constexpr (!yyjson::detail::visitable<T> && yyjson::detail::annotated_fields<T>)
                 return []<std::size_t... Is>(std::index_sequence<Is...>) {
-                    return yyjson::detail::reflected_fields<T>::size() +
-                               yyjson::detail::count_true<
-                                   yyjson::detail::skipped_by_caster<field_reflection::field_type<T, Is>>...> !=
-                           sizeof...(Is);
+                    return (resets_skipped_field<T, Is> || ...);
                 }(std::make_index_sequence<field_reflection::field_count<T>>{});
             else
                 return false;

@@ -1078,6 +1078,29 @@ template <>
 inline constexpr auto yyjson::annotations<CasterSkippedAndAnnotated> = yyjson::annotate(
     yyjson::field("cache", yyjson::skip), yyjson::field("a", yyjson::rename("A")), yyjson::field("b", yyjson::skip));
 
+// an empty class whose assignment has an effect
+struct SkippedMark
+{
+    static inline int assignments = 0;
+    SkippedMark() = default;
+    SkippedMark(const SkippedMark&) = default;
+    SkippedMark& operator=(const SkippedMark&)
+    {
+        ++assignments;
+        return *this;
+    }
+};
+template <>
+struct yyjson::caster<SkippedMark>
+{
+    static constexpr bool skip = true;
+};
+struct CasterSkippedMark
+{
+    SkippedMark mark;
+    int a = 1;
+};
+
 TEST(Yyjson, CasterSkipsFields)
 {
     auto t = CasterSkippedMembers();
@@ -1094,11 +1117,28 @@ TEST(Yyjson, CasterSkipsFields)
     EXPECT_THROW((void)yyjson::read<CasterSkippedMembers>(R"({"first":1})", yyjson::reject_unknown_keys),
                  std::exception);
 
-    // unlike a field annotated with `yyjson::skip`, the field keeps its value
+    // `read_into` gives the field its value in `T()`, and `merge_into` keeps it
     t.first.n = 5;
-    yyjson::read_into(R"({"b":1})", t);
+    yyjson::merge_into(R"({"b":1})", t);
     EXPECT_EQ(t.first.n, 5);
+    yyjson::read_into(R"({"b":1})", t);
+    EXPECT_EQ(t.first.n, CasterSkipped().n);
     EXPECT_EQ(t.a, 1);
+    t.first.n = 5;
+    yyjson::read_into(R"({"b":1,})", t, yyjson::ReadFlag::AllowTrailingCommas);
+    EXPECT_EQ(t.first.n, CasterSkipped().n);
+    auto list = std::vector<CasterSkippedMembers>(1);
+    list[0].second.n = 5;
+    yyjson::read_into(R"([{"b":1}])", list);
+    EXPECT_EQ(list[0].second.n, CasterSkipped().n);
+
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
+    // a direct read does not assign an empty class
+    auto marked = CasterSkippedMark();
+    yyjson::read_into(R"({"a":3})", marked);
+    EXPECT_EQ(marked.a, 3);
+    EXPECT_EQ(SkippedMark::assignments, 0);
+#endif
 
     EXPECT_EQ(std::string(yyjson::write(CasterSkippedAndAnnotated())), R"({"A":1})");
 }
