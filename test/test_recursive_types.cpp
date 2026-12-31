@@ -1211,4 +1211,25 @@ TEST(RecursiveTypes, DISABLED_WritableCasterResult)
     EXPECT_FALSE(yyjson::writable<RecPointerSplit>);
 }
 
+// A `yyjson::nullable` that leads back to its struct through a map, whose fields are read for `caster<T>::skip`
+struct NullableNode;
+struct NullableBranch
+{
+    yyjson::nullable<std::vector<yyjson::indirect<NullableNode>>> items;
+    yyjson::nullable<std::map<std::string, yyjson::indirect<NullableNode>>> values;
+};
+struct NullableNode
+{
+    std::optional<NullableBranch> branch;
+};
+template <>
+inline constexpr auto yyjson::annotations<NullableBranch> =
+    yyjson::annotate(yyjson::field("items", yyjson::default_), yyjson::field("values", yyjson::default_));
+
+TEST(RecursiveTypes, NullableFields)
+{
+    const auto text = std::string(R"({"branch":{"items":[{}],"values":{"a":{"branch":{"items":[]}}}}})");
+    EXPECT_EQ(yyjson::write(yyjson::read<NullableNode>(text), yyjson::with_validation), text);
+}
+
 // NOLINTEND

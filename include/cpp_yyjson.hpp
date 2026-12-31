@@ -5164,9 +5164,10 @@ namespace yyjson
         };
 
         // Whether `caster<T>::skip` is true: a reflected struct neither reads nor writes its fields of type T.
-        // Another member of that name, such as a function, has no meaning here.
+        // Another member of that name, such as a function, has no meaning here.  The caster of a `yyjson::nullable`
+        // checks its value type, which can lead back to the struct that asks.
         template <typename T>
-        concept skipped_by_caster = requires {
+        concept skipped_by_caster = (!nullable_value<T>) && requires {
             requires std::same_as<decltype(caster<std::remove_cvref_t<T>>::skip), const bool>;
             typename std::bool_constant<caster<std::remove_cvref_t<T>>::skip>;
             requires std::bool_constant<caster<std::remove_cvref_t<T>>::skip>::value;
