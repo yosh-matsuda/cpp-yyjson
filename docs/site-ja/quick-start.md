@@ -84,7 +84,7 @@ int main()
 
 === "FetchContent"
 
-    `main.cpp` と同じディレクトリに、次の内容を `CMakeLists.txt` として保存します。CMake が GitHub から cpp-yyjson 2.8.0 を取得し、プロジェクトの一部としてビルドします。
+    `main.cpp` と同じディレクトリに、次の内容を `CMakeLists.txt` として保存します。CMake が GitHub から cpp-yyjson 2.8.1 を取得し、プロジェクトの一部としてビルドします。
 
     ```cmake
     cmake_minimum_required(VERSION 3.16)
@@ -94,7 +94,7 @@ int main()
     FetchContent_Declare(cpp_yyjson
         GIT_REPOSITORY
             https://github.com/yosh-matsuda/cpp-yyjson.git
-        GIT_TAG v2.8.0
+        GIT_TAG v2.8.1
         GIT_SHALLOW TRUE
         GIT_SUBMODULES "")
     FetchContent_MakeAvailable(cpp_yyjson)

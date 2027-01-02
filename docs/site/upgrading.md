@@ -16,6 +16,7 @@ Start with the row for your current version and follow the table down to 2.8. On
 | 2.5.0 | [2.5 → 2.6](upgrade-26.md) | Shared definitions, union defaults and `allOf` |
 | 2.6.0 | [2.6 → 2.7](upgrade-27.md) | Generated headers and bundled C names |
 | 2.7.0 | [2.7 → 2.8](#field-reflection-header) | Header layout, validation results, emitters and casters |
+| 2.8.0 | [2.8.0 → 2.8.1](#upgrading-from-280-to-281) | Setters that run during `read_into` |
 
 ## Bundled `field_reflection.hpp` { #field-reflection-header }
 
@@ -92,3 +93,10 @@ Most casters need no change. Check yours for these cases:
 | The caster has a member type `presence_type` | The member had no meaning. | It decides whether the JSON [may leave out a field](rules-casters.md#presence-type) of the type. |
 
 If a caster wraps a `std::optional`, declare `presence_type` to let `yyjson::strict` accept JSON without the key. To avoid a copy of a large member, return [`std::cref`](rules-casters.md#what-to_json-returns) from `to_json`. A `to_json` that returns `const T&` still copies the object.
+
+## Upgrade from 2.8.0 to 2.8.1 { #upgrading-from-280-to-281 }
+
+Most programs need no change. Check your code if an [in-place `from_json`](rules-casters.md#reading-into-an-existing-field) stores the value in another member of the same struct, as a property with a setter does:
+
+*   **Result of `read_into`:** The stored value now stays, as with `read<T>`. In 2.8.0 and earlier, a direct read could reset that member to its default after the caster ran.
+*   **Calls of a setter:** For a struct with a field that an in-place `from_json` reads, `read_into` first assigns the fields of `T()`. If the assignment of a property calls its setter, the setter now runs with the default before it runs with the value from the JSON. In 2.8.0, this happened only for some fields.

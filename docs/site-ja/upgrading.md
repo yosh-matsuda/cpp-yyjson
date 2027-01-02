@@ -16,6 +16,7 @@
 | 2.5.0 | [2.5 → 2.6](upgrade-26.md) | 共有定義、共用体のデフォルト値、`allOf` |
 | 2.6.0 | [2.6 → 2.7](upgrade-27.md) | 生成済みのヘッダと同梱の C API の名前 |
 | 2.7.0 | [2.7 → 2.8](#field-reflection-header) | ヘッダの配置、検証結果、エミッタ、caster |
+| 2.8.0 | [2.8.0 → 2.8.1](#upgrading-from-280-to-281) | `read_into` の間に呼ばれるセッター |
 
 ## 同梱の `field_reflection.hpp` { #field-reflection-header }
 
@@ -92,3 +93,10 @@ MSVC では、同梱の field-reflection 1.2.0 により、2.7 で取得でき�
 | caster に `presence_type` というメンバ型がある | 意味を持ちませんでした。 | この型のフィールドを [JSON で省略できるか](rules-casters.md#presence-type)が決まります。 |
 
 caster で `std::optional` を包んでいる場合は、`presence_type` を宣言すると、キーのない JSON も `yyjson::strict` で読み込めます。大きなメンバのコピーを避けるには、`to_json` から [`std::cref`](rules-casters.md#what-to_json-returns) を返してください。`const T&` を返す `to_json` は、これまでどおりオブジェクトをコピーします。
+
+## 2.8.0 から 2.8.1 への移行 { #upgrading-from-280-to-281 }
+
+ほとんどのプログラムは変更不要です。セッターを持つプロパティのように、[インプレース形式の `from_json`](rules-casters.md#reading-into-an-existing-field) が同じ構造体の別のメンバに値を保存する場合は、次の点を確認してください。
+
+*   **`read_into` の結果：** 保存した値が、`read<T>` と同じく残るようになりました。2.8.0 以前では、直接読み込みで caster を呼び出した後に、保存先のメンバが初期値に戻ることがありました。
+*   **セッターの呼び出し：** インプレース形式の `from_json` で読み込むフィールドが構造体にある場合、`read_into` は最初に `T()` の各フィールドを代入します。プロパティへの代入でセッターが呼ばれる場合は、JSON の値で呼ばれる前に、初期値でも呼ばれます。2.8.0 では、一部のフィールドだけがこの動作でした。
