@@ -1374,6 +1374,40 @@ TEST(Yyjson, CasterReturnsReusedBuffer)
                       R"({"id":4,"hidden":false,"children":[]}]},{"id":3,"hidden":false,"children":[]}]})");
 }
 
+// A caster whose constraint is the first to ask whether a map can be read, which MSVC answered with no
+struct FirstAsked
+{
+    int n = 0;
+};
+template <typename T>
+struct ConstrainedBox
+{
+    T v;
+};
+template <typename T>
+struct yyjson::caster<ConstrainedBox<T>>
+{
+    static void from_json(ConstrainedBox<T>& box, T v)
+    requires yyjson::castable<yyjson::reader::const_value_ref, T>
+    {
+        box.v = std::move(v);
+    }
+};
+template <typename T>
+struct HoldsConstrained
+{
+    ConstrainedBox<T> box = {};
+};
+
+TEST(Yyjson, CasterConstrainedByCastable)
+{
+    using map = std::map<std::string, FirstAsked>;
+    static_assert(yyjson::readable<HoldsConstrained<map>>);
+    static_assert(yyjson::castable<yyjson::reader::const_value_ref, map>);
+    static_assert(yyjson::readable<HoldsConstrained<std::vector<std::pair<std::string, FirstAsked>>>>);
+    EXPECT_EQ(yyjson::read<HoldsConstrained<map>>(R"({"box":{"a":{"n":2}}})").box.v.at("a").n, 2);
+}
+
 // The members of other values appended to an object by `object_emitter::emplace_members`.
 struct MemberMaybe
 {

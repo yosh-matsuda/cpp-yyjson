@@ -22605,13 +22605,17 @@ namespace yyjson
         template <typename T>
         using key_value_mapped_t = std::remove_cvref_t<std::tuple_element_t<1, std::ranges::range_value_t<T>>>;
 
+        // The key and the value of a member of the JSON object `Json`.  MSVC rejects `decltype(obj.begin()->second)` in
+        // the constraint of a member of a caster, and then keeps the result of the concept that asked.
+        template <typename Json>
+        using object_member_t = std::ranges::range_value_t<Json>;
         // The key of a member of a JSON object as the range T takes it: the enumeration that `read_enum_key` reads
         // from the key, or else the key itself.
         template <typename T, typename Json>
         using object_key_t =
             std::conditional_t<enum_key<std::remove_cv_t<std::tuple_element_t<0, std::ranges::range_value_t<T>>>>,
                                std::remove_cv_t<std::tuple_element_t<0, std::ranges::range_value_t<T>>>,
-                               decltype((std::declval<Json&>().begin()->first))>;
+                               typename object_member_t<Json>::first_type&>;
         template <typename T, typename JsonKey>
         decltype(auto) object_key(JsonKey&& key, [[maybe_unused]] cast_target at)
         {
@@ -22639,7 +22643,7 @@ namespace yyjson
                 typename std::ranges::range_value_t<T>;
                 requires key_value_like<std::ranges::range_value_t<T>>;
                 requires requires(T t, Json obj, key_value_mapped_t<T> value, std::ranges::range_value_t<T> kv) {
-                    requires castable<std::remove_cvref_t<decltype(obj.begin()->second)>, key_value_mapped_t<T>>;
+                    requires castable<typename object_member_t<Json>::second_type, key_value_mapped_t<T>>;
                     requires (key_value_constructible<T, object_key_t<T, Json>> && requires {
                                  t.emplace(std::declval<object_key_t<T, Json>>(), std::move(value));
                              }) || (key_value_aggregate_initializable<T, object_key_t<T, Json>> && requires {
@@ -22654,7 +22658,7 @@ namespace yyjson
                 typename std::ranges::range_value_t<T>;
                 requires key_value_like<std::ranges::range_value_t<T>>;
                 requires requires(T t, Json obj, key_value_mapped_t<T> value, std::ranges::range_value_t<T> kv) {
-                    requires castable<std::remove_cvref_t<decltype(obj.begin()->second)>, key_value_mapped_t<T>>;
+                    requires castable<typename object_member_t<Json>::second_type, key_value_mapped_t<T>>;
                     requires (key_value_constructible<T, object_key_t<T, Json>> && requires {
                                  t.emplace_back(std::declval<object_key_t<T, Json>>(), std::move(value));
                              }) || (key_value_aggregate_initializable<T, object_key_t<T, Json>> && requires {
@@ -22796,7 +22800,7 @@ namespace yyjson
                 typename std::ranges::range_value_t<T>;
                 requires key_value_like<std::ranges::range_value_t<T>>;
                 requires requires(Json obj) {
-                    requires castable<std::remove_cvref_t<decltype(obj.begin()->second)>, key_value_mapped_t<T>>;
+                    requires castable<typename object_member_t<Json>::second_type, key_value_mapped_t<T>>;
                 };
                 requires key_value_constructible<T, object_key_t<T, Json>> ||
                              key_value_aggregate_initializable<T, object_key_t<T, Json>>;
