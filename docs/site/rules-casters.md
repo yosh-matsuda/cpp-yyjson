@@ -205,6 +205,8 @@ struct yyjson::caster<std::atomic<int>>
 
 The library calls the in-place form where it already owns the object: for a field of a struct that the compile-time reflection converts or that the `VISITABLE_STRUCT` macro registers. Any other value, such as the root value or an element of a container, is read by giving `X()` to the in-place form, if `X` is default constructible and movable. Otherwise the caster needs the form that returns `X`. When the caster has both forms, a field uses the in-place form, and any other value uses the form that returns `X`.
 
+An in-place form can store the value in another member of the same struct, as a proxy object does. `yyjson::read_into` keeps a value that `from_json` stores this way, as `yyjson::read<T>` does. For this, it assigns the fields of `T()` to the struct before it reads.
+
 A field is read in this order:
 
 1.  `caster<field_type>::from_json(field, json)`, if the caster has it. This is the in-place form of a `from_json` that takes the JSON value itself, described in [Read a JSON value in a caster](#reading-a-json-value-in-a-caster). `std::optional` uses this form to read JSON null as a missing key and a JSON object into the value of the field in place.

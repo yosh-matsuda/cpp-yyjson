@@ -1374,6 +1374,237 @@ TEST(Yyjson, CasterReturnsReusedBuffer)
                       R"({"id":4,"hidden":false,"children":[]}]},{"id":3,"hidden":false,"children":[]}]})");
 }
 
+// Its caster stores the value in the member of the owner after it, as a property with a setter does.
+class StoresBeside
+{
+    [[maybe_unused]] int unused = 0;
+};
+struct BesideSkipped
+{
+    StoresBeside x;
+    int stored = 1;
+    std::string s = "initial";
+};
+struct Beside
+{
+    StoresBeside x;
+    int stored = 1;
+    std::string s = "initial";
+};
+struct BesideArray
+{
+    StoresBeside x;
+    int stored = 1;
+    std::string s = "initial";
+};
+struct BesideFrom
+{
+    StoresBeside x;
+    int stored = 1;
+    std::string s = "initial";
+};
+struct BesideOptional
+{
+    StoresBeside x;
+    std::optional<int> stored = 1;
+};
+struct BesideTransparent
+{
+    StoresBeside x;
+};
+struct BesideNested
+{
+    BesideTransparent x;
+    int stored = 1;
+    std::string s = "initial";
+};
+template <>
+struct yyjson::caster<StoresBeside>
+{
+    static int to_json(const StoresBeside& x) { return *beside(const_cast<StoresBeside&>(x)); }
+    static void from_json(StoresBeside& x, int v) { *beside(x) = v; }
+
+private:
+    static int* beside(StoresBeside& x)
+    {
+        static_assert(offsetof(Beside, stored) == sizeof(StoresBeside));
+        return reinterpret_cast<int*>(reinterpret_cast<char*>(&x) + sizeof(StoresBeside));
+    }
+};
+template <>
+inline constexpr auto yyjson::annotations<BesideSkipped> = yyjson::annotate(yyjson::field("stored", yyjson::skip));
+template <>
+inline constexpr auto yyjson::annotations<BesideArray> = yyjson::annotate(yyjson::as_array);
+template <>
+inline constexpr auto yyjson::annotations<BesideFrom> =
+    yyjson::annotate(yyjson::field("stored", yyjson::default_from<[] { return 9; }>));
+template <>
+inline constexpr auto yyjson::annotations<BesideTransparent> = yyjson::annotate(yyjson::transparent);
+
+// `read_into` over another value gives the result of `read`, on a direct read and through a document
+template <typename T>
+static void expect_replaces(std::initializer_list<const char*> texts)
+{
+    for (const std::string text : texts)
+    {
+        SCOPED_TRACE(text);
+        const auto expected = yyjson::read<T>(text);
+        auto over = T{{}, 7, "another value"};
+        yyjson::read_into(text, over);
+        EXPECT_EQ(over.stored, expected.stored);
+        EXPECT_EQ(over.s, expected.s);
+        auto document = T{{}, 7, "another value"};
+        yyjson::read_into(text + "/**/", document, yyjson::ReadFlag::AllowComments);
+        EXPECT_EQ(document.stored, expected.stored);
+        EXPECT_EQ(document.s, expected.s);
+    }
+}
+
+TEST(Yyjson, CasterStoresBesideField)
+{
+    const auto texts = {R"({"x":5})", R"({"x":5,"s":"b"})", R"({"s":"b"})", R"({})", R"({"s":"b","x":5})"};
+    expect_replaces<BesideSkipped>(texts);
+    expect_replaces<Beside>(texts);
+    expect_replaces<Beside>({R"({"x":5,"stored":3})", R"({"stored":3,"x":5})", R"({"x":5,"x":6})"});
+    expect_replaces<BesideFrom>(texts);
+    expect_replaces<BesideNested>(texts);
+    expect_replaces<BesideArray>({"[5]", "[5,3]", "[5,3,\"b\"]", "[]"});
+    EXPECT_EQ(yyjson::read<Beside>(R"({"x":5})").stored, 5);
+    for (const auto text : {R"({"x":5,"stored":null})", R"({"stored":null,"x":5})", R"({"stored":null})"})
+    {
+        auto over = BesideOptional{{}, 7};
+        yyjson::read_into(text, over);
+        EXPECT_EQ(over.stored, yyjson::read<BesideOptional>(text).stored) << text;
+    }
+
+#if CPPYYJSON_BACKEND_VERSION_HEX >= 0x000C00
+    // a field whose key is present reuses its memory
+    auto reused = Beside{{}, 7, std::string(100, 'a')};
+    const auto* data = reused.s.data();
+    yyjson::read_into(R"({"x":5,"s":"b"})", reused);
+    EXPECT_EQ(reused.s.data(), data);
+#endif
+
+    auto merged = Beside{{}, 7, "kept"};
+    yyjson::merge_into(R"({"x":5})", merged);
+    EXPECT_EQ(merged.stored, 5);
+    EXPECT_EQ(merged.s, "kept");
+}
+
+// Properties over one member of their owner, whose assignment calls the setter as well
+template <std::size_t Index>
+class SharedProperty
+{
+    [[maybe_unused]] int unused = 0;
+
+public:
+    SharedProperty() = default;
+    SharedProperty(const SharedProperty&) {}
+    SharedProperty& operator=(const SharedProperty& p)
+    {
+        set(p.get());
+        return *this;
+    }
+    int get() const { return *const_cast<SharedProperty*>(this)->stored(); }
+    void set(int v) { *stored() = v; }
+
+private:
+    int* stored() { return reinterpret_cast<int*>(reinterpret_cast<char*>(this) - Index * sizeof(SharedProperty)); }
+};
+template <std::size_t Index>
+struct yyjson::caster<SharedProperty<Index>>
+{
+    static int to_json(const SharedProperty<Index>& p) { return p.get(); }
+    static void from_json(SharedProperty<Index>& p, int v) { p.set(v); }
+};
+struct SharedSkipped
+{
+    int stored = 1;
+    SharedProperty<1> a;
+    SharedProperty<2> b;
+};
+struct SharedPlain
+{
+    int stored = 1;
+    SharedProperty<1> a;
+    SharedProperty<2> b;
+};
+template <>
+inline constexpr auto yyjson::annotations<SharedSkipped> = yyjson::annotate(yyjson::field("stored", yyjson::skip));
+// A skipped property whose assignment copies through its owner
+struct CopiesThrough
+{
+    CopiesThrough() = default;
+    CopiesThrough(const CopiesThrough&) = default;
+    CopiesThrough& operator=(const CopiesThrough& p)
+    {
+        *after(this) = *after(&p);
+        return *this;
+    }
+    int unused = 0;
+
+private:
+    static int* after(const CopiesThrough* p)
+    {
+        return reinterpret_cast<int*>(reinterpret_cast<char*>(const_cast<CopiesThrough*>(p)) + sizeof(CopiesThrough));
+    }
+};
+struct CopiedThrough
+{
+    CopiesThrough skipped;
+    int n = 1;
+    SharedProperty<1> property;
+};
+template <>
+inline constexpr auto yyjson::annotations<CopiedThrough> = yyjson::annotate(yyjson::field("skipped", yyjson::skip));
+// Its caster reads another member of the owner.
+struct Scaled
+{
+    int value = 0;
+};
+struct ScaledOwner
+{
+    Scaled x;
+    int scale = 2;
+};
+template <>
+struct yyjson::caster<Scaled>
+{
+    static void from_json(Scaled& x, int v)
+    {
+        x.value = v * *reinterpret_cast<int*>(reinterpret_cast<char*>(&x) + sizeof(Scaled));
+    }
+};
+template <>
+inline constexpr auto yyjson::annotations<ScaledOwner> =
+    yyjson::annotate(yyjson::field("scale", yyjson::default_from<[] { return 9; }>));
+
+TEST(Yyjson, CasterOfSharedMember)
+{
+    const auto check = []<typename T>(std::type_identity<T>) {
+        for (const std::string text : {R"({"a":5})", R"({"b":5})", R"({"a":5,"b":6})", R"({"b":6,"a":5})", R"({})",
+                                       R"({"stored":3})", R"({"stored":3,"a":5})", R"({"a":5,"stored":3})"})
+        {
+            auto over = T();
+            over.stored = 7;
+            yyjson::read_into(text, over);
+            EXPECT_EQ(over.stored, yyjson::read<T>(text).stored) << text;
+        }
+    };
+    check(std::type_identity<SharedSkipped>());
+    check(std::type_identity<SharedPlain>());
+
+    auto copied = CopiedThrough();
+    copied.n = 7;
+    yyjson::read_into("{}", copied);
+    EXPECT_EQ(copied.n, 1);
+
+    auto scaled = ScaledOwner{{3}, 50};
+    yyjson::read_into(R"({"x":5})", scaled);
+    EXPECT_EQ(scaled.x.value, yyjson::read<ScaledOwner>(R"({"x":5})").x.value);
+    EXPECT_EQ(scaled.scale, 9);
+}
+
 // A caster whose constraint is the first to ask whether a map can be read, which MSVC answered with no
 struct FirstAsked
 {

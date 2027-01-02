@@ -35951,6 +35951,94 @@ namespace yyjson
             }(std::make_index_sequence<field_reflection::field_count<T>>{});
         }
 
+        // Whether a caster of the user reads a field of F in place, which can also store into the other fields.
+        template <typename F>
+        consteval bool read_in_place_by_user()
+        {
+            if constexpr (std::is_array_v<F>)
+                return read_in_place_by_user<std::remove_all_extents_t<F>>();
+            else if constexpr (transparent_readable<F>)
+                return read_in_place_by_user<std::remove_cvref_t<yyjson::detail::struct_field_type<F, 0>>>();
+            else if constexpr (std::derived_from<caster<F>, yyjson::detail::builtin_caster>)
+            {
+                if constexpr (yyjson::detail::nullable_value<F> || yyjson::detail::indirect_value<F>)
+                    return read_in_place_by_user<typename F::value_type>();
+                else
+                    return false;
+            }
+            else
+                return yyjson::detail::reads_field_in_place<F, const_value_ref>();
+        }
+        // Whether T has such a field.  `read_into` then gives every field its value in `T()` before it reads.
+        template <typename T>
+        inline constexpr bool stores_beside_field = !yyjson::detail::all_indices<struct_field_count<T>>(
+            [](auto i) { return !read_in_place_by_user<yyjson::detail::struct_field_type<T, i()>>(); });
+        // Gives `a` the value of `b`, which keeps the old value of `a` if that can hold memory to reuse.
+        template <typename F>
+        void exchange_field(F& a, F& b)
+        {
+            if constexpr (std::is_array_v<F>)
+            {
+                for (std::size_t i = 0; i < std::extent_v<F>; ++i) exchange_field(a[i], b[i]);
+            }
+            else if constexpr (std::is_trivially_copyable_v<F> || !std::move_constructible<F>)
+                a = std::move(b);
+            else
+            {
+                auto old = std::move(a);
+                a = std::move(b);
+                b = std::move(old);
+            }
+        }
+        // `T()`, which a small struct has on the stack.  The `std::optional` does without the `operator new` of T.
+        template <typename T, bool = stores_beside_field<T>>
+        struct kept_fields
+        {
+        };
+        template <typename T>
+        struct kept_fields<T, true>
+        {
+            static constexpr bool small = sizeof(T) <= 256;
+            std::conditional_t<small, std::optional<T>, std::unique_ptr<std::optional<T>>> value;
+            kept_fields()
+            {
+                if constexpr (small)
+                    value.emplace();
+                else
+                    value = std::make_unique<std::optional<T>>(std::in_place);
+            }
+            T& operator*() noexcept
+            {
+                if constexpr (small)
+                    return *value;
+                else
+                    return **value;
+            }
+        };
+        // Gives `t` the value of `defaults`, which is `T()` and keeps the old values.  The assignment of a field
+        // that a caster of the user reads can store into the other fields, which are assigned after it.
+        template <typename T>
+        void exchange_fields(T& t, T& defaults)
+        {
+            const auto each = [&](auto beside) {
+                yyjson::detail::all_indices<struct_field_count<T>>([&](auto i) {
+                    using F = yyjson::detail::struct_field_type<T, i()>;
+                    if constexpr (read_in_place_by_user<F>() != beside())
+                    {
+                        if constexpr (beside())
+                            exchange_field(struct_field<i()>(t), struct_field<i()>(defaults));
+                        else
+                            yyjson::detail::move_field(struct_field<i()>(t), struct_field<i()>(defaults));
+                    }
+                    return true;
+                });
+            };
+            each(std::false_type{});
+            // before `defaults` has the old values, which the assignment of a skipped field could read
+            if constexpr (has_skipped_fields<T>) reset_skipped_fields(t, defaults);
+            each(std::true_type{});
+        }
+
         // The value of `T()`, built at its first use, which gives a field the value that a JSON object without
         // its key gives it.  It is built again when a field that was moved from it is needed again.  A field of
         // `yyjson::default_from<f>` takes the value of f instead.
@@ -45163,6 +45251,9 @@ namespace yyjson
                     auto defaults = T();
                     yyjson::detail::key_maps_of(t) = std::move(yyjson::detail::key_maps_of(defaults));
                 }
+                // The old values of a large struct stay off the stack, on which the nested values are read.
+                [[maybe_unused]] auto kept = kept_fields<T>();
+                if constexpr (stores_beside_field<T>) exchange_fields(t, *kept);
                 auto assign = [&](std::size_t index) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
                     const auto first = !seen[index];
                     seen.set(index);
@@ -45170,8 +45261,18 @@ namespace yyjson
                         index,
                         [&]<std::size_t I>(std::integral_constant<std::size_t, I>) CPPYYJSON_LAMBDA_ALWAYS_INLINE {
                             if constexpr (yyjson::detail::has_struct_conditions<T>) keys.template note<I>(cur_);
-                            read_struct_field<T, I>(
-                                t, adjacent, keys, [&](auto&) { read_field_over<I>(t, first); }, open);
+                            const auto read = [&]([[maybe_unused]] auto& field) {
+                                if constexpr (stores_beside_field<T>)
+                                {
+                                    using F = yyjson::detail::struct_field_type<T, I>;
+                                    if (!first || *cur_ == 'n' || read_in_place_by_user<F>() ||
+                                        std::is_trivially_copyable_v<F>)
+                                        return read_field(field, false);
+                                    exchange_field(field, struct_field<I>(*kept));
+                                }
+                                read_field_over<I>(t, first);
+                            };
+                            read_struct_field<T, I>(t, adjacent, keys, read, open);
                         });
                 };
                 if constexpr (yyjson::detail::has_key_maps<T>)
@@ -45182,7 +45283,11 @@ namespace yyjson
                 else
                     read_fields<T, false>(struct_key_matcher<T>(), std::move(assign), keys);
                 read_skipped_adjacent_fields(t, adjacent);
-                if constexpr (has_skipped_fields<T>)
+                if constexpr (stores_beside_field<T>)
+                {
+                    if (!seen.all()) yyjson::detail::assign_missing_defaults(t, seen);
+                }
+                else if constexpr (has_skipped_fields<T>)
                 {
                     auto defaults = T();
                     [&]<std::size_t... Is>(std::index_sequence<Is...>) {
