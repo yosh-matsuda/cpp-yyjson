@@ -442,6 +442,54 @@ yyjson::read<Options>(R"({"threads":4})", yyjson::strict);
 
 `presence_type` をたどって同じ型に戻る宣言は、コンパイルエラーになります。`presence_type` によって省略できるフィールドに [`yyjson::required`](api-annotations.md#yyjsonrequired) を指定した場合も同様です。[`with_caster<T, X>`](api-utilities.md#yyjsonwith_caster) のフィールドには `X` の `presence_type` が使われます。`presence_type` はバージョン 2.8 以降で有効です。それより前のバージョンでは無視されます。
 
+## 値を包むテンプレートの caster を書く { #wrapper-templates }
+
+メンバが非公開のクラスが何を保持しているかは、ライブラリからは分かりません。分かるのは、型の名前と caster だけです。値を包むテンプレートでは、次の 2 点に注意してください。
+
+```cpp
+template <typename Owner, typename T>
+class Field
+{
+    T value_{};
+
+public:
+    const T& get() const { return value_; }
+    void set(T value) { value_ = std::move(value); }
+};
+
+template <typename Owner, typename T>
+struct yyjson::caster<Field<Owner, T>>
+{
+    static const T& to_json(const Field<Owner, T>& field)
+    {
+        return field.get();
+    }
+    static void from_json(Field<Owner, T>& field, T value)
+    {
+        static_assert(yyjson::readable<T>, "T keeps a view of the JSON");
+        field.set(std::move(value));
+    }
+};
+
+struct User
+{
+    Field<User*, int> id;
+    Field<User*, std::string> name;
+};
+
+auto user = yyjson::read<User>(R"({"id":7,"name":"Ann"})");
+auto text = yyjson::write(user);
+// -> {"id":7,"name":"Ann"}
+```
+
+**値がデータを所有しているか検査してください。** `from_json` が終わった後も、`value` は保持されます。`T` が `std::string_view` を含むと、`read<T>` が解放した JSON を参照し続けることがあります。caster は呼び出しの間だけビューを使うこともできるため、包む型の `yyjson::readable` ではこの問題を検出できません。代わりに、`static_assert` でコンパイルエラーにします。`T` が持つ構造体の中のビューも検出できます。
+
+*   検査は `from_json` の本体に書いてください。`requires` 節に書くと、自分自身を保持する型でコンパイルエラーになります。
+*   `readable<Field<...>>` は真のままです。エラーは、その型を読み込む箇所で発生します。
+*   保持しているドキュメントの文字列を参照する `doc.cast<T>()` も拒否されます。このようなキャストが必要な場合は検査を省き、参照の有効期間を文書に記載してください。
+
+**目印としてだけ使う型は、ポインタで渡してください。** この例の `User` は所有者を示すだけで、`Field` は `User` を保持しません。メンバが非公開のクラスについて、ライブラリは、クラス型のテンプレート引数を保持していると見なします。`Field<User, int>` と書くと、`User` は[再帰型](rules-recursive.md)として扱われます。その結果、読み込めない型で `castable` が真になったり、一部の変換がコンパイルできなくなったりします。`User*` と書けば、この問題を避けられます。
+
 ## 特定の型のフィールドをすべて除外する { #skipping-every-field-of-a-type }
 
 キャッシュやコールバックのように JSON に含めない型では、その型の caster に `static constexpr bool skip = true` を宣言します。リフレクションで変換する構造体は、各フィールドに [`yyjson::skip`](api-annotations.md#yyjsonskip) を指定した場合と同じように、この型のフィールドを読み書きしません。

@@ -37,6 +37,8 @@ Reflection constructs each key in `extra_keys` and `pattern_properties` maps fro
 *   A reflected aggregate has an `extra_keys` field and also supports insertion as a range of key-value pairs. Even if the whole-object conversion is ambiguous, the reader can still fill a field of this type by reflection.
 *   A `final` caster has only an in-place `from_json` that the reader calls for a field. At the root or in a vector, the reader can instead use reflection and store borrowed keys.
 
+The check does not inspect the value that a caster stores. If `from_json(T&, U)` keeps a `U` that holds a `std::string_view`, `readable<T>` is true and `read<T>` leaves the view dangling. See [how a wrapper template can reject such a `U`](rules-casters.md#wrapper-templates).
+
 The check can also miss borrowed mapped values in `extra_keys` and `pattern_properties` maps. For text reads, use keys and mapped values that own any strings they keep. For example, use `std::string` for a string key. To keep borrowed keys or values, parse a document and call `doc.cast<T>()`. In the second example, `T` is the type that holds the field. Keep the document alive for every use of those keys and values. A cast constructs a new value, so it does not apply a patch as `merge_into` does.
 
 See [Conversion rules](conversions.md#type-conversion-table) and [Compile errors](rules-errors.md#compile-errors).

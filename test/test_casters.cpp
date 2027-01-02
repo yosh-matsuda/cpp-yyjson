@@ -1639,6 +1639,46 @@ TEST(Yyjson, CasterConstrainedByCastable)
     EXPECT_EQ(yyjson::read<HoldsConstrained<map>>(R"({"box":{"a":{"n":2}}})").box.v.at("a").n, 2);
 }
 
+// A wrapper that names its owner only as a tag, and that refuses a value that keeps a view of the JSON
+template <typename Tag, typename T>
+class OwnedField
+{
+    std::vector<T> value;  // can hold an incomplete T
+
+public:
+    OwnedField() : value(1) {}
+    const T& get() const { return value.front(); }
+    void set(T v) { value.front() = std::move(v); }
+};
+template <typename Tag, typename T>
+struct yyjson::caster<OwnedField<Tag, T>>
+{
+    static const T& to_json(const OwnedField<Tag, T>& f) { return f.get(); }
+    static void from_json(OwnedField<Tag, T>& f, T v)
+    {
+        static_assert(yyjson::readable<T>);
+        f.set(std::move(v));
+    }
+};
+struct TaggedOwner
+{
+    OwnedField<TaggedOwner*, int> id;
+};
+struct TaggedOwnerTree
+{
+    OwnedField<TaggedOwnerTree*, std::vector<TaggedOwnerTree>> children;
+};
+
+TEST(Yyjson, CasterOfTaggedField)
+{
+    static_assert(!yyjson::detail::recursive_type<TaggedOwner>);
+    static_assert(yyjson::detail::recursive_type<TaggedOwnerTree>);
+    static_assert(yyjson::readable<TaggedOwner>);
+    EXPECT_EQ(yyjson::write(yyjson::read<TaggedOwner>(R"({"id":4})")), R"({"id":4})");
+    const auto tree = R"({"children":[{"children":[]}]})";
+    EXPECT_EQ(yyjson::write(yyjson::read<TaggedOwnerTree>(tree)), tree);
+}
+
 // The members of other values appended to an object by `object_emitter::emplace_members`.
 struct MemberMaybe
 {

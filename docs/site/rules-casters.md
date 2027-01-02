@@ -442,6 +442,54 @@ Name any complete type that a field can have. In most wrappers, it is the type o
 
 A chain of declarations that leads back to the same type is a compile error. So is [`yyjson::required`](api-annotations.md#yyjsonrequired) on a field that `presence_type` lets the JSON leave out. A [`with_caster<T, X>`](api-utilities.md#yyjsonwith_caster) field uses the `presence_type` of `X`. `presence_type` has a meaning only from version 2.8. Earlier versions ignore it.
 
+## Write a caster for a wrapper template { #wrapper-templates }
+
+The library cannot see what a class with private members holds. It knows only the name of the type and its caster. Two habits keep a wrapper template safe:
+
+```cpp
+template <typename Owner, typename T>
+class Field
+{
+    T value_{};
+
+public:
+    const T& get() const { return value_; }
+    void set(T value) { value_ = std::move(value); }
+};
+
+template <typename Owner, typename T>
+struct yyjson::caster<Field<Owner, T>>
+{
+    static const T& to_json(const Field<Owner, T>& field)
+    {
+        return field.get();
+    }
+    static void from_json(Field<Owner, T>& field, T value)
+    {
+        static_assert(yyjson::readable<T>, "T keeps a view of the JSON");
+        field.set(std::move(value));
+    }
+};
+
+struct User
+{
+    Field<User*, int> id;
+    Field<User*, std::string> name;
+};
+
+auto user = yyjson::read<User>(R"({"id":7,"name":"Ann"})");
+auto text = yyjson::write(user);
+// -> {"id":7,"name":"Ann"}
+```
+
+**Check that the value owns its data.** `from_json` keeps `value` after it returns. If `T` holds a `std::string_view`, the view can point into JSON that `read<T>` frees. `yyjson::readable` of the wrapper does not report this, because a caster may also use a view only during the call. The `static_assert` stops the compilation instead. It also finds a view inside a struct that `T` holds.
+
+*   Put the check in the body of `from_json`. In a `requires` clause, it fails to compile for a type that holds itself.
+*   `readable<Field<...>>` stays true. The error appears where the program reads the type.
+*   The check also rejects `doc.cast<T>()`, which can borrow from a document that you keep. Leave the check out if your users need such a cast, and document the lifetime.
+
+**Pass a type that is only a tag as a pointer.** Here `User` names the owner, and a `Field` holds no `User`. The library assumes that a class with private members holds its template arguments that are classes. With `Field<User, int>`, it would take `User` for a [recursive type](rules-recursive.md). Then `castable` can be true for a type that cannot be read, and some conversions do not compile. `User*` avoids this.
+
 ## Skip every field of a type { #skipping-every-field-of-a-type }
 
 Declare `static constexpr bool skip = true` in the caster of a type that never belongs to the JSON, such as a cache or a callback. Every reflected struct then neither reads nor writes its fields of this type, as if each field had [`yyjson::skip`](api-annotations.md#yyjsonskip):
